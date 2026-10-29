@@ -23,6 +23,7 @@ import {
   validateUsernameInput,
 } from '@/components/auth/validation';
 import type {
+  CreateModelPayload,
   CreateProviderPayload,
   CreateUserPayload,
   Protocol,
@@ -31,8 +32,9 @@ import type {
   UserPublic,
   UserRole,
   UserStatus,
+  UserTier,
 } from '@/components/console/types';
-import { PROTOCOLS, USER_ROLES, USER_STATUSES } from '@/components/console/types';
+import { PROTOCOLS, USER_ROLES, USER_STATUSES, USER_TIERS } from '@/components/console/types';
 
 export const NAME_MAX_LENGTH = 64;
 export const BASE_URL_MAX_LENGTH = 500;
@@ -205,6 +207,109 @@ export function buildUpdateProviderPayload(values: ProviderFormValues): UpdatePr
 }
 
 /* -------------------------------------------------------------------------- */
+/* C-MODELS-WIRE - the model catalog form                                      */
+/* -------------------------------------------------------------------------- */
+
+/** C-CATALOG: `normalizeModelId` caps an id at 200 characters. */
+export const MODEL_ID_MAX_LENGTH = 200;
+/** Provider labels are a display column, not a credential: keep them short. */
+export const MODEL_PROVIDER_MAX_LENGTH = 64;
+/** The note is operator prose shown in the matrix; one line is plenty. */
+export const MODEL_NOTE_MAX_LENGTH = 200;
+
+/**
+ * C-CATALOG: `modelId` as `normalizeModelId` accepts it.
+ *
+ * Mirrored here so a typo is answered next to the field instead of by a 400 round
+ * trip: no control characters, not blank, at most 200 characters.
+ */
+export function validateModelIdInput(raw: unknown): string | null {
+  if (typeof raw !== 'string') return 'Enter the model name, for example claude-sonnet-4.';
+  if (CONTROL_CHARACTERS.test(raw)) {
+    return 'The model name contains characters that are not allowed.';
+  }
+  const value = raw.trim();
+  if (value.length === 0) return 'Enter the model name, for example claude-sonnet-4.';
+  if (value.length > MODEL_ID_MAX_LENGTH) {
+    return `The model name must be at most ${MODEL_ID_MAX_LENGTH} characters.`;
+  }
+  return null;
+}
+
+/** Optional provider label; blank is allowed and means "not recorded". */
+export function validateModelProviderInput(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'string') return 'Enter a provider name or leave the field empty.';
+  if (CONTROL_CHARACTERS.test(raw)) {
+    return 'The provider name contains characters that are not allowed.';
+  }
+  if (raw.trim().length > MODEL_PROVIDER_MAX_LENGTH) {
+    return `The provider name must be at most ${MODEL_PROVIDER_MAX_LENGTH} characters.`;
+  }
+  return null;
+}
+
+/** Optional free-text note; blank is allowed. */
+export function validateModelNoteInput(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'string') return 'Enter a note or leave the field empty.';
+  if (CONTROL_CHARACTERS.test(raw)) return 'The note contains characters that are not allowed.';
+  if (raw.trim().length > MODEL_NOTE_MAX_LENGTH) {
+    return `The note must be at most ${MODEL_NOTE_MAX_LENGTH} characters.`;
+  }
+  return null;
+}
+
+/** The "add a model" dialog values. */
+export interface ModelFormValues {
+  modelId: string;
+  provider: string;
+  note: string;
+}
+
+export interface ModelFormErrors {
+  modelId: string | null;
+  provider: string | null;
+  note: string | null;
+}
+
+export const EMPTY_MODEL_FORM: ModelFormValues = { modelId: '', provider: '', note: '' };
+
+export function emptyModelFormErrors(): ModelFormErrors {
+  return { modelId: null, provider: null, note: null };
+}
+
+export function hasModelFormErrors(errors: ModelFormErrors): boolean {
+  return errors.modelId !== null || errors.provider !== null || errors.note !== null;
+}
+
+/** Validate the whole catalog form; only `modelId` is mandatory. */
+export function validateModelForm(values: ModelFormValues): ModelFormErrors {
+  return {
+    modelId: validateModelIdInput(values.modelId),
+    provider: validateModelProviderInput(values.provider),
+    note: validateModelNoteInput(values.note),
+  };
+}
+
+/**
+ * Build the `POST /api/admin/models` body.
+ *
+ * Blank provider/note are omitted rather than sent as empty strings: the catalog
+ * stores `NULL` for "not recorded", and an empty string would render as a real (but
+ * invisible) value in the table. The grants are never part of this body - a new model
+ * is opened for all three tiers by the store (C-CATALOG), not by the client.
+ */
+export function buildCreateModelPayload(values: ModelFormValues): CreateModelPayload {
+  const payload: CreateModelPayload = { modelId: sanitizeText(values.modelId) };
+  const provider = sanitizeText(values.provider);
+  if (provider.length > 0) payload.provider = provider;
+  const note = sanitizeText(values.note);
+  if (note.length > 0) payload.note = note;
+  return payload;
+}
+
+/* -------------------------------------------------------------------------- */
 /* C-USERS-WIRE - accounts (administrator)                                    */
 /* -------------------------------------------------------------------------- */
 
@@ -234,6 +339,8 @@ export interface UserFormValues {
   displayName: string;
   password: string;
   role: UserRole;
+  /** C-TIER: plan of the new account; `basic` is the server default as well. */
+  tier: UserTier;
 }
 
 export interface UserFormErrors {
@@ -241,6 +348,7 @@ export interface UserFormErrors {
   displayName: string | null;
   password: string | null;
   role: string | null;
+  tier: string | null;
 }
 
 export const EMPTY_USER_FORM: UserFormValues = {
@@ -248,10 +356,11 @@ export const EMPTY_USER_FORM: UserFormValues = {
   displayName: '',
   password: '',
   role: 'member',
+  tier: 'basic',
 };
 
 export function emptyUserFormErrors(): UserFormErrors {
-  return { username: null, displayName: null, password: null, role: null };
+  return { username: null, displayName: null, password: null, role: null, tier: null };
 }
 
 export function hasUserFormErrors(errors: UserFormErrors): boolean {
@@ -259,7 +368,8 @@ export function hasUserFormErrors(errors: UserFormErrors): boolean {
     errors.username !== null ||
     errors.displayName !== null ||
     errors.password !== null ||
-    errors.role !== null
+    errors.role !== null ||
+    errors.tier !== null
   );
 }
 
@@ -267,6 +377,20 @@ export function hasUserFormErrors(errors: UserFormErrors): boolean {
 export function validateUserRoleInput(raw: unknown): string | null {
   if (typeof raw !== 'string' || !(USER_ROLES as readonly string[]).includes(raw)) {
     return "Choose 'admin' or 'member'.";
+  }
+  return null;
+}
+
+/**
+ * C-TIER: `tier` must be one of the three published plans.
+ *
+ * Mirrors `USER_TIERS` on the server: an unknown plan name is a 400 there, and
+ * `null`/absent is refused on a partial update (`{"tier": null}` would otherwise read
+ * as "reset to basic").
+ */
+export function validateUserTierInput(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !(USER_TIERS as readonly string[]).includes(raw)) {
+    return `Choose one of ${USER_TIERS.join(', ')}.`;
   }
   return null;
 }
@@ -314,6 +438,7 @@ export function validateUserForm(values: UserFormValues): UserFormErrors {
     displayName: validateDisplayNameInput(values.displayName),
     password: validateUserPassword(values.password, values.username),
     role: validateUserRoleInput(values.role),
+    tier: validateUserTierInput(values.tier),
   };
 }
 
@@ -330,6 +455,7 @@ export function buildCreateUserPayload(values: UserFormValues): CreateUserPayloa
     username: sanitizeText(values.username),
     password: values.password,
     role: values.role,
+    tier: values.tier,
   };
   const displayName = sanitizeText(values.displayName);
   if (displayName.length > 0) payload.displayName = displayName;
@@ -341,24 +467,44 @@ export interface UserEditValues {
   displayName: string;
   role: UserRole;
   status: UserStatus;
+  /** C-TIER: the plan the account's keys are held to. */
+  tier: UserTier;
 }
 
 export interface UserEditErrors {
   displayName: string | null;
   role: string | null;
   status: string | null;
+  tier: string | null;
 }
 
 export function userEditValuesOf(user: UserPublic): UserEditValues {
-  return { displayName: user.displayName ?? '', role: user.role, status: user.status };
+  return {
+    displayName: user.displayName ?? '',
+    role: user.role,
+    status: user.status,
+    // A server that predates C-TIER sends nothing; the store default is `basic`, so
+    // the dialog opens on the plan such an account effectively has.
+    tier: isUserTierValue(user.tier) ? user.tier : 'basic',
+  };
+}
+
+/** Narrowing guard so an unexpected `tier` cannot put an unknown value in the select. */
+function isUserTierValue(value: unknown): value is UserTier {
+  return typeof value === 'string' && (USER_TIERS as readonly string[]).includes(value);
 }
 
 export function emptyUserEditErrors(): UserEditErrors {
-  return { displayName: null, role: null, status: null };
+  return { displayName: null, role: null, status: null, tier: null };
 }
 
 export function hasUserEditErrors(errors: UserEditErrors): boolean {
-  return errors.displayName !== null || errors.role !== null || errors.status !== null;
+  return (
+    errors.displayName !== null ||
+    errors.role !== null ||
+    errors.status !== null ||
+    errors.tier !== null
+  );
 }
 
 export function validateUserEditForm(values: UserEditValues): UserEditErrors {
@@ -366,6 +512,7 @@ export function validateUserEditForm(values: UserEditValues): UserEditErrors {
     displayName: validateDisplayNameInput(values.displayName),
     role: validateUserRoleInput(values.role),
     status: validateUserStatusInput(values.status),
+    tier: validateUserTierInput(values.tier),
   };
 }
 
@@ -376,6 +523,7 @@ export function buildUpdateUserPayload(values: UserEditValues): UpdateUserPayloa
     displayName: displayName.length > 0 ? displayName : null,
     role: values.role,
     status: values.status,
+    tier: values.tier,
   };
 }
 
@@ -423,6 +571,9 @@ const USER_RULE_COPY: Readonly<Record<string, string>> = {
     'The display name must be at most 64 characters.',
   "role must be 'admin' or 'member'": "Choose 'admin' or 'member'.",
   "status must be 'active' or 'disabled'": "Choose 'active' or 'disabled'.",
+  // C-TIER: the store builds this sentence from `USER_TIERS`, so an unknown plan name
+  // arrives as exactly this string and is translated instead of rendered raw.
+  'tier must be one of basic, standard, premium': 'Choose one of basic, standard or premium.',
 };
 
 /** Translate one server message into operator copy; never returns an empty string. */

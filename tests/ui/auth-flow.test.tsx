@@ -103,6 +103,7 @@ const ADMIN_USER: UserPublic = {
   displayName: 'Operator',
   role: 'admin',
   status: 'active',
+  tier: 'premium',
   createdAt: '2025-01-01T00:00:00.000Z',
   updatedAt: '2025-01-01T00:00:00.000Z',
   lastLoginAt: null,

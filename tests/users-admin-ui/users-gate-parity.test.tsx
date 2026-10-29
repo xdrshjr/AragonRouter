@@ -300,8 +300,9 @@ describe('acceptance 4: the fields the dialogs promise to own are the fields the
       displayName: 'Stable One',
       role: 'member',
       status: 'active',
+      tier: 'basic',
     });
-    expect(Object.keys(payload)).toEqual(['displayName', 'role', 'status']);
+    expect(Object.keys(payload)).toEqual(['displayName', 'role', 'status', 'tier']);
     const saved = await updateUser(member.id, payload);
     expect(saved.username).toBe('stable-name');
     expect(saved.displayName).toBe('Stable One');

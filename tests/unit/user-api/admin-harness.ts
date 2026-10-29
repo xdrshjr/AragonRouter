@@ -234,6 +234,7 @@ export const USER_PUBLIC_KEYS = [
   'lastLoginAt',
   'role',
   'status',
+  'tier',
   'updatedAt',
   'username',
 ].sort();

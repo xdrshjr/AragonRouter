@@ -1,7 +1,7 @@
 import { fail, mapDomainError, ok, parseJsonBody, withAdmin } from '@/lib/api-helpers';
 import { listUserSessions } from '@/lib/sessions';
 import { deleteUser, getUserById, updateUser } from '@/lib/users';
-import type { UserDetailPublic } from '@/lib/types';
+import { USER_TIERS, type UserDetailPublic } from '@/lib/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -52,14 +52,22 @@ export async function GET(request: Request, context: RouteContext): Promise<Resp
   });
 }
 
+/** The one message every rejected `tier` gets (C-USERS-TIER-WIRE). */
+const TIER_MESSAGE = `tier must be one of ${USER_TIERS.join(', ')}`;
+
 /**
- * C-USERS-WIRE: partial update of `displayName` / `role` / `status`.
+ * C-USERS-WIRE: partial update of `displayName` / `role` / `status` / `tier`.
  *
  * `actor.user.id` is the whole point of the guard handing over the actor: it is
  * what lets the store refuse "disable yourself", "demote yourself" and "remove the
  * last active admin" (all 400 with a message the console can show verbatim).
  * Unknown request fields are ignored - the username is deliberately not editable
- * here, and only the three documented fields are read.
+ * here, and only the four documented fields are read.
+ *
+ * `tier` (C-TIER) goes through the same type gate as `role`/`status`: a present value
+ * must be a string, an unknown plan name is rejected by `updateUser`
+ * (`UserValidationError` -> 400), and `{"tier": null}` is a 400 rather than a silent
+ * reset to `basic`. Omitting the field leaves the current plan untouched.
  */
 export async function PATCH(request: Request, context: RouteContext): Promise<Response> {
   return withAdmin(request, async (_request, actor) => {
@@ -70,6 +78,8 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Re
     if (!role.ok) return fail(role.message, 400);
     const status = readEnumField(parsed.body.status, "status must be 'active' or 'disabled'");
     if (!status.ok) return fail(status.message, 400);
+    const tier = readEnumField(parsed.body.tier, TIER_MESSAGE);
+    if (!tier.ok) return fail(tier.message, 400);
     try {
       const updated = updateUser(
         id,
@@ -77,6 +87,7 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Re
           displayName: parsed.body.displayName,
           role: role.value,
           status: status.value,
+          tier: tier.value,
         },
         Date.now(),
         { actorId: actor.user.id },

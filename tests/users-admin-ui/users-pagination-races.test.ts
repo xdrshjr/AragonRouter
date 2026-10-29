@@ -383,8 +383,14 @@ describe('boundary: the edit dialog payload is the one the store accepts', () =>
         displayName: '   ',
         role: 'member',
         status: 'active',
+        tier: 'standard',
       });
-      expect(payload).toEqual({ displayName: null, role: 'member', status: 'active' });
+      expect(payload).toEqual({
+        displayName: null,
+        role: 'member',
+        status: 'active',
+        tier: 'standard',
+      });
 
       const saved = await updateUser(member.id, payload);
       expect(saved.displayName).toBeNull();

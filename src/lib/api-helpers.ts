@@ -1,16 +1,32 @@
-import { ApiKeyValidationError, findActiveApiKey, touchApiKey } from '@/lib/apikeys';
+import {
+  ApiKeyValidationError,
+  findActiveApiKeyRecord,
+  touchApiKey,
+  type ApiKeyAuthRecord,
+} from '@/lib/apikeys';
 import { isSecureRequest } from '@/lib/auth';
 import { EncryptionError } from '@/lib/crypto';
 import { ConfigurationError, getMaxRequestBodyBytes } from '@/lib/env';
+import { insertRequestLog } from '@/lib/logs';
+import { assertModelAllowedFor, resolveKeyAccess } from '@/lib/model-catalog';
 import { ProviderValidationError } from '@/lib/providers';
 import { authenticateRequest } from '@/lib/sessions';
 import { RegistrationClosedError } from '@/lib/settings';
+import { RELAY_PATHS } from '@/lib/upstream';
 import {
   UserNotFoundError,
   UserRuleError,
   UserValidationError,
+  getUserById,
 } from '@/lib/users';
-import type { AuthContext, ClientErrorBody, DataEnvelope, ErrorEnvelope } from '@/lib/types';
+import type {
+  AuthContext,
+  ClientErrorBody,
+  DataEnvelope,
+  ErrorEnvelope,
+  Protocol,
+  UserPublic,
+} from '@/lib/types';
 
 const JSON_HEADERS: Record<string, string> = {
   'content-type': 'application/json; charset=utf-8',
@@ -292,21 +308,42 @@ export function okList<T>(data: T[], nextCursor?: string | null): Response {
   return jsonResponse(payload);
 }
 
+/** C2 client credential as the relay consumes it: identity plus the C-ACCESS owner. */
+export interface AuthorizedClientKey {
+  id: string;
+  name: string;
+  /** C-ACCESS: `null` marks a system level key, which no tier restricts. */
+  ownerUserId: string | null;
+}
+
 export type ClientAuthorization =
-  | { ok: true; apiKey: { id: string; name: string } }
+  | { ok: true; apiKey: AuthorizedClientKey }
   | { ok: false; response: Response };
 
+/** A resolved credential plus the owner row that decides its account status. */
+interface PresentedKey {
+  record: ApiKeyAuthRecord;
+  /** `null` for a system level key, or for an owner id that no account holds. */
+  owner: UserPublic | null;
+}
+
 /**
- * C2 client authentication: `x-api-key: ar-...` or `Authorization: Bearer ar-...`.
- * A missing or unknown/revoked key always yields
- * `401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`.
+ * Resolve the presented credential and its owner in one step.
+ *
+ * Returns the raw record (identity + owner) and the owner row so the caller can apply
+ * the account-status gate without a second lookup. Lookup failures stay opaque: the
+ * client learns that authentication could not be performed, never why.
  */
-export function authorizeClientRequest(request: Request): ClientAuthorization {
-  const presented = extractClientApiKey(request);
-  if (!presented) return { ok: false, response: clientAuthenticationError() };
-  let apiKey: { id: string; name: string } | null = null;
+function resolvePresentedKey(
+  presented: string,
+): { ok: true; key: PresentedKey } | { ok: false; response: Response } {
   try {
-    apiKey = findActiveApiKey(presented);
+    const record = findActiveApiKeyRecord(presented);
+    if (!record) return { ok: false, response: clientAuthenticationError() };
+    // A system level key has no owner to check; a dangling owner id is left to
+    // C-ACCESS, which fails it closed to the lowest tier.
+    const owner = record.ownerUserId ? getUserById(record.ownerUserId) : null;
+    return { ok: true, key: { record, owner } };
   } catch (error) {
     console.error('[relay] unable to verify the api key:', error);
     return {
@@ -314,9 +351,162 @@ export function authorizeClientRequest(request: Request): ClientAuthorization {
       response: clientError('internal error while verifying the api key', 500, 'api_error'),
     };
   }
-  if (!apiKey) return { ok: false, response: clientAuthenticationError() };
-  touchApiKey(apiKey.id);
-  return { ok: true, apiKey };
+}
+
+/**
+ * C2 client authentication: `x-api-key: ar-...` or `Authorization: Bearer ar-...`.
+ * A missing or unknown/revoked key always yields
+ * `401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`.
+ *
+ * ESC-1: the account status of the key's owner is decided *here*, in the
+ * authentication layer. A key whose owner is no longer active is refused with exactly
+ * the same 401 an unknown key gets, so the answer cannot be used to probe which keys
+ * exist. Tier resolution (C-ACCESS) therefore never sees a disabled owner.
+ *
+ * On success the result carries `ownerUserId`, which `resolveKeyAccess` needs: without
+ * it every key would read as system level and the tier check would silently vanish.
+ */
+export function authorizeClientRequest(request: Request): ClientAuthorization {
+  const presented = extractClientApiKey(request);
+  if (!presented) return { ok: false, response: clientAuthenticationError() };
+
+  const resolved = resolvePresentedKey(presented);
+  if (!resolved.ok) return resolved;
+  const { record, owner } = resolved.key;
+  if (owner && owner.status !== 'active') {
+    return { ok: false, response: clientAuthenticationError() };
+  }
+
+  touchApiKey(record.id);
+  return {
+    ok: true,
+    apiKey: { id: record.id, name: record.name, ownerUserId: record.ownerUserId },
+  };
+}
+
+/** C-ENFORCE: `error` value of the audit row written for a refused request. */
+export const TIER_DENIED_LOG_ERROR = 'tier_denied';
+
+/** Longest model name echoed back in a 403 message (mirrors `request_logs.model`). */
+const MODEL_LABEL_MAX_LENGTH = 200;
+
+/** C-ENFORCE verdict: either the relay may proceed, or this response is the answer. */
+export type ModelAuthorization = { ok: true } | { ok: false; response: Response };
+
+/**
+ * The model name as it may appear in a client message: control characters stripped,
+ * trimmed and bounded, so a hostile `body.model` cannot forge response framing or
+ * bloat the error body. Mirrors the cleaning `isModelAllowedForTier` applies.
+ */
+function modelLabel(model: unknown): string {
+  if (typeof model !== 'string') return '';
+  // eslint-disable-next-line no-control-regex
+  const cleaned = model.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  if (cleaned.length <= MODEL_LABEL_MAX_LENGTH) return cleaned;
+  return cleaned.slice(0, MODEL_LABEL_MAX_LENGTH);
+}
+
+/**
+ * The protocol of the relay route that called us, read off the request path.
+ *
+ * The routes cannot pass it (C-ENFORCE fixes the signature at three arguments), and
+ * deriving it from the path means the audit row carries the same `protocol`/`path`
+ * pair the relay itself writes for that entry point.
+ */
+function relayProtocolForRequest(request: Request): Protocol {
+  return new URL(request.url).pathname.endsWith('/chat/completions') ? 'openai' : 'anthropic';
+}
+
+/**
+ * C-ENFORCE audit: one `status = 403`, `error = 'tier_denied'` row per refused request.
+ *
+ * Tokens stay `NULL` because nothing was relayed, so a denied request never pollutes
+ * the usage totals. Best effort on purpose: the client has already been told "not
+ * allowed", and a logging failure must not turn that clean 403 into a 500.
+ */
+function recordTierDenial(
+  request: Request,
+  apiKey: { id: string },
+  model: unknown,
+): void {
+  const protocol = relayProtocolForRequest(request);
+  try {
+    insertRequestLog({
+      protocol,
+      path: RELAY_PATHS[protocol],
+      model: modelLabel(model),
+      upstream: null,
+      status: 403,
+      latencyMs: 0,
+      inputTokens: null,
+      outputTokens: null,
+      apiKeyId: apiKey.id,
+      error: TIER_DENIED_LOG_ERROR,
+      stream: false,
+    });
+  } catch (error) {
+    console.error('[relay] unable to persist the tier denial log:', error);
+  }
+}
+
+/**
+ * C-ENFORCE: may this credential relay to the model the parsed body names?
+ *
+ * Must be called *after* `parseJsonBody` and *before* `relay`, so a refused request
+ * never reaches an upstream (no provider selection, no network call, no tokens spent).
+ *
+ * The decision comes from the shared C-ACCESS helpers, so the relay and the model
+ * listing can never disagree:
+ *  - system level keys and keys owned by an admin are unrestricted;
+ *  - a request without a usable `model` string is not intercepted at all - whether the
+ *    body is valid is the upstream's business, and this check must not invent a 400;
+ *  - everything else is judged by the catalog grant matrix (which defaults to open).
+ *
+ * On refusal the response body is the C2 client error shape:
+ * `{"type":"error","error":{"type":"permission_error","message":"model \"<id>\" is not
+ * available for your tier"}}`.
+ *
+ * @param request the inbound request (only its path is read, for the audit row).
+ * @param apiKey the credential resolved by {@link authorizeClientRequest}; an absent
+ *   `ownerUserId` reads as a system level key.
+ * @param body the object `parseJsonBody` returned.
+ */
+export function authorizeModelAccess(
+  request: Request,
+  apiKey: { id: string; ownerUserId?: string | null },
+  body: Record<string, unknown>,
+): ModelAuthorization {
+  try {
+    return decideModelAccess(request, apiKey, body);
+  } catch (error) {
+    // The gate reads the account and the grant table, i.e. uncontrollable IO. A failure
+    // there must not escape as an unhandled exception (which the framework answers with
+    // an unstructured 500) and must never fall through to the relay: answer the same C2
+    // shape `authorizeClientRequest` uses for a lookup failure, and keep the reason opaque.
+    console.error('[relay] unable to resolve model access:', error);
+    return {
+      ok: false,
+      response: clientError('internal error while checking model access', 500, 'api_error'),
+    };
+  }
+}
+
+/** The gate itself; every outcome here is a deliberate answer, never an accident. */
+function decideModelAccess(
+  request: Request,
+  apiKey: { id: string; ownerUserId?: string | null },
+  body: Record<string, unknown>,
+): ModelAuthorization {
+  const access = resolveKeyAccess(apiKey);
+  // A caller that is not handed `parseJsonBody`'s object (plain JS consumer) must not be
+  // able to turn the gate into a `TypeError`: a body without a usable `model` is simply
+  // passed through to the upstream, which owns body validation.
+  const model = typeof body === 'object' && body !== null ? body.model : undefined;
+  if (assertModelAllowedFor(access, model).ok) return { ok: true };
+
+  recordTierDenial(request, apiKey, model);
+  const message = `model ${JSON.stringify(modelLabel(model))} is not available for your tier`;
+  return { ok: false, response: clientError(message, 403, 'permission_error') };
 }
 
 /**

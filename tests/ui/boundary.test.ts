@@ -195,12 +195,15 @@ describe('C5 keys: plaintext appears exactly once', () => {
     expect(row).toBeDefined();
     if (!row) return;
     // C5: the list shape carries no `key` and no hash - only the prefix.
+    // C-OWNERSHIP added the two additive owner fields (null for a system key).
     expect(Object.keys(row).sort()).toEqual([
       'createdAt',
       'id',
       'keyPrefix',
       'lastUsedAt',
       'name',
+      'ownerUserId',
+      'ownerUsername',
       'revokedAt',
     ]);
     expect(JSON.stringify(row)).not.toContain(created.key);

@@ -16,11 +16,14 @@ import {
   type UserEditErrors,
   type UserEditValues,
 } from '@/components/console/validation';
-import type { UserPublic, UserRole, UserStatus } from '@/components/console/types';
+import type { UserPublic, UserRole, UserStatus, UserTier } from '@/components/console/types';
 import {
   describeUserActionFailure,
   ROLE_OPTIONS,
   STATUS_OPTIONS,
+  TIER_HINT,
+  TIER_OPTIONS,
+  tierSummary,
 } from '@/components/console/users/user-copy';
 import { DialogActions, SelectField, TextField } from '@/components/console/users/user-fields';
 
@@ -31,7 +34,12 @@ export interface EditUserDialogProps {
   onSaved: (user: UserPublic) => void;
 }
 
-const EMPTY_EDIT_VALUES: UserEditValues = { displayName: '', role: 'member', status: 'active' };
+const EMPTY_EDIT_VALUES: UserEditValues = {
+  displayName: '',
+  role: 'member',
+  status: 'active',
+  tier: 'basic',
+};
 
 /**
  * `PATCH /api/admin/users/[id]`: display name, role and status of one account.
@@ -107,8 +115,8 @@ export function EditUserDialog({
       onClose={close}
       title={target ? `Edit ${target.username}` : 'Edit account'}
       description={
-        'The username is permanent. Role and status are enforced by the API: the last ' +
-        'active admin and your own account are protected.'
+        'The username is permanent. Role, status and tier are enforced by the API: the ' +
+        'last active admin and your own account are protected.'
       }
       size="md"
       busy={action.pending}
@@ -170,6 +178,19 @@ export function EditUserDialog({
             }}
           />
         </div>
+        {/* C-TIER: changing the plan takes effect on the next request a key of
+            this account makes; no session has to be re-issued. */}
+        <SelectField
+          label="Tier"
+          hint={`${TIER_HINT} ${tierSummary(values.tier)}`}
+          error={errors.tier}
+          options={TIER_OPTIONS}
+          value={values.tier}
+          disabled={action.pending}
+          onChange={(value) => {
+            editField({ tier: value as UserTier });
+          }}
+        />
         {isSelf ? (
           <p
             className={

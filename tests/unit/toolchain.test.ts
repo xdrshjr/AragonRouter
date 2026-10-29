@@ -57,7 +57,8 @@ function dataArtifactSnapshot(): string[] {
 
 const dataArtifactsAtImport = dataArtifactSnapshot();
 
-function readJson(relative: string): Record<string, unknown> {
+/** Read a repository file as JSON (the local half of the toolchain checks). */
+function readJsonFile(relative: string): Record<string, unknown> {
   return JSON.parse(fs.readFileSync(path.join(root, relative), 'utf8')) as Record<string, unknown>;
 }
 
@@ -74,7 +75,7 @@ afterAll(() => {
 });
 
 describe('toolchain: package.json (spec item 1)', () => {
-  const pkg = readJson('package.json');
+  const pkg = readJsonFile('package.json');
   const scripts = pkg.scripts as Record<string, string>;
   const deps = pkg.dependencies as Record<string, string>;
   const devDeps = pkg.devDependencies as Record<string, string>;
@@ -131,7 +132,7 @@ describe('toolchain: package.json (spec item 1)', () => {
 
 describe('toolchain: tsconfig.json / vitest.config.ts', () => {
   it('enables strict mode and maps @/* to src/*', () => {
-    const tsconfig = readJson('tsconfig.json');
+    const tsconfig = readJsonFile('tsconfig.json');
     const options = tsconfig.compilerOptions as Record<string, unknown>;
     expect(options.strict).toBe(true);
     expect(options.noEmit).toBe(true);
@@ -154,24 +155,34 @@ describe('toolchain: tsconfig.json / vitest.config.ts', () => {
       expect.arrayContaining([expect.objectContaining({ source: '/', destination: '/console' })]),
     );
     const headers = await nextConfig.headers?.();
-    const flat = (headers ?? []).flatMap((entry) => entry.headers.map((header) => `${header.key}: ${header.value}`));
+    const flat = (headers ?? []).flatMap((entry) =>
+      entry.headers.map((header) => `${header.key}: ${header.value}`),
+    );
     expect(flat.join('\n')).toMatch(/X-Content-Type-Options: nosniff/);
     expect(flat.join('\n')).toMatch(/X-Frame-Options: DENY/);
     expect(nextConfig.poweredByHeader).toBe(false);
   });
 });
 
-describe('toolchain: API route surface (C-ROUTE-INVENTORY: 22 routes under src/app/api)', () => {
+describe('toolchain: API route surface (C-ROUTE-INVENTORY: 29 routes under src/app/api)', () => {
   /**
    * C-ROUTE-INVENTORY: every documented handler, relative to `src/app/api`, with `/`
    * separators. The list is the contract `auth-api` publishes and `admin-users-api`
    * consumes, so it is asserted as an exact set: a missing route breaks the console,
    * and a stray `route.ts` is an undocumented endpoint that nobody reviews.
+   *
+   * C-MODELS-WIRE / C-ME-KEYS-WIRE added the seven tier routes (5 catalog + 2
+   * self-service key routes) to the original 22, which is the 29 asserted below.
    */
   const EXPECTED_ROUTES = [
     'admin/keys/route.ts',
     'admin/keys/[id]/route.ts',
     'admin/logs/route.ts',
+    'admin/models/route.ts',
+    'admin/models/[id]/route.ts',
+    'admin/models/[id]/grants/route.ts',
+    'admin/models/grants/route.ts',
+    'admin/models/sync/route.ts',
     'admin/providers/route.ts',
     'admin/providers/[id]/route.ts',
     'admin/providers/[id]/test/route.ts',
@@ -188,6 +199,8 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 22 routes under src/a
     'auth/password/route.ts',
     'auth/register/route.ts',
     'auth/session/route.ts',
+    'me/keys/route.ts',
+    'me/keys/[id]/route.ts',
     'v1/chat/completions/route.ts',
     'v1/messages/route.ts',
     'v1/models/route.ts',
@@ -206,11 +219,29 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 22 routes under src/a
       .sort();
   }
 
-  it('keeps exactly the 22 documented route handlers in place', () => {
+  it('keeps exactly the 29 documented route handlers in place', () => {
     const routes = discoverRoutes();
     // A deleted route (or a stray one) must fail the build, not the console.
     expect(routes).toEqual(EXPECTED_ROUTES);
-    expect(routes).toHaveLength(22);
+    expect(routes).toHaveLength(29);
+  });
+
+  it('inventories the five catalog routes and the two self-service key routes', () => {
+    // C-MODELS-WIRE: the admin catalog surface (+ upstream sync) and the two-tier grant
+    // matrix live under `admin/models`; C-ME-KEYS-WIRE adds exactly the two member
+    // facing key routes. Pinned as a set so neither half can drift silently.
+    const routes = discoverRoutes();
+    expect(routes.filter((route) => route.startsWith('admin/models/'))).toEqual([
+      'admin/models/[id]/grants/route.ts',
+      'admin/models/[id]/route.ts',
+      'admin/models/grants/route.ts',
+      'admin/models/route.ts',
+      'admin/models/sync/route.ts',
+    ]);
+    expect(routes.filter((route) => route.startsWith('me/'))).toEqual([
+      'me/keys/[id]/route.ts',
+      'me/keys/route.ts',
+    ]);
   });
 
   it('inventories the six account routes and the five admin user-management routes', () => {
@@ -330,7 +361,7 @@ describe('db: node:sqlite guard is reachable through getDb (acceptance)', () => 
     closeDb();
   });
 
-  it('throws the actionable Node >= 22.5 error instead of crashing when the module is absent', () => {
+  it('throws the actionable Node >= 22.5 error instead of crashing the process', () => {
     closeDb();
     const runtime = process as NodeJS.Process & { getBuiltinModule?: (id: string) => unknown };
     const original = runtime.getBuiltinModule;

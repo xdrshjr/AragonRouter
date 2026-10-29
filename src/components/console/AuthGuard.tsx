@@ -12,6 +12,7 @@ import { useToast } from '@/components/ui/Toast';
 import { cn } from '@/components/ui/cn';
 import { subscribeSessionExpired } from '@/components/console/session-expiry';
 import { buildLoginHref } from '@/components/console/session-gate';
+import { resolveShellAccess, type ShellAccess } from '@/components/console/nav';
 import { Sidebar } from '@/components/console/Sidebar';
 import { Topbar } from '@/components/console/Topbar';
 
@@ -34,8 +35,10 @@ const RAIL_CLASS = 'fixed inset-y-0 left-0 z-20 hidden w-56 border-r border-bord
  *  - `guest`    - shell + sign-in mask, and **`children` are not mounted**, so no
  *                 panel ever issues an admin request;
  *  - `authenticated` - `admin` gets the panels; a `member` gets the
- *                 "administrator access required" mask, because every console
- *                 endpoint answers 403 for that role.
+ *                 "administrator access required" mask on every panel that reads the
+ *                 administrator API (all of them answer 403 for that role), except on
+ *                 the self-service surface the account owns (`/console/my-keys`),
+ *                 which `resolveShellAccess` opens for it.
  *
  * Expiry is still detected at the transport layer (`api.ts` raises the signal on
  * any `/api/admin/**` 401). Instead of navigating, the shell returns to the guest
@@ -174,6 +177,8 @@ export function AuthGuard({ children }: AuthGuardProps): ReactNode {
             status={auth.status}
             isGuest={auth.isGuest}
             isAdmin={auth.isAdmin}
+            isAuthenticated={auth.user !== null}
+            pathname={pathname}
             user={auth.user}
             registrationEnabled={auth.registrationEnabled}
             loginHref={buildLoginHref(pathname)}
@@ -204,6 +209,10 @@ interface ConsoleBodyProps {
   status: AuthStatus;
   isGuest: boolean;
   isAdmin: boolean;
+  /** True once the server confirmed an account; distinguishes a member from a guest. */
+  isAuthenticated: boolean;
+  /** Current console route, so the shell can tell an administrator page from a personal one. */
+  pathname: string | null;
   user: UserPublic | null;
   registrationEnabled: boolean;
   loginHref: string;
@@ -219,11 +228,18 @@ interface ConsoleBodyProps {
  *
  * Kept as its own component so the shell above stays a layout description and the
  * rule "a guest never mounts the panels" is visible in one place.
+ *
+ * A member is no longer masked unconditionally: `resolveShellAccess` answers
+ * `open` for the self-service surface the account owns (`/console/my-keys`) and
+ * `admin-required` for every other panel, which is what those pages would get from the
+ * API anyway.
  */
 function ConsoleBody({
   status,
   isGuest,
   isAdmin,
+  isAuthenticated,
+  pathname,
   user,
   registrationEnabled,
   loginHref,
@@ -250,7 +266,8 @@ function ConsoleBody({
       />
     );
   }
-  if (!isAdmin) {
+  const access: ShellAccess = resolveShellAccess(pathname, { isAdmin, isAuthenticated });
+  if (access === 'admin-required') {
     return (
       <AdminRequiredMask user={user} onSignOut={onSignOut} signingOut={signingOut} />
     );

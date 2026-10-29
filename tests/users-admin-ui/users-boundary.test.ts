@@ -434,9 +434,11 @@ describe('boundary: the panel drives the account lifecycle (panel x auth-api)', 
     const state = await fetchAuthState();
     expect(state.user?.role).toBe('admin');
     // ... and the rail the sidebar filters on agrees with that role.
-    expect(visibleNavItems(state.user?.role === 'admin').map((item) => item.href)).toContain(
-      `${CONSOLE_BASE_PATH}/users`,
-    );
+    const rail = visibleNavItems({
+      isAdmin: state.user?.role === 'admin',
+      isAuthenticated: state.user !== null,
+    }).map((item) => item.href);
+    expect(rail).toContain(`${CONSOLE_BASE_PATH}/users`);
     // The new administrator may use the same admin surface the panel reads.
     await expect(
       createUser({ username: 'made-by-peer', password: 'Quiet-H4rbour-3' }),

@@ -5,11 +5,21 @@
 
 export type Protocol = 'anthropic' | 'openai';
 
-/** C5: never contains the plaintext key or its hash. */
+/**
+ * C5: never contains the plaintext key or its hash.
+ *
+ * C-OWNERSHIP added the two owner fields. They are additive on purpose: an owner of
+ * `null` is a *system level* key, which is exactly what every key created before the
+ * ownership migration means, so old consoles keep working unchanged.
+ */
 export interface ApiKeyPublic {
   id: string;
   name: string;
   keyPrefix: string;
+  /** C-OWNERSHIP: owning account, `null` for a system-level key. */
+  ownerUserId: string | null;
+  /** C-OWNERSHIP: username of the owner; `null` for system keys and deleted owners. */
+  ownerUsername: string | null;
   createdAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
@@ -102,6 +112,44 @@ export type UserStatus = 'active' | 'disabled';
 export const USER_ROLES: readonly UserRole[] = ['admin', 'member'] as const;
 export const USER_STATUSES: readonly UserStatus[] = ['active', 'disabled'] as const;
 
+/**
+ * C-TIER: how much of the model catalog an account may use.
+ *
+ * Declared low to high so that consumers can compare plan levels by index instead
+ * of hard-coding another ladder. `USER_TIERS` is the single source of truth: it backs
+ * the runtime validator, the DDL CHECK constraint and the console matrix columns.
+ */
+export type UserTier = 'basic' | 'standard' | 'premium';
+
+/** C-TIER: ordered low -> high. */
+export const USER_TIERS: readonly UserTier[] = ['basic', 'standard', 'premium'] as const;
+
+/** C-TIER: the tier every account starts with (registration always writes this). */
+export const DEFAULT_USER_TIER: UserTier = 'basic';
+
+/** C-TIER: runtime guard; also rejects non-strings and unknown plan names. */
+export function isUserTier(value: unknown): value is UserTier {
+  return typeof value === 'string' && (USER_TIERS as readonly string[]).includes(value);
+}
+
+/**
+ * C-CATALOG: one catalog entry plus its per-tier switch matrix.
+ *
+ * Declared next to the other wire DTOs because it crosses the server/console
+ * boundary; `src/lib/model-catalog.ts` re-exports it, so both documented import
+ * paths (`@/lib/types` and `@/lib/model-catalog`) resolve to this one shape.
+ */
+export interface ModelPublic {
+  id: string;
+  modelId: string;
+  provider: string | null;
+  note: string | null;
+  enabled: boolean;
+  createdAt: string;
+  /** Always has all three keys; a tier without a row is `true` (default open). */
+  grants: Record<UserTier, boolean>;
+}
+
 /** C-SCHEMA: `settings.registration_enabled`, a missing row means "open". */
 export const REGISTRATION_ENABLED_KEY = 'registration_enabled';
 
@@ -112,6 +160,8 @@ export interface UserPublic {
   displayName: string | null;
   role: UserRole;
   status: UserStatus;
+  /** C-TIER: plan of the account; admins are unrestricted regardless of this value. */
+  tier: UserTier;
   createdAt: string;
   updatedAt: string;
   lastLoginAt: string | null;

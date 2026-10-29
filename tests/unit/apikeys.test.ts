@@ -86,7 +86,16 @@ describe('apikeys: persistence', () => {
     expect(serialized).not.toContain('keyHash');
     expect(serialized).not.toContain(first.key);
     expect(Object.keys(first.public).sort()).toEqual(
-      ['createdAt', 'id', 'keyPrefix', 'lastUsedAt', 'name', 'revokedAt'].sort(),
+      [
+        'createdAt',
+        'id',
+        'keyPrefix',
+        'lastUsedAt',
+        'name',
+        'ownerUserId',
+        'ownerUsername',
+        'revokedAt',
+      ].sort(),
     );
   });
 

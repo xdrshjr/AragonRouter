@@ -118,7 +118,17 @@ describe('users: creation and validation', () => {
     expect(user.updatedAt).toBe(new Date(Date.parse(user.updatedAt)).toISOString());
     expect(user.lastLoginAt).toBeNull();
     expect(Object.keys(user).sort()).toEqual(
-      ['createdAt', 'displayName', 'id', 'lastLoginAt', 'role', 'status', 'updatedAt', 'username'].sort(),
+      [
+        'createdAt',
+        'displayName',
+        'id',
+        'lastLoginAt',
+        'role',
+        'status',
+        'tier',
+        'updatedAt',
+        'username',
+      ].sort(),
     );
     expect(JSON.stringify(user)).not.toMatch(/scrypt\$|password/i);
   });

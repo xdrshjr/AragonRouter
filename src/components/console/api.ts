@@ -30,10 +30,16 @@ import type {
   AuthStatePayload,
   CaptchaChallengePublic,
   ChangePasswordInput,
+  CreateModelPayload,
   CreateProviderPayload,
   CreateUserPayload,
   ListUsersInput,
   LoginInput,
+  ModelGrantChange,
+  ModelGrantResult,
+  ModelGrants,
+  ModelPublic,
+  ModelSyncResult,
   ProviderPublic,
   ProviderTestResult,
   RegisterInput,
@@ -41,18 +47,30 @@ import type {
   RequestLogPublic,
   StatsPayload,
   StatsRange,
+  UpdateModelPayload,
   UpdateProviderPayload,
   UpdateUserPayload,
   UserDetailPublic,
   UserPublic,
+  UserTier,
   UsersPage,
 } from '@/components/console/types';
+import { USER_TIERS } from '@/components/console/types';
 
 /** Base path of the admin contract. */
 export const ADMIN_API_BASE = '/api/admin';
 
 /** Base path of the guest-reachable account contract (C-AUTH-WIRE). */
 export const AUTH_API_BASE = '/api/auth';
+
+/**
+ * Base path of the self-service contract (C-ME-KEYS-WIRE).
+ *
+ * Its own prefix, not `/api/admin/me`: a member may call it, so it cannot live behind
+ * the administrator guard. It shares the administrator *transport* (same envelope
+ * unwrapping, same 401 policy) - see `RequestScope`.
+ */
+export const ME_API_BASE = '/api/me';
 
 /** Cookie name from C3 (the browser owns it; used only for documentation/UI copy). */
 export const SESSION_COOKIE_NAME = 'aragon_session';
@@ -190,23 +208,30 @@ export function unwrapList<T>(payload: unknown): { data: T[]; nextCursor: string
 }
 
 export interface AdminRequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   signal?: AbortSignal;
 }
 
 /** Which published surface a request targets; the base path and 401 policy follow it. */
-type RequestScope = 'admin' | 'auth';
+type RequestScope = 'admin' | 'auth' | 'me';
+
+/** The prefix each scope appends its path to. */
+const SCOPE_BASES: Readonly<Record<RequestScope, string>> = {
+  admin: ADMIN_API_BASE,
+  auth: AUTH_API_BASE,
+  me: ME_API_BASE,
+};
 
 /**
  * Turn a failed response into the typed error this module promises.
  *
  * The 401 policy is the whole reason the scope is threaded through:
- *  - `/api/admin/**`: "your session is gone". The signal is raised here - at the
- *    only place where the status is read - so a mutation (POST/PATCH/DELETE)
- *    re-runs the shell's expiry handling exactly like a query does. `POST /session`
- *    is the one exception: a wrong password also answers 401, and the login form
- *    must show that inline.
+ *  - `/api/admin/**` and `/api/me/**`: "your session is gone". The signal is raised
+ *    here - at the only place where the status is read - so a mutation
+ *    (POST/PATCH/PUT/DELETE) re-runs the shell's expiry handling exactly like a query
+ *    does. `POST /session` is the one exception: a wrong password also answers 401,
+ *    and the login form must show that inline.
  *  - `/api/auth/**`: a 401 means "wrong credentials", never "session expired", and
  *    raising the signal there would reopen the dialog the visitor is already using.
  */
@@ -238,7 +263,7 @@ async function sendRequest(
   const { method = 'GET', body, signal } = options;
   const headers: Record<string, string> = { accept: 'application/json' };
   if (body !== undefined) headers['content-type'] = 'application/json';
-  const base = scope === 'admin' ? ADMIN_API_BASE : AUTH_API_BASE;
+  const base = SCOPE_BASES[scope];
 
   let response: Response;
   try {
@@ -291,6 +316,17 @@ async function adminRequest(path: string, options: AdminRequestOptions = {}): Pr
  */
 async function authRequest(path: string, options: AdminRequestOptions = {}): Promise<unknown> {
   return sendRequest('auth', path, options);
+}
+
+/**
+ * Perform a self-service request (C-ME-KEYS-WIRE).
+ *
+ * Same transport, same envelopes, same 401 policy as the administrator surface: a 401
+ * here means "the session is gone", so the shell is told exactly like it is for an
+ * admin call. Only the prefix differs.
+ */
+async function meRequest(path: string, options: AdminRequestOptions = {}): Promise<unknown> {
+  return sendRequest('me', path, options);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -411,6 +447,217 @@ export async function listLogs(
 ): Promise<{ data: RequestLogPublic[]; nextCursor: string | null }> {
   const payload = await adminRequest(`/logs${buildLogsQuery(input)}`, { signal });
   return unwrapList<RequestLogPublic>(payload);
+}
+
+/* -------------------------------------------------------------------------- */
+/* C-MODELS-WIRE - model catalog and the three-tier grant matrix               */
+/* -------------------------------------------------------------------------- */
+
+/** Every catalog answer is validated before the UI renders it (see `normalizeModel`). */
+function protocolShapeError(what: string): ApiError {
+  return new ApiError(`The server returned an unexpected ${what} shape.`, 0, 'protocol');
+}
+
+/** An id that is missing, blank or not a string is unusable - refuse it loudly. */
+function readIdentifier(value: unknown, what: string): string {
+  if (typeof value !== 'string' || value.trim().length === 0) throw protocolShapeError(what);
+  return value;
+}
+
+/** `null` for absent/blank text, so a header cell never renders `"   "`. */
+function readOptionalText(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Read one grant cell.
+ *
+ * A missing or malformed cell is treated as **allowed**: C-CATALOG says a model
+ * without a stored grant row is open for every tier, and rendering "off" for a cell
+ * the server never reported would make an operator close a grant that is open.
+ */
+function readGrantCell(grants: unknown, tier: UserTier): boolean {
+  if (grants === null || typeof grants !== 'object') return true;
+  const value = (grants as Record<string, unknown>)[tier];
+  return typeof value === 'boolean' ? value : true;
+}
+
+/** Coerce whatever arrived into exactly three booleans, in `USER_TIERS` order. */
+function normalizeGrantRecord(grants: unknown): Record<UserTier, boolean> {
+  const normalized = {} as Record<UserTier, boolean>;
+  for (const tier of USER_TIERS) normalized[tier] = readGrantCell(grants, tier);
+  return normalized;
+}
+
+/** One catalog entry; anything without a usable id/`modelId` is a protocol fault. */
+function normalizeModel(raw: unknown): ModelPublic {
+  if (raw === null || typeof raw !== 'object') throw protocolShapeError('model');
+  const record = raw as Record<string, unknown>;
+  return {
+    id: readIdentifier(record.id, 'model'),
+    modelId: readIdentifier(record.modelId, 'model'),
+    provider: readOptionalText(record.provider),
+    note: readOptionalText(record.note),
+    enabled: record.enabled === true,
+    createdAt: typeof record.createdAt === 'string' ? record.createdAt : '',
+    grants: normalizeGrantRecord(record.grants),
+  };
+}
+
+/** One cell write: `{modelId, tier, allowed}` as the server echoes it. */
+function normalizeGrantResult(raw: unknown): ModelGrantResult {
+  if (raw === null || typeof raw !== 'object') throw protocolShapeError('grant');
+  const record = raw as Record<string, unknown>;
+  const tier = record.tier;
+  if (typeof tier !== 'string' || !(USER_TIERS as readonly string[]).includes(tier)) {
+    throw protocolShapeError('grant');
+  }
+  if (typeof record.allowed !== 'boolean') throw protocolShapeError('grant');
+  return {
+    modelId: readIdentifier(record.modelId, 'grant'),
+    tier: tier as UserTier,
+    allowed: record.allowed,
+  };
+}
+
+/** The per-tier grant index (`GET /api/admin/models/grants`). */
+function normalizeModelGrants(raw: unknown): ModelGrants {
+  if (raw === null || typeof raw !== 'object') throw protocolShapeError('grant index');
+  const record = raw as Record<string, unknown>;
+  const index = {} as ModelGrants;
+  for (const tier of USER_TIERS) {
+    const value = record[tier];
+    index[tier] = Array.isArray(value)
+      ? value.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0)
+      : [];
+  }
+  return index;
+}
+
+/** `{added, updated, failedProviders}` - negative or non-finite counts are clamped. */
+function normalizeSyncResult(raw: unknown): ModelSyncResult {
+  if (raw === null || typeof raw !== 'object') throw protocolShapeError('sync');
+  const record = raw as Record<string, unknown>;
+  const count = (value: unknown): number =>
+    typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
+  const failed = Array.isArray(record.failedProviders)
+    ? record.failedProviders.filter(
+        (entry): entry is string => typeof entry === 'string' && entry.trim().length > 0,
+      )
+    : [];
+  return { added: count(record.added), updated: count(record.updated), failedProviders: failed };
+}
+
+/** C-MODELS-WIRE: every catalog entry with its three tier switches. */
+export async function listModels(signal?: AbortSignal): Promise<ModelPublic[]> {
+  const payload = await adminRequest('/models', { signal });
+  return unwrapList<unknown>(payload).data.map(normalizeModel);
+}
+
+/**
+ * C-MODELS-WIRE: add a model (or refresh an existing one by `modelId`).
+ *
+ * A new entry starts with all three tiers allowed (C-CATALOG); re-posting an existing
+ * `modelId` never resets the matrix, which is what makes this safe to retry.
+ */
+export async function createModel(
+  input: CreateModelPayload,
+  signal?: AbortSignal,
+): Promise<ModelPublic> {
+  const payload = await adminRequest('/models', { method: 'POST', body: input, signal });
+  return normalizeModel(unwrapData<unknown>(payload));
+}
+
+/** C-MODELS-WIRE: switch one catalog entry on or off (its grants stay as they are). */
+export async function updateModel(
+  id: string,
+  patch: UpdateModelPayload,
+  signal?: AbortSignal,
+): Promise<ModelPublic> {
+  const payload = await adminRequest(`/models/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: patch,
+    signal,
+  });
+  return normalizeModel(unwrapData<unknown>(payload));
+}
+
+/** C-MODELS-WIRE: write one cell of the matrix. */
+export async function setModelGrant(
+  id: string,
+  change: ModelGrantChange,
+  signal?: AbortSignal,
+): Promise<ModelGrantResult> {
+  const payload = await adminRequest(`/models/${encodeURIComponent(id)}/grants`, {
+    method: 'PUT',
+    body: { tier: change.tier, allowed: change.allowed },
+    signal,
+  });
+  return normalizeGrantResult(unwrapData<unknown>(payload));
+}
+
+/** C-MODELS-WIRE: pull the model list of every enabled upstream into the catalog. */
+export async function syncModels(signal?: AbortSignal): Promise<ModelSyncResult> {
+  const payload = await adminRequest('/models/sync', { method: 'POST', signal });
+  return normalizeSyncResult(unwrapData<unknown>(payload));
+}
+
+/** C-MODELS-WIRE: the matrix read by tier instead of by model. */
+export async function getModelGrants(signal?: AbortSignal): Promise<ModelGrants> {
+  const payload = await adminRequest('/models/grants', { signal });
+  return normalizeModelGrants(unwrapData<unknown>(payload));
+}
+
+/* -------------------------------------------------------------------------- */
+/* C-ME-KEYS-WIRE - self-service credentials                                  */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * C-ME-KEYS-WIRE: the caller's own keys, newest first.
+ *
+ * An administrator also sees only the keys it owns here; the instance-wide list is
+ * `GET /api/admin/keys`, which is what `/console/keys` renders.
+ */
+export async function listMyKeys(signal?: AbortSignal): Promise<ApiKeyPublic[]> {
+  const payload = await meRequest('/keys', { signal });
+  return unwrapList<ApiKeyPublic>(payload).data;
+}
+
+/**
+ * C-ME-KEYS-WIRE: mint a key for the caller.
+ *
+ * The plaintext `key` in the answer is the only copy that will ever exist, so a
+ * response without it is a protocol fault (the caller would otherwise show an empty
+ * "copy this now" dialog).
+ */
+export async function createMyKey(name: string, signal?: AbortSignal): Promise<ApiKeyCreated> {
+  const payload = await meRequest('/keys', { method: 'POST', body: { name }, signal });
+  const created = unwrapData<unknown>(payload);
+  if (created === null || typeof created !== 'object') throw protocolShapeError('api key');
+  const record = created as Record<string, unknown>;
+  if (typeof record.key !== 'string' || record.key.length === 0) {
+    throw new ApiError('The server created the key but did not return it.', 0, 'protocol');
+  }
+  if (typeof record.id !== 'string' || typeof record.keyPrefix !== 'string') {
+    throw protocolShapeError('api key');
+  }
+  return created as ApiKeyCreated;
+}
+
+/**
+ * C-ME-KEYS-WIRE: revoke one of the caller's own keys.
+ *
+ * A key of somebody else and a key that does not exist are both a 404 (C-OWNERSHIP),
+ * so the error message a caller can render never distinguishes the two.
+ */
+export async function revokeMyKey(id: string, signal?: AbortSignal): Promise<void> {
+  const payload = await meRequest(`/keys/${encodeURIComponent(id)}`, { method: 'DELETE', signal });
+  const data = unwrapData<unknown>(payload);
+  if (data === null || typeof data !== 'object' || (data as { ok?: unknown }).ok !== true) {
+    throw new ApiError('The server did not confirm the revocation.', 0, 'protocol');
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -544,6 +791,8 @@ export function buildUsersQuery(input: ListUsersInput = {}): string {
   if (search.length > 0) params.set('search', search);
   if (input.role) params.set('role', input.role);
   if (input.status) params.set('status', input.status);
+  // C-TIER: additive filter; an empty value means "every plan" and is left out.
+  if (input.tier) params.set('tier', input.tier);
   const query = params.toString();
   return query.length > 0 ? `?${query}` : '';
 }

@@ -16,7 +16,13 @@ import {
 } from '@/components/ui/Table';
 import { formatDateTime, formatRelativeTime } from '@/components/console/format';
 import type { UserPublic } from '@/components/console/types';
-import { roleLabel, statusLabel } from '@/components/console/users/user-copy';
+import {
+  readTier,
+  roleLabel,
+  statusLabel,
+  tierLabel,
+  tierTone,
+} from '@/components/console/users/user-copy';
 
 export interface UsersTableProps {
   rows: readonly UserPublic[];
@@ -42,13 +48,14 @@ export function UsersTable({
   onDelete,
 }: UsersTableProps): ReactNode {
   return (
-    <Table minWidth={920} caption="Console accounts">
+    <Table minWidth={1040} caption="Console accounts">
       <TableHeader>
         <TableRow>
           <TableHead>Username</TableHead>
           <TableHead>Display name</TableHead>
           <TableHead>Role</TableHead>
           <TableHead>Status</TableHead>
+          <TableHead>Tier</TableHead>
           <TableHead>Last sign-in</TableHead>
           <TableHead>Created</TableHead>
           <TableHead align="right">Actions</TableHead>
@@ -56,7 +63,7 @@ export function UsersTable({
       </TableHeader>
       <TableBody>
         {rows.length === 0 ? (
-          <TableMessage colSpan={7}>
+          <TableMessage colSpan={8}>
             <EmptyState
               compact
               icon={<Users size={18} aria-hidden="true" />}
@@ -116,6 +123,12 @@ function UserRow({ row, isSelf, onEdit, onResetPassword, onDelete }: UserRowProp
         <Badge tone={row.status === 'active' ? 'success' : 'danger'} dot>
           {statusLabel(row.status)}
         </Badge>
+      </TableCell>
+      <TableCell>
+        {/* C-TIER: the plan the account's keys are held to. An administrator is
+            unrestricted whatever it says, so the stored plan is shown for admins too
+            (it must survive a demotion). */}
+        <Badge tone={tierTone(readTier(row.tier))}>{tierLabel(readTier(row.tier))}</Badge>
       </TableCell>
       <TableCell className="whitespace-nowrap text-muted" title={row.lastLoginAt ?? undefined}>
         {row.lastLoginAt ? formatRelativeTime(row.lastLoginAt) : 'never'}

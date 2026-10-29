@@ -15,8 +15,14 @@ import {
   type UserFormErrors,
   type UserFormValues,
 } from '@/components/console/validation';
-import type { UserPublic, UserRole } from '@/components/console/types';
-import { describeUserActionFailure, ROLE_OPTIONS } from '@/components/console/users/user-copy';
+import type { UserPublic, UserRole, UserTier } from '@/components/console/types';
+import {
+  describeUserActionFailure,
+  ROLE_OPTIONS,
+  TIER_HINT,
+  TIER_OPTIONS,
+  tierSummary,
+} from '@/components/console/users/user-copy';
 import {
   CREATE_FIELDS,
   DialogActions,
@@ -79,6 +85,14 @@ export function CreateUserDialog({
     [action],
   );
 
+  const updateTier = useCallback(
+    (value: string) => {
+      setValues((current) => ({ ...current, tier: value as UserTier }));
+      action.reset();
+    },
+    [action],
+  );
+
   const submit = useCallback(async () => {
     if (isBlocked) {
       auth.openLogin('login');
@@ -103,7 +117,8 @@ export function CreateUserDialog({
       onClose={close}
       title="Create an account"
       description={
-        'The account can sign in immediately. The role decides whether it may use this console.'
+        'The account can sign in immediately. The role decides whether it may use this ' +
+        'console; the tier decides which models its client keys may call.'
       }
       size="md"
       busy={action.pending}
@@ -153,6 +168,16 @@ export function CreateUserDialog({
           value={values.role}
           disabled={action.pending}
           onChange={updateRole}
+        />
+        {/* C-TIER: the plan decides which models the new account's keys may reach. */}
+        <SelectField
+          label="Tier"
+          hint={`${TIER_HINT} ${tierSummary(values.tier)}`}
+          error={errors.tier}
+          options={TIER_OPTIONS}
+          value={values.tier}
+          disabled={action.pending}
+          onChange={updateTier}
         />
       </form>
     </Modal>

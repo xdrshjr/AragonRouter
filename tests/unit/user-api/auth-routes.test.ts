@@ -199,6 +199,7 @@ describe('POST /api/auth/register (C-AUTH-WIRE)', () => {
       'lastLoginAt',
       'role',
       'status',
+      'tier',
       'updatedAt',
       'username',
     ]);

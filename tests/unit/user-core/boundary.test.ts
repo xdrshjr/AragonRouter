@@ -448,7 +448,7 @@ describe('boundary: DTO contract shared with auth-api and the UI', () => {
 
     const publicUser = getUserById(user.id) as UserPublic;
     expect(Object.keys(publicUser).sort()).toEqual(
-      ['createdAt', 'displayName', 'id', 'lastLoginAt', 'role', 'status', 'updatedAt', 'username'].sort(),
+      ['createdAt', 'displayName', 'id', 'lastLoginAt', 'role', 'status', 'tier', 'updatedAt', 'username'].sort(),
     );
     for (const field of ['createdAt', 'updatedAt'] as const) {
       expect(new Date(publicUser[field]).toISOString()).toBe(publicUser[field]);
@@ -465,7 +465,18 @@ describe('boundary: DTO contract shared with auth-api and the UI', () => {
     // The detail DTO is the public user plus its device list: one shape, two modules.
     const detail: UserDetailPublic = { ...publicUser, sessions };
     expect(Object.keys(detail).sort()).toEqual(
-      ['createdAt', 'displayName', 'id', 'lastLoginAt', 'role', 'sessions', 'status', 'updatedAt', 'username'].sort(),
+      [
+        'createdAt',
+        'displayName',
+        'id',
+        'lastLoginAt',
+        'role',
+        'sessions',
+        'status',
+        'tier',
+        'updatedAt',
+        'username',
+      ].sort(),
     );
   });
 });

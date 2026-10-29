@@ -1,4 +1,9 @@
-import { authorizeClientRequest, clientError, parseJsonBody } from '@/lib/api-helpers';
+import {
+  authorizeClientRequest,
+  authorizeModelAccess,
+  clientError,
+  parseJsonBody,
+} from '@/lib/api-helpers';
 import { relay } from '@/lib/proxy';
 
 export const runtime = 'nodejs';
@@ -7,6 +12,9 @@ export const dynamic = 'force-dynamic';
 /**
  * Anthropic-compatible entry point (C2 / C9).
  * Authenticated with `x-api-key: ar-...`, proxied to `{baseUrl}/v1/messages`.
+ *
+ * C-ENFORCE: between body parsing and `relay`, the credential's tier decides whether
+ * the named model may be used. A refusal answers 403 and never touches an upstream.
  */
 export async function POST(request: Request): Promise<Response> {
   const auth = authorizeClientRequest(request);
@@ -20,6 +28,9 @@ export async function POST(request: Request): Promise<Response> {
       parsed.status === 413 ? 'request_too_large' : 'invalid_request_error',
     );
   }
+
+  const access = authorizeModelAccess(request, auth.apiKey, parsed.body);
+  if (!access.ok) return access.response;
 
   try {
     const result = await relay({

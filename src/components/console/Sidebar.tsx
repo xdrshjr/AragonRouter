@@ -17,16 +17,20 @@ export interface SidebarProps {
  * Fixed navigation rail (Supabase-style: product mark on top, one flat list of
  * sections, muted labels, brand-tinted active row).
  *
- * Which entries exist is decided by `visibleNavItems(isAdmin)` from the auth
- * context (C-AUTH-CONTEXT), never by a fetch of its own: a guest and a `member`
- * cannot use `adminOnly` sections, so those links are absent instead of dead. An
- * admin sees them with a small "Admin" marker so the scope of the page is obvious
- * before clicking it.
+ * Which entries exist is decided by `visibleNavItems({isAdmin, isAuthenticated})` from
+ * the auth context (C-AUTH-CONTEXT), never by a fetch of its own: a guest and a `member`
+ * cannot use `adminOnly` sections, so those links are absent instead of dead, and
+ * `requiresAuth` entries (the account's own credentials) stay hidden from a guest. An
+ * admin sees the administrator entries with a small "Admin" marker so the scope of the
+ * page is obvious before clicking it.
  */
 export function Sidebar({ onNavigate }: SidebarProps): React.ReactNode {
   const pathname = usePathname();
   const auth = useAuth();
-  const items = visibleNavItems(auth.isAdmin);
+  const items = visibleNavItems({
+    isAdmin: auth.isAdmin,
+    isAuthenticated: auth.user !== null,
+  });
 
   return (
     <nav aria-label="Console sections" className="flex h-full flex-col gap-6 px-3 py-4">

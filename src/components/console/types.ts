@@ -18,6 +18,16 @@ export interface ApiKeyPublic {
   id: string;
   name: string;
   keyPrefix: string;
+  /**
+   * C-OWNERSHIP: account the key belongs to, `null` for a system-level key.
+   *
+   * Additive on purpose - every key that existed before the ownership migration has
+   * no owner, which is exactly what "system level" means, so an older server that
+   * never sends these two fields is still renderable.
+   */
+  ownerUserId: string | null;
+  /** C-OWNERSHIP: username of the owner; `null` for system keys and deleted owners. */
+  ownerUsername: string | null;
   createdAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
@@ -181,6 +191,77 @@ export type UserStatus = 'active' | 'disabled';
 export const USER_STATUSES: readonly UserStatus[] = ['active', 'disabled'];
 
 /**
+ * C-TIER: how much of the model catalog an account may use.
+ *
+ * Ordered low to high, and the order is what the authorization matrix renders as
+ * columns: `basic`, `standard`, `premium`. `USER_TIERS` is the single list the console
+ * iterates, so a column can never be forgotten in one screen and added in another
+ * (mirrors `src/lib/types.ts`; the console keeps its own copy so it never imports the
+ * gateway layer).
+ */
+export type UserTier = 'basic' | 'standard' | 'premium';
+
+export const USER_TIERS: readonly UserTier[] = ['basic', 'standard', 'premium'];
+
+/** C-TIER: the plan every new account starts with. */
+export const DEFAULT_USER_TIER: UserTier = 'basic';
+
+/**
+ * C-CATALOG: one model of the catalog plus its three per-tier switches.
+ *
+ * `grants` always carries all three keys; a tier without a stored row is `true`
+ * because a newly added model starts fully open (C-CATALOG).
+ */
+export interface ModelPublic {
+  /** Catalog row id - what `PATCH /api/admin/models/[id]` addresses. */
+  id: string;
+  /** Upstream model name, the key the grant table and the relay use. */
+  modelId: string;
+  /** Provider label the entry was recorded with, or `null`. */
+  provider: string | null;
+  note: string | null;
+  enabled: boolean;
+  createdAt: string;
+  grants: Record<UserTier, boolean>;
+}
+
+/** C-MODELS-WIRE: `GET /api/admin/models/grants` - the matrix read by tier. */
+export type ModelGrants = Record<UserTier, string[]>;
+
+/** C-MODELS-WIRE: `POST /api/admin/models` body. */
+export interface CreateModelPayload {
+  modelId: string;
+  provider?: string;
+  note?: string;
+}
+
+/** C-MODELS-WIRE: `PATCH /api/admin/models/[id]` body. */
+export interface UpdateModelPayload {
+  enabled: boolean;
+}
+
+/** C-MODELS-WIRE: `PUT /api/admin/models/[id]/grants` body. */
+export interface ModelGrantChange {
+  tier: UserTier;
+  allowed: boolean;
+}
+
+/** C-MODELS-WIRE: `PUT /api/admin/models/[id]/grants` answer. */
+export interface ModelGrantResult {
+  modelId: string;
+  tier: UserTier;
+  allowed: boolean;
+}
+
+/** C-MODELS-WIRE: `POST /api/admin/models/sync` answer. */
+export interface ModelSyncResult {
+  added: number;
+  updated: number;
+  /** Names of the upstreams whose model list could not be read. */
+  failedProviders: string[];
+}
+
+/**
  * C-DTO: every user field the API exposes.
  *
  * There is no password field in this shape and there never will be: the console
@@ -193,6 +274,15 @@ export interface UserPublic {
   displayName: string | null;
   role: UserRole;
   status: UserStatus;
+  /**
+   * C-TIER: the plan the account's keys are held to.
+   *
+   * Rendered as the `Tier` column of the account table and settable in both account
+   * dialogs. An administrator is unrestricted whatever this says, which is why the
+   * table shows the plan for admins too (it is still stored, and demoting the account
+   * must not silently drop it).
+   */
+  tier: UserTier;
   createdAt: string;
   updatedAt: string;
   lastLoginAt: string | null;
@@ -266,6 +356,11 @@ export interface CreateUserPayload {
   password: string;
   role?: UserRole;
   displayName?: string;
+  /**
+   * C-USERS-TIER-WIRE: plan of the new account. Omitted = the server default
+   * (`basic`); a value that is not a published plan is a 400.
+   */
+  tier?: UserTier;
 }
 
 /** C-USERS-WIRE: `PATCH /api/admin/users/[id]` body - every field is optional. */
@@ -274,6 +369,8 @@ export interface UpdateUserPayload {
   displayName?: string | null;
   role?: UserRole;
   status?: UserStatus;
+  /** C-USERS-TIER-WIRE: omit to keep the current plan (`null` is refused with a 400). */
+  tier?: UserTier;
 }
 
 /** C-USERS-WIRE: query parameters of `GET /api/admin/users`. Empty string = "any". */
@@ -283,6 +380,8 @@ export interface ListUsersInput {
   search?: string;
   role?: UserRole | '';
   status?: UserStatus | '';
+  /** C-TIER: additive filter; empty string means "every plan". */
+  tier?: UserTier | '';
 }
 
 /** C-USERS-WIRE: one keyset page of accounts. */

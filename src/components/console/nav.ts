@@ -1,5 +1,7 @@
 import {
+  Boxes,
   KeyRound,
+  KeySquare,
   LayoutDashboard,
   ScrollText,
   Server,
@@ -27,10 +29,20 @@ export interface NavItem {
    * True for entries that only an `admin` may use.
    *
    * The marker lives on the item (not in the sidebar) so every consumer filters by
-   * one rule: `/console/users` reads `/api/admin/users/**`, which answers 403 for a
-   * member, so showing the link to a member would only produce a dead end.
+   * one rule: `/console/users` and `/console/models` read the administrator API, which
+   * answers 403 for a member, so showing the link to a member would only produce a
+   * dead end.
    */
   adminOnly?: boolean;
+  /**
+   * True for entries a signed-in `member` may use even though it is not an admin.
+   *
+   * `/console/my-keys` is the one such surface: it reads `/api/me/keys/**`, which is
+   * scoped to the caller's own credentials, so a member must be able to reach it while
+   * every other panel stays behind the administrator guard. A guest still does not see
+   * it - it needs an account to have keys at all.
+   */
+  requiresAuth?: boolean;
 }
 
 /** Sidebar order, also used to resolve the current page title in the topbar. */
@@ -57,6 +69,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     exact: false,
   },
   {
+    href: `${CONSOLE_BASE_PATH}/models`,
+    label: 'Models',
+    hint: 'Model catalog and tier grants',
+    icon: Boxes,
+    exact: false,
+    adminOnly: true,
+  },
+  {
     href: `${CONSOLE_BASE_PATH}/logs`,
     label: 'Logs',
     hint: 'Every proxied request',
@@ -72,6 +92,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     adminOnly: true,
   },
   {
+    href: `${CONSOLE_BASE_PATH}/my-keys`,
+    label: 'My credentials',
+    hint: 'Your own client keys',
+    icon: KeySquare,
+    exact: false,
+    requiresAuth: true,
+  },
+  {
     href: `${CONSOLE_BASE_PATH}/settings`,
     label: 'Settings',
     hint: 'Registration and environment',
@@ -81,16 +109,35 @@ export const NAV_ITEMS: readonly NavItem[] = [
 ];
 
 /**
+ * Who is looking at the rail (C-NAV).
+ *
+ * Both flags are needed and neither can be derived from the other: a guest and a
+ * member are both "not an admin", but a guest must not see `requiresAuth` entries
+ * either.
+ */
+export interface NavVisibility {
+  isAdmin: boolean;
+  isAuthenticated: boolean;
+}
+
+/** True when `item` may be shown to this visitor. */
+export function isNavItemVisible(item: NavItem, visibility: NavVisibility): boolean {
+  if (item.adminOnly === true) return visibility.isAdmin;
+  if (item.requiresAuth === true) return visibility.isAuthenticated;
+  return true;
+}
+
+/**
  * The navigation entries one visitor may see.
  *
- * `guest` and `member` see the same rail: the panels behind every entry read the
- * administrator API, and the shell answers a guest with the sign-in mask and a
- * member with the "administrator access required" mask. `adminOnly` entries are
- * removed entirely rather than rendered disabled - a link to a 403 page is worse
- * than no link.
+ * `guest` and `member` no longer see the same rail: the panels behind the
+ * administrator entries read the administrator API (403 for a member, so a link would
+ * be a dead end), while `/console/my-keys` belongs to the signed-in account itself.
+ * `adminOnly` and `requiresAuth` entries are removed entirely rather than rendered
+ * disabled - a link to a page the visitor cannot use is worse than no link.
  */
-export function visibleNavItems(isAdmin: boolean): NavItem[] {
-  return NAV_ITEMS.filter((item) => item.adminOnly !== true || isAdmin);
+export function visibleNavItems(visibility: NavVisibility): NavItem[] {
+  return NAV_ITEMS.filter((item) => isNavItemVisible(item, visibility));
 }
 
 /**
@@ -98,7 +145,11 @@ export function visibleNavItems(isAdmin: boolean): NavItem[] {
  * `/console` matches exactly so the overview item goes inactive on sub-pages;
  * every other item also matches its children.
  */
-export function isActivePath(pathname: string | null | undefined, href: string, exact = false): boolean {
+export function isActivePath(
+  pathname: string | null | undefined,
+  href: string,
+  exact = false,
+): boolean {
   if (typeof pathname !== 'string' || pathname.length === 0) return false;
   // Trailing slashes are accepted by Next; compare without them.
   const current = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
@@ -107,14 +158,56 @@ export function isActivePath(pathname: string | null | undefined, href: string, 
   return current.startsWith(`${href}/`);
 }
 
-/** Resolve the nav item for a pathname, falling back to the overview entry. */
-export function findNavItem(pathname: string | null | undefined): NavItem {
+/** The nav item a pathname belongs to, or `null` for an unknown console path. */
+export function findNavItemOrNull(pathname: string | null | undefined): NavItem | null {
   for (const item of NAV_ITEMS) {
     if (isActivePath(pathname, item.href, item.exact)) return item;
   }
+  return null;
+}
+
+/** Resolve the nav item for a pathname, falling back to the overview entry. */
+export function findNavItem(pathname: string | null | undefined): NavItem {
+  const item = findNavItemOrNull(pathname);
+  if (item) return item;
   const fallback = NAV_ITEMS[0];
   if (!fallback) throw new Error('NAV_ITEMS must not be empty');
   return fallback;
+}
+
+/**
+ * What the console shell renders in the panel area (C-NAV).
+ *
+ *  - `sign-in`        - nobody is signed in: the sign-in mask asks for an account.
+ *  - `admin-required` - a signed-in `member` reached an administrator surface. Every
+ *                       other console panel reads `/api/admin/**`, which answers 403
+ *                       for that role, so the shell names the reason instead of
+ *                       mounting panels that could only fail.
+ *  - `open`           - render the page: an administrator everywhere, a member on the
+ *                       self-service surface it owns (`requiresAuth`), or anybody on
+ *                       an entry that needs neither.
+ *
+ * The rule lives here, next to the markers it reads, so the rail and the panel area
+ * cannot disagree about who may use what.
+ */
+export type ShellAccess = 'sign-in' | 'admin-required' | 'open';
+
+/**
+ * Decide what the shell shows for `pathname`.
+ *
+ * An unknown console path (one that matches no nav item) is treated as an
+ * administrator surface: it is not registered as self-service, so the strict answer is
+ * the only safe one. A page that is meant for members has to declare it in
+ * {@link NAV_ITEMS} to be reachable - which is exactly the registration the sidebar
+ * needs as well.
+ */
+export function resolveShellAccess(
+  pathname: string | null | undefined,
+  visibility: NavVisibility,
+): ShellAccess {
+  if (!visibility.isAuthenticated) return 'sign-in';
+  if (visibility.isAdmin) return 'open';
+  return findNavItemOrNull(pathname)?.requiresAuth === true ? 'open' : 'admin-required';
 }
 
 /**
@@ -137,9 +230,12 @@ export function sanitizeNextPath(
   if (candidate.includes('\\')) return fallback;
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(candidate)) return fallback;
-  if (candidate === LOGIN_PATH || candidate.startsWith(`${LOGIN_PATH}?`) || candidate.startsWith(`${LOGIN_PATH}/`)) {
+  if (
+    candidate === LOGIN_PATH ||
+    candidate.startsWith(`${LOGIN_PATH}?`) ||
+    candidate.startsWith(`${LOGIN_PATH}/`)
+  ) {
     return fallback;
   }
   return candidate;
 }
-

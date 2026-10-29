@@ -9,11 +9,15 @@ import {
   verifyPassword,
 } from '@/lib/password';
 import {
+  DEFAULT_USER_TIER,
   USER_ROLES,
   USER_STATUSES,
+  USER_TIERS,
+  isUserTier,
   type UserPublic,
   type UserRole,
   type UserStatus,
+  type UserTier,
 } from '@/lib/types';
 
 /**
@@ -68,6 +72,8 @@ export interface UserRow {
   password_hash: string;
   role: UserRole;
   status: UserStatus;
+  /** C-TIER: `TEXT NOT NULL DEFAULT 'basic'`; absent only before the migration runs. */
+  tier: UserTier;
   created_at: number;
   updated_at: number;
   last_login_at: number | null;
@@ -78,7 +84,13 @@ function isoOrNull(value: number | null | undefined): string | null {
   return new Date(Number(value)).toISOString();
 }
 
-/** Row -> DTO. The only exit path for user data; never includes the hash. */
+/**
+ * Row -> DTO. The only exit path for user data; never includes the hash.
+ *
+ * `tier` is re-validated on the way out: the column is `TEXT` and a hand-edited or
+ * pre-migration row could hold anything, but a DTO may only ever carry one of the
+ * three documented plans (C-TIER).
+ */
 export function toPublic(row: UserRow): UserPublic {
   return {
     id: String(row.id),
@@ -86,6 +98,7 @@ export function toPublic(row: UserRow): UserPublic {
     displayName: row.display_name === null ? null : String(row.display_name),
     role: row.role,
     status: row.status,
+    tier: isUserTier(row.tier) ? row.tier : DEFAULT_USER_TIER,
     createdAt: new Date(Number(row.created_at)).toISOString(),
     updatedAt: new Date(Number(row.updated_at)).toISOString(),
     lastLoginAt: isoOrNull(row.last_login_at),
@@ -120,6 +133,21 @@ function normalizeStatus(value: unknown): UserStatus {
     throw new UserValidationError("status must be 'active' or 'disabled'");
   }
   return value as UserStatus;
+}
+
+/**
+ * Validate a tier (C-TIER) and return it, defaulting to `basic`.
+ *
+ * Used by `createUser`, `updateUser` and the `listUsers` filter, so a bad plan name
+ * is always the same 400 (`UserValidationError`) instead of silently producing an
+ * empty page or an account nobody can place in the matrix.
+ */
+export function normalizeUserTier(value: unknown): UserTier {
+  if (value === undefined || value === null) return DEFAULT_USER_TIER;
+  if (!isUserTier(value)) {
+    throw new UserValidationError(`tier must be one of ${USER_TIERS.join(', ')}`);
+  }
+  return value;
 }
 
 /** Validate a username and return the trimmed form. */
@@ -185,17 +213,20 @@ export interface CreateUserInput {
   password: unknown;
   role?: unknown;
   displayName?: unknown;
+  /** C-TIER: optional plan; absent means `basic` (registration never overrides it). */
+  tier?: unknown;
 }
 
 /**
  * Create an account.
  *
- * @throws UserValidationError on a bad username, a weak password, an invalid role
- *   or a username that is already taken.
+ * @throws UserValidationError on a bad username, a weak password, an invalid role,
+ *   an invalid tier or a username that is already taken.
  */
 export function createUser(input: CreateUserInput, now: number = Date.now()): UserPublic {
   const username = requireValidUsername(input.username);
   const role = normalizeRole(input.role);
+  const tier = normalizeUserTier(input.tier);
   const displayName = normalizeDisplayName(input.displayName);
   const password = requireStrongPassword(input.password, username);
   if (findRowByUsername(username)) {
@@ -207,8 +238,8 @@ export function createUser(input: CreateUserInput, now: number = Date.now()): Us
   execute(
     `INSERT INTO users
       (id, username, username_lower, display_name, password_hash,
-         role, status, created_at, updated_at, last_login_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, NULL)`,
+         role, status, tier, created_at, updated_at, last_login_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, NULL)`,
     [
       id,
       username,
@@ -216,6 +247,7 @@ export function createUser(input: CreateUserInput, now: number = Date.now()): Us
       nullable(displayName),
       hashPassword(password),
       role,
+      tier,
       timestamp,
       timestamp,
     ],
@@ -320,6 +352,8 @@ export interface ListUsersOptions {
   search?: string | null;
   role?: string | null;
   status?: string | null;
+  /** C-TIER: only accounts on this plan; empty/absent means every tier. */
+  tier?: string | null;
 }
 
 export interface ListUsersResult {
@@ -364,8 +398,8 @@ function hasFilterValue(value: unknown): boolean {
  * `search` matches the username or the display name (case-insensitive, `%`/`_`
  * in the term are treated literally).
  *
- * @throws UserValidationError when `role` or `status` is neither empty nor one of
- *   the documented values - callers map it to a 400 instead of showing a user list
+ * @throws UserValidationError when `role`, `status` or `tier` is neither empty nor one
+ *   of the documented values - callers map it to a 400 instead of showing a user list
  *   that silently is not the one they asked for.
  */
 export function listUsers(options: ListUsersOptions = {}): ListUsersResult {
@@ -403,6 +437,10 @@ export function listUsers(options: ListUsersOptions = {}): ListUsersResult {
     conditions.push('status = ?');
     params.push(normalizeStatus(options.status));
   }
+  if (hasFilterValue(options.tier)) {
+    conditions.push('tier = ?');
+    params.push(normalizeUserTier(options.tier));
+  }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   const rows = queryAll<UserRow>(
@@ -423,6 +461,8 @@ export interface UpdateUserInput {
   displayName?: unknown;
   role?: unknown;
   status?: unknown;
+  /** C-TIER: new plan; absent keeps the current one. */
+  tier?: unknown;
 }
 
 export interface UpdateUserOptions {
@@ -462,7 +502,7 @@ function assertNotSelfLockout(
 }
 
 /**
- * Patch role / status / display name.
+ * Patch role / status / tier / display name.
  *
  * @throws UserNotFoundError when the id does not exist, UserValidationError for
  *   malformed input, UserRuleError when the change would lock the instance out.
@@ -478,6 +518,7 @@ export function updateUser(
 
   const nextRole = input.role === undefined ? target.role : normalizeRole(input.role);
   const nextStatus = input.status === undefined ? target.status : normalizeStatus(input.status);
+  const nextTier = input.tier === undefined ? target.tier : normalizeUserTier(input.tier);
   const nextDisplayName =
     input.displayName === undefined ? target.display_name : normalizeDisplayName(input.displayName);
 
@@ -485,8 +526,9 @@ export function updateUser(
   assertNotSelfLockout(target, options.actorId, nextRole, nextStatus);
 
   execute(
-    'UPDATE users SET display_name = ?, role = ?, status = ?, updated_at = ? WHERE id = ?',
-    [nullable(nextDisplayName), nextRole, nextStatus, Math.trunc(now), target.id],
+    'UPDATE users SET display_name = ?, role = ?, status = ?, tier = ?, updated_at = ? ' +
+      'WHERE id = ?',
+    [nullable(nextDisplayName), nextRole, nextStatus, nextTier, Math.trunc(now), target.id],
   );
 
   // A disabled account must lose its sessions immediately, otherwise an already

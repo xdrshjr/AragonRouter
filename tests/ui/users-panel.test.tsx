@@ -71,6 +71,7 @@ function userRow(overrides: Partial<UserPublic> = {}): UserPublic {
     displayName: 'Member One',
     role: 'member',
     status: 'active',
+    tier: 'basic',
     createdAt: '2025-01-02T03:04:05.000Z',
     updatedAt: '2025-01-02T03:04:05.000Z',
     lastLoginAt: null,
@@ -83,10 +84,17 @@ const ADMIN_ROW = userRow({
   username: 'admin',
   displayName: 'Operator',
   role: 'admin',
+  tier: 'premium',
   lastLoginAt: '2025-01-03T00:00:00.000Z',
 });
 
 const MEMBER_ROW = userRow();
+
+/** C-NAV: the entries only an administrator may see. */
+const ADMIN_ONLY_HREFS = [`${CONSOLE_BASE_PATH}/models`, `${CONSOLE_BASE_PATH}/users`];
+
+/** C-NAV: the self-service entry that needs an account but not an administrator role. */
+const MY_KEYS_HREF = `${CONSOLE_BASE_PATH}/my-keys`;
 
 function valuesWith(overrides: Partial<UserFormValues>): UserFormValues {
   return { ...EMPTY_USER_FORM, ...overrides };
@@ -116,14 +124,25 @@ describe('sidebar entry is administrator-only (C-AUTH-CONTEXT)', () => {
   });
 
   it('filters the rail by role', () => {
-    const adminHrefs = visibleNavItems(true).map((item) => item.href);
-    const guestHrefs = visibleNavItems(false).map((item) => item.href);
+    const adminHrefs = visibleNavItems({ isAdmin: true, isAuthenticated: true }).map(
+      (item) => item.href,
+    );
+    const memberHrefs = visibleNavItems({ isAdmin: false, isAuthenticated: true }).map(
+      (item) => item.href,
+    );
+    const guestHrefs = visibleNavItems({ isAdmin: false, isAuthenticated: false }).map(
+      (item) => item.href,
+    );
     expect(adminHrefs).toContain(`${CONSOLE_BASE_PATH}/users`);
+    expect(memberHrefs).not.toContain(`${CONSOLE_BASE_PATH}/users`);
     expect(guestHrefs).not.toContain(`${CONSOLE_BASE_PATH}/users`);
     // Everything else stays visible: the rail is not "admin only".
     expect(guestHrefs).toContain(`${CONSOLE_BASE_PATH}/keys`);
     expect(guestHrefs).toContain(`${CONSOLE_BASE_PATH}/settings`);
-    expect(guestHrefs.length).toBe(adminHrefs.length - 1);
+    // C-NAV: the two administrator sections are the only role-gated entries, and the
+    // self-service credentials page is the only entry a member sees but a guest does not.
+    expect(memberHrefs).toEqual(adminHrefs.filter((href) => !ADMIN_ONLY_HREFS.includes(href)));
+    expect(guestHrefs).toEqual(memberHrefs.filter((href) => href !== MY_KEYS_HREF));
   });
 
   it('hides the link from a guest and from a member, and shows it to an admin', () => {
@@ -312,6 +331,7 @@ describe('create-account validation mirrors the server rules', () => {
       username: 'member-one',
       password: 'Quiet-H4rbour-1',
       role: 'member',
+      tier: 'basic',
     });
     expect(
       buildCreateUserPayload(
@@ -321,6 +341,7 @@ describe('create-account validation mirrors the server rules', () => {
       username: 'boss',
       password: '',
       role: 'admin',
+      tier: 'basic',
       displayName: 'The Boss',
     });
   });
@@ -330,13 +351,20 @@ describe('create-account validation mirrors the server rules', () => {
       displayName: 'Operator',
       role: 'admin',
       status: 'active',
+      tier: 'premium',
     });
     expect(
-      buildUpdateUserPayload({ displayName: '  ', role: 'member', status: 'active' }),
+      buildUpdateUserPayload({
+        displayName: '  ',
+        role: 'member',
+        status: 'active',
+        tier: 'basic',
+      }),
     ).toEqual({
       displayName: null,
       role: 'member',
       status: 'active',
+      tier: 'basic',
     });
   });
 });

@@ -22,16 +22,19 @@ import { useAsyncAction } from '@/components/console/use-admin-query';
 import { useSessionExpiryRedirect } from '@/components/console/AuthGuard';
 import { deleteUser, isAbortError, listUsers } from '@/components/console/api';
 import { normalizeUserSearch } from '@/components/console/validation';
-import type { UserPublic, UserRole, UserStatus } from '@/components/console/types';
+import type { UserPublic, UserRole, UserStatus, UserTier } from '@/components/console/types';
 import {
   LIST_FAILURE_MESSAGE,
   ROLE_FILTER_OPTIONS,
   STATUS_FILTER_OPTIONS,
+  TIER_FILTER_OPTIONS,
   USER_PAGE_SIZE,
   USER_SEARCH_DEBOUNCE_MS,
   describeUserActionFailure,
+  readTier,
   roleLabel,
   statusLabel,
+  tierLabel,
   toApiError,
 } from '@/components/console/users/user-copy';
 import { UsersAccessNotice } from '@/components/console/users/UsersAccessNotice';
@@ -73,6 +76,8 @@ interface FiltersSummary {
   search: string;
   role: UserRole | '';
   status: UserStatus | '';
+  /** C-TIER: additive filter; the empty string means "every plan". */
+  tier: UserTier | '';
 }
 
 /**
@@ -119,6 +124,7 @@ function UsersAdminPanel({ currentUserId }: UsersAdminPanelProps): ReactNode {
   const [search, setSearch] = useState('');
   const [role, setRole] = useState<UserRole | ''>('');
   const [status, setStatus] = useState<UserStatus | ''>('');
+  const [tier, setTier] = useState<UserTier | ''>('');
   const [list, dispatch] = useReducer(reduceUsersList, INITIAL_USERS_LIST_STATE);
   const [reloadToken, setReloadToken] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
@@ -156,8 +162,8 @@ function UsersAdminPanel({ currentUserId }: UsersAdminPanelProps): ReactNode {
   }, [search, searchInput]);
 
   const filters = useMemo<FiltersSummary>(
-    () => ({ search, role, status }),
-    [search, role, status],
+    () => ({ search, role, status, tier }),
+    [search, role, status, tier],
   );
 
   const load = useCallback(
@@ -173,6 +179,7 @@ function UsersAdminPanel({ currentUserId }: UsersAdminPanelProps): ReactNode {
             search: filters.search,
             role: filters.role,
             status: filters.status,
+            tier: filters.tier,
           },
           signal,
         );
@@ -219,6 +226,7 @@ function UsersAdminPanel({ currentUserId }: UsersAdminPanelProps): ReactNode {
     setSearch('');
     setRole('');
     setStatus('');
+    setTier('');
   }, []);
 
   const refresh = useCallback(() => {
@@ -232,7 +240,9 @@ function UsersAdminPanel({ currentUserId }: UsersAdminPanelProps): ReactNode {
       const role = roleLabel(created.role).toLowerCase();
       toast.push({
         title: 'Account created',
-        description: `${created.username} (${role}) can sign in now.`,
+        description:
+          `${created.username} (${role}, ${tierLabel(readTier(created.tier)).toLowerCase()} ` +
+          'tier) can sign in now.',
         tone: 'success',
       });
     },
@@ -247,7 +257,8 @@ function UsersAdminPanel({ currentUserId }: UsersAdminPanelProps): ReactNode {
         title: 'Account updated',
         description:
           `${saved.username}: ${roleLabel(saved.role).toLowerCase()}, ` +
-          `${statusLabel(saved.status).toLowerCase()}.`,
+          `${statusLabel(saved.status).toLowerCase()}, ` +
+          `${tierLabel(readTier(saved.tier)).toLowerCase()} tier.`,
         tone: 'success',
       });
     },
@@ -282,7 +293,11 @@ function UsersAdminPanel({ currentUserId }: UsersAdminPanelProps): ReactNode {
   }, [action, deleteTarget, refresh, toast]);
 
   const hasFilters =
-    search.length > 0 || role.length > 0 || status.length > 0 || searchInput.length > 0;
+    search.length > 0 ||
+    role.length > 0 ||
+    status.length > 0 ||
+    tier.length > 0 ||
+    searchInput.length > 0;
   const inlineError = action.error ? describeUserActionFailure(action.error) : null;
   const showInlineError =
     inlineError !== null &&
@@ -320,9 +335,10 @@ function UsersAdminPanel({ currentUserId }: UsersAdminPanelProps): ReactNode {
           <p className="label-caps">Users</p>
           <h2 className="mt-1 text-xl font-semibold leading-7 text-text">Console accounts</h2>
           <p className="mt-1 text-xs leading-5 text-muted">
-            Registration creates <span className="mono text-text">member</span> accounts. Only an
-            administrator can change a role or a status, and the server always keeps one active
-            admin.
+            Registration creates <span className="mono text-text">member</span> accounts on the{' '}
+            <span className="mono text-text">basic</span> tier. Only an administrator can change a
+            role, a status or a tier, and the server always keeps one active admin. The tier
+            decides which models an account&rsquo;s keys may call.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -359,11 +375,13 @@ function UsersAdminPanel({ currentUserId }: UsersAdminPanelProps): ReactNode {
         searchInput={searchInput}
         role={role}
         status={status}
+        tier={tier}
         hasFilters={hasFilters}
         loading={list.loading}
         onSearchInput={setSearchInput}
         onRole={setRole}
         onStatus={setStatus}
+        onTier={setTier}
         onSubmit={() => {
           setSearch(normalizeUserSearch(searchInput));
           refresh();
@@ -381,7 +399,10 @@ function UsersAdminPanel({ currentUserId }: UsersAdminPanelProps): ReactNode {
             'flex flex-wrap items-center justify-between gap-2 border-b border-border p-4'
           }
         >
-          <CardTitle eyebrow="Accounts" description={describeFilters({ search, role, status })}>
+          <CardTitle
+            eyebrow="Accounts"
+            description={describeFilters({ search, role, status, tier })}
+          >
             Accounts
           </CardTitle>
           <Button
@@ -462,11 +483,12 @@ function UsersAdminPanel({ currentUserId }: UsersAdminPanelProps): ReactNode {
 }
 
 /** The card subtitle: what the current view is filtered by, in operator language. */
-function describeFilters({ search, role, status }: FiltersSummary): string {
+function describeFilters({ search, role, status, tier }: FiltersSummary): string {
   const parts = [
     search ? `search “${search}”` : null,
     role ? `role ${role}` : null,
     status ? `status ${status}` : null,
+    tier ? `tier ${tier}` : null,
   ].filter((part): part is string => part !== null);
   if (parts.length === 0) {
     return 'Newest first. Pagination follows the cursor the previous page returned.';
@@ -478,18 +500,20 @@ interface UsersFilterBarProps {
   searchInput: string;
   role: UserRole | '';
   status: UserStatus | '';
+  tier: UserTier | '';
   hasFilters: boolean;
   loading: boolean;
   onSearchInput: (value: string) => void;
   onRole: (value: UserRole | '') => void;
   onStatus: (value: UserStatus | '') => void;
+  onTier: (value: UserTier | '') => void;
   onSubmit: () => void;
   onClearSearch: () => void;
   onReset: () => void;
 }
 
 /**
- * Search + role + status.
+ * Search + role + status + tier.
  *
  * Typing is debounced by the panel (the query follows the operator), while pressing
  * Apply or Enter submits immediately: an operator who is done typing should not wait
@@ -499,11 +523,13 @@ function UsersFilterBar({
   searchInput,
   role,
   status,
+  tier,
   hasFilters,
   loading,
   onSearchInput,
   onRole,
   onStatus,
+  onTier,
   onSubmit,
   onClearSearch,
   onReset,
@@ -573,6 +599,18 @@ function UsersFilterBar({
             ariaLabel="Filter by status"
             onChange={(value) => {
               onStatus(value as UserStatus | '');
+            }}
+          />
+        </div>
+        <div className="w-36">
+          <SelectField
+            label="Tier"
+            caps
+            options={TIER_FILTER_OPTIONS}
+            value={tier}
+            ariaLabel="Filter by tier"
+            onChange={(value) => {
+              onTier(value as UserTier | '');
             }}
           />
         </div>

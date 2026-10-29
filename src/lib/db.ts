@@ -49,6 +49,14 @@ export const NODE_SQLITE_HINT =
  * bundling does not copy arbitrary asset files next to the compiled handler.
  *
  * Every statement is idempotent, so running the migration on each boot is safe.
+ *
+ * C-TIER / C-CATALOG / C-OWNERSHIP added columns to two tables that already exist in
+ * deployed databases. `CREATE TABLE IF NOT EXISTS` is a no-op there, so the new
+ * columns are also declared in {@link ADDITIVE_COLUMNS} and applied by
+ * {@link applyAdditiveColumnMigrations}: SQLite has no `ADD COLUMN IF NOT EXISTS`,
+ * and re-running a bare `ALTER TABLE` would abort the whole boot with
+ * "duplicate column name". The columns are listed here as well so that a *fresh*
+ * database is created complete in one pass.
  */
 export const SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS api_keys (
@@ -56,6 +64,7 @@ CREATE TABLE IF NOT EXISTS api_keys (
   name TEXT NOT NULL,
   key_prefix TEXT NOT NULL,
   key_hash TEXT NOT NULL UNIQUE,
+  owner_user_id TEXT,
   created_at INTEGER NOT NULL,
   last_used_at INTEGER,
   revoked_at INTEGER
@@ -104,6 +113,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
   status TEXT NOT NULL CHECK (status IN ('active', 'disabled')),
+  tier TEXT NOT NULL DEFAULT 'basic' CHECK (tier IN ('basic', 'standard', 'premium')),
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   last_login_at INTEGER
@@ -111,6 +121,27 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE INDEX IF NOT EXISTS idx_users_created_at ON users (created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_users_role_status ON users (role, status);
+
+CREATE TABLE IF NOT EXISTS models (
+  id TEXT PRIMARY KEY,
+  model_id TEXT NOT NULL UNIQUE,
+  provider TEXT,
+  note TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_models_created_at ON models (created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_models_enabled ON models (enabled);
+
+CREATE TABLE IF NOT EXISTS model_tier_grants (
+  model_id TEXT NOT NULL REFERENCES models (model_id) ON DELETE CASCADE,
+  tier TEXT NOT NULL CHECK (tier IN ('basic', 'standard', 'premium')),
+  allowed INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (model_id, tier)
+);
+
+CREATE INDEX IF NOT EXISTS idx_model_tier_grants_tier ON model_tier_grants (tier, allowed);
 
 CREATE TABLE IF NOT EXISTS user_sessions (
   id TEXT PRIMARY KEY,
@@ -138,6 +169,85 @@ CREATE TABLE IF NOT EXISTS captcha_challenges (
 
 CREATE INDEX IF NOT EXISTS idx_captcha_challenges_expires_at ON captcha_challenges (expires_at);
 `.trim();
+
+/** One column that must exist on an already-deployed table. */
+export interface AdditiveColumn {
+  /** Table that owns the column. Never user input: it is interpolated into DDL. */
+  table: string;
+  /** Column name to probe for before altering. */
+  column: string;
+  /** Full column definition appended after `ADD COLUMN`. */
+  definition: string;
+}
+
+/**
+ * Columns added to tables that older databases already contain.
+ *
+ * Declared once, applied by {@link applyAdditiveColumnMigrations}. A fresh database
+ * already has them through {@link SCHEMA_DDL}, so the probe finds them and the
+ * `ALTER` is skipped - which is exactly the behaviour that keeps a restart quiet.
+ */
+export const ADDITIVE_COLUMNS: readonly AdditiveColumn[] = [
+  {
+    table: 'users',
+    // Existing rows have no tier: the DEFAULT backfills them to 'basic', which is the
+    // documented plan of every account that predates the column.
+    column: 'tier',
+    definition:
+      "tier TEXT NOT NULL DEFAULT 'basic' " +
+      "CHECK (tier IN ('basic', 'standard', 'premium'))",
+  },
+  {
+    table: 'api_keys',
+    // NULL = system-level key: not bound to an account, so it is never tier-limited.
+    column: 'owner_user_id',
+    definition: 'owner_user_id TEXT',
+  },
+];
+
+/**
+ * Indexes that reference an additive column.
+ *
+ * They cannot live in {@link SCHEMA_DDL}: on a legacy database that string runs
+ * *before* the `ALTER TABLE`, and `CREATE INDEX ... ON users (tier)` would fail with
+ * "no such column" and abort the boot.
+ */
+const ADDITIVE_COLUMN_INDEX_DDL = `
+CREATE INDEX IF NOT EXISTS idx_users_tier ON users (tier);
+`.trim();
+
+/**
+ * True when `table` already has a `column`.
+ *
+ * `PRAGMA table_info` is the only portable way to ask SQLite; `ADD COLUMN IF NOT
+ * EXISTS` does not exist. Both identifiers come from {@link ADDITIVE_COLUMNS}, never
+ * from a request, and a missing table simply reports "no such column".
+ */
+export function columnExists(table: string, column: string, db: SqliteDatabase = getDb()): boolean {
+  const rows = db.prepare(`PRAGMA table_info(${table})`).all();
+  return rows.some((row) => String(row.name) === column);
+}
+
+/**
+ * Bring an existing database up to the current schema by adding {@link
+ * ADDITIVE_COLUMNS} that are still missing.
+ *
+ * Idempotent: a second run probes, finds every column and applies nothing. Safe to
+ * call on every boot; never drops or rewrites existing rows.
+ *
+ * @returns the `table.column` pairs that were actually added (empty on a warm boot).
+ */
+export function applyAdditiveColumnMigrations(db: SqliteDatabase): string[] {
+  const applied: string[] = [];
+  for (const entry of ADDITIVE_COLUMNS) {
+    if (columnExists(entry.table, entry.column, db)) continue;
+    db.exec(`ALTER TABLE ${entry.table} ADD COLUMN ${entry.definition}`);
+    applied.push(`${entry.table}.${entry.column}`);
+  }
+  // Runs after the ALTERs either way, so the index only needs the column to exist.
+  db.exec(ADDITIVE_COLUMN_INDEX_DDL);
+  return applied;
+}
 
 /**
  * Load `node:sqlite` without a static ESM import, so that a missing module turns
@@ -207,6 +317,9 @@ function migrate(db: SqliteDatabase): void {
     }
   }
   db.exec(SCHEMA_DDL);
+  // Must run after the DDL: on a legacy database the tables already exist (so the
+  // CREATE TABLE statements are no-ops) and only the new columns are missing.
+  applyAdditiveColumnMigrations(db);
 }
 
 /**

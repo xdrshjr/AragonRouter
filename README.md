@@ -100,10 +100,11 @@
 | [5. 一键启停](#5-一键启停) | 启动 / 停止 / 端到端验证 / 单元与集成测试 |
 | [6. API 与 curl 示例](#6-api-与-curl-示例) | 管理侧与客户侧可直接粘贴的调用 |
 | [7. 用户系统](#7-用户系统) | 角色模型、`/api/auth/**` 与 `/api/admin/users/**`、验证码与注册开关 |
-| [8. 故障排查](#8-故障排查) | 报错原文 → 原因与处理 |
-| [9. 安全说明](#9-安全说明) | 凭证、会话与请求上限 |
-| [10. 品牌资源与图标流水线](#10-品牌资源与图标流水线) | 图标母版怎么打分、三档产物怎么生成 |
-| [11. 已知限制](#11-已知限制) | 明确不做、自动化覆盖不到的部分 |
+| [8. 用户档位与模型授权](#8-用户档位与模型授权) | 三档语义、模型目录与授权矩阵、转发 403、自助凭证 |
+| [9. 故障排查](#9-故障排查) | 报错原文 → 原因与处理 |
+| [10. 安全说明](#10-安全说明) | 凭证、会话与请求上限 |
+| [11. 品牌资源与图标流水线](#11-品牌资源与图标流水线) | 图标母版怎么打分、三档产物怎么生成 |
+| [12. 已知限制](#12-已知限制) | 明确不做、自动化覆盖不到的部分 |
 
 ---
 
@@ -643,7 +644,7 @@ HTTP/1.1 401 Unauthorized
 | 角色 | 怎么来的 | 能做什么 | 不能做什么 |
 | --- | --- | --- | --- |
 | 游客（无会话） | 默认状态，没有登录 | 打开 `/console/**` 的外壳（侧边栏、顶栏、页脚），看到「登录后查看」遮罩；点任意受保护操作会弹出登录弹窗 | 读不到任何面板数据；所有 `/api/admin/**` 一律 `401` |
-| `member` | 自助注册（`POST /api/auth/register`）或被管理员创建 | 登录、看控制台外壳、改自己的口令（`POST /api/auth/password`） | 调不动 `/api/admin/**`（`403`）；侧边栏看不到 Users 入口，直接访问 `/console/users` 显示「需要管理员权限」提示 |
+| `member` | 自助注册（`POST /api/auth/register`）或被管理员创建 | 登录、看控制台外壳、改自己的口令（`POST /api/auth/password`）、在 `/console/my-keys` 管理**自己**的客户端 key；默认 `basic` 档，能调的模型由档位决定 | 调不动 `/api/admin/**`（`403`）；侧边栏看不到 Users 与 Models 入口，直接访问 `/console/users`、`/console/models` 显示「需要管理员权限」提示 |
 | `admin` | 首次启动用 `ADMIN_PASSWORD` 建出的 `admin` 账号，或被另一个管理员提权 | 全部管理动作、用户管理、注册开关 | 不能停用/降级/删除自己；不能让实例失去最后一个可用管理员（服务端一律 `400`） |
 
 字段规则（服务端是唯一权威，前端只是提前拦一遍）：
@@ -801,7 +802,159 @@ curl -b admin-cookies.txt -X PATCH http://127.0.0.1:3001/api/admin/settings ^
 
 ---
 
-## 8. 故障排查
+## 8. 用户档位与模型授权
+
+在用户系统之上再加一层「三档用户类型 × 模型授权」：**谁能用哪个模型**由 `users.tier` 与
+`model_tier_grants` 决定，强制点在两个转发入口与 `/api/v1/models` 列表，管理界面在
+`/console/models`，普通用户的自助凭证页在 `/console/my-keys`。
+
+数据层只有四处变化（全部幂等迁移，旧库直接升级）：
+
+| 位置 | 变化 |
+| --- | --- |
+| `users` | 新增 `tier TEXT NOT NULL DEFAULT 'basic'` |
+| `models` | 新增模型目录表（`modelId` 唯一、`provider`/`note` 可空、`enabled` 默认 1） |
+| `model_tier_grants` | 新增授权表，主键 `(model_id, tier)`，`allowed` 为 0/1 |
+| `api_keys` | 新增 `owner_user_id TEXT NULL`；**旧 key 的该列为 NULL，即「系统级 key」** |
+
+### 8.1 三档语义
+
+| 档位 | 语义（由低到高） | 典型用途 |
+| --- | --- | --- |
+| `basic` | 入门档。注册出来的账号一律是这一档，未显式授权的模型都调不到 | 试用、外部小流量客户端 |
+| `standard` | 中档。在 basic 之上再放开一批模型 | 团队日常开发 |
+| `premium` | 最高档。放开最贵的模型 | 生产、内部重负载 |
+
+- 只有这三个值。任何写入路径收到别的值都是 `400`（`tier must be one of basic, standard, premium`）。
+- 档位**不是继承关系**，而是「模型 × 档位」矩阵里的三个独立布尔格：把 premium 打开不会顺带
+  打开 basic。管理界面把它们渲染成三列开关，就是为了让这件事一眼可见。
+- 档位属于**账号**，不属于 key：key 的可用范围由它的持有者（`api_keys.owner_user_id`）决定，
+  所以给账号改档位**不需要重新签发 key**，下一次请求就按新档位判定。
+- `admin` 账号本身不受档位限制（它是运维身份）；档位字段仍然照常保存，降级成 `member` 时立刻生效。
+
+### 8.2 新增模型默认三档全开
+
+`listModels()` 对没有授权行的 `(modelId, tier)` 组合一律按 `allowed = true` 处理，`upsertModel`
+首次插入时也直接写满三档。因此：
+
+- 手工添加（`POST /api/admin/models`）的模型，`basic`/`standard`/`premium` 三列开关初始都是**开**；
+- 从上游同步进来的模型同样是全开；
+- 「加入目录」这一步永远不会成为「不小心把某档锁死」的那一步；要收紧权限必须显式关掉某一格，
+  界面在新增对话框里也写明了这条默认行为（`NEW_MODEL_NOTE`）。
+
+### 8.3 转发 403 与列表过滤
+
+- **越权模型直接 `403`**：`/api/v1/messages`、`/api/v1/chat/completions` 在选上游之前先比对
+  「该 key 的档位 × 该模型」，不允许就立刻返回 `403`，**不碰上游、不消耗上游额度**，并写一条
+  `status = 403` 的 `request_logs`（审计：谁、用哪个 key、想调哪个模型）。
+- **`/api/v1/models` 按档过滤**：列表 = 上游聚合结果 ∩ 该 key 的档位授权 ∩ 目录里 `enabled = 1`
+  的模型。客户端拿到的就是「你真能调的模型」，不会有「列表里有、一调就 403」的错位。
+  目录里被关掉的模型（`PATCH /api/admin/models/[id] {enabled:false}`）对任何 key 都不再出现。
+- **系统级 key 例外**：`owner_user_id IS NULL` 的 key 不受档位限制。所有在这次改动之前创建的 key
+  都属于这一类，所以升级不会静默掐断既有客户端；`admin` 持有的 key 同样不受限。
+- **fail-closed 边界**：owner 账号已被删除、或 owner 值不是可用账号 id 时，该 key 按
+  `basic` 且「受限」处理，绝不放行。
+
+### 8.4 管理员接口 `/api/admin/models/**`
+
+全部走 `withAdmin`（游客 `401`、`member` `403`）。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/admin/models` | `{data:ModelPublic[]}`，每条带 `grants:{basic,standard,premium}` |
+| `POST` | `/api/admin/models` | `{modelId, provider?, note?}` → `201 {data:ModelPublic}`，三档全开 |
+| `PATCH` | `/api/admin/models/[id]` | `{enabled:boolean}` → `{data:ModelPublic}`；关掉不重置授权 |
+| `PUT` | `/api/admin/models/[id]/grants` | `{tier, allowed}` → `{data:{modelId,tier,allowed}}` |
+| `GET` | `/api/admin/models/grants` | `{data:{basic:string[], standard:string[], premium:string[]}}` |
+| `POST` | `/api/admin/models/sync` | `{data:{added, updated, failedProviders:string[]}}` |
+
+- `POST /api/admin/models` 以 `modelId` 幂等：重复添加同一个 `modelId` 返回既有行，只更新这次真正
+  传了的 `provider`/`note`，**不会重置三档授权，也不会把 `enabled` 打开**。
+- `POST /api/admin/models/sync` **并发**拉取每个 `enabled` 上游的 `/v1/models` 入库：已存在的模型
+  只刷新 `provider` 标签，**三档授权与 `enabled` 原样保留**，手写 `note` 也不覆盖；单个上游超时/
+  报错只把它自己的名字放进 `failedProviders`，其余上游照常入库，同步整体不失败。
+- `[id]` 既接受目录行 id（`GET` 返回的 `id`），也接受上游 `modelId` 本身；未知 id 是 `404`。
+- 校验失败统一 `400`（`modelId` 为空或超过 200 字符、`tier` 不在三档内、`allowed` 不是布尔）。
+
+### 8.5 普通用户自助凭证 `/api/me/keys/**`
+
+走 `withAuth`：游客 `401`，`member` 与 `admin` 都能用，但**只能操作自己的 key**。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/me/keys` | `{data:ApiKeyPublic[]}`，只有当前账号自己的 key |
+| `POST` | `/api/me/keys` | `{name}` → `201 {data:ApiKeyCreated}`，`owner` 固定为调用者，明文只在这一条响应里 |
+| `DELETE` | `/api/me/keys/[id]` | `{data:{ok:true}}`；别人的 key 与不存在的 key 一律 `404`，不泄露存在性 |
+
+- 与 `/api/admin/keys` 的分工：管理员那侧看全实例、还能建 `ownerUserId: null` 的系统级 key；
+  `/api/me/keys` 永远 `owner = 自己`，即使调用者是管理员也一样（否则这个页面会显示别人的 key）。
+- 普通 key 的 `ApiKeyPublic` 只**新增**了 `ownerUserId` / `ownerUsername` 两个字段，旧字段一个没删；
+  旧客户端按原字段渲染不会坏。
+
+### 8.6 控制台界面
+
+- `/console/models`（侧边栏 `Models`，**仅 admin 可见**）：行=模型，列=`basic`/`standard`/`premium`
+  三个 `Switch`，切换立即写 `PUT .../grants` 并 Toast；顶部有「Sync from upstream」与「Add model」；
+  每行还有一个 `enabled` 开关（关掉不动授权）。`member` 直接访问会看到
+  「Administrator access required」提示，不会白屏也不会发出管理员请求。
+- `/console/my-keys`（侧边栏 `My credentials`，**登录即可见**）：自己的 key 列表（名称、前缀、创建时间、
+  最后一次使用）、创建对话框（明文只在创建后弹一次，带 `CopyButton`）、吊销走 `ConfirmDialog`；
+  游客打开显示登录遮罩。
+- `/console/users`：表格新增 `Tier` 列，创建/编辑对话框都能设置档位，并说明「档位决定可用模型」
+  （`TIER_HINT`）；保存后列表立即反映。
+- 界面只复用 `src/components/ui` 与既有 tailwind 令牌（无新颜色/字体/依赖），暗亮主题都成立；
+  所有请求仍然只经 `src/components/console/api.ts` 这一个客户端，没有第二套 HTTP 管线。
+
+### 8.7 curl 示例
+
+```cmd
+rem 1) 手工加一个模型（三档默认全开），再读一次目录看 grants
+curl -b admin-cookies.txt -X POST http://127.0.0.1:3001/api/admin/models ^
+  -H "content-type: application/json" -d "{\"modelId\":\"claude-sonnet-4\",\"provider\":\"Anthropic\"}"
+curl -b admin-cookies.txt http://127.0.0.1:3001/api/admin/models
+
+rem 2) 把 basic 档关掉（其余两档保持开启），再读按档视图
+curl -b admin-cookies.txt -X PUT ^
+  http://127.0.0.1:3001/api/admin/models/claude-sonnet-4/grants ^
+  -H "content-type: application/json" -d "{\"tier\":\"basic\",\"allowed\":false}"
+curl -b admin-cookies.txt http://127.0.0.1:3001/api/admin/models/grants
+
+rem 3) 从所有启用上游同步（已存在模型只刷新 provider，授权不动）
+curl -b admin-cookies.txt -X POST http://127.0.0.1:3001/api/admin/models/sync
+
+rem 4) 给账号换档位：立刻对它的 key 生效，无需重新签发 key
+curl -b admin-cookies.txt -X PATCH http://127.0.0.1:3001/api/admin/users/<id> ^
+  -H "content-type: application/json" -d "{\"tier\":\"premium\"}"
+
+rem 5) 普通用户自助凭证：列表、创建（明文只回一次）、吊销
+curl -b user-cookies.txt http://127.0.0.1:3001/api/me/keys
+curl -b user-cookies.txt -X POST http://127.0.0.1:3001/api/me/keys ^
+  -H "content-type: application/json" -d "{\"name\":\"laptop\"}"
+curl -b user-cookies.txt -X DELETE http://127.0.0.1:3001/api/me/keys/<keyId>
+
+rem 6) 越权模型：该 key 的档位没被授权时直接 403，且不会打到上游
+curl -i -H "x-api-key: ar-..." -H "content-type: application/json" ^
+  -d "{\"model\":\"claude-sonnet-4\",\"messages\":[]}" ^
+  http://127.0.0.1:3001/api/v1/messages
+```
+
+> `admin-cookies.txt` / `user-cookies.txt` 分别用 `/api/admin/session` 与 `/api/auth/login` 拿到
+> （见「6.1」与「7.7」）。`/api/me/keys` 只认当前账号，用管理员的 Cookie 调它同样只看到管理员自己的 key。
+
+### 8.8 验收与测试落点
+
+- 数据层与授权矩阵：`tests/unit/model-tier/**`（档位读写、默认全开、幂等 upsert、同步不重置授权、
+  凭证归属与 fail-closed 解析）。
+- 路由清单：`tests/unit/toolchain.test.ts` 逐条比对 29 个路由文件（含新增的 7 条）。
+- 接口契约：`tests/unit/model-tier/wire.test.ts`（目录 / 授权 / 同步 / 自助凭证的信封与状态码）、
+  `tests/unit/model-tier/wire-hardening.test.ts`（入参边界、同步语义、自助作用域、凭证不外泄）。
+- 界面：`tests/ui/tier-nav.test.ts`（导航可见性与外壳判定、表单校验）、
+  `tests/ui/tier-client.test.ts`（C-MODELS-WIRE / C-ME-KEYS-WIRE 的 URL、方法、信封与 401 策略）、
+  `tests/ui/tier-ui-render.test.tsx`（矩阵三档开关、默认全开、Tier 列、游客拿不到凭证表）。
+
+---
+
+## 9. 故障排查
 
 | 现象 | 原因与处理 |
 | --- | --- |
@@ -840,7 +993,7 @@ curl -b admin-cookies.txt -X PATCH http://127.0.0.1:3001/api/admin/settings ^
 
 ---
 
-## 9. 安全说明
+## 10. 安全说明
 
 - 上游凭证以 AES-256-GCM 加密存 SQLite，接口只返回 `maskedKey`（如 `sk-a…a1b2`）；
 - 入站凭证（`authorization`、`x-api-key`、`cookie`）在下发上游前被剥离，上游错误体
@@ -856,7 +1009,7 @@ curl -b admin-cookies.txt -X PATCH http://127.0.0.1:3001/api/admin/settings ^
 
 ---
 
-## 10. 品牌资源与图标流水线
+## 11. 品牌资源与图标流水线
 
 头部的图标（`public/brand-mark.png` 与两档 favicon）是 AI 生成后用
 `design/build-brand-assets.py` 规整的位图：脚本把画面投影到 C10 双色
@@ -887,7 +1040,7 @@ python design/build-brand-assets.py --source design/ai/<选中>.png  # 规整成
 
 ---
 
-## 11. 已知限制
+## 12. 已知限制
 
 诚实划界：下面是当前实现**明确不做**或**覆盖不到**的部分。按现状规划使用方式，不要指望它们。
 

@@ -41,6 +41,7 @@ function userRow(overrides: Partial<UserPublic> = {}): UserPublic {
     displayName: 'Member One',
     role: 'member',
     status: 'active',
+    tier: 'basic',
     createdAt: '2025-01-02T03:04:05.000Z',
     updatedAt: '2025-01-02T03:04:05.000Z',
     lastLoginAt: null,
