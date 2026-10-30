@@ -268,7 +268,9 @@ export type CredentialEventKind =
   | 'health_changed'
   | 'reset_health'
   | 'made_primary'
-  | 'auto_disabled';
+  | 'auto_disabled'
+  | 'alert_sent'
+  | 'alert_failed';
 
 export interface CredentialEventPage {
   data: CredentialEvent[];
@@ -413,3 +415,40 @@ export const AUTO_DISABLE_MAX = 20;
 export const KEY_MAX_ATTEMPTS_MIN = 1;
 export const KEY_MAX_ATTEMPTS_MAX = 10;
 export const DEFAULT_KEY_MAX_ATTEMPTS = 3;
+
+/** Events an alert webhook can subscribe to. */
+export type AlertWebhookEvent =
+  | 'pool.low'
+  | 'pool.depleted'
+  | 'pool.recovered'
+  | 'credential.auto_disabled';
+
+export const ALERT_WEBHOOK_EVENTS: readonly AlertWebhookEvent[] = [
+  'pool.low',
+  'pool.depleted',
+  'pool.recovered',
+  'credential.auto_disabled',
+];
+
+/** The most recent webhook delivery, a test send included. */
+export interface WebhookDelivery {
+  at: string;
+  event: string;
+  ok: boolean;
+  status: number | null;
+  reason: string | null;
+}
+
+/** `GET /api/admin/alerts/webhook`: the signing secret is never part of it. */
+export interface AlertWebhookConfig {
+  url: string | null;
+  secretSet: boolean;
+  events: AlertWebhookEvent[];
+  lastDelivery: WebhookDelivery | null;
+}
+
+export interface WebhookTestResult {
+  ok: boolean;
+  status: number | null;
+  reason: string | null;
+}

@@ -1,4 +1,5 @@
-import { getCredentialPatrolMode } from '@/lib/env';
+import { evaluateAlerts } from '@/lib/alerts/evaluator';
+import { getCredentialPatrolMode, getPoolAlertsMode } from '@/lib/env';
 import { redactSecrets } from '@/lib/upstream';
 import { runPatrolTick } from './patrol';
 
@@ -15,6 +16,8 @@ export interface SchedulerOptions {
   heartbeatMs?: number;
   /** Replaces the real round (tests). */
   tick?: () => Promise<unknown>;
+  /** Replaces the alert pass (tests). It is started after the round and never awaited. */
+  alerts?: () => Promise<unknown>;
 }
 
 /** One state per process, on `globalThis`: hot reloads and duplicated bundles share it. */
@@ -49,7 +52,8 @@ export function stopPatrolScheduler(): void {
 export function startPatrolScheduler(options: SchedulerOptions = {}): void {
   stopPatrolScheduler();
   const state = schedulerState();
-  const tick = options.tick ?? (() => runPatrolTick());
+  const tick = options.tick ?? defaultTick;
+  const alerts = options.alerts ?? (() => evaluateAlerts());
   const beat = async (): Promise<void> => {
     if (state.running) return;
     state.running = true;
@@ -60,16 +64,29 @@ export function startPatrolScheduler(options: SchedulerOptions = {}): void {
     } finally {
       state.running = false;
     }
+    // Not awaited and outside the `running` guard: a slow webhook receiver must never
+    // hold up the next patrol round. The alert pass has its own in-flight guard.
+    void alerts().catch((error) => {
+      console.error('[alerts] pass failed:', redactSecrets(String(error), []));
+    });
   };
   state.timer = setInterval(() => void beat(), options.heartbeatMs ?? PATROL_HEARTBEAT_MS);
   state.timer.unref?.();
 }
 
-/** Whether this process should patrol at all: a Node server, not a build, not switched off. */
+/** The patrol round, or nothing when `CREDENTIAL_PATROL=off` (the alerts may still run). */
+function defaultTick(): Promise<unknown> {
+  return getCredentialPatrolMode() === 'on' ? runPatrolTick() : Promise.resolve();
+}
+
+/**
+ * Whether this process should run the heartbeat at all: a Node server, not a build, and
+ * at least one of the patrol and the pool alerts switched on (both are, by default).
+ */
 export function shouldStartPatrol(env: NodeJS.ProcessEnv = process.env): boolean {
   if (env.NEXT_RUNTIME !== 'nodejs') return false;
   if (env.NEXT_PHASE === 'phase-production-build') return false;
-  return getCredentialPatrolMode() === 'on';
+  return getCredentialPatrolMode() === 'on' || getPoolAlertsMode() === 'on';
 }
 
 /** Entry point for `instrumentation.ts`. */

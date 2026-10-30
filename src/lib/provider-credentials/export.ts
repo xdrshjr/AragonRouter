@@ -1,4 +1,5 @@
-import type { CredentialPublic } from '@/lib/types';
+import type { CredentialEvent, CredentialPublic } from '@/lib/types';
+import { scrubKeyShaped } from './events';
 import { listCredentialRows, toCredentialPublic, type FilterOptions } from './repository';
 
 const BOM = '﻿';
@@ -67,4 +68,41 @@ export function exportCredentialsCsv(providerId: string, options: FilterOptions 
 export function exportFileName(providerId: string, now: number = Date.now()): string {
   const day = new Date(now).toISOString().slice(0, 10).replace(/-/g, '');
   return `credentials-${providerId}-${day}.csv`;
+}
+
+const EVENT_COLUMNS = [
+  'createdAt',
+  'kind',
+  'actor',
+  'label',
+  'fromHealth',
+  'toHealth',
+  'detail',
+] as const;
+
+/**
+ * A timeline as CSV. `detail` is scrubbed again here (not trusted just because it was
+ * scrubbed when stored) and every text cell goes through {@link csvCell}.
+ */
+export function buildEventsCsv(events: readonly CredentialEvent[]): string {
+  const lines: string[] = [EVENT_COLUMNS.join(',')];
+  for (const event of events) {
+    const detail = event.detail ? scrubKeyShaped(event.detail) : null;
+    const cells = [
+      event.createdAt,
+      event.kind,
+      event.actor,
+      event.label,
+      event.fromHealth,
+      event.toHealth,
+      detail,
+    ];
+    lines.push(cells.map(csvCell).join(','));
+  }
+  return `${BOM}${lines.join('\r\n')}\r\n`;
+}
+
+/** `aragon-credential-events-<YYYY-MM-DD>.csv`: no provider or key name in the file name. */
+export function eventsExportFileName(now: number = Date.now()): string {
+  return `aragon-credential-events-${new Date(now).toISOString().slice(0, 10)}.csv`;
 }

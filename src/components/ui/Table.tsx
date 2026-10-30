@@ -22,7 +22,7 @@ export interface TableProps extends TableHTMLAttributes<HTMLTableElement> {
  */
 export function Table({ minWidth, caption, className, children, ...rest }: TableProps): ReactNode {
   return (
-    <div className="w-full overflow-x-auto">
+    <div className="relative w-full overflow-x-auto">
       <table
         className={cn('w-full border-collapse text-left align-middle text-sm', className)}
         style={minWidth ? { minWidth: `${minWidth}px` } : undefined}

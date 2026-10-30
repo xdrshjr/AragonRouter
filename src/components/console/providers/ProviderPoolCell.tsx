@@ -28,6 +28,8 @@ export interface ProviderPoolCellProps {
   maskedKey: string;
   /** "Pool low" / "Pool depleted" for an enabled provider whose keys are running out. */
   badge?: PoolBadgeView | null;
+  /** Keys that can serve right now; when known it replaces the coarser "available" count. */
+  usable?: number;
 }
 
 /**
@@ -41,6 +43,7 @@ export function ProviderPoolCell({
   summary,
   maskedKey,
   badge = null,
+  usable,
 }: ProviderPoolCellProps): ReactNode {
   if (summary.total === 0) {
     return (
@@ -54,7 +57,7 @@ export function ProviderPoolCell({
   return (
     <div className="min-w-[8rem]" title={maskedKey ? `First key ${maskedKey}` : undefined}>
       <span className="tabular block text-xs font-medium text-text">
-        {describePoolAvailability(summary)}
+        {describePoolAvailability(summary, usable)}
       </span>
       <span
         aria-hidden="true"

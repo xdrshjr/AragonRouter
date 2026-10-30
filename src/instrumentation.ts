@@ -1,14 +1,17 @@
 /**
  * Next.js instrumentation hook: runs once when the server starts.
  *
- * It starts the credential patrol (a background check of provider keys). The scheduler is
- * imported *inside* the Node.js branch: a top-level import would pull `node:sqlite` into
- * the Edge bundle and break the build.
+ * It starts the credential patrol and the pool alerts (background jobs). The scheduler is
+ * imported *inside* a positive `NEXT_RUNTIME === 'nodejs'` branch: Next replaces that
+ * constant per compilation and drops the dead branch from the Edge bundle. The earlier
+ * form (`!== 'nodejs'` then `return`) built fine, but `next dev` kept the import in the Edge
+ * compilation and every page answered 500 with "UnhandledSchemeError: node:crypto".
  */
 export async function register(): Promise<void> {
-  if (process.env.NEXT_RUNTIME !== 'nodejs') return;
-  const { startPatrolFromEnvironment } = await import(
-    '@/lib/provider-credentials/patrol-scheduler'
-  );
-  startPatrolFromEnvironment();
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    const { startPatrolFromEnvironment } = await import(
+      '@/lib/provider-credentials/patrol-scheduler'
+    );
+    startPatrolFromEnvironment();
+  }
 }

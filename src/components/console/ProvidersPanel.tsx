@@ -94,6 +94,7 @@ function ProviderIdentityCells({ provider }: { provider: ProviderPublic }): Reac
           summary={readPoolSummary(provider)}
           maskedKey={provider.maskedKey}
           badge={poolBadge(provider)}
+          usable={provider.pool?.usable}
         />
       </TableCell>
     </>

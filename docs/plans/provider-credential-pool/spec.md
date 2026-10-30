@@ -1,6 +1,7 @@
 # 服务商 API 凭证池（Provider Credential Pool）— 设计文档
 
-> 状态：**v3.1**（Iteration 2/3，Part II 已评审；Part II 自身版本：设计稿 v1 → **评审后 v2**）。v1/v2 = 迭代 1 的设计与评审，**已实现并提交**（`d9f608e`）；v3 在文末追加「迭代 2 增量设计（Part II）」，只描述**相对 d9f608e 的增量**，Part I（§1–§10）仍是已落地基线，不重复、不回退。v3.1 = 吸收迭代 2 评审（RV2-1…RV2-22）后的版本，修订点在正文以「〔RV2-n〕」标注。
+> 状态：**v4.1**（Iteration 3/3，Part III 已评审；Part III 自身版本：设计稿 v1 → **评审后 v2**，修订点在正文以「〔RV3-n〕」标注）。文末的「Part III — 迭代 3 增量设计」基线为 `1912c4d`（Part I + Part II 均已实现并提交），只描述相对它的增量：热路径 O(n²) 修复、`model_denied` 判定、真实浏览器验收、加密密钥轮换工具、运维手册，以及 S 级的 Webhook 告警与事件导出。以下 v3.1 说明保留。
+> 此前状态：**v3.1**（Iteration 2/3，Part II 已评审；Part II 自身版本：设计稿 v1 → **评审后 v2**）。v1/v2 = 迭代 1 的设计与评审，**已实现并提交**（`d9f608e`）；v3 在文末追加「迭代 2 增量设计（Part II）」，只描述**相对 d9f608e 的增量**，Part I（§1–§10）仍是已落地基线，不重复、不回退。v3.1 = 吸收迭代 2 评审（RV2-1…RV2-22）后的版本，修订点在正文以「〔RV2-n〕」标注。
 > 目标读者：下游实现工程师、测试工程师、评审。要求读完即可逐文件落地，无需再做设计决策。
 > 约定：文档用中文；代码标识符、API 字段、控制台 UI 文案沿用仓库现状（英文）。
 > 代码规范以 `CLAUDE.md`「Clean Code Guidelines」为准：单文件 ≤ 1000 行、单函数 ≤ 60 行、形参 ≤ 5、嵌套 ≤ 4、行宽 ≤ 100。
@@ -8,6 +9,39 @@
 ---
 
 ## 评审记录
+
+### 迭代 3 评审（Part III，v4 → v4.1）
+
+> 评审人：设计评审节点（Iteration 3/3）。方法：对照 `1912c4d` 的 `selection.ts`、`health.ts`、`rotation.ts`、`probe.ts`、`relay-pool.ts`、
+> `route-relay.ts`、`crypto.ts`、`validation.ts`（`fingerprintKey`）、`db.ts`（`SCHEMA_DDL`、WAL pragma、`withTransaction`）、`rate-window.ts`、
+> `patrol-scheduler.ts`、`pool-health.ts`、`env.ts`、`instrumentation.ts`、`stub-upstream.mjs`、`toolchain.test.ts` 与 `CLAUDE.md` 逐节核对 §22–§33；
+> 其中 `MODEL_ACCESS_PATTERN` 用 Node 对 7 条代表性响应体实跑过。严重度口径同前。状态列：`已修` = 已在正文修订（括号内为落点）；`记录` = 不改设计，仅提醒实现者。
+> **无 P0**；P1 共 6 项，均已修。
+
+| # | 严重度 | 维度 | 问题 | 状态 |
+|---|---|---|---|---|
+| RV3-1 | P1 | 安全 / 可行性 | **Webhook 的 SSRF 守卫有三处会被绕过或写不出来**：① T-11 把校验全押在 `https.request` 的自定义 `lookup` 上，但主机名是 **IP 字面量**（`https://169.254.169.254/`、`https://[::1]/`、`https://0x7f.1/`）时 Node 直接 `net.connect`，**根本不会调用 `lookup`**，守卫整体失效；② Node ≥ 20 默认 `autoSelectFamily`，`lookup` 会以 `{all:true}` 被调用并要求回调数组形式，只实现单地址形式会在运行期直接报错；③ `ALERT_WEBHOOK_ALLOW_PRIVATE=1` 的范围未定义，若解读为“关闭整个守卫”，云元数据地址 `169.254.169.254` 也被放开 | 已修（T-11、§25.4、AC3-10、§33-4） |
+| RV3-2 | P1 | 可行性 / 安全 | **“网关是否已停”的检测不成立**：T-8 / R3-6 靠 `BEGIN EXCLUSIVE` 失败判定网关在运行，但 `db.ts` 用 `journal_mode = WAL`，WAL 下 `EXCLUSIVE` 与 `IMMEDIATE` 等价且**不与读连接冲突**——一个空闲的网关进程持有连接却不在写，脚本照样拿到锁。结果：轮换完成后网关仍用旧密钥运行，之后新写入的凭证 / Webhook 密钥被旧密钥加密，重启换新密钥后这些行全部不可解 | 已修（T-8、§25.3、R3-6、AC3-8） |
+| RV3-3 | P1 | 正确性 | **指纹重算的密钥语义含糊，易静默破坏去重**：`fingerprintKey` 的 HMAC 密钥是 `ENCRYPTION_KEY` 的 **64 字符十六进制字符串本身**（UTF-8），不是解码后的 32 字节；而 `parseEncryptionKey` 对大小写都接受，所以同一把密钥写成大写 / 小写会得到**不同指纹**。脚本若解码成字节、或把新密钥规范成小写而运维在 `.env.local` 里写大写，轮换“成功”但此后每次导入 / 去重都对不上。另外 dry-run 没有检查**现有指纹是否与旧密钥一致**，无法提前发现已漂移的行 | 已修（T-8、§25.3、AC3-7） |
+| RV3-4 | P1 | 正确性 | **`MODEL_ACCESS_PATTERN` 有缺陷且证据只是自造桩**：① 多条分支用 `[^.]{0,60}`，遇到带点的模型 ID（`gpt-4.1`、`claude-3.5-sonnet`）即匹配失败——实测 ``The model `gpt-4.1` is not allowed for this key`` 返回 false；② Anthropic 的真实权限错误正文是 “…does not have permission to use the specified **resource**”，不含 `model`，T-5 要求 “`permission_error` 且正文含 `model`” 因此对**项目主协议**很可能一条都命不中，而 AC3-4 / 种子桩却自己编了一句含 `model` 的正文，测试会绿、真实价值未知；③ OpenAI 对“模型根本不存在（拼写错误）”与“无权访问”返回**同一句话**，无法区分，意味着对拼错模型名的请求会用满 `keyMaxAttempts` 次上游调用才把 404 回给客户端 | 已修（T-5、§25.2、AC3-4、§32、R3-3） |
+| RV3-5 | P1 | 一致性 | **告警评估与巡检共用心跳，预算自相矛盾**：R3-11 写“单次评估预算 2 s”，T-11 单次投递超时 5 s，40 个服务商顺序投递最坏 200 s；`patrol-scheduler` 的 `running` 守卫会让整个心跳被占住，**接收端一挂，巡检就停摆** | 已修（T-12、R3-11、§25.4、§28） |
+| RV3-6 | P1 | 完整性 | **`credential.auto_disabled` 的“上次游标”没有存储位置**：T-12 / §25.4 要“读取上次游标之后的 `auto_disabled` 事件”，§26 的 `settings` 新键清单里没有这个游标，实现者只能自造；首次启用时还会把历史上所有自动停用事件一次性当成新事件刷出去 | 已修（T-12、§26、AC3-12） |
+| RV3-7 | P2 | 一致性 | 调度器启动条件写“巡检开启**或**配置了 Webhook”，但 Webhook 是运行时在 UI 里配的，而 `shouldStartPatrol` 只在启动时读环境变量（默认 `on`）。只有显式 `CREDENTIAL_PATROL=off` 时才有差别，且那时“配置后需重启才生效”。应改为：调度器在 `CREDENTIAL_PATROL≠off` **或** `POOL_ALERTS≠off` 时启动，Webhook 配置每个心跳从 `settings` 现读 | 已修（§28、T-12） |
+| RV3-8 | P2 | 完整性 | 投递失败“下一次心跳重发、最多连续 3 次”意味着 3 分钟内用完全部机会，接收端重启 / 短暂故障就永久丢告警（直到级别变化） | 已修（T-12） |
+| RV3-9 | P2 | 可行性 | 复杂度门易抖：n=1000 时新实现只要 ~0.1 ms，计时噪声与 GC 会让 `t(4000)/t(1000)` 偶发越过 6；且“旧实现必须红”只有在随机池里冷却 + 观察层占比足够高时才成立 | 已修（T-4、AC3-2） |
+| RV3-10 | P2 | 安全 / 一致性 | 种子脚本以 `--admin-password <…>` 命令行传密码，与 T-8 “不接受命令行明文参数”的原则自相矛盾（进 shell 历史与进程列表） | 已修（§25.6） |
+| RV3-11 | P2 | 完整性 | 质量门要求 `npx next build`，但 WP3-7 会长时间运行一个 `next dev` 实例；两者共用 `.next`，同时存在会互相破坏（Windows 上还会因文件占用失败） | 已修（§31 WP3-0 / WP3-8、AC3-15） |
+| RV3-12 | P2 | 完整性 | `model_denied` 的真实代价被说成“偶发的多一次上游调用”：`failover` 池 `[无权限 A, 有权限 B…]` 中，**每个**请求该模型的客户端调用都会先浪费一次 A，并占用 `keyMaxAttempts` 与总尝试预算；A 之前连续 ≥ `keyMaxAttempts` 把无权限 Key 时，有权限的 Key 永远排不上。设计接受这一代价是合理的（否决 Key×模型黑名单也站得住），但需要如实写明并给运维缓解办法 | 已修（T-6、§25.7、§32） |
+| RV3-13 | P2 | 完整性 | 其余 Webhook 细节：① 更换 URL / 密钥后，各服务商的 `alert_failures` 仍可能停在 3，新端点永远不会被尝试；② `test` 端点的限速写成“或者简化为进程内计数”，二选一未定；③ 载荷里的服务商名由管理员填写，未过 `redactSecrets`（标签过了，名称没过）| 已修（§27、§25.4、T-12） |
+| RV3-14 | P2 | 完整性 | T-7 说“探测收到 `model_denied` 视为 `inconclusive`”，没写落点。`probe.ts` 的 `classifyFailure` 里只有 `kind === 'request'` 走 inconclusive 分支，其余落入 `failedProbe(verdict.kind…)`（类型是 `FailureKind`，加枚举后 `tsc` 会报错，但修法可能被实现成“强转”） | 已修（T-7、§28） |
+| RV3-15 | P2 | 完整性 | 轮换脚本只从**进程环境变量**读旧密钥，而仓库里密钥放在 `.env.local`（Next 自动加载，shell 里没有）；运维直接跑脚本只会得到“ENCRYPTION_KEY 未设置” | 已修（T-8、§25.3） |
+| RV3-16 | P2 | 体量 | 范围：5 个 M 项 + 2 个 S 项，其中 T3 的人工验收（15 条流程 × 3 视口 × 2 主题 + 36 张截图）工作量最大。评估后保留（§31 已有砍序，且 S 项整项可下线）；补充一条：砍掉 T6 / T7 时，README、`.env.example`、索引、`toolchain` 路由清单中对应条目也必须一并不出现，不得留下文档里有、代码里没有的功能 | 记录（§31） |
+
+其余核对通过的事实（无需改动）：`selection.ts` 的现状与 F3-2 / F3-3 描述一致，`withTransaction` 本就可重入且 `node:sqlite` 同步，T-2 去掉非轮询策略的 `BEGIN IMMEDIATE` 安全；
+`rate-window.ts` 的 `loadRatio` 是纯读，T-1 把 `load` 缓存成 `Map` 不改变语义；`relay-pool.ts` 在 `outcome.response` 非空时把上游应答（含失败的）交给 `proxy`，`route-relay.ts` 的 `attemptFromOutcome` 同理保留 `upstream`，
+所以 `model_denied` 用尽后“把最后一次脱敏应答还给客户端”**无需改 `proxy.ts` / `upstream.ts`**；`credential_events.kind` 无 CHECK、`ON DELETE CASCADE` 不影响池级事件；
+`credentials/events/route.ts` 已存在，新增 `events/export/route.ts` 与静态路径不冲突，`toolchain.test.ts` 当前计数确为 49，新增 3 个路由文件得 52；
+`bufferErrorBody` 上限确为 256 KiB；`stub-upstream.mjs` 的 `authenticate` 前缀分支可向后兼容地追加；`scripts/start-dev.ps1` 已存在；`.gitignore` 的 `data/` 已覆盖默认库位置（`*.bak` 仍需追加）。
 
 ### 迭代 2 评审（Part II，v3 → v3.1）
 
@@ -1126,3 +1160,506 @@ CREATE INDEX IF NOT EXISTS idx_credential_events_provider
 
 留给实现阶段的观察项（不阻塞通过）：RV2-22 范围偏满，按 §19 砍序处理；RV2-13 抖动抑制的常量（60 s / 6 条）可依实测调整，但需在 `validation.ts` 单一来源修改；
 迭代 3 可评估的方向（本期不做）：外发通知（Webhook）、巡检的上游成本自适应、事件导出。
+
+
+---
+---
+
+# Part III — 迭代 3 增量设计（v4，收口迭代）
+
+> 作者：设计节点（Iteration 3/3）。基线：提交 `1912c4d`（凭证池 + 事件时间线 + 后台巡检 + 用量统计 + 大池管理已落地；tsc 无错，
+> vitest 98 文件 / 1429 用例全绿）。本部分编号前缀：`T-`（决策）、`AC3-`（验收）、`R3-`（风险）、`WP3-`（工作包）、`F3-`（现状事实），
+> 与 Part I（`D-`/`RV-`）、Part II（`N-`/`AC2-`）互不冲突。约定同前：文档中文，标识符 / API / UI 文案英文；
+> `CLAUDE.md` 阈值（≤1000 行 / ≤60 行函数 / ≤5 形参 / 嵌套 ≤4 / 行宽 ≤100）照旧适用。
+> 这是整个需求的**最后一轮**：目标不是再堆功能，而是把已有的池推到「顶级产品」应有的**可信度**——更快、更稳、可交接、可在真实浏览器里验收。
+
+## 22. 迭代 3 概述
+
+迭代 1 回答「池能不能工作」，迭代 2 回答「池能不能被运营」。迭代 3 回答最后一个问题：**这个池敢不敢交给生产**。
+对照 `1912c4d` 逐文件审视后，我们找到五类还没被任何测试或设计覆盖的缺口：
+
+1. **大池热路径有 O(n²) 与不必要的写锁**。`orderCredentials` 用 `Array.includes` 做集合差（`cooling.includes`、`observation.includes`、
+   `backoff.includes`），2000 把 Key 且半数在冷却时每个请求要做数百万次比较；`selectCredentialOrder` 对**所有**策略都开
+   `BEGIN IMMEDIATE`，`failover` / `random` 策略明明不写库，却要和巡检、记账抢同一把写锁（`busy_timeout=5000`）。需求写的是「API 池、大量凭证」，
+   而最关键的路径恰恰没有大池基准。
+2. **「Key 没有这个模型的权限」被当成「Key 失效」**。`classifyCredentialStatus` 把所有非配额的 403 判为 `invalid`（冷却 5 → 30 min，
+   且在观察层靠后）。混合了不同权限等级账号的池里，一把只是不能用 `claude-opus` 的 Key，会因为一次请求被整把打黑；OpenAI 系把「无权访问该模型」
+   返回成 404 `model_not_found`，则被当成「请求本身错了」直接回给客户端、**不轮换**——换一把有权限的 Key 本可成功。
+3. **没有人在真实浏览器里验收过**。三套测试（unit / jsdom UI / integration）都不渲染真实布局：横向溢出、焦点环、抽屉在窄屏的行为、
+   2000 行时的交互延迟、深色模式对比度，全部只有「组件逻辑」层面的保证。`next build` 在本节点已实测通过（见 F3-1），但从未有人打开过页面。
+4. **没有密钥轮换的出路**。`ENCRYPTION_KEY` 同时加密 `providers.api_key_enc` / `provider_credentials.key_enc`，并作为去重指纹
+   `fingerprintKey` 的 HMAC 密钥。一旦怀疑 `ENCRYPTION_KEY` 泄漏，或要换机器迁移，现状只能「重新录入全部 Key」——对上千把 Key 的池等于不可行；
+   而且**只重加密而不重算指纹**会让此后的去重与导入全部失灵（同一把 Key 得到不同指纹，`UNIQUE(provider_id, key_fingerprint)` 失去意义）。
+5. **池出问题时只有「人盯着页面」这一条发现渠道**。Part II 已有池预警（Overview 横幅），但不开页面就看不到。迭代 2 把「外发通知」列为非目标并留给本期评估。
+
+迭代 3 的交付：
+
+| 编号 | 主题 | 优先级 |
+|---|---|---|
+| T1 | 选择热路径：O(n²) → O(n log n)，非轮询策略不再开写事务；大池基准与回归门 | M |
+| T2 | `model_denied`：模型权限类 403 / 404 轮换但**不伤 Key** | M |
+| T3 | 真实浏览器验收 + 演示数据种子 + 视觉/可访问性/性能预算，缺陷当轮修复 | M |
+| T4 | 加密密钥轮换工具（离线脚本，重加密 + 重算指纹 + 校验 + 备份） | M |
+| T5 | 运维手册与 API 参考、升级/回滚说明、索引重建 | M |
+| T6 | 出站 Webhook 告警（池变低 / 池耗尽 / 恢复 / 自动停用） | S |
+| T7 | 事件 CSV 导出（池级与单 Key） | S |
+
+原则不变：**向后兼容、失败可解释、密钥永不外泄**。T1 的排序语义与 `1912c4d` 逐项一致（有等价性测试证明）；T2 只放宽「何时惩罚 Key」，
+不改「何时换 Key」之外的任何转发行为；T6 默认关闭，不配置 Webhook 的部署零行为变化；本期**不新增任何 npm 依赖**。
+
+## 23. 迭代 3 现状核查（实现前必须知道的事实）
+
+| # | 事实 | 位置 |
+|---|------|------|
+| F3-1 | `npx next build` 在 `1912c4d` 上成功（Next 15.5.28，`/console/providers/[id]` 33.2 kB / First Load 179 kB；`instrumentation.ts` 的动态 import 没有触发 Edge 打包错误）。**本期把它升格为质量门**，之后任何改动都必须保持 | 本节点实测 |
+| F3-2 | `orderCredentials` 的分层靠 `Array.prototype.includes` 做成员判断（`selection.ts:117-134`），复杂度 O(n·c)；`rate-window.ts` 的 `recent()` 每次 `findIndex + slice`，只对设了 `rpm_limit` 的 Key 调用，可接受 | `selection.ts`、`rate-window.ts` |
+| F3-3 | `selectCredentialOrder` 无论策略都 `withTransaction`（`BEGIN IMMEDIATE`）；`node:sqlite` 是同步的、网关是单进程，事务只在**多进程共享同一个 db 文件**时才有意义，并且只有 round-robin 需要写 `key_cursor` | `selection.ts:176`、`db.ts:680` |
+| F3-4 | `classifyCredentialStatus`：`403 ∧ 配额正则 → exhausted`，其余 403 → `invalid`；`404` 一律 `request`（立即回给客户端）；`needsBodySniff` 只对 400/403/429 读体 | `health.ts` |
+| F3-5 | 敏感列只有两张表三列：`providers.api_key_enc`、`provider_credentials.key_enc`，以及派生列 `provider_credentials.key_fingerprint`（`HMAC-SHA256(ENCRYPTION_KEY, "credential:"+key)`）。`seal` 载荷布局：`base64(iv12 | tag16 | ciphertext)` | `crypto.ts`、`validation.ts:145`、`db.ts` |
+| F3-6 | `settings(key,value)` 是通用 KV；`readSetting/writeSetting/deleteSetting` 已存在；`credential_events.kind` 无 CHECK（迭代 2 已放开），池级事件用 `credential_id=''` | `settings.ts`、`events.ts` |
+| F3-7 | 仓库内没有任何出站 HTTP 的 SSRF 防护（服务商 `baseUrl` 故意允许 `localhost` 以支持本地网关）；Webhook 是第一个**由管理员填写、且网关会主动请求**的任意 URL，必须单独设防 | 全仓 grep |
+| F3-8 | 运行环境 Node v22.18.0（默认可直接运行无别名、无 enum 的 `.ts`，但仓库脚本约定为 `.mjs` / `.ps1`）；`data/aragon.db` 是开发者本机真实库，**任何脚本不得默认触碰它** | `node -v`、`data/` |
+| F3-9 | 控制台 UI 测试全部在 jsdom；仓库无 Playwright 依赖，且本期**不引入**。浏览器验收用运行环境已有的浏览器工具（`playwright-cli` / `ego-browser` skill）人工 / 代理执行，产物是截图与 `ACCEPTANCE.md`，不是新的测试依赖 | `package.json`、`tests/ui` |
+| F3-10 | `tests/integration/stub-upstream.mjs` 已按 Key 前缀返回 429（`stub-rate-limited*`）；扩展其前缀规则是向后兼容的 | `stub-upstream.mjs` |
+
+## 24. 迭代 3 关键决策（Decision Log）
+
+| ID | 决策 | 理由 |
+|----|------|------|
+| T-1 | `orderCredentials` 改为**单遍分区**：遍历 `stubs` 一次，按 `cooling → observation → backoff → normal` 的判定顺序把每个 stub 放入且仅放入一个桶，再对 `cooling`、`observation`、`backoff` 沿用**原有的比较函数**排序；`normal` 保持 `position` 序后交给策略。**不得改变任何比较键与 tie-break**。同一函数的旧实现原样复制进 `tests/unit/provider-credentials/selection-reference.ts`（仅测试使用），用 500 组种子化随机输入断言**新旧输出逐元素相同** | 性能修复最怕改出语义漂移；用冻结的参考实现做等价证明，而不是「看起来一样」 |
+| T-2 | `selectCredentialOrder` 的写事务**只在 `round-robin` 且 `normal > 0` 时**使用；`failover` / `random` 走纯读，不加锁。round-robin 仍在 `withTransaction` 内读游标、排序、写回（多进程安全不退化）。`readPoolSettings` 与 `listCandidateStubs` 之间若有写入穿插，在单进程同步模型下不可能发生，多进程下最坏结果是“多一次非最优的顺序”，不影响正确性 | 读路径不需要写锁；`BEGIN IMMEDIATE` 会与巡检 / 记账 / 管理写入互相排队 |
+| T-3 | **不**引入凭证候选缓存（TTL 缓存）。理由：健康状态由并发请求实时改写，缓存会让「刚被判 invalid 的 Key 又被选中」，直接违背 D-14；`idx_provider_credentials_pool(provider_id, enabled, position, id)` 已覆盖该查询，2000 行读取是微秒~毫秒级。**用基准证明，不用缓存猜测**（T-4） | 缓存是用正确性换速度；没有数据之前不该做 |
+| T-4 | 大池基准分两层：① 单元级**复杂度门**（`selection.perf.test.ts`）：同一份种子化随机池，n=1000 与 n=4000 各跑 20 次取中位数，断言 `t(4000) / t(1000) < 6`（线性应≈4，二次应≈16）且 `t(2000) < 50 ms`（绝对值取宽松值以免 CI 抖动）。〔RV3-9〕为避免计时噪声：**每次计时测量内部循环调用 `orderCredentials` 若干次**（重复次数按 n 反比取，使 n=1000 的单次测量不少于约 5 ms），先做 3 次预热；池的构成固定为 **40 % 冷却 + 20 % 观察层 + 10 % RPM 避让 + 30 % 正常**，保证旧 `includes` 实现下比值≈16（门“必须红”才成立）；② 手动基准 `scripts/bench-pool.mjs`，对真实 `:memory:` 库灌入 2000 把 Key、半数冷却，测 `selectCredentialOrder` 的 p50 / p95 / p99 与整条 `sendWithCredentialPool`（注入 `fetch` 桩）的开销，结果写入 `ACCEPTANCE.md` | 复杂度比值对机器速度不敏感，是稳定的回归门；绝对数字只作为人工验收证据 |
+| T-5 | 新增判定 `model_denied`（`CredentialOutcomeKind` 增一个取值）。触发条件（**全部**满足）：状态为 `403`，或状态为 `404` 且 `content-type` 含 `json`；且响应体（≤256 KiB 的脱敏读取，沿用 D-15）匹配 `MODEL_ACCESS_PATTERN`；且**不**匹配 `QUOTA_PATTERN`（配额优先）。`MODEL_ACCESS_PATTERN`（大小写不敏感）由下列分支以“或”连接〔RV3-4〕：`does not exist or you do not have access`、`model_not_found`、`(do(es)? not\|no) (have )?(access\|permission)[^\n]{0,80}model`、`model[^\n]{0,80}(not (allowed\|permitted\|authorized\|available for)\|is not supported for this (api )?key)`、`not authorized to (use\|access)[^\n]{0,60}model`、`permission_error` 且同一正文含 `model`。**一律用 `[^\n]{0,N}` 而不是 `[^.]{0,N}`**：模型 ID 常带点（`gpt-4.1`、`claude-3.5-sonnet`），`[^.]` 会在名字中间断开（已实测）；量词有上界，不引入回溯风险。任何不匹配的 403 仍按原逻辑 → `invalid`。**明确不判定**：Anthropic 通用的 `permission_error: …permission to use the specified resource`（正文无 `model` 字样，既可能是模型也可能是别的资源或被停用的组织，无法确认）——它保持 `invalid`，并作为**负例夹具**写入测试，注释“拿到可核实的真实样本后再扩充”。**证据级别**：所有判定用例的响应体集中放在 `tests/unit/provider-credentials/fixtures/upstream-model-errors.ts`，每条标注来源 `documented` / `observed` / `synthetic`；AC3-4 的表中 `synthetic` 只能证明代码路径，不能当作“覆盖了某厂商”的声明，README 排障矩阵只列出 `documented`/`observed` 的措辞 | 精确优先：宁可漏判（回到「403=invalid」的既有保守行为，且巡检的 `/v1/models` 探测仍会发现真正被吊销的 Key），不可错判（把真失效当权限问题放过）。已知局限：OpenAI 对“拼错的模型名”与“无权访问”返回同一句话，二者无法区分，所以对不存在的模型的请求会多花至多 `keyMaxAttempts` 次上游调用后才把 404 回给客户端（可接受，见 §25.2） |
+| T-6 | `model_denied` 的处理：**换下一把 Key 重试**（计入尝试预算与 `keyMaxAttempts`），但**不写任何健康状态**——不改 `health`、不增 `consecutive_failures`、不设冷却、不写事件、不加 `failure_count`，`last_status/last_error` 也不更新。若尝试用尽仍是它，则把**最后一次上游应答**（已脱敏，与 `request` 类同样的转发路径）交给客户端，使客户端看到真实的权限错误而不是笼统的 502；`targetRetryable=true`（模型路由里允许继续换目标）。日志的 `credential_attempts` 照常记录尝试次数 | “这把 Key 不能用这个模型”是**请求 × Key** 的属性，不是 Key 的属性；惩罚 Key 会让它在本可以服务的其它模型上也被后移。仍然重试是因为池里很可能有有权限的 Key。〔RV3-12〕**代价如实写明**：它不是“偶发”——`failover` 池里排在前面的无权限 Key 会让**每个**请求该模型的调用都多花一次上游调用，并占用 `keyMaxAttempts` 与总尝试预算；若前面有 ≥ `keyMaxAttempts` 把无权限 Key，后面有权限的 Key 在该模型上永远排不上。缓解办法写进 README 排障矩阵：把受限 Key 拆到单独的服务商、对只有部分权限的池改用 `random` / `round-robin`、或调高 `keyMaxAttempts` |
+| T-7 | 探测（`probe.ts`）收到 `model_denied` 一律视为 `inconclusive`（只更新「最后检测」列，不改健康）。`/v1/models` 本不应返回它，这是防御性映射，避免新枚举值在探测分支里落入默认的「失败」处理。〔RV3-14〕落点：`probe.ts` 的 `classifyFailure` 里把现有条件 `INCONCLUSIVE_STATUSES.has(status) || verdict.kind === 'request'` 扩为 `… || verdict.kind === 'request' || verdict.kind === 'model_denied'`，沿用其 `inconclusive: true` 返回（消息“the key could not be verified”）；**不得**用类型强转绕过 `failedProbe` 的 `FailureKind` 约束 | 新取值必须在所有 `switch` / 映射里显式落点；用 `tsc` 的穷尽检查保证 |
+| T-8 | 密钥轮换做成**离线 CLI** `scripts/rotate-encryption-key.mjs`，不做在线 UI / API。流程：读取 `DATABASE_PATH`、旧 `ENCRYPTION_KEY`（先取环境变量；未设置时用 Node 22 的 `process.loadEnvFile('.env.local')` 回退读取，〔RV3-15〕因为仓库里密钥放在 `.env.local` 而不在 shell 环境里，回退来源会在输出里说明）、新密钥（`--new-key-file <path>`，**不接受命令行明文参数**，避免进入 shell 历史与进程列表）；默认 `--dry-run`（只解密校验、统计、不写）；`--apply` 时：① **确认网关已停**〔RV3-2〕：`--apply` 必须同时带 `--confirm-gateway-stopped`（缺少 → 退出码 2 并说明原因），这是主要保障；脚本另做两项**尽力而为**的检查并在命中时退出码 4：对网关端口（`PORT` 环境变量，默认 3000，回环地址）发起 1 s 超时的 TCP 连接，连得上即拒绝；以及 `BEGIN EXCLUSIVE` 获取失败。**注意**：`journal_mode=WAL` 下 `EXCLUSIVE` 与 `IMMEDIATE` 等价且不与读连接冲突，空闲的网关进程不会让它失败，所以它只能挡住“正在写”的进程，不能当作“网关已停”的证明；② 用 `VACUUM INTO` 把数据库备份到 `<db>.pre-rotate-<UTC时间戳>.bak`；③ 单个事务内逐行 `open(旧)` → `seal(新)`（覆盖 `providers.api_key_enc`、`provider_credentials.key_enc` 与 `settings` 中键为 `alerts.webhook.secret_enc` 的行），`provider_credentials` 同时重算 `key_fingerprint`。〔RV3-3〕**指纹的 HMAC 密钥是密钥的 64 字符十六进制字符串本身（UTF-8），不是解码后的字节**，公式 `HMAC-SHA256(keyHexString, "credential:" + 明文)` 与 `fingerprintKey` 逐字一致，且**区分大小写**：因此新密钥文件必须是**小写**十六进制（含大写 → 退出码 2，提示 `toLowerCase()` 后再用），脚本写入、README 引导运维设置的 `ENCRYPTION_KEY` 必须是同一串字符；旧密钥按环境里的原样字符串使用，不做规范化。**dry-run / apply 都先做一致性预检**：对每一行用旧密钥重算指纹并与库中值比较，能解密但指纹不一致的行（旧密钥大小写写法与入库时不同、历史上手工改过等）**不阻塞**：明文已知，轮换时按新密钥重算即得到正确指纹，只在输出里计数 `fingerprints repaired: n`（若同时出现 `UNIQUE` 冲突按下文回滚并报告）；解不开的行（含迁移遗留的 `unreadable:<providerId>` 指纹行）见下文“不可解行”；④ 提交前对**每一行**用新密钥再解密并与明文比对，任何不一致整体回滚；⑤ 写入 `settings` 的 `encryption.rotated_at` 供排障；⑥ 打印“请把环境变量切到新密钥并重启”。脚本为自包含 `.mjs`（只依赖 `node:sqlite` / `node:crypto`），AES-GCM 布局与指纹公式由 `tests/unit/provider-credentials/rotate-key.test.ts` 与 `src/lib/crypto.ts`、`fingerprintKey` **交叉校验**（脚本产物能被应用代码解开，反之亦然） | 轮换是低频、高风险、必须可审计的运维动作；离线 + 备份 + 全量回读校验是最稳的形态。自包含避免依赖 `@/` 别名与 TS 加载器；交叉测试防止两份实现漂移 |
+| T-9 | 轮换覆盖的“敏感列清单”集中在脚本顶部的 `SEALED_COLUMNS` 常量（表、列、是否有派生指纹），并由 `rotate-key.test.ts` 的一条用例**对 `db.ts` 的 `SCHEMA_DDL` 做静态扫描**：凡列名匹配 `/_enc$/` 的列必须出现在清单里，否则测试失败。以后新增任何加密列都会被这条测试拦住 | 防止“新增了加密列却忘了轮换”这类静默失效 |
+| T-10 | Webhook 告警（S 级）只做**出站、单端点、全局一个**：配置存 `settings` 表（键 `alerts.webhook.url`、`alerts.webhook.secret_enc`（`seal` 加密）、`alerts.webhook.events`（逗号分隔白名单））。事件取值：`pool.low`、`pool.depleted`、`pool.recovered`、`credential.auto_disabled`。不做重试队列表、不做多端点、不做模板 | 单端点覆盖 Slack / 飞书 / 钉钉 / 自建网关的 90% 用法；多端点与队列是下个产品周期的事，避免新表 |
+| T-11 | **SSRF 与投递安全**（Webhook 的硬约束）：① 仅 `https:`（`ALERT_WEBHOOK_ALLOW_PRIVATE=1` 时额外允许 `http:`）；② 用 `node:https` 的自定义 `lookup` 在**连接时**校验解析出的每个地址：拒绝回环、私网（10/8、172.16/12、192.168/16、100.64/10）、链路本地（169.254/16，含云元数据）、`::1`、`fc00::/7`、`fe80::/10`、`0.0.0.0` / `::`、IPv4 映射 IPv6；因校验发生在实际建连的那次解析上，DNS rebinding 无从下手。〔RV3-1〕三条实现硬约束：(a) **IP 字面量主机不会触发 `lookup`**（Node 对 IP 直接 `net.connect`），所以投递前（以及保存配置时）必须先用 WHATWG `new URL()` 规范化主机名（它会把 `0x7f.1`、十进制 `2130706433`、八进制写法统一成点分十进制，并去掉 IPv6 的方括号），**若主机是 IP 字面量，直接过 `isBlockedAddress`，被拒则不建连**；(b) 自定义 `lookup` 必须同时支持 `options.all === true`（Node ≥ 20 的 `autoSelectFamily` 以此调用，回调第二参数是 `[{address,family}]`）与单地址两种回调形式，**只要解析结果里有任一被拒地址就整体失败**，不得“挑一个好的”；(c) 不使用全局 `fetch` / 第三方 HTTP 客户端，也不读 `HTTP(S)_PROXY`；③ **不跟随重定向**（`3xx` 记失败）；④ 超时 5 s、应答体丢弃（读到 4 KiB 即中止）；⑤ 载荷 ≤ 4 KiB，不含 Key 明文、不含 Key 掩码，只含服务商名、数量、事件类型、时间；⑥ 签名 `X-Aragon-Signature: t=<unix秒>,v1=<hex HMAC-SHA256(secret, t + "." + body)>`，接收方可校验与防重放；⑦ 管理员可设 `ALERT_WEBHOOK_ALLOW_PRIVATE=1` 以支持内网接收端——默认安全，显式放宽。〔RV3-1〕**放宽的范围是固定的**：仅额外允许 `http:`，以及回环 / RFC1918 / `100.64/10` / `fc00::/7` 这些“自己网络里的接收端”；**`169.254.0.0/16`（含云元数据 `169.254.169.254`）、`fe80::/10`、`0.0.0.0` / `::` 永远拒绝**，没有任何开关能放开 | 这是仓库里第一个“网关代管理员向任意 URL 发请求”的功能，等价于一个 SSRF 原语，必须默认锁死并可审计 |
+| T-12 | 告警触发与去重：复用 Part II 已有的 60 s 心跳（`patrol-scheduler`），每次心跳调用 `evaluateAlerts(now)`。〔RV3-5/7〕**与巡检解耦**：`beat` 里先 `await tick()`（巡检），再以 `void evaluateAlerts(now)` 触发告警评估——它有**自己的**进程级 `inflight` 守卫（上一轮未结束则本拍跳过），因此接收端变慢**不会**占住巡检的 `running` 守卫；每拍最多发起 **3 次**投递（其余留给下一拍，已按服务商 `alert_notified_at` 排序保证不饿死），投递各自 5 s 超时。调度器启动条件改为 `CREDENTIAL_PATROL≠off` **或** `POOL_ALERTS≠off`（默认两者都开，行为即“始终启动”）；仅 `CREDENTIAL_PATROL=off` 时 `tick` 为空操作、告警照常；Webhook 配置**每拍从 `settings` 现读**，所以在 UI 里新配置 / 修改 / 清除后无需重启。每个启用的服务商记 `providers.alert_level`（additive 列：`ok`/`low`/`depleted`，默认 `ok`）与 `alert_notified_at`；**只在级别变化**时发送（`ok→low`、`low→depleted`、`depleted→low`、任意→`ok` 发 `pool.recovered`）；池级别 `empty`（没有启用的 Key）与 `ok` 同等对待、不通知。同一服务商两次通知之间至少隔 **15 min**（抑制抖动）：窗口内被抑制的变化不丢，窗口结束后以**当前实际级别**与 `alert_level` 比较，不同才补发一条，相同则不发。投递失败不改 `alert_level`，按 **1 min → 5 min → 15 min** 的间隔重试，最多连续 3 次失败（〔RV3-8〕3 次要跨越约 20 分钟，足以覆盖接收端的一次重启；间隔用进程内 `Map<providerId, lastAttemptAt>` 计时，重启后归零重新开始，可接受），之后写一条池级事件 `alert_failed` 并停止，直到级别再次变化**或管理员更新 / 清除 Webhook 配置**（保存配置时把所有服务商的 `alert_failures` 清零〔RV3-13〕）。`credential.auto_disabled` 的**游标**〔RV3-6〕存 `settings` 键 `alerts.cursor.auto_disabled`（值为已处理的最大 `credential_events.rowid`）：首次启用（键不存在）时取当前最大 rowid 写入而**不**回灌历史；每次汇总成功投递后推进，投递失败不推进（下一拍重新汇总同一批）；`auto_disabled` 事件不受 15 min 抑制（它是一次性事件而非状态），但同一拍内同一服务商合并为一条。发送成功 / 放弃各写一条池级事件（`alert_sent` / `alert_failed`），`detail` 仅含事件类型与 HTTP 状态 | 变化触发 + 冷却窗口是告警系统的最小可靠形态；不引入队列，用“状态列 + 心跳”做至少一次投递 |
+| T-13 | UI 性能策略：加载了很多行（≥ 500）时，表格行加 CSS `content-visibility: auto` 与 `contain-intrinsic-size`，**先用它**解决渲染成本；只有浏览器验收实测交互延迟仍超预算（见 B-14 / AC3-14）才考虑虚拟列表，且那需要在 Part III 之外另立设计。不新增依赖 | 行高固定、结构规整，CSS 层面的跳过渲染成本最低、风险最小 |
+| T-14 | 事件 CSV 导出沿用 N-16 的转义规则（公式前缀 `'`）与 2000 行上限，文件名不含服务商名（`aragon-credential-events-<UTC日期>.csv`），列：`createdAt,kind,actor,label,fromHealth,toHealth,detail`。`detail` 在导出前**再次**过 `redactSecrets`（不信任存量数据） | 事件表也是可能被转发的表面；延续“Key 永不外泄”，并对历史数据做二次防护 |
+| T-15 | 验收产物落在 `docs/plans/provider-credential-pool/acceptance/`：`ACCEPTANCE.md`（逐条检查表 + 缺陷表 + 预算实测）与 `screenshots/*.png`（每个视口 × 主题 × 关键页面）。**P0/P1 缺陷必须当轮修复并重测**；P2 记录在表中。截图不得含真实 Key，演示库用 `scripts/seed-credential-demo.mjs` 灌入的 `stub-*` 假 Key | 没有书面证据的“我看过了”不算验收；固定位置便于评审与后续回归比对 |
+
+## 25. 技术设计（迭代 3）
+
+### 25.1 选择热路径（T1）
+
+**现状 → 目标**
+
+```
+现状  selectCredentialOrder
+        withTransaction(BEGIN IMMEDIATE)                 // 所有策略
+          readPoolSettings → listCandidateStubs(2000 行)
+          orderCredentials: cooling = filter; expired = filter(!cooling.includes)   // O(n·c)
+                            observation = ...includes; backoff = ...includes
+          round-robin ? UPDATE key_cursor
+目标  selectCredentialOrder
+        stubs/settings 读取（无事务）
+        orderCredentials: 单遍分区 + 三个小桶各自排序                              // O(n + k log k)
+        round-robin 且 normal>0 ? withTransaction(重读游标 → 定序 → 写游标) : 直接返回
+```
+
+`orderCredentials` 的新结构（伪码，比较函数与原实现**逐字相同**）：
+
+```ts
+function partition(stubs, now, load) {
+  const cooling = [], observation = [], backoff = [], normal = [];
+  for (const stub of stubs) {
+    if (stub.cooldownUntil !== null && stub.cooldownUntil > now) cooling.push(stub);
+    else if (PERSISTENT_HEALTH.includes(stub.health)) observation.push(stub);
+    else if (typeof stub.rpmLimit === 'number' && load(stub) >= 1) backoff.push(stub);
+    else normal.push(stub);
+  }
+  return { cooling, observation, backoff, normal };
+}
+```
+
+注意**判定顺序**必须与原实现等价：原实现先剔冷却，再在非冷却里剔观察层，再在剩余里剔避让层，所以一个“冷却中且 invalid”的 Key 归冷却桶，
+“invalid 且 RPM 满”的 Key 归观察桶——单遍 `if / else if` 链的顺序恰好等价。`load(stub)` 在原实现里对每个健康 Key 可能被调用两次（`filter` 与 `sort`），
+新实现只在分区时算一次并缓存到 `Map<id, number>`，`backoff.sort` 用缓存值。
+
+round-robin 的事务边界：为保证“读游标 → 定序 → 写游标”在多进程下仍是原子的，**仅 round-robin 路径**仍包在 `withTransaction` 内；
+`failover` / `random` 直接读。`previewCredentialOrder` 保持纯读不变。
+
+**复杂度测试**见 T-4 与 AC3-1…3。
+
+### 25.2 `model_denied`（T2）
+
+`health.ts` 的 `classifyCredentialStatus` 新增（插在 `QUOTA_PATTERN` 判定之后、`403 → invalid` 之前）：
+
+```ts
+const MODEL_ACCESS_PATTERN = /…见 T-5…/i;
+export function isModelAccessProblem(status: number, body: string): boolean {
+  return (status === 403 || status === 404) && MODEL_ACCESS_PATTERN.test(body);
+}
+// classify:
+if (status === 402) ...; if (status === 401) ...;
+if ((status === 429 || status === 403) && QUOTA_PATTERN.test(body)) return verdict('exhausted');
+if (isModelAccessProblem(status, body)) return verdict('model_denied');   // 新增
+if (status === 403) return verdict('invalid');
+```
+
+- `needsBodySniff(status, contentType?)`：400/403/429 同前；`404` 仅当 `contentType` 含 `json` 时读体。`rotation.ts` 调用处传入 `response.headers.get('content-type')`。
+  既有单参数调用（测试里直接调用 `needsBodySniff(403)`）不变。
+- `rotation.ts` 的循环：`kind === 'model_denied'` 与 `request` 一样**不调用 `bookOutcome`**；但与 `request` 不同，它**不返回**，而是像失败一样 `continue` 到下一把 Key
+  （`outcome.response/failure` 记下，`failure.kind='model_denied'`，`status` 取上游状态）。用尽后循环自然结束，`targetRetryable` 因 `RETRYABLE_AT_TARGET` 含它而为真。
+- `PoolFailure.kind` 的联合类型随 `CredentialOutcomeKind` 自动扩展；`route-relay.ts` / `proxy.ts` 对 `failure.kind` 的任何 `switch` 由 `tsc --noEmit` 暴露遗漏。
+  **不得**为此改 `proxy.ts` / `upstream.ts`（行数红线）；若 `tsc` 报穷尽性错误，只在 `route-relay.ts` 内补分支。
+- 一把 Key 只在**所有**尝试都 `model_denied` 时才会让客户端看到权限错误；只要池中有一把有权限的 Key，选择顺序会让它在后续请求里仍按原顺序被先试到——这里**没有**“记住哪把 Key 对哪个模型无权限”的状态（见 §32 被否决方案）。
+- 示例：池 `[A(无 opus 权限), B(有)]`，`failover`，请求 opus：A → 403 `model_denied`（A 健康不变）→ B 200。A 在请求 sonnet 时仍排第一。
+- 〔RV3-4/12〕**如实的代价**：① 对 OpenAI 系“不存在的模型”（与“无权访问”同一措辞）的请求，会用满 `keyMaxAttempts` 次上游调用后才把最后一次 404 原样（已脱敏）回给客户端；② 在 `failover` 池里，排在前面的无权限 Key 会为该模型的每个请求多花一次上游调用。二者都不影响正确性，README 排障矩阵写明现象与缓解（拆服务商 / 换策略 / 调 `keyMaxAttempts`）。`credential_attempts` 日志列已能看出这类请求的尝试次数，不新增指标。
+- 实现注意：`rotation.ts` 里现有的 `if (kind !== 'request') bookOutcome(...)` 必须改为同时排除 `model_denied`（否则会被记成失败），并为“`model_denied` 不写健康、不写事件、`last_*` 不变”写**直接断言 `provider_credentials` 整行与 `credential_events` 行数不变**的用例（AC3-5）。
+
+### 25.3 密钥轮换工具（T4）
+
+```
+node scripts/rotate-encryption-key.mjs --db data/aragon.db --new-key-file ./new.key            # dry-run（默认）
+node scripts/rotate-encryption-key.mjs --db data/aragon.db --new-key-file ./new.key --apply --confirm-gateway-stopped
+# 旧密钥取自环境变量 ENCRYPTION_KEY（未设置则回退读 .env.local）；新密钥文件内容为 64 位**小写**十六进制，首尾空白会被去掉
+# 生成新密钥：node -e "console.log(require('crypto').randomBytes(32).toString('hex'))" > new.key   （输出即为小写）
+```
+
+模块结构（均在同一 `.mjs` 内，导出供测试）：
+
+```
+parseArgs(argv)                      // 严格：未知参数 → 退出码 2；--new-key 明文参数 → 明确拒绝
+readKeys(env, newKeyFile)            // 校验 64 hex；新密钥必须小写（RV3-3）；新旧相同 → 退出码 2
+planRotation(db, oldKey)             // 遍历 SEALED_COLUMNS，逐行 open(旧)，返回 {rows, unreadable[]}；不写
+applyRotation(db, plan, newKey)      // 备份 → BEGIN EXCLUSIVE → 逐行 seal(新)+重算指纹 → 全量回读 → COMMIT/ROLLBACK
+exportedForTest = { seal, open, fingerprint }   // 供交叉测试
+```
+
+关键行为：
+
+- **不可解的行**（密文被篡改 / 来自别的密钥，例如迭代 1 迁移时遗留的 `unreadable:` 指纹行）：dry-run 与 apply 都**列出 id 并以退出码 3 中止**，不做部分轮换；`--skip-unreadable` 显式允许跳过（这些行保持原样，随后仍不可用，需要管理员重录）。
+- **指纹重算**：`provider_credentials.key_fingerprint = HMAC-SHA256(新密钥, "credential:" + 明文)`。重算后若出现 `UNIQUE(provider_id, key_fingerprint)` 冲突（理论上只有旧库里已存在的重复），整体回滚并报告冲突的 provider 与 label（不打印 Key）。
+- **备份**：`VACUUM INTO '<db>.pre-rotate-<UTC时间戳>.bak'`；备份失败 → 不进入写阶段。备份文件含旧密钥加密的数据，README 提醒“轮换确认无误后自行安全销毁”。
+- **网关必须已停**〔RV3-2〕：以 `--confirm-gateway-stopped` 为主要保障（缺失 → 退出码 2）；另做端口探测与 `BEGIN EXCLUSIVE` 两项尽力而为的拦截（命中 → 退出码 4，提示“请先停止网关”）。WAL 下 `EXCLUSIVE` 不阻塞读连接，不能证明网关已停，README 与脚本输出都要明说。WAL 模式下 `-wal/-shm` 文件由 SQLite 自行处理；脚本在备份前先 `PRAGMA wal_checkpoint(TRUNCATE)`。轮换成功后输出必须提示：**先改 `ENCRYPTION_KEY` 再启动网关**，并说明回退步骤（用备份文件覆盖 `DATABASE_PATH`、换回旧密钥）。
+- 输出**从不**包含明文 Key、新旧密钥或密文，只有计数（`providers: 3, credentials: 1204, re-fingerprinted: 1204`）与备份路径。
+- 退出码：0 成功 / dry-run 通过；2 参数错误（含缺 `--confirm-gateway-stopped`、新密钥非小写十六进制）；3 存在不可解行；4 数据库被占用或网关端口可连；5 校验失败已回滚。
+
+### 25.4 Webhook 告警（T6，S）
+
+```
+心跳(60s) ─▶ evaluateAlerts(now)
+              ├─ 读取配置 readWebhookConfig()（无配置 → 立即返回，零开销）
+              ├─ for provider in enabled providers: level = poolLevel(readPoolHealth)  // 复用 Part II
+              │     if level 变化 ∧ 距上次通知 ≥ 15 min → deliver(event) → 成功: 更新 alert_level / alert_notified_at
+              └─ drainAutoDisabled(): 读取上次游标之后的 `auto_disabled` 事件 → 每个 provider 汇总成一条 credential.auto_disabled
+```
+
+载荷（≤ 4 KiB，UTF-8 JSON；同时带 `text` 字段以兼容 Slack / 飞书类“text 即消息”的入口）：
+
+```json
+{
+  "id": "evt_8f3a…",              // 随机，便于接收方去重
+  "event": "pool.low",
+  "createdAt": "2026-10-30T08:12:00.000Z",
+  "provider": { "id": "…", "name": "Anthropic main" },
+  "pool": { "enabled": 40, "usable": 7, "level": "low" },
+  "text": "[AragonRouter] Anthropic main pool is low: 7 of 40 keys usable."
+}
+```
+
+`credential.auto_disabled` 的 `pool` 换为 `{ "disabled": 3, "labels": ["Key 12", "Key 31", "Key 40"] }`（最多 10 个标签，超出写 `+N more`；标签先过 `redactSecrets`）。〔RV3-13〕载荷里的服务商名同样先过 `redactSecrets`（它由管理员填写，可能误粘贴了 Key）。
+`pool.recovered` 在池回到 `ok` 时发送一次。**不发送**：任何 Key 的掩码、`last_error` 原文、`baseUrl`。
+
+`deliver()` 的实现要点：先对 URL 主机做 IP 字面量检查，再 `https.request` + 自定义 `lookup`（二者缺一不可，见 T-11 与〔RV3-1〕）；`Content-Type: application/json`；`User-Agent: AragonRouter-Alerts/1`；
+`req.setTimeout(5000)`；应答读 ≤4 KiB 即 `destroy()`；状态 2xx 为成功，其余（含 3xx）为失败。测试用注入的 `transport` 替身与真实的 `ip-guard` 纯函数，**不 mock** HMAC 与地址判定。
+
+配置接口见 §27。UI：`/console/settings` 新增卡片 **Alerts**：URL 输入、Signing secret（只写，保存后只显示 “Secret set” 与重置按钮）、事件复选、**Send test** 按钮（同步投递一条 `test` 事件并显示 HTTP 状态 / 失败原因）、“Last delivery” 一行摘要。表单遵循既有 `Field/Input/Switch/Button` 与保存后 Toast 的写法。
+
+### 25.5 事件导出（T7，S）
+
+在 `export.ts` 增 `buildEventsCsv(rows)`（纯函数，复用 `escapeCsvCell`）；`GET /api/admin/providers/:id/credentials/events/export?credentialId=&kind=` 先 `withAdmin`、校验 provider 归属，再按现有 `events` 查询条件取最多 2000 行（`created_at DESC`）。
+前端复用 `use-csv-export` 的 `requestBlob` 下载流程，入口放在池级活动列表与抽屉“Timeline”页签各一个 **Export CSV**（`Button variant="ghost"`，禁用态在无事件时）。
+
+### 25.6 浏览器验收与演示种子（T3）
+
+**演示数据** `scripts/seed-credential-demo.mjs`（跨平台 Node 脚本）：
+
+```
+SEED_ADMIN_PASSWORD=<…> node scripts/seed-credential-demo.mjs --base http://127.0.0.1:3000 --stub http://127.0.0.1:<port> [--keys 300] --yes
+# 〔RV3-10〕管理员密码只从环境变量 SEED_ADMIN_PASSWORD 读取，不接受命令行参数（同 T-8 的原则）；未设置时退出码 2
+```
+
+流程：登录拿会话 Cookie → 创建服务商 `Demo · Anthropic (stub)`（`baseUrl` 指向本地桩）→ 用导入接口灌入 `--keys` 把 Key（默认 300），前缀分布：60% `stub-ok-`、10% `stub-rate-limited-`、
+10% `stub-invalid-`（401）、5% `stub-exhausted-`（402）、5% `stub-slow-`（延迟 1.5 s）、5% `stub-model-denied-`（403 权限体）、5% 带备注 / 已过期 / 即将过期 / 设置 `rpm_limit`；
+随后对一部分执行单检与巡检，使健康分布、事件与用量都有内容。**安全**：脚本拒绝非回环 `--base`（除非 `--allow-remote`），不读写 `data/aragon.db`，
+要求调用者通过 `DATABASE_PATH` 起一个独立的开发实例（`scripts/start-dev.ps1` 已支持）。桩上游 `stub-upstream.mjs` 新增前缀规则：
+`stub-invalid-*` → 401 `invalid x-api-key`；`stub-exhausted-*` → 402 `credit balance is too low`；`stub-slow-*` → 延迟 1500 ms 后 200；
+`stub-model-denied-*` → 403 `{"error":{"type":"permission_error","message":"Your API key does not have permission to use the specified model"}}`；
+`/v1/models` 对这些前缀保持与 `/v1/messages` 一致的鉴权结果。既有的 `stub-rate-limited*` 规则与 `STUB_RATE_LIMIT_KEYS` 不变。
+
+**验收脚本（检查表，由测试节点用浏览器工具逐条执行）**
+
+| 编号 | 流程 | 通过标准 |
+|---|---|---|
+| B-1 | 首次进入空池 → 添加第一把 Key | 空状态有明确引导；添加后立即出现在列表；焦点回到合理位置 |
+| B-2 | 导入：CRLF / LF 混合、带 BOM、UTF-16LE（记事本“Unicode”）、重复 Key、含空白行、超长行、`key-label` 格式 | 预览数字与实际一致；无乱码；`invalid` 原因可读；不泄漏完整 Key |
+| B-3 | 单个检测、停用 / 启用、编辑标签 / 备注 / 到期 / RPM | 状态徽标、冷却倒计时、Toast 与事件时间线一致 |
+| B-4 | 300 把 Key：全选 → 批量检测（排队逐个 / 并行），中途取消、重测失败项 | 进度条与计数准确；取消后不再发请求；页面不卡顿 |
+| B-5 | 按筛选全选（`health=invalid`）→ 批量删除 | 键入确认含数量；`expectedTotal` 漂移时出现 “list changed” 提示且零修改 |
+| B-6 | 删除 1–19 把后 Undo | 8 s 内可撤销；撤销后行回到原位 |
+| B-7 | 抽屉三页签（Details / Timeline / Usage）、排序、刷新页面恢复 URL 状态 | 刷新后筛选 / 排序 / 选中的抽屉一致 |
+| B-8 | 巡检设置、立即巡检、池预警横幅与 Overview 徽标 | 文案如实说明覆盖周期；预警与实际池状态一致 |
+| B-9 | 实时轮换演示：对网关发 `POST /v1/messages`，首选 Key 为 `stub-rate-limited-*` | 客户端 200；时间线出现 `rate_limited`；用量页“failovers”增加 |
+| B-10 | `model_denied` 演示：`failover` 池 `[stub-model-denied-*, stub-ok-*]` | 客户端 200；前一把 Key 健康**不变**、无冷却、无新事件 |
+| B-11 | 纯键盘走完 B-1、B-3、B-5 | Tab 顺序 = 视觉顺序；焦点环始终可见；`Esc` 关闭抽屉 / 对话框并把焦点还给触发元素；无键盘陷阱 |
+| B-12 | 视口 1440×900、1024×768、390×844；浅色 / 深色；系统 `prefers-reduced-motion` | 无横向滚动条（`document.documentElement.scrollWidth <= innerWidth`）；文本对比度 ≥ 4.5:1（正文）/ 3:1（大字号、图标）；动画在 reduced-motion 下停用 |
+| B-13 | 200% 缩放与 400% 回流（320 CSS px 等效） | 内容可读可操作，无信息丢失（WCAG 1.4.4 / 1.4.10） |
+| B-14 | 加载 1000 行后交互延迟 | 复选框切换 → 下一帧 < 100 ms；输入搜索到列表更新 < 300 ms（`performance.now` 取点，各 10 次取中位数） |
+| B-15 | 控制台 / 网络面板 | 无 `console.error`；无 4xx/5xx 的非预期请求；无 React key / hydration 警告 |
+
+每条记录“通过 / 缺陷编号”，缺陷用 `P0`（数据错误、Key 泄漏、无法完成主流程）/ `P1`（主流程可完成但明显劣化：溢出、焦点丢失、对比度不达标）/ `P2`（打磨项）分级。**P0/P1 当轮修复并重测**。
+
+### 25.7 文档与手册（T5）
+
+README **只追加**新小节（不改既有编号，F12）：「Operating a credential pool」（日常运维：巡检、预警、自动停用、批量操作、导入格式）、
+「Rotating `ENCRYPTION_KEY`」（T4 的完整步骤、备份与回滚）、「Alert webhooks」（T6 的载荷、签名校验示例、SSRF 约束、`ALERT_WEBHOOK_ALLOW_PRIVATE`）、
+「Troubleshooting」（状态 → 原因 → 处理 的矩阵：`invalid` / `exhausted` / `rate_limited` / `error` / `model_denied` / `no_credential` / “Overview 警示” / “巡检不工作”；〔RV3-4/12〕`model_denied` 一行写明已识别的措辞（仅 `documented`/`observed` 夹具）、与 `invalid` 的区别、对不存在模型会多花 `keyMaxAttempts` 次调用、以及 `failover` 池里受限 Key 的缓解办法）、
+「Upgrade & rollback」（additive 列、回退到 `d9f608e` / `1912c4d` 的影响）。新增环境变量写入 `.env.example`。`.claude-index/index.md` 在实现完成后**重新生成**。
+
+## 26. 数据模型变更（迭代 3）
+
+唯一的 schema 变化来自 T6，且全部 additive、默认等价：
+
+| 表 | 列 | 类型 / 默认 | 说明 |
+|---|---|---|---|
+| `providers` | `alert_level` | `TEXT NOT NULL DEFAULT 'ok'` | 最近一次**已通知**的池级别：`ok` / `low` / `depleted` |
+| `providers` | `alert_notified_at` | `INTEGER`（可空） | 最近一次成功投递时间（毫秒），用于 15 min 抑制 |
+| `providers` | `alert_failures` | `INTEGER NOT NULL DEFAULT 0` | 当前级别连续投递失败次数；达到 3 停止重发，级别变化时清零 |
+
+规则（R2-16 的延续）：三列**同时**进 `SCHEMA_DDL`（新库）与 `ADDITIVE_COLUMNS`（老库）；`migration-v4.test.ts` 同时覆盖“全新库”和“迭代 2 的库升级”，并断言两者 `PRAGMA table_info(providers)` 一致。
+`settings` 新键：`alerts.webhook.url`、`alerts.webhook.secret_enc`、`alerts.webhook.events`、`alerts.webhook.last_delivery`（JSON：`{at,event,ok,status,reason}`）、`alerts.cursor.auto_disabled`（〔RV3-6〕已处理的最大 `credential_events.rowid`，语义见 T-12），`encryption.rotated_at`。
+**不新增表。** 事件 `kind` 增 `alert_sent` / `alert_failed`（池级，`credential_id=''`），无 CHECK，无需迁移。T1、T2、T4、T7 不改 schema。
+
+回滚：回到 `1912c4d` 的代码时，`providers` 多出的三列被忽略，`settings` 的新键无人读取，行为恢复到迭代 2；无需反向迁移。
+
+## 27. 接口设计（迭代 3）
+
+均为 `withAdmin`，响应与错误体**不含**任何 Key、Webhook 签名密钥或其密文。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/admin/alerts/webhook` | `{data:{url:string\|null, secretSet:boolean, events:string[], lastDelivery:{at,event,ok,status,reason}\|null}}` |
+| PUT | `/api/admin/alerts/webhook` | body `{url, secret?, events}`；`secret` 缺省 = 保持原值，空串 = 报错（清除请用 DELETE）；`url` 经 `validateWebhookUrl`（协议、长度 ≤ 2048、无内嵌凭证 `user:pass@`；**不做 DNS 解析**——解析发生在投递时）；`events` 必须是 §24 T-10 四个取值的子集且非空。保存成功后把所有服务商的 `alert_failures` 清零（〔RV3-13〕新端点值得重新尝试）。返回同 GET |
+| DELETE | `/api/admin/alerts/webhook` | 清除全部配置；幂等，返回 `{data:{cleared:true}}` |
+| POST | `/api/admin/alerts/webhook/test` | 同步向已配置端点投递一条 `{"event":"test"}`；返回 `{data:{ok,status,reason}}`；未配置 → 409 `{error:{code:'not_configured'}}`；有 3 次/分钟的管理端限速（〔RV3-13〕定为**进程内滑动窗口计数**，键为管理员 `userId`，不依赖 `login-throttle`，重启即清零；与既有端点一致返回 `429 {error:{code:'rate_limited'}}`），超出 → 429 |
+| GET | `/api/admin/providers/:id/credentials/events/export` | `text/csv; charset=utf-8`，`Content-Disposition: attachment; filename="aragon-credential-events-YYYY-MM-DD.csv"`；可选 `credentialId`、`kind`；≤ 2000 行 |
+
+校验错误统一 `400 {error:{code:'invalid_request', message}}`，消息不回显输入的 URL 查询串与密钥。既有端点的请求 / 响应形状**一律不变**；`GET /api/admin/stats` 不变。
+`toolchain.test.ts` 的路由清单 49 → 52（新增 `alerts/webhook`、`alerts/webhook/test`、`events/export` 三个路由文件；`alerts/webhook` 的 GET/PUT/DELETE 算一个路由；以清单实际计数方式为准并同步注释）。
+
+## 28. 文件 / 模块变更计划（迭代 3）
+
+**新增**
+
+| 文件 | 意图 |
+|---|---|
+| `scripts/rotate-encryption-key.mjs` | T4：离线密钥轮换 CLI（自包含，导出供测试） |
+| `scripts/seed-credential-demo.mjs` | T3：演示 / 验收数据种子（回环保护，不碰 `data/aragon.db`） |
+| `scripts/bench-pool.mjs` | T1：大池手动基准（`:memory:`，输出 p50/p95/p99） |
+| `src/lib/alerts/ip-guard.ts` | T6：地址判定纯函数 `isBlockedAddress(ip)`（IPv4/IPv6/映射地址） |
+| `src/lib/alerts/webhook-config.ts` | T6：配置读写（`settings`；密钥 `seal`/`open`）、`validateWebhookUrl` |
+| `src/lib/alerts/webhook-delivery.ts` | T6：`deliverWebhook(config, payload, transport?)`：签名、`lookup` 守卫、超时、应答截断 |
+| `src/lib/alerts/evaluator.ts` | T6：`evaluateAlerts(now)`：级别变化检测、15 min 抑制、失败计数、`auto_disabled` 汇总 |
+| `src/app/api/admin/alerts/webhook/route.ts`、`…/webhook/test/route.ts` | T6：GET/PUT/DELETE 与测试投递 |
+| `src/app/api/admin/providers/[id]/credentials/events/export/route.ts` | T7：事件 CSV |
+| `src/components/console/settings/AlertWebhookCard.tsx` | T6：设置页告警卡片 |
+| `src/components/console/api/alerts.ts` | T6：`getWebhook/putWebhook/deleteWebhook/testWebhook`（只经 `transport.ts`） |
+| `tests/unit/provider-credentials/selection-reference.ts` | T1：冻结的旧实现（仅测试） |
+| `tests/unit/provider-credentials/selection-equivalence.test.ts` | T1：新旧等价（500 组种子化随机输入） |
+| `tests/unit/provider-credentials/selection.perf.test.ts` | T1：复杂度门 |
+| `tests/unit/provider-credentials/model-denied.test.ts`、`…/fixtures/upstream-model-errors.ts` | T2：判定表（含反例，夹具逐条标注来源 `documented`/`observed`/`synthetic`，〔RV3-4〕）、旋转不伤 Key、用尽后的应答、探测映射 |
+| `tests/unit/provider-credentials/rotate-key.test.ts` | T4：轮换全流程、交叉校验、回滚、不可解行、列清单扫描 |
+| `tests/unit/provider-credentials/migration-v4.test.ts` | T6：新库 / 升级库列一致 |
+| `tests/unit/alerts/ip-guard.test.ts`、`webhook-delivery.test.ts`、`evaluator.test.ts`、`webhook-api.test.ts` | T6：地址判定表、签名与载荷、级别变化 / 抑制 / 失败上限、API 与泄漏 |
+| `tests/unit/provider-credentials/events-export.test.ts` | T7：CSV 转义与上限 |
+| `tests/ui/alert-webhook-card.test.tsx` | T6：卡片交互与密钥只写 |
+| `docs/plans/provider-credential-pool/acceptance/ACCEPTANCE.md`、`screenshots/` | T3：验收证据 |
+
+**修改**
+
+| 文件 | 意图 |
+|---|---|
+| `src/lib/provider-credentials/selection.ts` | T1：单遍分区；`load` 值缓存；非 round-robin 不开事务 |
+| `src/lib/provider-credentials/health.ts` | T2：`model_denied` 取值、`MODEL_ACCESS_PATTERN`、`isModelAccessProblem`、`needsBodySniff(status, contentType?)` |
+| `src/lib/provider-credentials/rotation.ts` | T2：对 `model_denied` 不记账、继续换 Key、`RETRYABLE_AT_TARGET` 增项；嗅探传入 `content-type` |
+| `src/lib/provider-credentials/probe.ts` | T2：`classifyFailure` 的 inconclusive 条件增加 `model_denied`（〔RV3-14〕，见 T-7） |
+| `src/lib/provider-credentials/export.ts` | T7：`buildEventsCsv` |
+| `src/lib/provider-credentials/events.ts` | T6/T7：`alert_sent` / `alert_failed` 类型；`listEventsForExport` |
+| `src/lib/provider-credentials/patrol-scheduler.ts` | T6：`beat` 在巡检之后以 `void evaluateAlerts(now)` 触发告警（独立 `inflight` 守卫，〔RV3-5〕）；`shouldStartPatrol` 改为 `CREDENTIAL_PATROL≠off` **或** `POOL_ALERTS≠off`（〔RV3-7〕），Webhook 配置每拍现读 |
+| `src/lib/db.ts` | T6：`providers` 三列进 `SCHEMA_DDL` 与 `ADDITIVE_COLUMNS` |
+| `src/lib/env.ts` | T6：`getPoolAlertsMode()`（`POOL_ALERTS=off` 总开关）、`isWebhookPrivateAllowed()` |
+| `src/lib/types.ts` | T6/T7：`AlertWebhookConfig`、`CredentialEventKind` 增项 |
+| `src/components/console/SettingsPanel.tsx` | T6：挂载 `AlertWebhookCard` |
+| `src/components/console/providers/CredentialTable.tsx`（及行组件） | T3/T13：`content-visibility: auto`（仅当加载行数 ≥ 500），以及 T3 中发现的 P0/P1 修复 |
+| `src/components/console/providers/CredentialTimeline.tsx`、池级活动列表 | T7：Export CSV 按钮 |
+| `tests/integration/stub-upstream.mjs` | T3：新增 Key 前缀规则（§25.6），既有规则不变 |
+| `tests/integration/pool-failover.integration.test.ts` | T2：`model_denied` 端到端（真实 SQLite + 桩上游） |
+| `tests/unit/toolchain.test.ts`、`tests/unit/admin-leak-sweep.test.ts`、`tests/unit/contract-sweep.test.ts` | 路由清单 / 泄漏扫描 / 契约同步 |
+| `README.md`、`.env.example`、`.claude-index/index.md`、`.gitignore` | T5：新增小节（不重排编号）、环境变量、索引重建、`*.bak` 与 `.pre-rotate-*` 忽略 |
+
+**明确不改**：`src/lib/proxy.ts`（≈ 998 行）、`src/lib/upstream.ts`（≈ 952 行）——仅当 `tsc` 穷尽性检查逼出改动时，先在文档中说明再动，并保证净行数不增。
+
+## 29. 测试与验收（迭代 3）
+
+### 29.1 验收标准
+
+| 编号 | 标准 | 对应 |
+|---|---|---|
+| AC3-1 | **等价性**：500 组种子化随机池（含冷却、观察层、避让层、三种策略、`rpm_limit` 与 `load` 的各种组合、重复 `position`）上，新 `orderCredentials` 与冻结参考实现输出逐元素相同，`normal` 计数相同 | T-1 |
+| AC3-2 | **复杂度门**：`median(t(4000)) / median(t(1000)) < 6`，`median(t(2000)) < 50 ms`；池构成与重复测量方式按 T-4（〔RV3-9〕）；测试在刻意改回 `includes` 实现时必须失败（变异验证，执行者在实施记录里写明做过，并附变异时实测的比值） | T-4 |
+| AC3-3 | `failover` / `random` 策略的 `selectCredentialOrder` 不执行 `BEGIN`（用 `db.exec` 的包装计数断言）；`round-robin` 仍原子推进游标，且 normal 层为空时游标不动（迭代 1 既有用例零修改通过） | T-2 |
+| AC3-4 | **判定表**：403 + `does not have permission to use the specified model` → `model_denied`；404(json) + `The model … does not exist or you do not have access to it` → `model_denied`；403 + `insufficient_quota` → `exhausted`（配额优先）；403 + `invalid x-api-key` → `invalid`；403 空体 → `invalid`；404 非 json → `request`；404 json + `Not found` → `request`；400/401/429/5xx 行为与迭代 1 逐项相同；〔RV3-4〕带点的模型 ID（403 ``The model `gpt-4.1` is not allowed for this key``、``claude-3.5-sonnet`` 同类）→ `model_denied`；Anthropic 通用 `permission_error … specified resource`（无 `model` 字样）→ `invalid`（负例）；夹具文件逐条标注来源 | T-5 |
+| AC3-5 | `model_denied` 不伤 Key：池 `[A,B]`，A 返回权限类 403、B 返回 200 → 客户端 200，**A 的 `health/consecutive_failures/cooldown_until/failure_count/last_status/last_error` 全部不变，`credential_events` 零新增**；上游被调用 2 次 | T-6 |
+| AC3-6 | `model_denied` 用尽：池内所有 Key 都权限类 403 → 客户端收到 403 且正文已对**所有尝试过的 Key** 脱敏（含 >256 KiB / 读流失败时回落为空体的路径）；模型路由下继续换下一个目标（`targetRetryable`） | T-6 |
+| AC3-7 | **轮换往返**：构造含 3 个服务商、200 把凭证（含已停用 / 已过期）的库 → `--apply` → 应用代码用新密钥解开每一行并得到原明文；`fingerprintKey(明文, 新密钥)` 等于库中指纹（〔RV3-3〕新密钥以小写十六进制字符串原样作 HMAC 密钥；含大写的新密钥文件 → 退出码 2；构造“旧指纹大小写漂移”的行，轮换后指纹被修复且计入 `fingerprints repaired`）；`UNIQUE` 约束仍满足；dry-run 不改任何字节（对文件做哈希比较）；备份文件存在且用旧密钥可读 | T-8 |
+| AC3-8 | **轮换失败路径**：存在被篡改密文 → 退出码 3 且库未变；故意让第 N 行回读不一致（注入）→ 退出码 5 且整体回滚；数据库被另一连接占用，或网关端口可连 → 退出码 4；缺 `--confirm-gateway-stopped` → 退出码 2（〔RV3-2〕测试必须包含“另一连接仅持有空闲读连接时 `BEGIN EXCLUSIVE` 仍成功”的事实用例，证明不能只靠它）；`--new-key` 明文参数 → 退出码 2；脚本输出中不含任何明文 Key / 新旧密钥（对 stdout+stderr 全文扫描） | T-8 |
+| AC3-9 | **列清单扫描**：对 `SCHEMA_DDL` 静态扫描，凡 `/_enc\b/` 列都在 `SEALED_COLUMNS` 中（含 `alerts.webhook.secret_enc` 这个 `settings` 键的单独登记） | T-9 |
+| AC3-10 | **Webhook 安全**：`isBlockedAddress` 对 `127.0.0.1`、`10.0.0.1`、`172.16.0.1`、`192.168.1.1`、`100.64.0.1`、`169.254.169.254`、`::1`、`fc00::1`、`fe80::1`、`::ffff:127.0.0.1`、`0.0.0.0` 全部为真，对 `93.184.216.34`、`2606:4700:4700::1111` 为假；`http:` 被拒绝（未开放私网时）；〔RV3-1〕**IP 字面量主机**（`https://127.0.0.1/`、`https://[::1]/`、`https://0x7f.1/`、`https://2130706433/`、`https://169.254.169.254/`）在**不调用 `lookup`** 的情况下也被拒绝且不发出请求；自定义 `lookup` 在 `{all:true}` 与单地址两种调用形式下都正确；`ALERT_WEBHOOK_ALLOW_PRIVATE=1` 放开回环 / 私网 / `http:`，但 `169.254.169.254` 与 `fe80::1` 仍被拒；解析结果含任一被拒地址 → 投递失败且**不发出请求**；3xx 视为失败且不跟随；应答超 4 KiB 被中止 | T-11 |
+| AC3-11 | **签名与载荷**：`X-Aragon-Signature` 可由测试用独立实现的 HMAC 校验通过；载荷 ≤ 4 KiB；对含 `sk-ant-…` 样式 Key 的标签 / 名称，载荷与存储的 `last_delivery.reason` 全文不含该 Key；`GET` 配置接口不含 `secret` 与密文 | T-10/T-11 |
+| AC3-12 | **去重与抖动**：池从 ok→low 只发一次；15 min 内 low→ok→low 不再发（窗口内被抑制，窗口结束时实际级别与已通知级别相同则不补发；不同则只补发一条当前级别）；投递失败连续 3 次后停止，写 `alert_failed`；级别变化后恢复发送；未配置 Webhook 时 `evaluateAlerts` 不查询 `providers`（零开销，用查询计数断言）；〔RV3-5/6/8〕接收端挂起时巡检心跳不被占住（注入永不返回的 `transport`，下一拍 `runPatrolTick` 仍被调用）、每拍最多 3 次投递；失败重试间隔 1/5/15 min（注入时钟）；`auto_disabled` 游标首次启用不回灌历史、投递失败不推进、成功后推进；保存 Webhook 配置后 `alert_failures` 清零 | T-12 |
+| AC3-13 | 事件 CSV：以 `=,+,-,@,TAB,CR` 开头的单元格被前置 `'`；`detail` 中植入的 `sk-…` 被二次脱敏；≤ 2000 行；文件名不含服务商名；非管理员 401/403；不属于该 provider 的 `credentialId` → 空结果而非泄漏他池事件 | T-14 |
+| AC3-14 | **浏览器验收**：§25.6 的 B-1…B-15 全部执行并留痕；无未修复的 P0/P1；B-12 的横向溢出与对比度、B-14 的交互预算达标；`screenshots/` 含 3 个视口 × 2 个主题 × {空池、300 把池、抽屉、导入预览、批量检测中、预警横幅} 的截图 | T-15 |
+| AC3-15 | **质量门**：`npm run typecheck`、`npm test`、`vitest -c tests/ui/vitest.config.ts`、`vitest -c tests/integration/vitest.config.ts` 全绿；**`npx next build` 成功**（须在无 `next dev` 实例运行时执行，〔RV3-11〕）；新增 / 修改文件满足 `CLAUDE.md` 阈值（`wc -l`、函数长度、形参、嵌套、行宽自查）；`proxy.ts`、`upstream.ts` 行数不增加 | F3-1 |
+| AC3-16 | **零回归**：未配置 Webhook、未设置任何新字段的部署，迭代 2 的全部既有用例**零修改**通过；`GET /api/admin/stats` 与迭代 2 的响应逐字段相同 | 原则 |
+| AC3-17 | **可交接**：README 新增 5 个小节存在且 `readme-contract.test.ts` 通过（不重排旧编号）；`.env.example` 含 `POOL_ALERTS`、`ALERT_WEBHOOK_ALLOW_PRIVATE` 说明；`.claude-index/index.md` 表数 / 列数 / 路由数与代码一致 | T-5 |
+
+### 29.2 测试清单（原则不变：真实 `:memory:` SQLite、不 mock 数据库 / 加密 / HMAC；上游用注入 `fetchImpl`，时间用注入 `now`）
+
+- **T1**：`selection-equivalence.test.ts`（种子化 PRNG，含边界：0 个、1 个、全部冷却、全部观察层、全部避让层）；`selection.perf.test.ts`；`selection.test.ts` 既有用例零修改；新增“非轮询策略零写事务”用例。
+- **T2**：`model-denied.test.ts`——判定表（逐行 AC3-4）、反例（含把 `invalid x-api-key` 误判为权限的回归）、`rotation` 内“A 权限不足 → B 成功 → A 状态零变化 → 事件零新增”、用尽后的应答与脱敏、`probe` 映射、`needsBodySniff` 的 404/content-type 分支；`pool-failover.integration.test.ts` 端到端。
+- **T4**：`rotate-key.test.ts`——往返、dry-run 字节不变、指纹重算、`UNIQUE` 冲突回滚、不可解行、占用、参数校验、输出扫描、`SEALED_COLUMNS` 静态扫描、与 `src/lib/crypto.ts` 的双向交叉校验。
+- **T6**：`ip-guard`（表驱动，含 IPv6 压缩 / 映射写法）、`webhook-delivery`（注入 `transport` 与 `lookup`：签名、超时、重定向、截断、被拒地址不发请求）、`evaluator`（状态机全路径，时间注入）、`webhook-api`（`withAdmin`、校验、`secret` 不外泄、`test` 端点限速）、`migration-v4`；UI `alert-webhook-card`（密钥只写、Send test 状态、错误展示、`aria-live`）。
+- **T7**：`events-export.test.ts`；`admin-leak-sweep` 新增两个 URL 的扫描。
+- **T3**：不是自动化测试，是 `ACCEPTANCE.md` 留痕；脚本类（`seed-credential-demo.mjs`）只做“拒绝非回环 / 缺参数退出码”的单测。
+- **变异验证**（评审可核对）：把 `orderCredentials` 临时改回 `includes` 实现，`selection.perf` 必须红；把 `model_denied` 临时改为按 `invalid` 记账，AC3-5 必须红；把轮换里“重算指纹”注释掉，AC3-7 必须红。执行者在实施记录里写明三次变异均已验证。
+
+## 30. 风险与缓解（迭代 3）
+
+| ID | 风险 | 影响 | 缓解 |
+|----|------|------|------|
+| R3-1 | 单遍分区在判定顺序上与旧实现有细微差别（尤其“冷却 ∧ invalid ∧ RPM 满”这类交叉情形） | 排序漂移，D-14 被破坏 | T-1 的冻结参考实现 + 500 组随机等价测试；交叉情形在种子里按比例强制出现 |
+| R3-2 | 复杂度门在慢 CI 上抖动 | 误报红灯 | 用比值而非绝对时间为主判据；每个规模取 20 次中位数；绝对值门取宽松的 50 ms |
+| R3-3 | `MODEL_ACCESS_PATTERN` 误判：真失效的 Key 被当作权限问题而不受惩罚 | 坏 Key 持续被试到 | 判定“精确优先”，未命中仍走 `invalid`；巡检用 `/v1/models` 独立发现 401/403；测试里有“措辞相近的失效 Key”反例与 Anthropic `specified resource` 负例；夹具标注来源（〔RV3-4〕）；README 排障矩阵说明如何区分 |
+| R3-4 | 对 404 读体引入的开销与行为变化 | 404 的转发被重建 | 仅 `content-type` 含 `json` 才读；沿用 D-15（>256 KiB / 读流失败则以空体重建）；`request` 类 404 的既有用例零修改 |
+| R3-5 | 密钥轮换中途失败导致库损坏 | 全部 Key 不可用 | 备份先行（`VACUUM INTO`）+ 单事务 + 全量回读校验 + 失败整体回滚；干跑默认；README 给出“恢复备份”的明确步骤；不可解行拒绝部分轮换 |
+| R3-6 | 在网关运行时执行轮换 | 与在线写入竞争 | `--confirm-gateway-stopped` 必填 + 端口探测 + `BEGIN EXCLUSIVE`（WAL 下仅能挡住“正在写”的进程，〔RV3-2〕）；README 要求先停服并说明轮换后先改环境变量再启动；脚本不尝试杀进程 |
+| R3-7 | 新旧两份 AES-GCM / 指纹实现漂移 | 脚本产物应用读不开 | 双向交叉测试是必需项（AC3-7）；脚本头注释写明“布局变更必须同步 `crypto.ts` 与测试” |
+| R3-8 | Webhook 成为 SSRF 跳板 | 内网探测 / 元数据泄漏 | T-11 七条硬约束；连接时地址校验；不跟随重定向；默认 https-only；`ALERT_WEBHOOK_ALLOW_PRIVATE` 需显式开启并在 UI 卡片提示 |
+| R3-9 | 告警风暴 / 重复 | 噪音、被接收方封禁 | 仅级别变化触发；15 min 抑制；失败 3 次止损；`pool.recovered` 只发一次 |
+| R3-10 | Webhook 密钥（签名用）泄漏 | 伪造告警 | `seal` 加密入库；只写不回显；纳入密钥轮换清单（T-9）；`GET` 不返回；日志不打印 |
+| R3-11 | 心跳里的告警评估拖慢巡检或抛错 | 巡检停摆 | `evaluateAlerts` 自带 try/catch，失败只 `console.error`；〔RV3-5〕它**不在**巡检的 `running` 守卫内执行，有独立 `inflight` 守卫，每拍最多 3 次投递、每次 5 s 超时（原“单次评估预算 2 s”与 5 s 超时矛盾，已删）|
+| R3-12 | 浏览器验收发现大量问题，一轮修不完 | 交付拖尾 | 缺陷分级；只强制修 P0/P1；P2 入表；T6/T7 属 S 级可整项延后以腾出时间（§31 砍序） |
+| R3-13 | 2000 行交互不达预算 | 体验差 | T-13 先用 `content-visibility`；仍不达标时在 `ACCEPTANCE.md` 记为 P1 并给出虚拟列表的后续设计，不在本期硬塞依赖 |
+| R3-14 | 演示种子误伤真实库 | 数据污染 | 默认拒绝非回环；要求独立 `DATABASE_PATH`；脚本启动时打印目标并要求 `--yes`；单测覆盖拒绝路径 |
+| R3-15 | 新增路由与契约测试冲突 | 红测 | 同一提交内同步路由清单 / README / 索引（迭代 2 的 R2-13 同法） |
+| R3-16 | `needsBodySniff` 签名改动破坏既有调用 | 回归 | 新参数可选；既有单参数调用与测试不改；`tsc` 守门 |
+
+## 31. 实施顺序（迭代 3 工作包）
+
+1. **WP3-0 基线**：先跑四项质量门（typecheck / 三套 vitest / `next build`）并记录（〔RV3-11〕`next build` 与 `next dev` 共用 `.next`，同时存在会互相破坏，所以 `next build` **只在没有开发实例运行时执行**，顺序固定为：WP3-0 构建 → … → WP3-7 收工时停掉开发实例 → WP3-8 再次构建）；确认工作树干净；`.gitignore` 增 `*.bak`、`*.pre-rotate-*`。
+2. **WP3-1 热路径（T1）**：先落冻结参考实现与等价测试（对旧实现必须绿），再落复杂度门（对旧实现必须**红**，证明门有效），然后改 `selection.ts`，两者转绿；补“非轮询策略零写事务”；写 `bench-pool.mjs` 并记录前后对比。
+3. **WP3-2 `model_denied`（T2）**：先写 `model-denied.test.ts`（红）→ `health.ts` → `rotation.ts` → `probe.ts` → 全量 `tsc`；集成端到端；三套测试全绿。
+4. **WP3-3 密钥轮换（T4）**：先写交叉校验与往返测试（红）→ 脚本 → 失败路径 → 列清单扫描 → README 小节。
+5. **WP3-4 事件导出（S，T7）**：`buildEventsCsv` + 路由 + 两个入口按钮 + 泄漏扫描。
+6. **WP3-5 Webhook 后端（S，T6）**：`ip-guard` → `webhook-config` → `webhook-delivery` → `evaluator` → 列迁移 → 心跳接线 → API → 测试。
+7. **WP3-6 Webhook 界面（S，T6）**：`api/alerts.ts` → `AlertWebhookCard` → `SettingsPanel` → UI 测试。
+8. **WP3-7 浏览器验收（T3）**：扩展桩上游与 `seed-credential-demo.mjs` → 起独立开发实例 → 逐条执行 B-1…B-15 → 缺陷修复与重测 → 写 `ACCEPTANCE.md` 与截图。
+9. **WP3-8 收口（T5）**：README / `.env.example` / `.claude-index` 重建；全部质量门（含 `next build`）；对照 AC3-1…17 逐条自检；列出本期遗留的 P2。
+
+每个 WP 结束必须 `npm run typecheck` + 对应 vitest 配置全绿；不得跳过 hooks；仅在用户要求时提交。WP3-1 的“旧实现下复杂度门必须红”是强制步骤，避免写出永远绿的无效门。
+
+**砍序（时间不足时）**：先砍 WP3-5/WP3-6（Webhook，整项下线含路由、列、界面、文档与测试，不得半成品），再砍 WP3-4（事件导出）。〔RV3-16〕砍掉哪项，README 小节、`.env.example` 变量（`POOL_ALERTS`、`ALERT_WEBHOOK_ALLOW_PRIVATE`）、`.claude-index`、`toolchain` 路由清单（52 → 49/50/51）与 `admin-leak-sweep` 的对应条目同步不出现，不得留下“文档里有、代码里没有”的功能。M 项（T1、T2、T3、T4、T5）不得砍；T3 的 P0/P1 修复优先级高于任何 S 项。
+
+## 32. 非目标与被否决方案（迭代 3 补充）
+
+* **非目标**：多 Webhook 端点 / 路由到不同接收方；邮件 / 短信通知；告警静默时段与升级策略；Webhook 失败重试队列表；在线（运行中）密钥轮换与双密钥读取；按 Key 记忆“对哪些模型无权限”；虚拟列表；多实例共享的池状态；流式响应中途换 Key。
+* **否决：候选集 TTL 缓存**（T-3）——会让刚被判失效的 Key 继续被选中，违背 D-14；用基准证明读路径足够快。
+* **否决：为 `model_denied` 持久化“Key × 模型”黑名单**——引入新表与失效策略（模型改名、权限开通后何时解除），而收益仅是少试几次；当前“换 Key 重试且不惩罚”已覆盖正确性，成本是偶发的多一次上游调用。若未来真有高比例的权限不匹配池，再按“Key 的模型白名单字段”单独立项。
+* **否决：在线轮换 / 运行时同时接受新旧两把 `ENCRYPTION_KEY`**——要改 `seal/open` 的核心契约并带来“半新半旧”中间态；离线脚本 + 备份更简单、可审计。
+* **否决：把轮换做成管理 UI 按钮**——一键操作最敏感的主密钥且无法在进程内保证“网关已停”，风险与收益不成比例。
+* **否决：引入 Playwright 作为依赖**（F3-9）——验收需要真实浏览器取证，但把它固化成仓库测试依赖会拖慢安装与 CI，且 Windows 下浏览器二进制管理成本高；留痕以截图 + 检查表为准。
+* **否决：Webhook 失败重试用独立队列表**——至少一次投递靠“状态列 + 心跳”足够；队列表是多端点之后的问题。
+
+## 33. 对下游节点的交接要点
+
+1. **先读 Part II 的 §21 与本节**。T1 的目标是“更快但完全相同”：任何让等价测试变红的改动都是错的，不是测试要改。先让测试在旧实现上绿、复杂度门在旧实现上红，再动实现。
+2. T2 只改“何时惩罚 Key”，不改“何时换 Key”之外的转发；`model_denied` 路径**不得**调用 `bookOutcome`、不得写事件。保持嗅探仍走 `bufferErrorBody` + `redactSecrets`（D-15），读体失败 / 过长必须回落为空体。新的枚举值要在 `probe.ts` 与 `route-relay.ts` 的所有分支里显式落点，靠 `tsc` 暴露遗漏。
+3. T4 的指纹 HMAC 密钥是密钥的十六进制**字符串**（区分大小写），新密钥必须小写；“网关已停”靠 `--confirm-gateway-stopped`，`BEGIN EXCLUSIVE` 在 WAL 下证明不了什么（〔RV3-2/3〕）。T4 的脚本**不依赖** `@/` 别名；它与 `src/lib/crypto.ts` 的一致性由测试保证，而不是靠复制粘贴时的小心。输出里永远不出现明文 Key / 新旧密钥；错误消息包含 provider id 与 label，不含 Key。
+4. T6 的 `lookup` 守卫是安全核心：校验必须发生在**建连用的那次解析**上，而不是先 `dns.lookup` 一次、校验、再把 URL 交给 `fetch`（那样存在 rebinding 窗口）。〔RV3-1〕**IP 字面量主机不会走 `lookup`**，必须在建连前单独过 `isBlockedAddress`；自定义 `lookup` 要同时支持 `{all:true}` 回调形式。不要改用全局 `fetch` 而丢掉这个保证。`ip-guard` 需覆盖 IPv4 映射 IPv6 与十进制 / 八进制 / 十六进制写法的 IPv4 字面量（URL 解析后统一规范化再判定）。
+5. T3 是**证据型**任务：没有截图与 `ACCEPTANCE.md` 就不算完成。浏览器里发现的 P0/P1 当轮修，修完在同一视口重测并更新证据。截图中不得出现真实 Key，只用 `stub-*`。
+6. 所有新增读接口先写 `withAdmin` 与 provider 归属校验，再写业务；每个新接口进 `admin-leak-sweep`（含 Webhook 的 `secret` 不外泄断言）。
+7. 前端新逻辑先落成纯函数 + 单测，再接组件；组件内禁止直接 `fetch`（经 `transport.ts`）。
+8. 任何新增文件超过阈值立即拆分；`proxy.ts`、`upstream.ts` 不应出现在本迭代的改动列表里。
+9. 测试节点重点：AC3-1/2（等价与复杂度）、AC3-5/6（`model_denied` 不伤 Key 与脱敏）、AC3-7/8（轮换往返与失败路径）、AC3-10（SSRF）、AC3-14（浏览器证据）。三次变异验证（§29.2）要由执行者在实施记录中确认。
+
+---
+
+*Part III 结束。后续只剩评审与实现；实现节点请在文末以「迭代 3（Part III）实施记录」追加表格，沿用 `IM3-n` 编号。*
+
+---
+
+## 评审结论（迭代 3 · Part III）
+
+**结论：有条件通过**（Part III 评审后 v2；全文 v4.1）。
+
+方向正确，范围与“收口迭代”的目标吻合：不再堆功能，而是补齐池走向生产所需的**速度、判定准确性、可验收性、可交接性**。五个 M 项都落在现有栈内、**无新依赖**，
+T1 用冻结的参考实现证明语义等价、T2 只放宽“何时惩罚 Key”、T4 采用离线 + 备份 + 全量回读的保守形态、T6 / T7 为可整项下线的 S 项，且全部 additive、默认等价。
+评审对照代码逐项核实后，**未发现 P0**；6 项 P1（RV3-1…RV3-6：Webhook 的 SSRF 守卫会被 IP 字面量绕过且 `lookup` 回调形式未定、WAL 下 `BEGIN EXCLUSIVE` 无法证明网关已停、
+指纹 HMAC 密钥的大小写语义含糊、`MODEL_ACCESS_PATTERN` 对带点模型 ID 失效且证据只是自造桩、告警评估与巡检共用心跳导致预算矛盾与巡检停摆、`auto_disabled` 游标无存储位置）
+与 10 项 P2 已全部并入正文，**不存在未解决的 P0/P1**。
+
+通过的条件（下游实现与测试节点必须满足，否则不得视为完成）：
+
+1. **C3-1（RV3-1）**：Webhook 投递对 IP 字面量主机在不调用 `lookup` 的情况下也拒绝；自定义 `lookup` 同时支持 `{all:true}`；`ALERT_WEBHOOK_ALLOW_PRIVATE` 不得放开 `169.254/16`。AC3-10 的字面量与元数据地址用例必须存在。
+2. **C3-2（RV3-2/3）**：轮换脚本 `--apply` 必须带 `--confirm-gateway-stopped`；新密钥只接受小写十六进制，指纹 HMAC 以十六进制字符串原样为密钥；“空闲读连接下 `BEGIN EXCLUSIVE` 仍成功”的事实用例与“指纹漂移被修复”用例必须存在。
+3. **C3-3（RV3-4）**：`MODEL_ACCESS_PATTERN` 不得使用 `[^.]` 作为跨词通配；夹具逐条标注来源，`synthetic` 不得作为“覆盖某厂商”的依据；Anthropic `specified resource` 负例必须存在。`model_denied` 路径不得调用 `bookOutcome`、不得写事件，AC3-5 直接断言整行与事件数不变。
+4. **C3-4（RV3-5/6/8）**：`evaluateAlerts` 独立于巡检的 `running` 守卫；每拍 ≤ 3 次投递；`alerts.cursor.auto_disabled` 首次启用不回灌历史。AC3-12 新增的挂起接收端用例必须存在。
+5. **C3-5（T1 不变量）**：WP3-1 的“等价测试在旧实现上绿、复杂度门在旧实现上红”仍是强制步骤，并附变异时的实测比值；任何让等价测试变红的改动都是实现错误。
+6. **C3-6（质量门）**：`npm run typecheck`、`npm test`、`vitest -c tests/ui/vitest.config.ts`、`vitest -c tests/integration/vitest.config.ts` 全绿，且在**无 `next dev` 实例运行**时 `npx next build` 成功；新增 / 修改文件满足 `CLAUDE.md` 阈值；`proxy.ts`、`upstream.ts` 不出现在改动列表。
+7. **C3-7（证据）**：T3 的 `ACCEPTANCE.md` 与截图是完成的一部分；P0/P1 缺陷当轮修复并重测；截图与演示库只含 `stub-*` 假 Key；种子脚本管理员密码只走环境变量。
+
+留给实现阶段的观察项（不阻塞通过）：RV3-16 范围偏满，按 §31 砍序处理且文档与路由清单同步；复杂度门的重复次数与池构成可依实测微调，但“旧实现必须红”不可放宽；
+`MODEL_ACCESS_PATTERN` 在拿到可核实的真实厂商响应后可扩充，扩充时先加夹具再改正则；已知的 OpenAI“不存在的模型 / 无权访问”同句无法区分，是被接受的局限（§25.2）。
+
+*Part III 评审结束。*
+
+---
+
+## 迭代 3（Part III）实施记录
+
+> 实现节点（Iteration 3/3）记录。设计主体（T-1…T-15、C3-1…C3-7）未变；下列是落地时发现的文档缺陷、被迫的偏离与补充，均已按右列方案实现并有测试 / 证据。
+> 浏览器验收的缺陷与证据在 `acceptance/ACCEPTANCE.md`。
+
+| # | 发现 | 修正与落点 |
+|---|---|---|
+| IM3-1 | T-8 写“旧密钥按环境里的原样字符串使用，不做规范化”。但 `getEncryptionKeyHex()` 会把环境变量**转小写**（`env.ts`），应用实际用小写串做指纹的 HMAC 密钥；按原样会让“旧密钥写成大写”的部署算出与库里不同的旧指纹 | 脚本的旧密钥同样 `toLowerCase()`（与网关一致）；新密钥仍**只接受小写**（含大写 → 退出码 2，与 C3-2 一致）。往返测试覆盖“新旧指纹都由应用代码复算” |
+| IM3-2 | T-4 的复杂度门阈值 `< 6`：实测线性实现（含 n log n 排序与缓存效应）的比值是 4.2–5.6，偶发 7.3，会误红；冻结的旧实现是 14.6–18.1（要求“旧实现必须红”） | 阈值定为 **9**（注释写明两侧实测）；取 20 次中的**最小值**而不是中位数（调度 / GC 抖动只增不减）；每个样本重复次数按 `200000 / n` 取。`PERF_SUBJECT=reference` 可把门指向冻结实现复现“必须红”。三次变异验证见下 |
+| IM3-3 | §29.2 的第三次变异“把轮换里重算指纹注释掉，AC3-7 必须红”：重算指纹的写入与回读校验在同一函数里，改成用错误密钥算指纹才是可复现的变异 | 把 `fingerprint(plaintext, newKey, …)` 改成固定错误密钥，`rotate-key.test.ts` 的 “re-encrypts every row…” 与 “repairs a drifted fingerprint…” 两条变红；已还原 |
+| IM3-4 | T-11 / §25.4 的告警模块若 `import 'node:crypto' / 'node:net' / 'node:dns' / 'node:http(s)'`，会因 `patrol-scheduler → evaluator` 进入 `instrumentation.ts` 的依赖图而在 `next dev` 的 Edge 编译里报 `UnhandledSchemeError`（`next build` 不会，所以 F3-1 的“构建通过”挡不住它） | 新增 `alerts/node-builtins.ts`（`process.getBuiltinModule` 惰性加载，与 `db.ts` 加载 `node:sqlite` 同法）；`evaluator` 的随机 id 用 `@/lib/crypto` 的 `randomToken`。**此外发现并修了基线缺陷**：`instrumentation.ts` 的负向分支在 dev 下就让全站 500（ACCEPTANCE D-1），改为正向 `NEXT_RUNTIME === 'nodejs'` |
+| IM3-5 | T-12 / §28：`patrol-scheduler.test.ts` 的 “honours CREDENTIAL_PATROL=off” 断言 `startPatrolFromEnvironment()` 为 `false`；RV3-7 把启动条件改成“巡检开 **或** 告警开”，该断言必然失效 | 按设计改该用例：`CREDENTIAL_PATROL=off` 且 `POOL_ALERTS=off` 才不启动；仅关巡检时 `shouldStartPatrol()` 为真（`defaultTick` 此时是空操作）。这是唯一一处被迫修改的迭代 2 用例 |
+| IM3-6 | §28 要在“池级活动列表”和抽屉 Timeline 各放一个 Export CSV。仓库里**不存在池级活动列表**（`listCredentialEvents` 无 `credentialId` 的调用只剩 API，界面只有抽屉里的单 Key 时间线） | 抽屉 Timeline 放 **Export CSV**（单 Key，无事件时禁用）；池级放进 Keys 页工具栏的 **Export activity**（ghost 按钮）。接口 / 文件名 / 2000 行上限 / 二次脱敏与设计一致 |
+| IM3-7 | T-13 把 `content-visibility` 写成“表格行加 CSS”，没说怎么按“≥ 500 行”开关 | 列表容器加 `data-large-list="true"`（`LARGE_LIST_ROWS = 500`），`globals.css` 用 `[data-large-list='true'] tbody > tr / > li` 选择；浏览器实测 1000 行达标，未引入虚拟列表 |
+| IM3-8 | §25.6 `bench-pool.mjs` “对真实 `:memory:` 库灌入 2000 把 Key”，但脚本是 `.mjs`，而被测代码是带 `@/` 别名、扩展名省略且含 TypeScript 参数属性（`constructor(readonly actual)`）的 `.ts`，Node 的默认 strip-only 模式直接拒绝 | 脚本自举：缺 `--experimental-transform-types` 时以该标志重启自己，并注册一个小的 resolve hook（`@/` 与无扩展名导入）。没有新依赖 |
+| IM3-9 | 导入接口一次最多 1000 把（`IMPORT_KEYS_MAX`），而 `seed-credential-demo.mjs` / `bench-pool.mjs` 要灌 2000 把 | 两个脚本按 500 一批分次导入 |
+| IM3-10 | T3 的真实浏览器验收发现 7 个缺陷（ACCEPTANCE D-1…D-7）。其中 **D-2（`sr-only` 撑宽页面）、D-3 / D-4（对比度）与 D-5（`5 / 5 available` 对 `Pool low`）都不是新增功能引入的，是迭代 1–2 遗留**，而三套 jsdom / node 测试都构造不出它们 | 全部当轮修复并用不依赖浏览器的方式钉住：`tests/ui/acceptance-fixes.test.tsx`（WCAG 公式算 token 对比度、`Table` 容器 `relative`、`LARGE_LIST_ROWS`、`1 / 5 usable`）。C10 契约里**深色**与浅色的 6 个契约 token 值**未改**，只改浅色强调色并新增 `--select-tint` / `--danger-text` 两个派生 token |
+| IM3-11 | 修 D-4 时 `Badge` 的危险色类从 `text-danger` 改为 `text-[color:var(--danger-text)]`，`relay-null-body-boundary.test.tsx` 用 `text-danger` 字样判断“有无危险色” | 该测试改为检查同一 tone 的另一个唯一类 `border-danger/40`（断言语义不变：失败行有危险色、空体状态码行没有） |
+| IM3-12 | 本机环境变量 `NODE_ENV=production` 会让 `next dev` 用非标准模式编译，`globals.css` 不被 PostCSS 处理（页面 500 且报 `@tailwind` 解析失败），与 D-1 的症状叠在一起难以区分 | 验收时对开发服务器 `Remove-Item Env:\NODE_ENV`；README §6.15 的验证说明已写“在没有 `next dev` 运行时执行 `next build`”。`start-dev.ps1` 是否应主动清掉 `NODE_ENV` 留作后续（未改脚本） |
+| IM3-13 | 路由清单 49 → **52**（`events/export`、`alerts/webhook`、`alerts/webhook/test`）；README 新增 §6.11–§6.15 与两个环境变量；`.claude-index` 的路由数、`api/` 目录文件行数（含 `alerts`）、README 行数、`tests/ui/pages.test.ts` 的登记行数同步 | `toolchain.test.ts`、`readme-contract.test.ts` 通过；`admin-leak-sweep` 增 3 个路由（含 Webhook 签名密钥“不外泄”断言，授权与未授权两条路径） |
+
+**变异验证**（执行者实测，均已还原）：
+
+| 变异 | 期望 | 实测 |
+|---|---|---|
+| `orderCredentials` 指向冻结的 `includes` 实现（`PERF_SUBJECT=reference`） | `selection.perf` 红 | 红：比值 **14.57 / 15.01 / 15.12 / 18.10**（新实现 4.2–5.6） |
+| `model_denied` 改按 `invalid` 记账 | AC3-5 红 | 红：`model-denied.test.ts` 19 条里 **9 条**变红（判定表 6 条、旋转不伤 Key 2 条、探测映射 1 条） |
+| 轮换里重算指纹改用错误密钥 | AC3-7 红 | 红：“re-encrypts every row…” 与 “repairs a drifted fingerprint…” 两条 |
+
+**质量门**（最终一次）：见 `acceptance/ACCEPTANCE.md` §1 与交付摘要；`npx next build` 在**没有 `next dev` 实例**时执行（RV3-11）。
+
+**未做 / 降级**：`bench-pool.mjs` 的“整条 `sendWithCredentialPool` 开销”用的是桩 `fetch`（设计即如此）；§29.1 AC3-14 里“{空池、300 把池、抽屉、导入预览、批量检测中、预警横幅}× 3 视口 × 2 主题”的 36 张截图齐全，但 B-1…B-15 并非每条都在浏览器里做完，缺口在 ACCEPTANCE §3 逐项列出。

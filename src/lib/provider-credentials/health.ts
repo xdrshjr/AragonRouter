@@ -33,6 +33,11 @@ export type CredentialOutcomeKind =
   | 'error'
   /** The request itself was wrong (400/404/422...): the key is not at fault. */
   | 'request'
+  /**
+   * The key is fine but may not use *this model* (a request x key property). The pool
+   * tries the next key and books nothing against this one.
+   */
+  | 'model_denied'
   /** The client went away: nothing is known about the key. */
   | 'aborted';
 
@@ -51,8 +56,39 @@ const QUOTA_PATTERN =
   /insufficient_quota|billing|credit balance|quota (exceeded|exhausted)|exceeded your current quota/i;
 const BAD_KEY_PATTERN = /api[ _-]?key.*(invalid|not valid|incorrect)|invalid.*api[ _-]?key/i;
 
-/** Statuses whose body is read to tell a bad key / empty wallet from a plain error. */
-export function needsBodySniff(status: number): boolean {
+/**
+ * Wording of "this key may not use this model". Deliberately narrow: a miss falls back to
+ * the conservative `403 = invalid`, a false hit would excuse a dead key. `[^\n]{0,N}` and
+ * not `[^.]{0,N}` because model ids carry dots (`gpt-4.1`, `claude-3.5-sonnet`); every
+ * quantifier is bounded, so there is no backtracking blow-up on a 256 KiB body.
+ * Anthropic's generic "permission to use the specified resource" never says "model", so
+ * it stays `invalid` until a verified sample says otherwise.
+ */
+const MODEL_ACCESS_BRANCHES: readonly RegExp[] = [
+  /does not exist or you do not have access/,
+  /model_not_found/,
+  /(do(es)? not|no) (have )?(access|permission)[^\n]{0,80}model/,
+  /model[^\n]{0,80}not (allowed|permitted|authorized|available for)/,
+  /model[^\n]{0,80}is not supported for this (api )?key/,
+  /not authorized to (use|access)[^\n]{0,60}model/,
+  /permission_error[\s\S]{0,4000}model/,
+];
+const MODEL_ACCESS_PATTERN = new RegExp(
+  MODEL_ACCESS_BRANCHES.map((branch) => branch.source).join('|'),
+  'i',
+);
+
+/** True when a 403/404 body says the key lacks access to the requested model. */
+export function isModelAccessProblem(status: number, body: string): boolean {
+  return (status === 403 || status === 404) && MODEL_ACCESS_PATTERN.test(body);
+}
+
+/**
+ * Statuses whose body is read to tell a bad key / empty wallet from a plain error. A 404
+ * is only worth reading when it is JSON (an API error), not an HTML "page not found".
+ */
+export function needsBodySniff(status: number, contentType?: string | null): boolean {
+  if (status === 404) return Boolean(contentType && /json/i.test(contentType));
   return status === 400 || status === 403 || status === 429;
 }
 
@@ -74,7 +110,7 @@ export function parseRetryAfterMs(value: string | null | undefined, now: number)
 
 export interface ClassifyInput {
   status: number;
-  /** Body text, only consulted for 400/403/429. */
+  /** Body text, only consulted for 400/403/429 and JSON 404s. */
   bodyText?: string;
   retryAfter?: string | null;
   now?: number;
@@ -93,6 +129,7 @@ export function classifyCredentialStatus(input: ClassifyInput): CredentialVerdic
   if (status === 402) return verdict('exhausted');
   if (status === 401) return verdict('invalid');
   if ((status === 429 || status === 403) && QUOTA_PATTERN.test(body)) return verdict('exhausted');
+  if (isModelAccessProblem(status, body)) return verdict('model_denied');
   if (status === 403) return verdict('invalid');
   if (status === 429) {
     const retryAfterMs = parseRetryAfterMs(input.retryAfter, input.now ?? Date.now());

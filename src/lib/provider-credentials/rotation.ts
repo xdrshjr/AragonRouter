@@ -158,6 +158,7 @@ const RETRYABLE_AT_TARGET: ReadonlySet<string> = new Set([
   'error',
   'invalid',
   'exhausted',
+  'model_denied',
   'no_credential',
 ]);
 
@@ -213,7 +214,7 @@ async function attemptWithKey(
   }
   let answer = response;
   let text = '';
-  if (needsBodySniff(response.status)) {
+  if (needsBodySniff(response.status, response.headers.get('content-type'))) {
     ({ response: answer, text } = await sniffErrorBody(response, [apiKey]));
   }
   const verdict = classifyCredentialStatus({
@@ -298,7 +299,9 @@ export async function sendWithCredentialPool(input: PoolSendInput): Promise<Pool
     const result = await attemptWithKey(input, opened.apiKey, isLast ? null : headersMs);
     const kind = result.verdict.kind;
     if (kind === 'aborted') return { ...outcome, aborted: true };
-    if (kind !== 'request') {
+    // `request` blames the call, `model_denied` blames the key x model pairing: neither
+    // is evidence about the key itself, so neither is booked.
+    if (kind !== 'request' && kind !== 'model_denied') {
       bookOutcome(opened.id, result.verdict, opened.apiKey, now() - startedAt);
     }
     if (kind === 'ok') {
@@ -308,6 +311,8 @@ export async function sendWithCredentialPool(input: PoolSendInput): Promise<Pool
       return { ...outcome, response: result.response, failure: result.failure };
     }
     await cancelUpstreamBody(outcome.response?.body ?? null);
+    // On `model_denied` the next key may hold the permission, so carry on; if none does,
+    // the last (already redacted) upstream answer is what the client sees.
     outcome.response = result.response;
     outcome.failure = result.failure;
   }

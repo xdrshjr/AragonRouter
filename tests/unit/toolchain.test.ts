@@ -164,7 +164,7 @@ describe('toolchain: tsconfig.json / vitest.config.ts', () => {
   });
 });
 
-describe('toolchain: API route surface (C-ROUTE-INVENTORY: 49 routes under src/app/api)', () => {
+describe('toolchain: API route surface (C-ROUTE-INVENTORY: 52 routes under src/app/api)', () => {
   /**
    * C-ROUTE-INVENTORY: every documented handler, relative to `src/app/api`, with `/`
    * separators. The list is the contract `auth-api` publishes and `admin-users-api`
@@ -178,9 +178,13 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 49 routes under src/a
    * the 37 of that release. C-CRED-POOL then added the six credential-pool routes
    * under `admin/providers/[id]/credentials`, which is the 43 of that release.
    * C-CRED-OPS added six more: the pool and per-key timelines, usage, CSV export, the
-   * id-scope lookup and "run patrol now", which is the 49 asserted below.
+   * id-scope lookup and "run patrol now", which is the 49 of that release. C-CRED-TRUST
+   * then added three: the pool event CSV export and the alert webhook (config + test
+   * send), which is the 52 asserted below.
    */
   const EXPECTED_ROUTES = [
+    'admin/alerts/webhook/route.ts',
+    'admin/alerts/webhook/test/route.ts',
     'admin/keys/route.ts',
     'admin/keys/[id]/route.ts',
     'admin/logs/route.ts',
@@ -200,6 +204,7 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 49 routes under src/a
     'admin/providers/[id]/credentials/[credentialId]/events/route.ts',
     'admin/providers/[id]/credentials/[credentialId]/test/route.ts',
     'admin/providers/[id]/credentials/bulk/route.ts',
+    'admin/providers/[id]/credentials/events/export/route.ts',
     'admin/providers/[id]/credentials/events/route.ts',
     'admin/providers/[id]/credentials/export/route.ts',
     'admin/providers/[id]/credentials/ids/route.ts',
@@ -245,11 +250,11 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 49 routes under src/a
       .sort();
   }
 
-  it('keeps exactly the 49 documented route handlers in place', () => {
+  it('keeps exactly the 52 documented route handlers in place', () => {
     const routes = discoverRoutes();
     // A deleted route (or a stray one) must fail the build, not the console.
     expect(routes).toEqual(EXPECTED_ROUTES);
-    expect(routes).toHaveLength(49);
+    expect(routes).toHaveLength(52);
   });
 
   it('inventories the five catalog routes and the seven self-service key routes', () => {

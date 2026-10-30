@@ -119,7 +119,7 @@ describe('null-body statuses reach the console as ordinary answers', () => {
     }
     // No error cell tooltip and no danger tone: nothing failed.
     expect(markup).not.toContain('upstream responded');
-    expect(markup).not.toContain('text-danger');
+    expect(markup).not.toContain('border-danger/40'); // the danger Badge tone
     // None of these calls streamed, so no SSE badge may appear.
     expect(markup).not.toContain('SSE');
     // The upstream credential is never part of a log row.
@@ -167,7 +167,7 @@ describe('null-body statuses reach the console as ordinary answers', () => {
 
     const markup = renderToStaticMarkup(<LogTable rows={page.data} />);
     // A failed row is visually distinct: danger tone and the error as the tooltip.
-    expect(markup).toContain('text-danger');
+    expect(markup).toContain('border-danger/40'); // the danger Badge tone
     expect(markup).toContain('upstream exploded');
 
     const stats = await getStats('24h');

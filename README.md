@@ -322,7 +322,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1
 │   ├── lib/api-assert.ps1                      test-api.ps1 的断言助手（Assert-True / Assert-Equal 等）
 │   ├── start-dev.ps1                           一键启动
 │   ├── stop-dev.ps1                            一键停止
-│   └── test-api.ps1                            端到端验证（自带桩上游）
+│   ├── test-api.ps1                            端到端验证（自带桩上游）
+│   ├── rotate-encryption-key.mjs               离线轮换 ENCRYPTION_KEY（重加密 + 重算指纹 + 备份，见 §6.12）
+│   ├── seed-credential-demo.mjs                往独立开发实例灌演示凭证池（只用 stub-* 假 Key，拒绝非回环目标）
+│   └── bench-pool.mjs                          凭证池热路径基准（:memory:，输出 p50/p95/p99）
 ├── data/                                       SQLite 数据库目录（运行时生成，已 gitignore）
 ├── .env.example                                环境变量模板
 └── package.json
@@ -376,6 +379,8 @@ npm install
 | `RELAY_MAX_UPSTREAM_ATTEMPTS` | 否 | 一次客户端请求最多发出的上游调用数（路由目标数与凭证池换 Key 次数共用），默认 `8`，范围 1–32 |
 | `RELAY_ATTEMPT_HEADERS_TIMEOUT_MS` | 否 | 非最后一次尝试等待**响应头**的上限，默认 60000；超时即换下一把 Key。最后一次尝试沿用 `RELAY_TIMEOUT_MS` |
 | `CREDENTIAL_PATROL` | 否 | `off` 时不启动后台巡检调度器（默认 `on`；巡检本身仍需在 Provider 上逐个开启，“立即巡检”不受影响），见 §6.10 |
+| `POOL_ALERTS` | 否 | `off` 时不评估池预警、不发 Webhook（默认 `on`；没配置 Webhook 时本来就零开销），见 §6.13 |
+| `ALERT_WEBHOOK_ALLOW_PRIVATE` | 否 | `1`/`true` 时告警 Webhook 额外允许 `http:` 与内网 / 回环接收端；`169.254/16`（含云元数据）与 `fe80::/10` 永远拒绝，见 §6.13 |
 | `COOKIE_SECURE` | 否 | 设为 `1`/`true` 时 Cookie 带 `Secure`（反代 HTTPS 场景） |
 
 手动生成密钥：
@@ -776,7 +781,8 @@ sk-bbbb...\",\"dryRun\":true}"
 只做一次，由 `settings.provider_credentials_migrated_v1` 记录，之后删光凭证也不会“复活”）。`providers.api_key_enc`
 列保留不动。回退到旧版本时，升级后新建的 Provider 或已在池里换过 Key 的 Provider 需要在旧版控制台重新保存 Key；
 升级前建议备份 `data/aragon.db`。池里没有任何已启用 Key 的 Provider 不会被转发选中。
-
+
+
 ### 6.10 凭证池运维（时间线 / 巡检 / 用量 / 元数据 / 大池管理）
 
 §6.9 回答“池能不能工作”；这一节是运维每天会问的问题：**这把 Key 发生过什么？池会不会悄悄烂掉？每把 Key 扛了多少活？
@@ -814,7 +820,7 @@ sk-bbbb...\",\"dryRun\":true}"
 
 **池预警**：`usable`（启用、未过期、未冷却、最近不是 invalid/exhausted）低于 `min(启用数, max(2, ceil(启用数 × 20%)))` 为 `low`，
 为 0 且仍有启用的 Key 为 `depleted`。只有一把启用 Key 且健康、全未启用（`empty`）、或 Provider 本身被停用，都不告警。概览页顶部显示横幅，
-Provider 行显示 `Pool low` / `Pool depleted`。没有邮件/Webhook 通知。
+Provider 行显示 `Pool low` / `Pool depleted`。外发通知见 §6.13（Webhook，默认关闭；没有邮件 / 短信）。
 
 **到期与 RPM 软上限**：过期的 Key 在选择阶段等同禁用（不会改 `enabled`，把日期延后即自动恢复）；全部过期时 503 的原因文案会写明
 `all credentials expired`。`rpmLimit` 是**每进程**的软上限：本进程一分钟内发出的尝试数达到上限的 Key 被排到“正常层之后、观察层之前”，
@@ -825,6 +831,156 @@ Provider 行显示 `Pool low` / `Pool depleted`。没有邮件/Webhook 通知。
 
 **升级说明（本节功能）**：全部列均为 additive，旧库启动后取默认值（新表 `credential_events`，库里共 15 张表）。首次启动会在 `request_logs`
 上建 `(credential_id, created_at)` 索引，日志很大的库会让**那一次**启动多等几秒到数十秒。
+
+### 6.11 Operating a credential pool（日常运维手册）
+
+这一节把 §6.9 / §6.10 的能力串成**一份每天能照着做的清单**。池是为“Key 很多”设计的：下面每一步都对 5 把和 2000 把 Key 成立。
+
+**每天（30 秒）**
+
+1. 打开 **Overview**：顶部有预警横幅 = 某个已启用的 Provider 的池 `low` / `depleted`；点横幅进入该池的 Keys 页。
+2. 在 Keys 页看顶部六个计数：`Usable now` 才是“现在能服务多少把”（已启用、未过期、未冷却、最近不是 invalid / exhausted）。
+   Providers 列表里的 `7 / 12 usable` 与它同口径；`Needs attention` 是被判 invalid / exhausted 的启用 Key。
+3. 有 `Needs attention`：筛选 **Problems** → 逐把看抽屉里的 **Activity**（时间线）与 **Usage** → 需要的话 **Test** 单把复核。
+
+**导入一批 Key**：Keys 页 → **Import .txt**。一行一把；也可用 `KEY,标签` / `KEY<TAB>标签`（切到 “Key and label” 格式）。
+UTF-8（含 BOM）、UTF-16LE（记事本“Unicode”）、CRLF / LF 混合都能识别；空行与 `#` 开头的行忽略。**先预览再写入**：预览给出
+“发现 N 把 / 无效 M 把 / 文件内重复 K 把”，无效行只报行号与原因，**不回显行内容**。一次最多 1000 把，整批要么全写要么都不写；
+池上限 2000 把。已在池里的 Key 按指纹去重，不会重复添加。
+
+**批量检测**：`Test all` / `Test selected`。**One by one**（排队逐个）对上游最友好，300 把大约 25 分钟；**At once**（同步并发，默认 5 个并发）
+快得多，但可能触发上游限流。进度条显示“已测 / 总数、OK、Failed、Remaining”，可随时 **Cancel**（取消后不再发请求），结束后可
+**Retry failed**。检测只改健康状态与“最后检测”，不改启用开关。
+
+**批量操作与撤销**：勾选行 → Enable / Disable / Test selected / Set expiry / Reset health / Delete。筛选后可点 **Select all N matching keys**
+把整个筛选结果选中（服务端按筛选执行；列表在你确认期间变了会返回 `409 scope_changed` 并**零修改**）。删除 ≥ 20 把需要输入
+`DELETE <数量>` 确认；删除 1–19 把后 8 秒内可 **Undo**，撤销后行回到原位。
+
+**自动停用与预警**：Provider 的 **Patrol** 卡片可开启后台巡检与“连续 N 次 invalid 自动停用”；`Pool low` / `Pool depleted` 来自池预警；两者都可以
+通过 §6.13 的 Webhook 推送给你，不必开着页面。
+
+**导出**：**Export metadata** 导出 Key 元数据 CSV（只有掩码）；**Export activity** 与抽屉 Activity 里的 **Export CSV** 导出事件时间线
+（`createdAt,kind,actor,label,fromHealth,toHealth,detail`，≤ 2000 行，文件名只含日期，`detail` 导出时再次脱敏，`= + - @` 开头的单元格加 `'`）。
+对应接口：`GET /api/admin/providers/<id>/credentials/events/export?credentialId=&kind=`。
+
+**快捷键**：在 Keys 页按 `?` 查看。
+
+### 6.12 Rotating `ENCRYPTION_KEY`（主密钥轮换）
+
+`ENCRYPTION_KEY` 同时加密上游凭证（`providers.api_key_enc`、`provider_credentials.key_enc`、Webhook 签名密钥 `settings.alerts.webhook.secret_enc`），
+并且是去重指纹 `key_fingerprint = HMAC-SHA256(ENCRYPTION_KEY 这个 64 位十六进制字符串, "credential:" + Key)` 的密钥。怀疑泄漏或迁移机器时
+**不必重录所有 Key**，用离线脚本轮换：它在一个事务里重加密所有敏感列**并重算指纹**（只重加密不重算指纹，之后的去重与导入会全部失灵），
+提交前用新密钥把每一行读回校验，任何不一致整体回滚。
+
+```text
+# 1. 停止网关（脚本不会、也无法替你确认；见下方说明）。
+# 2. 生成新密钥（输出即小写十六进制，必须保持小写）：
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))" > new.key
+# 3. 先干跑（默认，什么都不写）：旧密钥取自环境变量 ENCRYPTION_KEY，未设置则读 .env.local
+node scripts/rotate-encryption-key.mjs --db data/aragon.db --new-key-file new.key
+# 4. 正式轮换：
+node scripts/rotate-encryption-key.mjs --db data/aragon.db --new-key-file new.key --apply --confirm-gateway-stopped
+# 5. 把 ENCRYPTION_KEY 改成 new.key 里的那串字符（原样、小写），再启动网关。
+```
+
+- **网关必须已停**：`--apply` 必须同时带 `--confirm-gateway-stopped`，这是主要保障。脚本另外尽力检查两件事（命中即退出码 4）：
+  回环地址上网关端口（`PORT`，默认 3000）是否可连、能否取得数据库写锁。**注意**：WAL 模式下一个空闲的网关进程不持有写锁，
+  所以“取得写锁”只能挡住正在写的进程，**不能证明网关已停**。
+- **新密钥必须是 64 位小写十六进制**：指纹的 HMAC 密钥就是这串字符本身（区分大小写）。含大写会被拒绝（退出码 2），请先 `toLowerCase()`。
+  网关读取 `ENCRYPTION_KEY` 时会统一转成小写，所以旧密钥大小写写法不影响。
+- **备份**：写入前先 `VACUUM INTO` 到 `<db>.pre-rotate-<UTC 时间戳>.bak`（已被 `.gitignore` 忽略）。它含旧密钥加密的数据，确认无误后请自行安全销毁。
+- **不可解的行**（密文被改动、来自别的密钥，或旧版迁移遗留）：干跑与 `--apply` 都会列出并以退出码 3 中止，不做部分轮换；
+  `--skip-unreadable` 可显式跳过（这些行保持原样，之后仍不可用，需要重录）。
+- **输出只有计数**（`providers: N, credentials: N, fingerprints repaired: N`）与备份路径，永远没有明文 Key、新旧密钥或密文。
+- **退出码**：0 成功 / 干跑通过；2 参数错误（含缺 `--confirm-gateway-stopped`、新密钥非小写十六进制、使用了 `--new-key` 明文参数）；
+  3 存在不可解行；4 数据库被占用或网关端口可连；5 校验失败（已回滚）。
+- **回滚**：停止网关 → 用备份文件覆盖 `DATABASE_PATH` → 把 `ENCRYPTION_KEY` 换回旧值 → 启动。
+- **以后新增加密列**：必须同时登记到脚本顶部的 `SEALED_COLUMNS`；`rotate-key.test.ts` 会静态扫描 `SCHEMA_DDL`，漏登记会让测试失败。
+
+### 6.13 Alert webhooks（告警 Webhook）
+
+不开页面也能知道池出问题：**Settings → Alerts → Alert webhook**。单端点、全局一个、默认关闭（没配置就**零行为变化**，也不查任何表）。
+
+| 事件 | 何时发送 |
+| --- | --- |
+| `pool.low` / `pool.depleted` | 某个已启用 Provider 的池级别变为 `low` / `depleted` |
+| `pool.recovered` | 回到 `ok`（只发一次） |
+| `credential.auto_disabled` | 巡检自动停用了 Key（同一拍内同一 Provider 合并为一条，最多列 10 个标签） |
+
+**载荷**（`Content-Type: application/json`，≤ 4 KiB，不含 Key 明文 / 掩码 / `last_error` / `baseUrl`；`text` 字段兼容 Slack / 飞书类“text 即消息”的入口）：
+
+```json
+{ "id": "evt_8f3a…", "event": "pool.low", "createdAt": "2026-10-30T08:12:00.000Z",
+  "provider": { "id": "…", "name": "Anthropic main" },
+  "pool": { "enabled": 40, "usable": 7, "level": "low" },
+  "text": "[AragonRouter] Anthropic main pool is low: 7 of 40 keys usable." }
+```
+
+**验签**：请求头 `X-Aragon-Signature: t=<unix 秒>,v1=<hex>`，其中 `v1 = HMAC-SHA256(签名密钥, t + "." + 原始请求体)`。接收方应校验并拒绝过旧的 `t`（防重放）：
+
+```js
+const crypto = require('node:crypto');
+function verify(secret, header, rawBody, toleranceSeconds = 300) {
+  const [t, v1] = header.split(',').map((part) => part.split('=')[1]);
+  const expected = crypto.createHmac('sha256', secret).update(`${t}.${rawBody}`).digest('hex');
+  const fresh = Math.abs(Date.now() / 1000 - Number(t)) <= toleranceSeconds;
+  return fresh && expected.length === v1.length &&
+    crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(v1));
+}
+```
+
+**去重与抖动**：只在**级别变化**时发送；同一 Provider 两次通知至少隔 15 分钟（窗口内的变化不丢：窗口结束时按**当前**级别与已通知级别比较，不同才补发一条）。
+投递失败不改已通知级别，按 1 → 5 → 15 分钟重试，连续 3 次失败后停止并写一条 `alert_failed` 池级事件，直到级别再次变化或你更新 / 清除 Webhook 配置。
+告警评估与巡检共用 60 秒心跳，但互不占用：接收端变慢**不会**拖住巡检，每拍最多发起 3 次投递（每次 5 秒超时）。`credential.auto_disabled`
+只报告**开启之后**新发生的事件，不回灌历史。
+
+**SSRF 防护**（这是网关第一个“代管理员向任意 URL 发请求”的功能，所以默认锁死）：只允许 `https:`；连接**当次解析**出的每个地址都会被检查，
+回环、私网（10/8、172.16/12、192.168/16）、`100.64/10`、`169.254/16`（含云元数据 `169.254.169.254`）、`fe80::/10`、`fc00::/7`、`0.0.0.0` / `::`、
+IPv4 映射 IPv6 都被拒绝，且只要解析结果里有一个被拒地址就整体失败；IP 字面量主机（含 `0x7f.1`、`2130706433` 等写法）在建连前就被拒；不跟随重定向；
+5 秒超时；应答只读 4 KiB。内网接收端请设 `ALERT_WEBHOOK_ALLOW_PRIVATE=1`：它**只**额外放开 `http:` 与回环 / 私网 / `100.64/10` / `fc00::/7`，
+`169.254/16`、`fe80::/10`、`0.0.0.0` 永远拒绝。`POOL_ALERTS=off` 整体关闭告警评估。
+
+**接口**（均需管理员会话；响应与错误里没有签名密钥或其密文）：`GET|PUT|DELETE /api/admin/alerts/webhook`、`POST /api/admin/alerts/webhook/test`
+（同步发一条 `test` 事件并返回 `{ok,status,reason}`；每个管理员每分钟最多 3 次，超出 `429 rate_limited`；未配置 `409 not_configured`）。
+签名密钥只写不读：保存后界面只显示 “Secret set”。
+
+### 6.14 Troubleshooting（状态 → 原因 → 处理）
+
+| 你看到的 | 通常是 | 怎么处理 |
+| --- | --- | --- |
+| Key 状态 `Invalid`（401 / 403） | 上游认为这把 Key 无效（吊销、写错、被封） | 抽屉 Activity 看第一次出现的时间与状态码 → **Test** 复核 → 确认失效就 Delete 或 Disable；换成新 Key 用 **Edit**，在 API key 栏填入新值（留空 = 保留原 Key；换 Key 会重置健康，位置与历史保留） |
+| `Quota exhausted`（402 / 额度类 403 / 429） | 额度或余额用尽 | 冷却 30 分钟起，之后第一次成功即恢复；长期没钱就停用，别让它占用 `keyMaxAttempts` |
+| `Rate limited`（429） | 上游限流（可能只是这把 Key 太忙） | 自动冷却（优先用 `Retry-After`）；常发生就给 Key 设 `rpmLimit` 软上限，或改用 `round-robin` / `random` 分摊 |
+| `Error`（5xx、超时、网络） | 上游或网络问题 | 30 秒 → 2 分钟 → 5 分钟冷却；整批 Key 同时出现多半是上游故障而不是 Key 的问题 |
+| **没有这个模型的权限**（`model_denied`，不改变 Key 状态） | 403 / JSON 404 的正文明确说该 Key 无权使用**这个模型** | **不**惩罚 Key（健康、冷却、事件、`last_*` 全不变）：网关换下一把 Key 重试。已识别的措辞见下；若池里**所有**Key 都无权限，客户端看到的就是最后一次（已脱敏）的上游 403 / 404 |
+| 503 `no_credential` | 池里没有可用 Key：全部停用、全部过期、或池为空 | 消息会区分 `all credentials expired`；Keys 页看 Enabled / Expired 计数 |
+| Overview 横幅 `Pool low` / `Pool depleted` | `usable` 低于 `min(启用数, max(2, ceil(启用数 × 20%)))`（low）或为 0（depleted） | 筛选 Problems 修复 / 补 Key；配置 §6.13 的 Webhook 就不必盯页面 |
+| 巡检不工作 | ① Provider 的 Patrol 开关没开（默认关）；② `CREDENTIAL_PATROL=off`；③ 被标 `unsupported`（上游没有 `/v1/models`）；④ 服务不是常驻 Node 进程 | Patrol 卡片看 “Last run”；“Run patrol now” 可手动触发并给出汇总 |
+| 告警没收到 | 未配置 / 事件没勾选 / 接收端失败 | **Send test** 看 HTTP 状态与原因（`blocked_address` = 地址不被允许，`timeout`，`http_5xx`…）；池时间线里有 `Alert not delivered` = 已重试 3 次放弃 |
+
+**`model_denied` 的已识别措辞**（只列有 `documented` / `observed` 证据的；其余只是代码路径测试，不代表“覆盖了某厂商”）：
+`The model … does not exist or you do not have access to it`（OpenAI 文档化的 `model_not_found`）。Anthropic 通用的
+`permission_error … permission to use the specified resource` **不**识别为 `model_denied`（正文没有 `model`，也可能是别的资源或被停用的组织），
+它保持 `Invalid`，直到拿到可核实的真实样本再扩充。与 `Invalid` 的区别：`Invalid` 惩罚 Key；`model_denied` 不惩罚。
+
+已知代价（写明，不隐藏）：① OpenAI 对“拼错的模型名”与“无权访问”返回同一句话，无法区分，所以请求一个**不存在**的模型会多花至多
+`keyMaxAttempts` 次上游调用才把 404 交回客户端；② `failover` 池里排在前面的无权限 Key 会让**每个**请求该模型的调用多花一次上游调用，并占用
+`keyMaxAttempts`——若前面有 ≥ `keyMaxAttempts` 把无权限 Key，后面有权限的 Key 在该模型上永远排不上。缓解：把受限 Key 拆到单独的 Provider、
+对权限不一的池改用 `random` / `round-robin`，或调高 `keyMaxAttempts`。请求日志的 `credential_attempts` 能看出这类请求的尝试次数。
+
+### 6.15 Upgrade & rollback（升级与回滚）
+
+- **升级到本版**：只有一类 schema 变化，且全部 additive：`providers` 表三列 `alert_level`（默认 `ok`）、`alert_notified_at`、`alert_failures`（默认 0）。
+  老库启动时自动补列（`ADDITIVE_COLUMNS`），新库一次建全；`settings` 表新增的键只有配置了 Webhook 才会出现；**没有新表、没有新依赖**。
+  未配置 Webhook 的部署行为与上一版一致（唯一的运行期差别：60 秒心跳现在同时承载告警评估，`CREDENTIAL_PATROL=off` 时心跳照常启动，
+  只有 `POOL_ALERTS=off` 与 `CREDENTIAL_PATROL=off` 同时设置才完全不启动）。
+- **本版的行为修正**：① 选择热路径不再做 O(n²) 的集合差，`failover` / `random` 策略不再开写事务；② “无权使用该模型”不再把 Key 打成 `Invalid`；
+  ③ `src/instrumentation.ts` 改为正向 `NEXT_RUNTIME === 'nodejs'` 分支（此前 `next dev` 会因 `node:crypto` 打进 Edge 编译而让所有页面 500，`next build` 不受影响）。
+- **回滚到 `1912c4d`（迭代 2）或 `d9f608e`（迭代 1）**：回到旧代码即可，不需要反向迁移。`providers` 多出的三列被旧代码忽略，`settings` 的新键无人读取。
+  若已执行过 §6.12 的密钥轮换，回滚时请同时使用轮换后的 `ENCRYPTION_KEY`（或还原轮换前的备份文件与旧密钥）。
+- **相关环境变量**：`POOL_ALERTS`（`off` 关闭告警评估）、`ALERT_WEBHOOK_ALLOW_PRIVATE`（`1` 允许 `http:` 与内网接收端），见 `.env.example`。
+- **验证**：`npm run typecheck`、`npm test`、`npx vitest run --config tests/ui/vitest.config.ts`、`npx vitest run --config tests/integration/vitest.config.ts`，
+  以及**在没有 `next dev` 运行时**执行 `npx next build`（两者共用 `.next`，同时存在会互相破坏）。
 
 ---
 

@@ -4,6 +4,9 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   ArrowRightLeft,
   Ban,
+  Bell,
+  BellOff,
+  Download,
   CirclePlus,
   History,
   KeyRound,
@@ -16,6 +19,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { useEventsExport } from '@/components/console/providers/use-csv-export';
 import { ErrorState } from '@/components/ui/EmptyState';
 import { Spinner } from '@/components/ui/Spinner';
 import { describeApiFailure, isAbortError, listCredentialEvents } from '@/components/console/api';
@@ -40,6 +44,8 @@ const EVENT_ICONS: Readonly<Record<CredentialEventKind, LucideIcon>> = {
   reset_health: RotateCcw,
   made_primary: History,
   auto_disabled: Ban,
+  alert_sent: Bell,
+  alert_failed: BellOff,
 };
 
 const PAGE = 30;
@@ -139,6 +145,7 @@ export function CredentialTimeline({
   now,
 }: CredentialTimelineProps): ReactNode {
   const { state, more, retry } = useTimeline(providerId, credentialId);
+  const csv = useEventsExport(providerId, credentialId);
   if (state.error !== null && state.items.length === 0) {
     return (
       <ErrorState
@@ -162,7 +169,23 @@ export function CredentialTimeline({
   }
   return (
     <div>
-      <p className="text-xs leading-5 text-muted">{TIMELINE_NOTE}</p>
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-xs leading-5 text-muted">{TIMELINE_NOTE}</p>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="shrink-0"
+          disabled={state.items.length === 0}
+          loading={csv.exporting}
+          loadingLabel="Exporting"
+          onClick={() => {
+            void csv.exportCsv();
+          }}
+          leftIcon={<Download size={13} aria-hidden="true" />}
+        >
+          Export CSV
+        </Button>
+      </div>
       {state.items.length === 0 ? (
         <p className="py-6 text-sm text-muted">{TIMELINE_EMPTY}</p>
       ) : (

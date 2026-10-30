@@ -31,6 +31,10 @@
     /* derived helpers (never part of the public token contract) */
     --dot: rgba(255, 255, 255, 0.055);
     --brand-soft: rgba(62, 207, 142, 0.12);
+    /* Tint of a selected table row: lighter than --brand-soft so muted text keeps 4.5:1. */
+    --select-tint: rgba(62, 207, 142, 0.08);
+    /* Text colour for danger controls (the fill colour --danger fails 4.5:1 on tinted rows). */
+    --danger-text: #ff6b60;
     --danger-soft: rgba(240, 68, 56, 0.14);
     --warning-soft: rgba(245, 166, 35, 0.14);
     --info-soft: rgba(77, 157, 255, 0.14);
@@ -49,18 +53,26 @@
     --border-strong: #d4d4d4;
     --text: #1a1a1a;
     --text-muted: #6b6b6b;
-    --brand: #3ecf8e;
-    --brand-hover: #24b47e;
-    --on-brand: #04150d;
-    --danger: #d92d20;
-    --warning: #b7791f;
-    --info: #1f6feb;
+    /*
+     * Accent colours are darker than the dark palette's: the same bright green, red and
+     * amber are 1.7-3:1 on white, so a badge or a "Delete" label would miss WCAG 4.5:1.
+     * Each value below is >= 5:1 on white and >= 4.5:1 on its own -soft tint; the primary
+     * button flips to white text (--on-brand) for the same reason.
+     */
+    --brand: #0a7448;
+    --brand-hover: #085e3a;
+    --on-brand: #ffffff;
+    --danger: #c0261b;
+    --danger-text: #c0261b;
+    --warning: #8a5a0b;
+    --info: #1a5fd0;
 
     --dot: rgba(0, 0, 0, 0.065);
-    --brand-soft: rgba(62, 207, 142, 0.16);
-    --danger-soft: rgba(217, 45, 32, 0.1);
-    --warning-soft: rgba(183, 121, 31, 0.12);
-    --info-soft: rgba(31, 111, 235, 0.1);
+    --brand-soft: rgba(10, 116, 72, 0.1);
+    --select-tint: rgba(10, 116, 72, 0.05);
+    --danger-soft: rgba(192, 38, 27, 0.08);
+    --warning-soft: rgba(138, 90, 11, 0.1);
+    --info-soft: rgba(26, 95, 208, 0.08);
     --overlay: rgba(17, 17, 17, 0.36);
 
     color-scheme: light;
@@ -232,6 +244,16 @@
     background: var(--surface);
     border: 1px solid var(--border-strong);
   }
+}
+
+/*
+ * Long key lists (500+ loaded rows): let the browser skip layout and paint for rows that are
+ * off screen. The row height is stable, so a fixed intrinsic size keeps the scrollbar honest.
+ */
+[data-large-list='true'] tbody > tr,
+[data-large-list='true'] > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
 }
 
 @media (prefers-reduced-motion: reduce) {

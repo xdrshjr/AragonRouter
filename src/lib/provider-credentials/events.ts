@@ -25,6 +25,8 @@ export const EVENT_KINDS: readonly CredentialEventKind[] = [
   'reset_health',
   'made_primary',
   'auto_disabled',
+  'alert_sent',
+  'alert_failed',
 ];
 
 /** Who caused an event: an admin, or one of the gateway's own subsystems. */
@@ -35,6 +37,7 @@ export const SYSTEM_ACTORS = {
   probe: 'system:probe',
   patrol: 'system:patrol',
   import: 'system:import',
+  alerts: 'system:alerts',
 } as const;
 
 /** Prune once per this many writes: cheap enough to be invisible, often enough to bound. */
@@ -74,6 +77,11 @@ function eventState(): EventState {
     holder[STATE_KEY] = state;
   }
   return state;
+}
+
+/** Replace anything shaped like an API key (`sk-...`, `key_...`) and bearer tokens. */
+export function scrubKeyShaped(text: string): string {
+  return redactSecrets(text, []).replace(KEY_SHAPED, '[redacted]');
 }
 
 function cleanDetail(detail: string | null | undefined, secrets: NewCredentialEvent['secrets']) {
@@ -273,4 +281,37 @@ export function listCredentialEvents(
     Buffer.from(JSON.stringify([Number(row.created_at), row.id]), 'utf8').toString('base64url');
   const nextCursor = rows.length > limit && last ? encode(last) : null;
   return { data: page.map(toEvent), nextCursor };
+}
+
+/** Hard cap on one CSV export, newest events first. */
+export const EVENTS_EXPORT_MAX = 2000;
+
+/**
+ * Events for a CSV export: the same scope and `kind` filter as the list, but one bounded
+ * page with no cursor. The provider id is always part of the query, so a `credentialId`
+ * from another pool matches nothing instead of leaking that pool's timeline.
+ */
+export function listEventsForExport(
+  scope: EventScope,
+  options: { kind?: string | null } = {},
+): CredentialEvent[] {
+  const conditions = ['provider_id = ?'];
+  const params: (string | number)[] = [scope.providerId];
+  if (scope.credentialId) {
+    conditions.push('credential_id = ?');
+    params.push(scope.credentialId);
+  }
+  if (options.kind) {
+    if (!(EVENT_KINDS as readonly string[]).includes(options.kind)) {
+      throw new CredentialValidationError(`kind must be one of ${EVENT_KINDS.join(', ')}`);
+    }
+    conditions.push('kind = ?');
+    params.push(options.kind);
+  }
+  const rows = queryAll<EventRow>(
+    `SELECT * FROM credential_events WHERE ${conditions.join(' AND ')}
+      ORDER BY created_at DESC, id DESC LIMIT ?`,
+    [...params, EVENTS_EXPORT_MAX],
+  );
+  return rows.map(toEvent);
 }

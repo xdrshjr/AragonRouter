@@ -50,6 +50,9 @@ export interface CredentialToolbarProps {
   onSortChange?: (key: CredentialSortKey, order: PoolSort['order']) => void;
   onExport?: () => void;
   exporting?: boolean;
+  /** Download the pool's activity timeline as CSV. */
+  onExportEvents?: () => void;
+  exportingEvents?: boolean;
   onShowShortcuts?: () => void;
 }
 
@@ -187,6 +190,8 @@ type ActionProps = Pick<
   | 'onSortChange'
   | 'onExport'
   | 'exporting'
+  | 'onExportEvents'
+  | 'exportingEvents'
   | 'onShowShortcuts'
 >;
 
@@ -218,6 +223,19 @@ function ToolbarActions(props: ActionProps): ReactNode {
           leftIcon={<Download size={13} aria-hidden="true" />}
         >
           Export metadata
+        </Button>
+      ) : null}
+      {props.onExportEvents ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={props.onExportEvents}
+          loading={props.exportingEvents}
+          loadingLabel="Exporting"
+          title="Download the pool's activity (status changes, edits, alerts) as CSV"
+          leftIcon={<Download size={13} aria-hidden="true" />}
+        >
+          Export activity
         </Button>
       ) : null}
       <Button

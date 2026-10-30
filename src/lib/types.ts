@@ -208,7 +208,10 @@ export type CredentialEventKind =
   | 'health_changed'
   | 'reset_health'
   | 'made_primary'
-  | 'auto_disabled';
+  | 'auto_disabled'
+  /** Pool-level (`credentialId` is empty): a webhook alert was delivered / given up on. */
+  | 'alert_sent'
+  | 'alert_failed';
 
 /** One entry of the key timeline. The label is a snapshot: the key may be gone. */
 export interface CredentialEvent {
@@ -582,4 +585,28 @@ export const PROTOCOLS: readonly Protocol[] = ['anthropic', 'openai'] as const;
 
 export function isProtocol(value: unknown): value is Protocol {
   return value === 'anthropic' || value === 'openai';
+}
+
+/** Events an alert webhook can subscribe to. */
+export type AlertWebhookEvent =
+  | 'pool.low'
+  | 'pool.depleted'
+  | 'pool.recovered'
+  | 'credential.auto_disabled';
+
+/** The outcome of the most recent webhook delivery (a test counts). */
+export interface WebhookDelivery {
+  at: string;
+  event: string;
+  ok: boolean;
+  status: number | null;
+  reason: string | null;
+}
+
+/** What `GET /api/admin/alerts/webhook` shows: never the signing secret. */
+export interface AlertWebhookConfig {
+  url: string | null;
+  secretSet: boolean;
+  events: AlertWebhookEvent[];
+  lastDelivery: WebhookDelivery | null;
 }

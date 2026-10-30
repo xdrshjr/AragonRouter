@@ -277,7 +277,7 @@ export const CredentialRow = memo(function CredentialRow(props: CredentialRowPro
     <TableRow
       hover
       className={
-        (selected ? 'bg-[color:var(--brand-soft)] ' : '') + (props.onOpen ? 'cursor-pointer' : '')
+        (selected ? 'bg-[color:var(--select-tint)] ' : '') + (props.onOpen ? 'cursor-pointer' : '')
       }
       onClick={props.onOpen ? () => props.onOpen?.(credential) : undefined}
     >
@@ -342,7 +342,7 @@ export const CredentialCard = memo(function CredentialCard(props: CredentialRowP
   return (
     <li
       className={
-        'space-y-2 px-3 py-3 ' + (selected ? 'bg-[color:var(--brand-soft)]' : 'bg-surface')
+        'space-y-2 px-3 py-3 ' + (selected ? 'bg-[color:var(--select-tint)]' : 'bg-surface')
       }
     >
       <div className="flex items-start gap-3">
@@ -452,10 +452,14 @@ function rowProps(props: CredentialTableProps, credential: CredentialPublic) {
   };
 }
 
+/** From this many loaded rows on, off-screen rows are skipped by the browser (CSS only). */
+export const LARGE_LIST_ROWS = 500;
+
 /** The key table (or, on a narrow screen, cards). Rows are keyed by id. */
 export function CredentialTable(props: CredentialTableProps): ReactNode {
   const { items, header } = props;
   const fade = props.refreshing ? 'opacity-60 transition-opacity' : 'transition-opacity';
+  const large = items.length >= LARGE_LIST_ROWS ? 'true' : undefined;
   if (props.narrow) {
     return (
       <div className={fade}>
@@ -468,7 +472,11 @@ export function CredentialTable(props: CredentialTableProps): ReactNode {
           />
           <span className="text-xs text-muted">Select all loaded keys</span>
         </div>
-        <ul aria-label="Provider API keys" className="divide-y divide-border">
+        <ul
+          aria-label="Provider API keys"
+          data-large-list={large}
+          className="divide-y divide-border"
+        >
           {items.map((credential) => (
             <CredentialCard key={credential.id} {...rowProps(props, credential)} />
           ))}
@@ -477,7 +485,7 @@ export function CredentialTable(props: CredentialTableProps): ReactNode {
     );
   }
   return (
-    <div className={fade}>
+    <div className={fade} data-large-list={large}>
       <Table minWidth={1040} caption="Provider API keys" aria-busy={props.refreshing || undefined}>
         <TableHeader>
           <TableRow>

@@ -8,7 +8,7 @@ const TONES: Record<BadgeTone, string> = {
   brand: 'border-brand/40 bg-[color:var(--brand-soft)] text-brand',
   success: 'border-brand/40 bg-[color:var(--brand-soft)] text-brand',
   warning: 'border-warning/40 bg-[color:var(--warning-soft)] text-warning',
-  danger: 'border-danger/40 bg-[color:var(--danger-soft)] text-danger',
+  danger: 'border-danger/40 bg-[color:var(--danger-soft)] text-[color:var(--danger-text)]',
   info: 'border-info/40 bg-[color:var(--info-soft)] text-info',
 };
 

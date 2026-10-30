@@ -100,7 +100,8 @@ function classifyFailure(response: Response, preview: string, started: number, a
     [apiKey],
     400,
   );
-  if (INCONCLUSIVE_STATUSES.has(status) || verdict.kind === 'request') {
+  const undecided = verdict.kind === 'request' || verdict.kind === 'model_denied';
+  if (INCONCLUSIVE_STATUSES.has(status) || undecided) {
     const message =
       status === 404 || status === 405 || status === 501
         ? 'endpoint /v1/models is not offered by this provider; the key could not be verified'

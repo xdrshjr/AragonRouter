@@ -77,9 +77,13 @@ describe('patrol scheduler', () => {
   it('honours CREDENTIAL_PATROL=off and starts from the environment otherwise', () => {
     vi.stubEnv('NEXT_RUNTIME', 'nodejs');
     vi.stubEnv('NEXT_PHASE', '');
+    // The heartbeat also drives the pool alerts, so it only stays off when both are off.
     vi.stubEnv('CREDENTIAL_PATROL', 'off');
+    vi.stubEnv('POOL_ALERTS', 'off');
     expect(startPatrolFromEnvironment()).toBe(false);
     expect(isPatrolSchedulerRunning()).toBe(false);
+    vi.stubEnv('POOL_ALERTS', '');
+    expect(shouldStartPatrol()).toBe(true);
     vi.stubEnv('CREDENTIAL_PATROL', '');
     expect(startPatrolFromEnvironment()).toBe(true);
     expect(isPatrolSchedulerRunning()).toBe(true);

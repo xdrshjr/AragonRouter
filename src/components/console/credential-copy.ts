@@ -189,6 +189,8 @@ export const EVENT_KIND_LABELS: Readonly<Record<CredentialEventKind, string>> = 
   reset_health: 'Health reset',
   made_primary: 'Moved to the front',
   auto_disabled: 'Disabled automatically',
+  alert_sent: 'Alert sent',
+  alert_failed: 'Alert not delivered',
 };
 
 /** `admin:3f2a…` -> `an administrator`, `system:patrol` -> `the patrol`. */
@@ -203,6 +205,8 @@ export function describeActor(actor: string): string {
       return 'a key test';
     case 'system:import':
       return 'an import';
+    case 'system:alerts':
+      return 'the alerting';
     default:
       return 'the gateway';
   }

@@ -52,7 +52,11 @@ import {
   type CredentialStatusFilter,
 } from '@/components/console/types';
 
-const SEARCH_DEBOUNCE_MS = 300;
+/**
+ * Short enough that typing feels live: a pool search is one indexed query, and the browser
+ * acceptance (B-14) budgets 300 ms from keystroke to updated list, debounce included.
+ */
+const SEARCH_DEBOUNCE_MS = 150;
 
 /** The value, but only after it has stopped changing for `delayMs`. */
 function useDebouncedValue<T>(value: T, delayMs: number): T {

@@ -16,7 +16,7 @@ import {
 import { NARROW_QUERY, useMediaQuery } from '@/components/console/use-media-query';
 import { CredentialTable } from '@/components/console/providers/CredentialTable';
 import { INITIAL_SORT } from '@/components/console/providers/credential-pool-state';
-import { useCsvExport } from '@/components/console/providers/use-csv-export';
+import { useCsvExport, useEventsExport } from '@/components/console/providers/use-csv-export';
 import { CredentialToolbar } from '@/components/console/providers/CredentialToolbar';
 import { SelectionBar } from '@/components/console/providers/SelectionBar';
 import { TestQueueBanner } from '@/components/console/providers/TestQueueBanner';
@@ -249,6 +249,7 @@ export function PoolListCard({
   const { pool, queue, runner } = controller;
   const testBusy = queue.view.phase === 'running' || runner.collecting !== null;
   const csv = useCsvExport(controller.providerId, pool.filters);
+  const eventsCsv = useEventsExport(controller.providerId);
   return (
     <div className="space-y-3">
       <CredentialToolbar
@@ -274,6 +275,10 @@ export function PoolListCard({
           void csv.exportCsv();
         }}
         exporting={csv.exporting}
+        onExportEvents={() => {
+          void eventsCsv.exportCsv();
+        }}
+        exportingEvents={eventsCsv.exporting}
         onShowShortcuts={onShowShortcuts}
       />
       {pool.selected.size > 0 ? <PoolSelectionBar controller={controller} /> : null}

@@ -110,6 +110,7 @@ export {
   getCredentialUsage,
   isScopeChanged,
   listCredentialEvents,
+  exportCredentialEventsCsv,
   listCredentialIds,
   normalizeUsage,
   runPatrol,
@@ -141,3 +142,6 @@ export {
  * shape) and is re-exported here: the member panels import functions *and* types from here.
  */
 export type { MyLogsQuery } from '@/components/console/types';
+
+export { getWebhook, putWebhook, deleteWebhook, testWebhook } from './alerts';
+export type { WebhookInput } from './alerts';

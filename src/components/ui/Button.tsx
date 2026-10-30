@@ -13,7 +13,7 @@ const VARIANTS: Record<ButtonVariant, string> = {
   ghost:
     'bg-transparent text-muted border border-transparent hover:bg-surface-2 hover:text-text active:bg-surface-2',
   danger:
-    'bg-transparent text-danger border border-danger/60 hover:bg-[color:var(--danger-soft)] hover:border-danger active:bg-[color:var(--danger-soft)]',
+    'bg-transparent text-[color:var(--danger-text)] border border-danger/60 hover:bg-[color:var(--danger-soft)] hover:border-danger active:bg-[color:var(--danger-soft)]',
   link: 'bg-transparent text-brand border border-transparent hover:underline underline-offset-2 px-0',
 };
 

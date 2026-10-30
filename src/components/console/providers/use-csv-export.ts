@@ -2,7 +2,11 @@
 
 import { useCallback, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
-import { describeApiFailure, exportCredentialsCsv } from '@/components/console/api';
+import {
+  describeApiFailure,
+  exportCredentialEventsCsv,
+  exportCredentialsCsv,
+} from '@/components/console/api';
 import type { CredentialFilter } from '@/components/console/types';
 
 /** Fallback when the gateway did not suggest a name (it always does). */
@@ -50,5 +54,28 @@ export function useCsvExport(providerId: string, filter: CredentialFilter): CsvE
       setExporting(false);
     }
   }, [providerId, search, status, toast]);
+  return { exporting, exportCsv };
+}
+
+const EVENTS_FALLBACK_NAME = 'aragon-credential-events.csv';
+
+/** "Export activity": the pool's (or one key's) timeline as CSV, newest first. */
+export function useEventsExport(providerId: string, credentialId?: string): CsvExport {
+  const toast = useToast();
+  const [exporting, setExporting] = useState(false);
+  const exportCsv = useCallback(async () => {
+    setExporting(true);
+    try {
+      const { blob, filename } = await exportCredentialEventsCsv(providerId, { credentialId });
+      const name = filename ?? EVENTS_FALLBACK_NAME;
+      saveBlob(blob, name);
+      toast.push({ title: 'Activity exported', description: name, tone: 'success' });
+    } catch (error) {
+      const description = describeApiFailure(error);
+      toast.push({ title: 'Export failed', description, tone: 'danger' });
+    } finally {
+      setExporting(false);
+    }
+  }, [providerId, credentialId, toast]);
   return { exporting, exportCsv };
 }

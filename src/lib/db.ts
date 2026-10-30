@@ -93,7 +93,10 @@ CREATE TABLE IF NOT EXISTS providers (
     CHECK (patrol_interval_min BETWEEN 5 AND 1440),
   auto_disable_after INTEGER NOT NULL DEFAULT 0 CHECK (auto_disable_after BETWEEN 0 AND 20),
   patrol_last_run_at INTEGER,
-  patrol_last_summary TEXT
+  patrol_last_summary TEXT,
+  alert_level TEXT NOT NULL DEFAULT 'ok',
+  alert_notified_at INTEGER,
+  alert_failures INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS provider_credentials (
@@ -398,6 +401,19 @@ export const ADDITIVE_COLUMNS: readonly AdditiveColumn[] = [
   },
   { table: 'providers', column: 'patrol_last_run_at', definition: 'patrol_last_run_at INTEGER' },
   { table: 'providers', column: 'patrol_last_summary', definition: 'patrol_last_summary TEXT' },
+  // Webhook alerts: the last pool level that was *notified*, when, and how many deliveries
+  // for the current level failed in a row. Defaults mean "never alerted".
+  {
+    table: 'providers',
+    column: 'alert_level',
+    definition: "alert_level TEXT NOT NULL DEFAULT 'ok'",
+  },
+  { table: 'providers', column: 'alert_notified_at', definition: 'alert_notified_at INTEGER' },
+  {
+    table: 'providers',
+    column: 'alert_failures',
+    definition: 'alert_failures INTEGER NOT NULL DEFAULT 0',
+  },
 ];
 
 /**

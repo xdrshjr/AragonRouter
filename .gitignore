@@ -24,6 +24,9 @@ coverage/
 # sqlite database + WAL side files
 data/
 *.db
+# backups written by scripts/rotate-encryption-key.mjs (they hold data sealed with the OLD key)
+*.bak
+*.pre-rotate-*
 *.db-journal
 *.db-wal
 *.db-shm

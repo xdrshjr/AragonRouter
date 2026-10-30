@@ -55,6 +55,8 @@ const EVENT_KINDS: readonly CredentialEventKind[] = [
   'reset_health',
   'made_primary',
   'auto_disabled',
+  'alert_sent',
+  'alert_failed',
 ];
 
 function readHealth(value: unknown): CredentialHealth | null {
@@ -203,6 +205,19 @@ export function exportCredentialsCsv(
   return requestBlob(`${credentialsPath(providerId)}/export${buildCredentialsQuery(filter)}`, {
     signal,
   });
+}
+
+/** Timeline of a pool (or one key) as CSV, newest first, at most 2000 rows. */
+export function exportCredentialEventsCsv(
+  providerId: string,
+  query: { credentialId?: string; kind?: string } = {},
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams();
+  if (query.credentialId) params.set('credentialId', query.credentialId);
+  if (query.kind) params.set('kind', query.kind);
+  const suffix = params.size > 0 ? `?${params.toString()}` : '';
+  return requestBlob(`${credentialsPath(providerId)}/events/export${suffix}`, { signal });
 }
 
 function normalizePatrolSummary(raw: unknown): PatrolSummary {

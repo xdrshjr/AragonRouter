@@ -154,9 +154,15 @@ export function readPoolSummary(provider: Pick<ProviderPublic, 'credentials'>): 
   return provider.credentials ?? EMPTY_CREDENTIAL_SUMMARY;
 }
 
-/** `9 / 12 available`, `No keys`. */
-export function describePoolAvailability(summary: CredentialSummary): string {
+/**
+ * `9 / 12 available`, `No keys`. With `usable` (the pool health's count, which also drops
+ * invalid / exhausted / expired keys) it reads `7 / 12 usable`: `available` only subtracts
+ * cooling keys, so a pool of dead keys would otherwise say `5 / 5 available` next to a red
+ * "Pool low" badge.
+ */
+export function describePoolAvailability(summary: CredentialSummary, usable?: number): string {
   if (summary.total === 0) return 'No keys';
+  if (usable !== undefined) return `${usable} / ${summary.enabled} usable`;
   return `${summary.available} / ${summary.total} available`;
 }
 

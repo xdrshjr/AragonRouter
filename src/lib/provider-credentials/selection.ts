@@ -134,19 +134,18 @@ export interface OrderInput {
  */
 export function orderCredentials(input: OrderInput): { ordered: CredentialStub[]; normal: number } {
   const { stubs, strategy, cursor, now } = input;
-  const cooling = stubs
-    .filter((stub) => stub.cooldownUntil !== null && stub.cooldownUntil > now)
-    .sort((a, b) => (a.cooldownUntil ?? 0) - (b.cooldownUntil ?? 0) || a.position - b.position);
-  const expired = stubs.filter((stub) => !cooling.includes(stub));
-  const observation = expired
-    .filter((stub) => PERSISTENT_HEALTH.includes(stub.health))
-    .sort((a, b) => a.consecutiveFailures - b.consecutiveFailures || a.position - b.position);
-  const healthy = expired.filter((stub) => !observation.includes(stub));
-  const load = input.load ?? (() => 0);
-  const backoff = healthy
-    .filter((stub) => typeof stub.rpmLimit === 'number' && load(stub) >= 1)
-    .sort((a, b) => load(a) - load(b) || a.position - b.position);
-  const normal = healthy.filter((stub) => !backoff.includes(stub));
+  const loadOf = cachedLoad(input.load);
+  const tiers = partitionStubs(stubs, now, loadOf);
+  const cooling = tiers.cooling.sort(
+    (a, b) => (a.cooldownUntil ?? 0) - (b.cooldownUntil ?? 0) || a.position - b.position,
+  );
+  const observation = tiers.observation.sort(
+    (a, b) => a.consecutiveFailures - b.consecutiveFailures || a.position - b.position,
+  );
+  const backoff = tiers.backoff.sort(
+    (a, b) => loadOf(a) - loadOf(b) || a.position - b.position,
+  );
+  const normal = tiers.normal;
   const arranged =
     strategy === 'failover'
       ? normal
@@ -157,6 +156,44 @@ export function orderCredentials(input: OrderInput): { ordered: CredentialStub[]
     ordered: [...arranged, ...backoff, ...observation, ...cooling],
     normal: normal.length,
   };
+}
+
+/** Memoise the load callback: it is read once to place a key and again to sort the tier. */
+function cachedLoad(load: OrderInput['load']): (stub: CredentialStub) => number {
+  if (!load) return () => 0;
+  const seen = new Map<string, number>();
+  return (stub) => {
+    const known = seen.get(stub.id);
+    if (known !== undefined) return known;
+    const fresh = load(stub);
+    seen.set(stub.id, fresh);
+    return fresh;
+  };
+}
+
+/**
+ * One pass over the candidates, each placed in exactly one tier. The `if` chain is the
+ * placement order of the original implementation (cooling first, then observation, then
+ * backoff), so a key that qualifies for several tiers lands where it always did.
+ */
+function partitionStubs(
+  stubs: readonly CredentialStub[],
+  now: number,
+  loadOf: (stub: CredentialStub) => number,
+): Record<'cooling' | 'observation' | 'backoff' | 'normal', CredentialStub[]> {
+  const tiers = {
+    cooling: [] as CredentialStub[],
+    observation: [] as CredentialStub[],
+    backoff: [] as CredentialStub[],
+    normal: [] as CredentialStub[],
+  };
+  for (const stub of stubs) {
+    if (stub.cooldownUntil !== null && stub.cooldownUntil > now) tiers.cooling.push(stub);
+    else if (PERSISTENT_HEALTH.includes(stub.health)) tiers.observation.push(stub);
+    else if (typeof stub.rpmLimit === 'number' && loadOf(stub) >= 1) tiers.backoff.push(stub);
+    else tiers.normal.push(stub);
+  }
+  return tiers;
 }
 
 /** Load callback backed by the per-process sliding window. */
@@ -181,30 +218,49 @@ export function previewCredentialOrder(
 /**
  * Order for one client request. Round-robin advances the provider's cursor once per
  * request (not per attempt), and only when the normal tier is not empty.
+ *
+ * Only round-robin writes, so only round-robin takes the write transaction; failover and
+ * random read and return, and never queue behind patrol or bookkeeping writes.
  */
 export function selectCredentialOrder(
   providerId: string,
   now: number = Date.now(),
   rng?: () => number,
 ): CredentialStub[] {
-  return withTransaction(() => {
-    const settings = readPoolSettings(providerId);
-    if (!settings) return [];
-    const stubs = listCandidateStubs(providerId, now);
-    const { ordered, normal } = orderCredentials({
-      stubs,
-      strategy: settings.keyStrategy,
-      cursor: settings.keyCursor,
-      now,
-      rng,
-      load: softLoad(now),
-    });
-    if (settings.keyStrategy === 'round-robin' && normal > 0) {
-      execute('UPDATE providers SET key_cursor = ? WHERE id = ?', [
-        (settings.keyCursor + 1) % Number.MAX_SAFE_INTEGER,
-        providerId,
-      ]);
-    }
-    return ordered;
-  });
+  const settings = readPoolSettings(providerId);
+  if (!settings) return [];
+  if (settings.keyStrategy !== 'round-robin') {
+    return orderCredentials(orderInputFor(providerId, settings, now, rng)).ordered;
+  }
+  return withTransaction(() => advanceRoundRobin(providerId, now));
+}
+
+function orderInputFor(
+  providerId: string,
+  settings: PoolSettings,
+  now: number,
+  rng?: () => number,
+): OrderInput {
+  return {
+    stubs: listCandidateStubs(providerId, now),
+    strategy: settings.keyStrategy,
+    cursor: settings.keyCursor,
+    now,
+    rng,
+    load: softLoad(now),
+  };
+}
+
+/** Re-read the cursor inside the transaction so concurrent processes never share a slot. */
+function advanceRoundRobin(providerId: string, now: number): CredentialStub[] {
+  const settings = readPoolSettings(providerId);
+  if (!settings) return [];
+  const { ordered, normal } = orderCredentials(orderInputFor(providerId, settings, now));
+  if (settings.keyStrategy === 'round-robin' && normal > 0) {
+    execute('UPDATE providers SET key_cursor = ? WHERE id = ?', [
+      (settings.keyCursor + 1) % Number.MAX_SAFE_INTEGER,
+      providerId,
+    ]);
+  }
+  return ordered;
 }

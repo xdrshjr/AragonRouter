@@ -20,6 +20,9 @@
  *      凭证 —— 这是契约 C9 的安全缺陷，桩上游直接 401 并在 stderr 报警，测试脚本
  *      也会因为期望 200 而失败。
  *
+ * 演示前缀（Key 以此开头即触发对应应答）：stub-rate-limited-* → 429；stub-invalid-* → 401；
+ * stub-exhausted-* → 402；stub-model-denied-* → 403（无该模型权限）；stub-slow-* → 延迟后 200。
+ *
  * 安全：只绑定 127.0.0.1，请求体大小有上限，不写任何文件，不联网。
  *
  * 直接运行（人工调试）：
@@ -58,6 +61,8 @@ const RATE_LIMITED_KEYS = new Set(
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0),
 );
+/** `stub-slow-*` 凭证的应答延迟（毫秒）。 */
+const SLOW_KEY_DELAY_MS = Number.parseInt(process.env.STUB_SLOW_KEY_DELAY_MS ?? '1500', 10) || 1500;
 /** 已记录的请求数（独立于 records 的滑动窗口，避免 MAX_RECORDS 截断后触发不了演练）。 */
 let recordedCount = 0;
 
@@ -190,6 +195,28 @@ function checkCredentials(request, response) {
       { type: 'error', error: { type: 'rate_limit_error', message: 'slow down' } },
       { 'retry-after': '30' },
     );
+    return false;
+  }
+  // 演示 / 验收用的 Key 前缀（scripts/seed-credential-demo.mjs 灌入的假 Key）。
+  if (presented.startsWith('stub-invalid-')) {
+    sendAuthError(response, 'invalid x-api-key');
+    return false;
+  }
+  if (presented.startsWith('stub-exhausted-')) {
+    sendJson(response, 402, {
+      type: 'error',
+      error: { type: 'billing_error', message: 'Your credit balance is too low to access the API' },
+    });
+    return false;
+  }
+  if (presented.startsWith('stub-model-denied-')) {
+    sendJson(response, 403, {
+      type: 'error',
+      error: {
+        type: 'permission_error',
+        message: 'Your API key does not have permission to use the specified model',
+      },
+    });
     return false;
   }
   return true;
@@ -375,6 +402,9 @@ async function handle(request, response) {
     stream: false,
     model: null,
   });
+
+  // 慢 Key 演练：先拖 SLOW_KEY_DELAY_MS 再按正常 Key 处理（用于批量检测的进度演示）。
+  if (presented.startsWith('stub-slow-')) await sleep(SLOW_KEY_DELAY_MS);
 
   if (!checkCredentials(request, response)) return;
 

@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as keysIdRoute from '@/app/api/admin/keys/[id]/route';
 import * as keysRoute from '@/app/api/admin/keys/route';
+import * as webhookRoute from '@/app/api/admin/alerts/webhook/route';
 import * as logsRoute from '@/app/api/admin/logs/route';
+import * as eventsExportRoute from '@/app/api/admin/providers/[id]/credentials/events/export/route';
 import * as providerTestRoute from '@/app/api/admin/providers/[id]/test/route';
 import * as providersIdRoute from '@/app/api/admin/providers/[id]/route';
 import * as providersRoute from '@/app/api/admin/providers/route';
@@ -47,6 +49,8 @@ const SECRET = UPSTREAM_ANTHROPIC_KEY;
  */
 const SECRET_CORE = SECRET.slice(5, -5);
 const PROVIDER_NAME = 'anthropic-primary';
+/** The alert webhook's signing secret: write-only, so no admin response may echo it. */
+const WEBHOOK_SECRET = 'whsec-sweep-signing-secret-value';
 
 interface SurfaceCall {
   name: string;
@@ -148,6 +152,33 @@ function adminSurface(providerId: string, keyId: string): SurfaceCall[] {
         logsRoute.GET(jsonRequest(`${BASE}/api/admin/logs?limit=50`, { method: 'GET', headers: adminHeaders() })),
     },
     {
+      name: 'PUT /api/admin/alerts/webhook',
+      run: () =>
+        webhookRoute.PUT(
+          jsonRequest(`${BASE}/api/admin/alerts/webhook`, {
+            method: 'PUT',
+            body: { url: 'https://hooks.example.com/sweep', secret: WEBHOOK_SECRET, events: ['pool.low'] },
+            headers: adminHeaders(),
+          }),
+        ),
+    },
+    {
+      name: 'GET /api/admin/alerts/webhook',
+      run: () =>
+        webhookRoute.GET(jsonRequest(`${BASE}/api/admin/alerts/webhook`, { method: 'GET', headers: adminHeaders() })),
+    },
+    {
+      name: 'GET /api/admin/providers/[id]/credentials/events/export',
+      run: () =>
+        eventsExportRoute.GET(
+          jsonRequest(`${BASE}/api/admin/providers/${providerId}/credentials/events/export`, {
+            method: 'GET',
+            headers: adminHeaders(),
+          }),
+          routeContext({ id: providerId }),
+        ),
+    },
+    {
       name: 'GET /api/admin/stats',
       run: () =>
         statsRoute.GET(jsonRequest(`${BASE}/api/admin/stats?range=24h`, { method: 'GET', headers: adminHeaders() })),
@@ -171,6 +202,8 @@ async function expectNoCredential(call: SurfaceCall): Promise<{ status: number; 
   expect(text, call.name).not.toContain(SECRET_CORE);
   expect(headerDump, call.name).not.toContain(SECRET);
   expect(headerDump, call.name).not.toContain(SECRET_CORE);
+  expect(text, call.name).not.toContain(WEBHOOK_SECRET);
+  expect(headerDump, call.name).not.toContain(WEBHOOK_SECRET);
   return { status: response.status, text, response };
 }
 
@@ -325,6 +358,30 @@ describe('admin surface: the upstream plaintext credential never appears (accept
       {
         name: 'GET /api/admin/logs',
         run: () => logsRoute.GET(jsonRequest(`${BASE}/api/admin/logs?limit=50`, { method: 'GET' })),
+      },
+      {
+        name: 'GET /api/admin/alerts/webhook',
+        run: () => webhookRoute.GET(jsonRequest(`${BASE}/api/admin/alerts/webhook`, { method: 'GET' })),
+      },
+      {
+        name: 'PUT /api/admin/alerts/webhook',
+        run: () =>
+          webhookRoute.PUT(
+            jsonRequest(`${BASE}/api/admin/alerts/webhook`, {
+              method: 'PUT',
+              body: { url: 'https://hooks.example.com/x', secret: WEBHOOK_SECRET, events: ['pool.low'] },
+            }),
+          ),
+      },
+      {
+        name: 'GET /api/admin/providers/[id]/credentials/events/export',
+        run: () =>
+          eventsExportRoute.GET(
+            jsonRequest(`${BASE}/api/admin/providers/${provider.id}/credentials/events/export`, {
+              method: 'GET',
+            }),
+            routeContext({ id: provider.id }),
+          ),
       },
       {
         name: 'GET /api/admin/stats',

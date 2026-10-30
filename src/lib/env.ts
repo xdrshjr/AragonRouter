@@ -101,6 +101,25 @@ export function getCredentialPatrolMode(): 'on' | 'off' {
 }
 
 /**
+ * `POOL_ALERTS=off` switches the pool-level alert evaluation (and so the webhook) off
+ * entirely. Anything else, or nothing, means `on`; with no webhook configured `on` does
+ * no work at all.
+ */
+export function getPoolAlertsMode(): 'on' | 'off' {
+  return readRaw('POOL_ALERTS')?.toLowerCase() === 'off' ? 'off' : 'on';
+}
+
+/**
+ * `ALERT_WEBHOOK_ALLOW_PRIVATE=1` lets the alert webhook target `http:` and addresses
+ * inside your own network (loopback, RFC 1918, 100.64/10, fc00::/7). Link-local and
+ * cloud-metadata addresses (169.254/16, fe80::/10) stay refused whatever this says.
+ */
+export function isWebhookPrivateAllowed(): boolean {
+  const raw = readRaw('ALERT_WEBHOOK_ALLOW_PRIVATE')?.toLowerCase();
+  return raw === '1' || raw === 'true';
+}
+
+/**
  * Upper bound for an inbound client request body.
  *
  * Any holder of an `ar-...` key can POST to the relay, so an unbounded read would

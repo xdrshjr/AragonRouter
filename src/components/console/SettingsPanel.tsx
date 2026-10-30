@@ -25,6 +25,7 @@ import {
 } from '@/components/console/api';
 import type { ApiKeyPublic, ProviderPublic, RegistrationSetting } from '@/components/console/types';
 import { MeAccountPanel } from '@/components/console/me/MeAccountPanel';
+import { AlertWebhookCard } from '@/components/console/settings/AlertWebhookCard';
 
 /** Session lifetime documented by C3 (seven days). */
 const SESSION_TTL_DAYS = 7;
@@ -259,7 +260,7 @@ export function SettingsPanel(): ReactNode {
             {ownAccount
               ? 'Your account settings come first; only an administrator can change the ' +
                 'registration switch or the deployment described below.'
-              : 'The registration switch below is the only setting it can change.'}
+              : 'The registration switch and the alert webhook below are the only settings it can change.'}
           </p>
         </div>
         <Button variant="secondary" size="sm" onClick={reload} loading={loading} loadingLabel="Refreshing">
@@ -341,6 +342,8 @@ export function SettingsPanel(): ReactNode {
           </p>
         </div>
       </Card>
+
+      {canManageAccounts ? <AlertWebhookCard /> : null}
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <Card>
