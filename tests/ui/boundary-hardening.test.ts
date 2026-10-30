@@ -464,7 +464,15 @@ describe('C7/C8 payload shapes match the console types field for field', () => {
     for (const range of ['24h', '7d', '30d'] as const) {
       const stats = await getStats(range);
       expect(stats.range).toBe(range);
-      expect(Object.keys(stats).sort()).toEqual(['byKey', 'byModel', 'range', 'series', 'totals']);
+      // `poolAlerts` (key pools running out) rides along with every statistics answer.
+      expect(Object.keys(stats).sort()).toEqual([
+        'byKey',
+        'byModel',
+        'poolAlerts',
+        'range',
+        'series',
+        'totals',
+      ]);
       expect(Object.keys(stats.totals).sort()).toEqual([
         'avgLatencyMs',
         'errorRate',

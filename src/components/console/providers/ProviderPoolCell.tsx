@@ -10,6 +10,7 @@ import {
   keysPageHref,
   describePoolSegments,
   poolSegments,
+  type PoolBadgeView,
   type PoolSegmentKey,
 } from '@/components/console/credential-view';
 import type { CredentialSummary } from '@/components/console/types';
@@ -25,6 +26,8 @@ export interface ProviderPoolCellProps {
   summary: CredentialSummary;
   /** Masked hint of the first key; shown as a tooltip only. */
   maskedKey: string;
+  /** "Pool low" / "Pool depleted" for an enabled provider whose keys are running out. */
+  badge?: PoolBadgeView | null;
 }
 
 /**
@@ -34,7 +37,11 @@ export interface ProviderPoolCellProps {
  * a `sr-only` sentence, so colour is never the only carrier. A provider without keys gets
  * a warning badge instead, because it cannot serve anything.
  */
-export function ProviderPoolCell({ summary, maskedKey }: ProviderPoolCellProps): ReactNode {
+export function ProviderPoolCell({
+  summary,
+  maskedKey,
+  badge = null,
+}: ProviderPoolCellProps): ReactNode {
   if (summary.total === 0) {
     return (
       <Badge tone="warning" dot title="Add a key on the Keys page before this provider can serve">
@@ -62,6 +69,16 @@ export function ProviderPoolCell({ summary, maskedKey }: ProviderPoolCellProps):
         ))}
       </span>
       <span className="sr-only">{describePoolSegments(summary)}</span>
+      {badge ? (
+        <Badge
+          tone={badge.tone === 'danger' ? 'danger' : 'warning'}
+          dot
+          className="mt-1"
+          title="Open the keys page to add or repair keys"
+        >
+          {badge.label}
+        </Badge>
+      ) : null}
     </div>
   );
 }

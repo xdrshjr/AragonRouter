@@ -12,6 +12,8 @@ import {
 } from '@/components/console/credential-copy';
 import { CredentialFormDialog } from '@/components/console/providers/CredentialFormDialog';
 import { ImportKeysDialog } from '@/components/console/providers/ImportKeysDialog';
+import { deleteGuardPhrase } from '@/components/console/providers/deferred-delete';
+import { ExpiryDialog } from '@/components/console/providers/ExpiryDialog';
 import { wouldEmptyPool } from '@/components/console/providers/pool-selection';
 import type { CredentialActions } from '@/components/console/providers/use-credential-actions';
 import type { CredentialPool } from '@/components/console/providers/use-credential-pool';
@@ -20,7 +22,15 @@ import type { CredentialPublic } from '@/components/console/types';
 
 /** A pending destructive choice: remove keys, or switch off the last active ones. */
 export type PoolConfirm =
-  | { kind: 'delete'; ids: readonly string[]; label: string | null }
+  | {
+      kind: 'delete';
+      ids: readonly string[];
+      label: string | null;
+      /** The selection is a whole filter: never deferred, always typed. */
+      filterWide: boolean;
+      /** Small enough for the Undo window; the dialog is only the last-key warning. */
+      defer: boolean;
+    }
   | { kind: 'disable'; ids: readonly string[] };
 
 export interface PoolDialogsProps {
@@ -32,6 +42,8 @@ export interface PoolDialogsProps {
   onFormClose: () => void;
   importOpen: boolean;
   onImportClose: () => void;
+  expiryOpen: boolean;
+  onExpiryClose: () => void;
   confirm: PoolConfirm | null;
   onConfirmClose: () => void;
 }
@@ -56,10 +68,12 @@ function DeleteConfirm({
 }): ReactNode {
   const { ids } = confirm;
   const empties = wouldEmptyPool(pool.state.summary.enabled, pool.state.items, ids);
+  const phrase = confirm.defer ? undefined : deleteGuardPhrase(ids.length, confirm.filterWide);
   return (
     <ConfirmDialog
       open
       destructive
+      requireText={phrase}
       title={ids.length === 1 ? 'Delete this key?' : `Delete ${countKeys(ids.length)}?`}
       description={
         <>
@@ -72,6 +86,12 @@ function DeleteConfirm({
       error={actions.mutation.error?.message ?? null}
       onCancel={onClose}
       onConfirm={() => {
+        if (confirm.defer) {
+          const rows = pool.state.items.filter((item) => ids.includes(item.id));
+          onClose();
+          actions.deferDelete(rows);
+          return;
+        }
         void actions.deleteKeys(ids).then((done) => {
           if (done) onClose();
         });
@@ -167,6 +187,19 @@ export function PoolDialogs(props: PoolDialogsProps): ReactNode {
         onImported={pool.reload}
         onTestImported={(ids) => {
           runner.testIds(ids);
+        }}
+      />
+      <ExpiryDialog
+        open={props.expiryOpen}
+        count={pool.selected.size}
+        onClose={props.onExpiryClose}
+        onSubmit={(expiresAt) => {
+          props.onExpiryClose();
+          void actions.runBulk(
+            expiresAt === null ? 'clear-expiry' : 'set-expiry',
+            [...pool.selected],
+            expiresAt ?? undefined,
+          );
         }}
       />
       {confirm?.kind === 'delete' ? (

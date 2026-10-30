@@ -51,12 +51,23 @@ export class ApiError extends Error {
   /** HTTP status, or 0 when the request never completed. */
   readonly status: number;
   readonly kind: ApiErrorKind;
+  /** Machine-readable `error.code` of the envelope (e.g. `scope_changed`), when sent. */
+  readonly code: string | null;
+  /** `error.actual` of a `scope_changed` answer: how many keys match now. */
+  readonly actual: number | null;
 
-  constructor(message: string, status = 0, kind: ApiErrorKind = 'http') {
+  constructor(
+    message: string,
+    status = 0,
+    kind: ApiErrorKind = 'http',
+    extra: { code?: string | null; actual?: number | null } = {},
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.kind = kind;
+    this.code = extra.code ?? null;
+    this.actual = extra.actual ?? null;
   }
 }
 
@@ -163,6 +174,11 @@ export interface AdminRequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   signal?: AbortSignal;
+  /**
+   * Let the request finish after the page is gone (a `pagehide` flush). The browser caps a
+   * keepalive body at 64 KiB, so only small payloads may set it.
+   */
+  keepalive?: boolean;
 }
 
 /** Which published surface a request targets; the base path and 401 policy follow it. */
@@ -202,26 +218,36 @@ function buildFailure(
     if (!isSignIn) notifySessionExpired();
     return new ApiError(SESSION_EXPIRED_MESSAGE, 401, 'http');
   }
-  return new ApiError(readErrorMessage(body, status), status, 'http');
+  return new ApiError(readErrorMessage(body, status), status, 'http', readErrorExtra(body));
+}
+
+/** `code` and `actual` of an error envelope; both optional. */
+function readErrorExtra(body: unknown): { code?: string; actual?: number } {
+  if (body === null || typeof body !== 'object') return {};
+  const error = (body as Record<string, unknown>).error;
+  if (error === null || typeof error !== 'object') return {};
+  const { code, actual } = error as Record<string, unknown>;
+  return {
+    code: typeof code === 'string' ? code : undefined,
+    actual: typeof actual === 'number' && Number.isFinite(actual) ? actual : undefined,
+  };
 }
 
 /**
  * Perform one request and resolve the parsed JSON body.
  * `path` is relative to the scope's base and may carry a query string.
  */
-async function sendRequest(
+async function fetchResponse(
   scope: RequestScope,
   path: string,
-  options: AdminRequestOptions = {},
-): Promise<unknown> {
-  const { method = 'GET', body, signal } = options;
-  const headers: Record<string, string> = { accept: 'application/json' };
+  options: AdminRequestOptions,
+  accept: string,
+): Promise<Response> {
+  const { method = 'GET', body, signal, keepalive } = options;
+  const headers: Record<string, string> = { accept };
   if (body !== undefined) headers['content-type'] = 'application/json';
-  const base = SCOPE_BASES[scope];
-
-  let response: Response;
   try {
-    response = await fetch(`${base}${path}`, {
+    return await fetch(`${SCOPE_BASES[scope]}${path}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -229,6 +255,7 @@ async function sendRequest(
       credentials: 'same-origin',
       cache: 'no-store',
       signal,
+      ...(keepalive ? { keepalive: true } : {}),
     });
   } catch (error) {
     if (isAbortError(error)) throw error;
@@ -238,6 +265,15 @@ async function sendRequest(
       'network',
     );
   }
+}
+
+async function sendRequest(
+  scope: RequestScope,
+  path: string,
+  options: AdminRequestOptions = {},
+): Promise<unknown> {
+  const { method = 'GET' } = options;
+  const response = await fetchResponse(scope, path, options, 'application/json');
 
   let text = '';
   try {
@@ -265,6 +301,48 @@ async function sendRequest(
     );
   }
   return parsed.value;
+}
+
+/** A downloaded file: its bytes and the name the server suggested (if any). */
+export interface BlobResponse {
+  blob: Blob;
+  filename: string | null;
+}
+
+/** `filename` of a `Content-Disposition` header, or `null`. */
+export function parseContentDispositionFilename(header: string | null): string | null {
+  if (header === null) return null;
+  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header);
+  if (!match || match[1] === undefined) return null;
+  try {
+    return decodeURIComponent(match[1]).trim() || null;
+  } catch {
+    return match[1].trim() || null;
+  }
+}
+
+/**
+ * Admin request whose answer is a file (the CSV export). It shares the transport's
+ * request options, cookie handling and 401 policy; only the success body differs.
+ */
+export async function requestBlob(
+  path: string,
+  options: AdminRequestOptions = {},
+): Promise<BlobResponse> {
+  const { method = 'GET' } = options;
+  const response = await fetchResponse('admin', path, options, '*/*');
+  if (!response.ok) {
+    let text = '';
+    try {
+      text = await response.text();
+    } catch {
+      text = '';
+    }
+    throw buildFailure('admin', path, method, response.status, parseJsonBody(text));
+  }
+  const blob = await response.blob();
+  const filename = parseContentDispositionFilename(response.headers.get('content-disposition'));
+  return { blob, filename };
 }
 
 /** Admin request; a 401 raises the session-expiry signal. */

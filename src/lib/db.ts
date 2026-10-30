@@ -87,7 +87,13 @@ CREATE TABLE IF NOT EXISTS providers (
   key_strategy TEXT NOT NULL DEFAULT 'round-robin'
     CHECK (key_strategy IN ('failover', 'round-robin', 'random')),
   key_max_attempts INTEGER NOT NULL DEFAULT 3 CHECK (key_max_attempts BETWEEN 1 AND 10),
-  key_cursor INTEGER NOT NULL DEFAULT 0
+  key_cursor INTEGER NOT NULL DEFAULT 0,
+  patrol_enabled INTEGER NOT NULL DEFAULT 0,
+  patrol_interval_min INTEGER NOT NULL DEFAULT 30
+    CHECK (patrol_interval_min BETWEEN 5 AND 1440),
+  auto_disable_after INTEGER NOT NULL DEFAULT 0 CHECK (auto_disable_after BETWEEN 0 AND 20),
+  patrol_last_run_at INTEGER,
+  patrol_last_summary TEXT
 );
 
 CREATE TABLE IF NOT EXISTS provider_credentials (
@@ -114,6 +120,10 @@ CREATE TABLE IF NOT EXISTS provider_credentials (
   failure_count INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
+  note TEXT,
+  expires_at INTEGER,
+  rpm_limit INTEGER CHECK (rpm_limit IS NULL OR rpm_limit BETWEEN 1 AND 100000),
+  patrol_invalid_streak INTEGER NOT NULL DEFAULT 0,
   UNIQUE (provider_id, key_fingerprint)
 );
 
@@ -121,6 +131,25 @@ CREATE INDEX IF NOT EXISTS idx_provider_credentials_pool
   ON provider_credentials (provider_id, enabled, position, id);
 CREATE INDEX IF NOT EXISTS idx_provider_credentials_cooldown
   ON provider_credentials (provider_id, cooldown_until);
+
+CREATE TABLE IF NOT EXISTS credential_events (
+  id TEXT PRIMARY KEY,
+  provider_id TEXT NOT NULL REFERENCES providers (id) ON DELETE CASCADE,
+  credential_id TEXT NOT NULL,
+  label TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  from_health TEXT,
+  to_health TEXT,
+  status INTEGER,
+  detail TEXT,
+  actor TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_credential_events_credential
+  ON credential_events (credential_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_credential_events_provider
+  ON credential_events (provider_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS request_logs (
   id TEXT PRIMARY KEY,
@@ -334,6 +363,41 @@ export const ADDITIVE_COLUMNS: readonly AdditiveColumn[] = [
     column: 'credential_attempts',
     definition: 'credential_attempts INTEGER',
   },
+  // C-CRED-OPS: key metadata and the background patrol. Every column defaults to the
+  // pre-patrol behaviour, so an upgraded database serves exactly as before.
+  { table: 'provider_credentials', column: 'note', definition: 'note TEXT' },
+  { table: 'provider_credentials', column: 'expires_at', definition: 'expires_at INTEGER' },
+  {
+    table: 'provider_credentials',
+    column: 'rpm_limit',
+    definition:
+      'rpm_limit INTEGER CHECK (rpm_limit IS NULL OR rpm_limit BETWEEN 1 AND 100000)',
+  },
+  {
+    table: 'provider_credentials',
+    column: 'patrol_invalid_streak',
+    definition: 'patrol_invalid_streak INTEGER NOT NULL DEFAULT 0',
+  },
+  {
+    table: 'providers',
+    column: 'patrol_enabled',
+    definition: 'patrol_enabled INTEGER NOT NULL DEFAULT 0',
+  },
+  {
+    table: 'providers',
+    column: 'patrol_interval_min',
+    definition:
+      'patrol_interval_min INTEGER NOT NULL DEFAULT 30 ' +
+      'CHECK (patrol_interval_min BETWEEN 5 AND 1440)',
+  },
+  {
+    table: 'providers',
+    column: 'auto_disable_after',
+    definition:
+      'auto_disable_after INTEGER NOT NULL DEFAULT 0 CHECK (auto_disable_after BETWEEN 0 AND 20)',
+  },
+  { table: 'providers', column: 'patrol_last_run_at', definition: 'patrol_last_run_at INTEGER' },
+  { table: 'providers', column: 'patrol_last_summary', definition: 'patrol_last_summary TEXT' },
 ];
 
 /**
@@ -354,6 +418,19 @@ const ADDITIVE_COLUMN_INDEXES: readonly { table: string; sql: string }[] = [
     sql:
       'CREATE INDEX IF NOT EXISTS idx_request_logs_route_id ' +
       'ON request_logs (route_id, created_at DESC)',
+  },
+  {
+    // Per-credential usage statistics scan a credential's recent log rows.
+    table: 'request_logs',
+    sql:
+      'CREATE INDEX IF NOT EXISTS idx_request_logs_credential ' +
+      'ON request_logs (credential_id, created_at DESC)',
+  },
+  {
+    table: 'provider_credentials',
+    sql:
+      'CREATE INDEX IF NOT EXISTS idx_provider_credentials_expires ' +
+      'ON provider_credentials (provider_id, expires_at)',
   },
 ];
 

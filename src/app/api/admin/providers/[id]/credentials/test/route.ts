@@ -4,7 +4,12 @@ import {
   normalizeCredentialIds,
   runProbeBatch,
 } from '@/lib/provider-credentials';
-import { ensureProvider, guardCredentials, type CredentialsRouteContext } from '../_shared';
+import {
+  actionContext,
+  ensureProvider,
+  guardCredentials,
+  type CredentialsRouteContext,
+} from '../_shared';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -15,7 +20,7 @@ export const dynamic = 'force-dynamic';
  * Per-credential trouble is reported in its result, never as a request failure.
  */
 export async function POST(request: Request, context: CredentialsRouteContext): Promise<Response> {
-  return withAdmin(request, async () => {
+  return withAdmin(request, async (_request, auth) => {
     const { id } = await context.params;
     const missing = ensureProvider(id);
     if (missing) return missing;
@@ -24,7 +29,8 @@ export async function POST(request: Request, context: CredentialsRouteContext): 
     return guardCredentials(async () => {
       const ids = normalizeCredentialIds(parsed.body.ids, PROBE_BATCH_IDS_MAX);
       const { mode, concurrency } = parsed.body;
-      return ok(await runProbeBatch(id, ids, { mode, concurrency }));
+      const actor = actionContext(auth).actor;
+      return ok(await runProbeBatch(id, ids, { mode, concurrency, actor }));
     });
   });
 }

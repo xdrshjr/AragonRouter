@@ -1,10 +1,13 @@
 import {
   CREDENTIAL_AVAILABILITIES,
+  CREDENTIAL_EXPIRIES,
   CREDENTIAL_HEALTHS,
   type CreateCredentialPayload,
   type CredentialAvailability,
   type CredentialBulkAction,
   type CredentialBulkResult,
+  type CredentialBulkScope,
+  type CredentialExpiry,
   type CredentialHealth,
   type CredentialListPage,
   type CredentialListQuery,
@@ -12,6 +15,7 @@ import {
   type CredentialPublic,
   type CredentialSummary,
   type CredentialTestOutcome,
+  type ImportDuplicate,
   type ImportInvalidLine,
   type ImportKeysPayload,
   type ImportReport,
@@ -69,12 +73,22 @@ function readAvailability(
   return cooldownUntil !== null && Date.parse(cooldownUntil) > Date.now() ? 'cooling' : 'available';
 }
 
+/** The server derives expiry too; without it the date alone decides. */
+function readExpiry(value: unknown, expiresAt: string | null): CredentialExpiry {
+  if ((CREDENTIAL_EXPIRIES as readonly unknown[]).includes(value)) return value as CredentialExpiry;
+  if (expiresAt === null) return 'none';
+  const left = Date.parse(expiresAt) - Date.now();
+  if (left <= 0) return 'expired';
+  return left <= 7 * 24 * 60 * 60 * 1000 ? 'soon' : 'ok';
+}
+
 /** One key of a pool. */
 export function normalizeCredential(raw: unknown): CredentialPublic {
   if (raw === null || typeof raw !== 'object') throw protocolShapeError('credential');
   const record = raw as Record<string, unknown>;
   const enabled = record.enabled === true;
   const cooldownUntil = readTimestamp(record.cooldownUntil);
+  const expiresAt = readTimestamp(record.expiresAt);
   return {
     id: readIdentifier(record.id, 'credential'),
     providerId: readOptionalText(record.providerId) ?? '',
@@ -95,6 +109,10 @@ export function normalizeCredential(raw: unknown): CredentialPublic {
     successCount: readCount(record.successCount),
     failureCount: readCount(record.failureCount),
     position: readInteger(record.position),
+    note: readOptionalText(record.note),
+    expiresAt,
+    expiry: readExpiry(record.expiry, expiresAt),
+    rpmLimit: readOptionalCount(record.rpmLimit),
     createdAt: readTimestamp(record.createdAt),
     updatedAt: readTimestamp(record.updatedAt),
   };
@@ -140,11 +158,24 @@ function normalizeInvalidLines(raw: unknown): ImportInvalidLine[] {
   return lines;
 }
 
+function normalizeDuplicates(raw: unknown): ImportDuplicate[] {
+  if (!Array.isArray(raw)) return [];
+  const rows: ImportDuplicate[] = [];
+  for (const entry of raw) {
+    if (entry === null || typeof entry !== 'object') continue;
+    const record = entry as Record<string, unknown>;
+    const line = readCount(record.line);
+    if (line > 0) rows.push({ line, existingLabel: readOptionalText(record.existingLabel) ?? '' });
+  }
+  return rows;
+}
+
 /** The (dry-run) import report: counts only, never a line of the file. */
 export function normalizeImportReport(raw: unknown): ImportReport {
   if (raw === null || typeof raw !== 'object') throw protocolShapeError('import report');
   const record = raw as Record<string, unknown>;
   const invalid = normalizeInvalidLines(record.invalid);
+  const duplicates = normalizeDuplicates(record.duplicates);
   return {
     dryRun: record.dryRun === true,
     totalLines: readCount(record.totalLines),
@@ -159,14 +190,16 @@ export function normalizeImportReport(raw: unknown): ImportReport {
     credentialIds: Array.isArray(record.credentialIds)
       ? record.credentialIds.filter((id): id is string => typeof id === 'string')
       : [],
+    duplicates,
+    duplicatesTotal: Math.max(readCount(record.duplicatesTotal), duplicates.length),
   };
 }
 
-function credentialsPath(providerId: string): string {
+export function credentialsPath(providerId: string): string {
   return `/providers/${encodeURIComponent(providerId)}/credentials`;
 }
 
-function credentialPath(providerId: string, credentialId: string): string {
+export function credentialPath(providerId: string, credentialId: string): string {
   return `${credentialsPath(providerId)}/${encodeURIComponent(credentialId)}`;
 }
 
@@ -178,6 +211,9 @@ export function buildCredentialsQuery(query: CredentialListQuery = {}): string {
   if (query.status !== undefined && query.status !== 'all') params.set('status', query.status);
   if (query.limit !== undefined) params.set('limit', String(query.limit));
   if (query.cursor) params.set('cursor', query.cursor);
+  if (query.sort !== undefined && query.sort !== 'priority') params.set('sort', query.sort);
+  if (query.order === 'desc') params.set('order', 'desc');
+  if (query.offset !== undefined && query.offset > 0) params.set('offset', String(query.offset));
   const text = params.toString();
   return text.length > 0 ? `?${text}` : '';
 }
@@ -198,6 +234,7 @@ export async function listCredentials(
     data: data.map(normalizeCredential),
     nextCursor,
     summary: normalizeCredentialSummary(summary),
+    total: readOptionalCount((payload as { total?: unknown }).total),
   };
 }
 
@@ -238,13 +275,26 @@ export async function updateCredential(
   return normalizeCredential(unwrapData<unknown>(payload));
 }
 
+/** Extra inputs of a bulk request beyond the scope: the date of `set-expiry`, an abort. */
+export interface BulkOptions {
+  expiresAt?: string;
+  signal?: AbortSignal;
+  /** Finish the request after the page is gone (a `pagehide` flush). */
+  keepalive?: boolean;
+}
+
 /** Delete one key; a key of another provider is a 404, never a silent success. */
 export async function deleteCredential(
   providerId: string,
   credentialId: string,
-  signal?: AbortSignal,
+  options: BulkOptions | AbortSignal = {},
 ): Promise<void> {
-  await adminRequest(credentialPath(providerId, credentialId), { method: 'DELETE', signal });
+  const extra: BulkOptions = options instanceof AbortSignal ? { signal: options } : options;
+  await adminRequest(credentialPath(providerId, credentialId), {
+    method: 'DELETE',
+    signal: extra.signal,
+    keepalive: extra.keepalive,
+  });
 }
 
 /** Probe one key. A failed probe is a successful request (`result.ok === false`). */
@@ -266,17 +316,35 @@ export async function testCredential(
   };
 }
 
-/** Enable, disable, delete or reset up to 500 keys in one request. */
+/** The scope as the wire wants it: an id list stays `ids`, a filter carries its count. */
+function bulkScopeBody(scope: readonly string[] | CredentialBulkScope): Record<string, unknown> {
+  if (Array.isArray(scope)) return { ids: scope };
+  const given = scope as CredentialBulkScope;
+  if ('ids' in given) return { ids: given.ids };
+  return { filter: given.filter, expectedTotal: given.expectedTotal };
+}
+
+/**
+ * Enable, disable, delete, reset or (un)set the expiry of keys in one request.
+ *
+ * `scope` is an id array (up to 500) or `{filter, expectedTotal}`; a filter whose match
+ * count moved since the operator confirmed it fails with `isScopeChanged(error)` and
+ * changes nothing.
+ */
 export async function bulkCredentials(
   providerId: string,
   action: CredentialBulkAction,
-  ids: readonly string[],
-  signal?: AbortSignal,
+  scope: readonly string[] | CredentialBulkScope,
+  options: BulkOptions | AbortSignal = {},
 ): Promise<CredentialBulkResult> {
+  const extra: BulkOptions = options instanceof AbortSignal ? { signal: options } : options;
+  const body: Record<string, unknown> = { action, ...bulkScopeBody(scope) };
+  if (extra.expiresAt !== undefined) body.expiresAt = extra.expiresAt;
   const payload = await adminRequest(`${credentialsPath(providerId)}/bulk`, {
     method: 'POST',
-    body: { action, ids },
-    signal,
+    body,
+    signal: extra.signal,
+    keepalive: extra.keepalive,
   });
   const record = (unwrapData<unknown>(payload) ?? {}) as Record<string, unknown>;
   return {

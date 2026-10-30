@@ -1,6 +1,6 @@
 # 服务商 API 凭证池（Provider Credential Pool）— 设计文档
 
-> 状态：**v2**（Iteration 1/3；v1 为设计节点产出，v2 为评审节点修订，P0/P1 已并入正文；评审结论见文末）
+> 状态：**v3.1**（Iteration 2/3，Part II 已评审；Part II 自身版本：设计稿 v1 → **评审后 v2**）。v1/v2 = 迭代 1 的设计与评审，**已实现并提交**（`d9f608e`）；v3 在文末追加「迭代 2 增量设计（Part II）」，只描述**相对 d9f608e 的增量**，Part I（§1–§10）仍是已落地基线，不重复、不回退。v3.1 = 吸收迭代 2 评审（RV2-1…RV2-22）后的版本，修订点在正文以「〔RV2-n〕」标注。
 > 目标读者：下游实现工程师、测试工程师、评审。要求读完即可逐文件落地，无需再做设计决策。
 > 约定：文档用中文；代码标识符、API 字段、控制台 UI 文案沿用仓库现状（英文）。
 > 代码规范以 `CLAUDE.md`「Clean Code Guidelines」为准：单文件 ≤ 1000 行、单函数 ≤ 60 行、形参 ≤ 5、嵌套 ≤ 4、行宽 ≤ 100。
@@ -8,6 +8,44 @@
 ---
 
 ## 评审记录
+
+### 迭代 2 评审（Part II，v3 → v3.1）
+
+> 评审人：设计评审节点（Iteration 2/3）。方法：对照 `d9f608e` 的 `health.ts`、`selection.ts`、`repository.ts`、`db.ts`
+> （`SCHEMA_DDL` / `ADDITIVE_COLUMNS` / `ADDITIVE_COLUMN_INDEXES`）、`ui/Toast.tsx`、`ui/Modal.tsx`、
+> `console/api/transport.ts`、`api-helpers.ts`、`next.config.ts` 与 `CLAUDE.md` 逐节核对 §11–§21。维度与严重度口径同迭代 1。
+> 状态列：`已修` = 已在正文修订（括号内为落点）；`记录` = 不改设计，仅提醒实现者。**无 P0**；P1 共 8 项，均已修。
+
+| # | 严重度 | 维度 | 问题 | 状态 |
+|---|---|---|---|---|
+| RV2-1 | P1 | 完整性 | **池预警误报**：`ok` 阈值 `usable ≥ max(2, …)` 使“只有 1 把 Key 且完全健康”的服务商（迭代 1 迁移出来的全部老部署都是这种形态）永久为 `low`，升级后 Overview 立刻出现警示横幅；停用的服务商也会进 `poolAlerts` | 已修（§13.3） |
+| RV2-2 | P1 | 一致性 | **自动停用的计数口径自相矛盾**：N-7 用 `consecutive_failures`，但它由线上流量与探测、且由 `invalid/exhausted/rate_limited/error` 四种失败共同累加（`health.ts`）。线上 2 次 401 + 巡检 1 次 invalid 就会达到 3 → 违背 “线上流量永不自动停用 / 仅连续探测 invalid” 与 AC2-4 | 已修（N-7、§14.2、AC2-4） |
+| RV2-3 | P1 | 完整性 | **巡检会被死 Key 饿死**：N-6 让观察层优先、每轮 10 把。池里 100 把已知失效 Key（自动停用默认关）会每轮占满批次，真正“悄悄变坏”的健康 Key 永远轮不到，与“池会不会悄悄烂掉”的目标相反 | 已修（N-6） |
+| RV2-4 | P1 | 完整性 | **“整体跳过 inconclusive 服务商” 无判定依据也无持久化**：不知道依据哪些字段、何时解除，实现者只能自行发明 | 已修（N-6、§13.2、§14.2） |
+| RV2-5 | P1 | 安全/完整性 | **按筛选批量删除的范围漂移**：用户看到并键入确认 “DELETE 1000”，服务端执行时再解析 `filter`，期间新增/变更的匹配项会让实际删除数 ≠ 确认数，且删除不可撤销 | 已修（N-13、§13.6、§15、AC2-11） |
+| RV2-6 | P1 | 一致性 | **sparkline 数据源不存在**：§13.4 要求行内 24 h 迷你图，但 `usage` 的 `perCredential` 没有时间序列，只有池级 `buckets` | 已修（N-8、§13.4、§15） |
+| RV2-7 | P1 | 一致性 | **RPM 避让层位置不合理**：把达到软上限（仍健康）的 Key 排在冷却层之后，意味着池里只要有任何冷却中的 Key（多半正失败），请求就会先去撞它们；`keyMaxAttempts=3` 时饱和的健康 Key 实际永不被用，软上限反而制造故障 | 已修（N-10、§13.5、AC2-9） |
+| RV2-8 | P1 | 可行性 | **遗漏必须改动的既有组件**：① `Toast` 无 action 能力（Undo 做不出来）；② `transport.ts` 只解析 JSON、不支持 `keepalive`，CSV 下载与 `pagehide` flush 都过不了“唯一 fetch 约束”；③ `ConfirmDialog` 实际在 `ui/Modal.tsx`（原文写“以现状为准”） | 已修（§16、§13.6） |
+| RV2-9 | P2 | 完整性 | `probe` 事件 kind 与 N-1 矛盾：前端批量检测每把 Key 调一次单检端点，若每次探测都写 `probe`，1000 把就是 1000 条事件 | 已修（N-1、§13.1、§14.1） |
+| RV2-10 | P2 | 一致性 | N-11 以“CHECK 约束无法放宽”否决加权策略，但 `credential_events.kind` 自己也写了 CHECK，下个迭代加一个 kind 就要整表重建 | 已修（§14.1） |
+| RV2-11 | P2 | 完整性 | 巡检 `patrol_last_run_at` 在**结束时**才写：进程中途崩溃/超时会让该 provider 下一轮立刻重跑；“留给下一轮”与 30 min 间隔语义冲突；同机多进程会重复巡检 | 已修（§13.2） |
+| RV2-12 | P2 | 完整性 | `recordCredentialOutcome` 返回前后状态：成功分支当前不读行（`health.ts`），需新增一次主键读取；必须与写入在同一同步块内，否则前后状态不一致 | 已修（§13.1） |
+| RV2-13 | P2 | 完整性 | 事件抖动：Key 在 `ok ↔ rate_limited` 间每个请求翻转一次会让热路径每请求多一次 INSERT | 已修（N-1） |
+| RV2-14 | P2 | 完整性 | 用量统计口径：`request_logs` 没有 `provider_id` 列；`failures = status ≥ 400` 会把客户端 400/404/422 记到 Key 头上；已删凭证的日志会从池合计中消失 | 已修（N-8、§13.4） |
+| RV2-15 | P2 | 完整性 | `usable` 与既有 `CredentialSummary.available` 口径不同（后者只减冷却，不减 invalid/exhausted/过期），且 cooling 与 attention 相互重叠，不能做减法；pool-health 应扩展既有 `SUMMARY_SQL` 而非另写一套 | 已修（§13.3、§16） |
+| RV2-16 | P2 | 体量 | `crud.ts` 已 437 行，Part II 还要塞入新字段、`set-expiry`、导入 `format`/`duplicates`、全部事件写入，且 CRUD 函数没有 actor 入参（形参 ≤5） | 已修（§16） |
+| RV2-17 | P2 | 完整性 | 导入：`label` 在库里**不唯一**（无 UNIQUE），`key-label` 中重复标签/与既有标签同名的行为未定义 | 已修（N-15、§13.7） |
+| RV2-18 | P2 | 体验 | 延迟删除在 `visibilitychange:hidden` 立即 flush：用户切个标签页就等于放弃 Undo，且与“最坏结果是该删的还在”的安全侧原则矛盾 | 已修（N-14） |
+| RV2-19 | P2 | 性能 | URL 状态用 `router.replace`：App Router 下仅改查询串也会对动态路由发起一次 RSC 请求，输入防抖后仍是每次一次服务端往返 | 已修（§13.6） |
+| RV2-20 | P2 | a11y | 单字符快捷键（`/`、`?`）违反 WCAG 2.1.4（需可关闭/重映射或仅在聚焦时生效）；整行点击开抽屉对键盘不可达，且会与行内复选框/开关/菜单冲突 | 已修（§13.6、§13.8） |
+| RV2-21 | P2 | 完整性 | 其余补充：新增列必须同时进 `SCHEMA_DDL`（新库）与 `ADDITIVE_COLUMNS`；`request_logs` 大表首次建索引会拖慢启动；`instrumentation.ts` 必须在 `nodejs` 分支内**动态** import（Edge 打包不允许 `node:sqlite`）；CSV 文件名不得含 provider 名；“巡检 10 把/轮”需在 UI 给出覆盖周期提示 | 已修（§14.2、§13.2、§13.6、R2-15…17） |
+| RV2-22 | P2 | 体量 | 范围：M 项含 9 个主题、8 个工作包，单轮偏满。评估后保留（各 WP 可独立合并，S 项可整项延后），但**砍序**写明：时间不足时先砍 WP2-6，再砍 N-14 撤销，最后才碰 N6 的 CSV | 记录（§19） |
+
+其余核对通过的事实（无需改动）：`withAdmin` 的 handler 带 `context.user`，可得 `admin:<userId>` actor；`request_logs.credential_id/credential_attempts`
+与 `ADDITIVE_COLUMN_INDEXES` 机制已存在，新索引只需追加条目；Next 15.5 的 `src/instrumentation.ts` 无需实验开关；`redactSecrets/redactPreview`
+已存在于 `upstream.ts`；`PROVIDER_CREDENTIALS_MAX=2000` 与 `FILTER_SCOPE_MAX` 一致；`label` 本就不要求唯一，不需要迁移。
+
+### 迭代 1 评审（Part I，v1 → v2，已落地）
 
 > 评审人：设计评审节点（Iteration 1/3）。方法：对照 `proxy.ts`、`upstream.ts`、`providers.ts`、`db.ts`、
 > `model-routes/*`、`api-helpers.ts`、`crypto.ts`、`vitest` 配置与 `CLAUDE.md` 逐节核对，维度为
@@ -641,7 +679,7 @@ COMMIT   // 其他任何异常 → ROLLBACK 并抛出，下次启动重试（整
 
 ---
 
-## 评审结论
+## 评审结论（迭代 1 · Part I）
 
 **结论：有条件通过**（v2）。
 
@@ -675,3 +713,416 @@ COMMIT   // 其他任何异常 → ROLLBACK 并抛出，下次启动重试（整
 | IM-7 | 导入 `dryRun` 报告里“将导入条数”无字段 | `dryRun` 时 `imported` 表示**将要**导入的条数，`credentialIds` 为空 |
 | IM-8 | 既有契约测试（路由清单 37→43、README/`.claude-index` 的表数/列数/处理器数、`api_key_enc` 密文断言、创建 provider 必填 Key）与新模型冲突 | 同步更新对应测试与 `README`、`.claude-index/index.md`；其余既有用例未改 |
 | IM-9 | §5.4 要求 `scripts/test-api.ps1` + `stub-harness.ts` 增“两把 Key、首把 429”端到端断言 | **未做**：该脚本要真实拉起 dev server 与桩进程，本轮在受限环境内无法可靠联调；同一场景已由 `tests/unit/relay-pool/*`（真实 SQLite、注入 fetch）与 HTTP 接口测试覆盖。留待下一轮 |
+
+### 迭代 2（Part II）实施记录
+
+> 实现节点（Iteration 2/3）记录。设计主体（N-1…N-16、C2-1…C2-7）未变；下列为落地时发现的文档缺陷、被迫的偏离与补充，均已按右列方案实现并有测试。
+
+| # | 发现 | 修正与落点 |
+|---|---|---|
+| IM2-1 | §13.1 / R2-14 要求 `recordCredentialOutcome` “返回 `{previous,next}`、旧调用方忽略即可”。但既有测试里有 `(): void => recordCredentialOutcome(...)` 这类带显式 `void` 返回类型的箭头函数，返回值会让 `npm run typecheck` 变红，而 AC2-17 又要求既有用例零修改 | `health.ts` 新增 `bookCredentialOutcome(): OutcomeTransition`（含 `previous/next/patrolInvalidStreak`），`recordCredentialOutcome` 保持 `void` 并转调它；事件触发与 `patrol_invalid_streak` 维护都在 `bookCredentialOutcome` 内 |
+| IM2-2 | §13.4 写“SQL `GROUP BY created_at / bucketMs`”。`node:sqlite` 把 JS 数字按 REAL 绑定，`created_at / ?` 变成浮点除法，所有桶都对不上（测试首跑全 0） | `usage.ts` 用 `CAST(r.created_at / ? AS INTEGER)`；另外桶网格比窗口多一格（13 / 25 / 29），因为“现在”很少落在桶边界上，最老的一格只有一部分在窗口内；总数按真实窗口 `now - 窗口长度` 统计，桶也用同一个下界，二者口径一致 |
+| IM2-3 | §N-6 写“仅跳过 `last_status` 为 404/405/501 的那几把”，但“立即巡检”若沿用同样的跳过，会因为上一轮探测把这些 Key 的 `last_status` 写成 404 而永远选不出对象，`unsupported` 无法被重新验证 | `pickPatrolTargets(…, {retryInconclusive})`：定时 tick 跳过，`runPatrolNow` 传 `true`；测试 `providers without /v1/models` |
+| IM2-4 | N-6 要求“有任一凭证探测得到非 `inconclusive` 结果”时解除 `unsupported`，设计里没有落点；`probe.ts` 直接依赖 `patrol.ts` 会成环（patrol → probe） | 新增小模块 `patrol-state.ts`（巡检列的读写与 `clearPatrolUnsupported`），`probe.ts` 在得到非 inconclusive 结果后调用；`providers.ts` 在 `baseUrl/protocol` 变化时同样调用 |
+| IM2-5 | 事件表 `credential_id` 是 `NOT NULL`，而 N-1/§13.1 要求批量动作与导入“只写一条汇总事件”，汇总事件没有单一凭证 | 汇总事件的 `credential_id` 存空串 `''`、`label` 为 `N keys`；`CredentialEvent.credentialId === ''` 即“池级事件”，单凭证时间线不会包含它 |
+| IM2-6 | N-14/§13.1 的 `ActionContext = {actor, now?}`；`createCredential/updateCredential/bulk…` 已有位置参数 `now`，改签名会破坏既有调用与测试 | 保持位置参数 `now` 不变，在末尾追加 `context: ActionContext`（默认 actor 为 `system:unknown`，从不为空）；`deleteCredential(providerId, id, context)` 没有位置 `now`，用 `context.now`；批量走新的 `runBulkAction(providerId, request, now, context)`，旧的 `bulkCredentialAction(providerId, action, ids, now, context)` 作为薄封装保留 |
+| IM2-7 | 设计未规定重新启用的 Key 如何处理 `patrol_invalid_streak`。若不清零，被自动停用的 Key 被管理员重新启用后，下一次巡检的一次 `invalid` 就会立刻再次把它关掉 | 单个 PATCH `enabled:true` 与批量 `enable` 都会把 `patrol_invalid_streak` 置 0（`resetCredentialHealth`、换 Key 本来就会清零）；README 已写明 |
+| IM2-8 | §13.3 “`healthy` 过滤”未说明与过期的关系 | `status=healthy` 额外排除已过期的 Key（迭代 1 里没有过期概念，对没有 `expires_at` 的池结果不变）；新增 `expiring` / `expired` 两个过滤值，按 `enabled = 1` 计数，已停用 Key 的到期日不影响池 |
+| IM2-9 | §16 把 `rotation.ts` 的“`no_credential` 原因细分”和“RoutePreview 排除原因”并列，但仓库里没有任何“预览某条路由会用到哪些凭证”的实现（`model-routes/[id]/preview` 只看目标，不看凭证） | 只改了 `rotation.ts` 的 503 文案（`… has no usable credential (all credentials expired)`，其余情形文案与迭代 1 逐字相同）；预览端点无对应实现，不改 |
+| IM2-10 | N-10 的 `CredentialStub.rpmLimit` 若设为必填，会让既有 `selection.test.ts` 里手写的 stub 对象无法通过类型检查 | 字段为可选（`rpmLimit?: number \| null`），`orderCredentials` 的新入参 `load?` 缺省恒为 0，层序与迭代 1 逐项一致 |
+| IM2-11 | §19 WP2-0 要求清理“`%MUT%`”等根目录残留。`%MUT%/` 是被 `.gitignore` 忽略的整树拷贝，其中 `node_modules` 是指向仓库 `node_modules` 的符号链接 | 先单独 `rm` 掉该符号链接再删目录，确认真实 `node_modules` 完好；`.gitignore` 增加 `/vitest-*.txt`、`/*.done`（`*.log` 与 `%MUT%/` 本来就被忽略） |
+| IM2-12 | IM-9 的端到端：`scripts/test-api.ps1` 只有一个桩上游，且 `pickPoolProvider` 总是选“最早创建的同协议 Provider” | 桩上游新增规则：凭证以 `stub-rate-limited` 开头（或在 `STUB_RATE_LIMIT_KEYS` 里）一律 429；脚本在 [18] 之后新增 [19]，把一把限流 Key 加进**已有**的 anthropic Provider（`failover` 策略、设为首选），断言“200、上游恰好两次请求、该 Key `rate_limited`、时间线有对应事件”，原清理/停机步骤顺延为 [20]–[22]；同一场景另有进程内的 `pool-failover.integration.test.ts` |
+| IM2-13 | 单测 `toolchain.test.ts` 的路由清单与数量 | 43 → 49（`credentials/{ids,events,usage,export}`、`[credentialId]/events`、`patrol/run`），注释同步 |
+
+---
+---
+
+# Part II — 迭代 2 增量设计（v3）
+
+> 作者：设计节点（Iteration 2/3）。基线：提交 `d9f608e`（凭证池已落地：`provider_credentials` 表、轮换引擎、探测、
+> 单个/批量检测、`.txt` 导入、`/console/providers/[id]` 工作台；tsc 无错，unit 1326 / UI 1193 / integration 185 通过）。
+> 本部分的编号前缀为 `N-`（决策）、`AC2-`（验收）、`R2-`（风险）、`WP2-`（工作包），与 Part I 互不冲突。
+> 约定同 Part I：文档中文，标识符/API/UI 文案英文；`CLAUDE.md` 阈值（≤1000 行 / ≤60 行函数 / ≤5 形参 / 嵌套 ≤4 / 行宽 ≤100）照旧适用。
+
+## 11. 迭代 2 概述
+
+迭代 1 交付的是「**能用**的池」：一个服务商可挂上千把 Key，管理员能增删改查、启停、单个/批量检测、`.txt` 导入，
+线上请求在池内自动换 Key。它回答了「池能不能工作」，但还没回答运维每天真正会问的四个问题：
+
+1. **这把 Key 到底发生过什么？** 现在只有“当前状态”一个快照。Key 为何变红、何时恢复、是谁关掉的，无处可查。
+2. **池会不会在我没看的时候悄悄烂掉？** 健康状态只在有流量或有人点 Test 时才更新；冷却到期的失效 Key 要等一次真实请求去“复验”，
+   即让一位真实用户承担探路代价。没有任何后台巡检，也没有“池快见底”的主动提示。
+3. **每把 Key 实际扛了多少活？** 只有终身 `success_count/failure_count`，看不到近 24 小时的承载、故障转移率、延迟与 token。
+4. **千把 Key 的池好不好管？** 列表无排序，无“选中全部匹配项”，筛选条件刷新即丢，删除不可撤销，Key 没有备注与到期日。
+
+迭代 2 的目标是把池从“能用”推到“**可运营**”：补上**事件时间线**（可追溯）、**后台巡检**（自愈 + 提前预警）、
+**用量统计**（可观测）、**元数据与到期管理**（备注 / 到期日 / 单 Key RPM 软上限）、**大池管理人体工学**（服务端排序、按筛选条件全选、
+URL 状态、撤销与键入确认、CSV 元数据导出）、**导入增强**（`key,label` 两列格式、重复项指向既有标签），并清偿迭代 1 遗留的债务
+（IM-9 端到端、仓库根目录临时文件、`test-api.ps1` 收尾竞态）。
+
+原则不变：**向后兼容、失败可解释、密钥永不外泄**。所有新增列均 additive；没启用巡检、没填新字段的部署，转发行为与迭代 1 **逐字节一致**；
+所有新接口仍是 `withAdmin`，响应与事件详情里**不含 Key 明文**。
+
+**优先级**：`M`（必做，验收阻塞）/ `S`（应做，时间不够可整项延后，不得半成品上线）。
+
+| 编号 | 主题 | 优先级 |
+|---|---|---|
+| N1 | 凭证事件时间线（`credential_events`） | M |
+| N2 | 后台巡检（Patrol）+ 自动停用 + 池预警 | M |
+| N3 | 用量统计（取自 `request_logs`） | M |
+| N4 | 凭证元数据：备注 / 到期日 / RPM 软上限 | M（备注、到期）/ S（RPM） |
+| N5 | 大池管理：服务端排序、按筛选全选、URL 状态 | M |
+| N6 | 安全网：撤销、键入确认、CSV 元数据导出 | S |
+| N7 | 导入增强：`key-label` 格式、重复项指向既有标签 | M |
+| N8 | UI 打磨：详情抽屉、窄屏、a11y 复核 | M |
+| N9 | 债务清偿：IM-9 端到端、根目录清理、脚本收尾 | M |
+
+## 12. 迭代 2 关键决策（Decision Log）
+
+| ID | 决策 | 理由 |
+|----|------|------|
+| N-1 | 事件只记**状态变化与管理动作**，不记每次成功/失败请求；热路径仅在 `health` 发生变化时多一次 `INSERT`。**探测本身不写事件**（管理员的单个/批量 Test、巡检都只在 `health` 变化时落一条 `health_changed`，`actor` 区分来源），因此不存在 `probe` 事件 kind〔RV2-9〕。**抖动抑制**：同一凭证 60 s 内最多写 6 条 `health_changed`，超出的丢弃，并在其后第一条被写入的事件 `detail` 末尾追加 `(+N suppressed)`〔RV2-13〕。保留策略：每 provider 最多 5000 行且不超过 30 天，每写入 200 次顺带清理一次 | 事件表若随流量线性增长会拖垮 SQLite；“变化”本身才是运营关心的信息（R-9 的结论不变）；`ok↔rate_limited` 每请求翻转的 Key 不能把热路径变成每请求一次 INSERT |
+| N-2 | `credential_events.credential_id` **不建外键**，`provider_id` 才 `ON DELETE CASCADE`；凭证被删后其事件保留到过期，UI 以 label 快照展示 | 否则“谁删了这把 Key”这条最重要的审计记录会随凭证一起消失 |
+| N-3 | 事件 `detail` 写入前一律过 `redactSecrets`，只存 ≤200 字符；`actor` 只存 `admin:<userId>` / `system:patrol` / `system:traffic` / `system:probe` / `system:import`，不存 IP、UA | 事件表也是“可能被导出/截图”的表面，守住“Key 永不外泄”（延续 D-15） |
+| N-4 | 巡检由进程内定时器驱动：`src/instrumentation.ts` 的 `register()`（仅 `NEXT_RUNTIME==='nodejs'`、`NEXT_PHASE!=='phase-production-build'`、`CREDENTIAL_PATROL!=='off'` 时）启动一个 `unref()` 的 60 s 心跳；单例用 `Symbol.for('aragon.credentialPatrol')` 挂 `globalThis`（沿用 RV-11 的做法） | 不引入 cron/队列依赖；与 Next 15 官方 instrumentation 钩子一致；多 bundle / 热重载下仍只有一个定时器 |
+| N-5 | 巡检**每 provider 独立开关**（`patrol_enabled` 默认 `0`）；开启后默认间隔 30 min（5–1440）。上游成本由管理员自己选择 | 探测会消耗上游请求额度、可能触发风控（R-6 同源）；默认不改变任何现有部署的上游流量 |
+| N-6 | 巡检选择对象：只考虑 `enabled=1`、未过期、**冷却已到期**（`cooldown_until` 空或 ≤ now）、不在 `inFlightProbes` 中的凭证，分两个配额：**复验配额**（上限 `PATROL_BATCH - PATROL_SWEEP_SLOTS` = 7）取观察层（D-14：最近为 invalid/exhausted），按 `last_checked_at` 最旧优先；**巡视配额**（保底 `PATROL_SWEEP_SLOTS=3`，复验配额用不满时顺延给它）取非观察层，顺序 `unknown` → `last_checked_at` 最旧。每 provider 每轮合计最多 `PATROL_BATCH=10` 把，全局并发 ≤ `PATROL_GLOBAL_CONCURRENCY=3`。**`inconclusive` 判定**：一轮里所有已探测凭证都是 `inconclusive`（探测结果 `last_status ∈ {404,405,501}`）且至少 3 把 → 在 `patrol_last_summary` 写 `unsupported:true`，之后的 tick 整体跳过该 provider，直到管理员点 **Run patrol now**、修改 `baseUrl/protocol`，或有任一凭证探测得到非 `inconclusive` 结果；不足 3 把时不置位，仅跳过 `last_status` 为 404/405/501 的那几把〔RV2-3、RV2-4〕 | 巡检的价值有二：让观察层 Key 在没有真实用户流量时完成复验；以及发现“悄悄变坏”的健康 Key。若观察层独占批次，100 把死 Key 会永远饿死后者。覆盖周期：`ceil(池大小/批大小)×间隔`，UI 需如实提示（R2-15） |
+| N-7 | **自动停用**（`auto_disable_after`，0=关，默认 0，范围 0–20）：用**专用计数列** `provider_credentials.patrol_invalid_streak`（additive，默认 0）记账——巡检探测得到 `invalid`（401/403）时 +1；**任何来源的成功**（线上流量、手动 Test、巡检）、巡检得到的**非 `invalid`、非 `inconclusive`** 失败（`rate_limited`、`exhausted`、`error`），以及管理员重置健康/换 Key 时清零；达到 N 时置 `enabled=0` 并写事件 `auto_disabled`。**线上流量与管理员手动 Test 的 `invalid` 既不累加也不触发**〔RV2-2〕；`exhausted/rate_limited/error` 永不触发 | 停用是不可见的破坏性动作，必须显式 opt-in；限定为明确的“凭证无效”信号；`consecutive_failures` 混合了线上流量与四种失败类型，不能复用；线上流量里的 403 可能只是模型权限（R-3） |
+| N-8 | 用量统计**不新增表**，直接聚合 `request_logs`（已有 `credential_id`、`credential_attempts`、`latency_ms`、token 列），并新增索引 `idx_request_logs_credential(credential_id, created_at DESC)`；窗口白名单 `1h/24h/7d`；一次请求只归属“最终服务（或最后失败）的那把 Key”。**口径**〔RV2-14〕：`request_logs` 没有 `provider_id`，池级合计以 `credential_id IN (该 provider 现有凭证)` 圈定，故**已删凭证的日志不计入、`credential_id` 为空的请求（如 `no_credential` 503）不计入**，UI 文案注明；`failures` = 最终 `status ∈ {401,402,403,429}` 或 `≥ 500`（客户端自身的 400/404/422 不算 Key 的失败）。**时间序列**〔RV2-6〕：`perCredential` 不含序列；行内只显示 24 h 请求数（文本），池级序列在 `pool.buckets`，单凭证序列只在抽屉里按需取（`usage?credentialId=`，同样的分桶） | 零写放大；与日志保留策略天然一致。局限（被换掉的中间 Key 看不到）由事件时间线补足，并在 UI 文案里明说；行内逐行 sparkline 要为 2000 把 Key 各带 24 个桶，收益不抵体积 |
+| N-9 | `note`（≤200）与 `expires_at`（可空）为 `provider_credentials` 的 additive 列；**已过期的凭证在选择阶段与禁用等价**（`enabled=1 AND (expires_at IS NULL OR expires_at>now)`），不自动改 `enabled`，到期日被清除或延后即自动恢复 | 到期是时间事实而非管理动作；不改 `enabled` 就不需要后台任务来“恢复”，也不丢管理员的启停意图 |
+| N-10 | `rpm_limit`（可空，1–100000）为**软上限**：进程内滑动窗口（`globalThis` 上 `Map<credentialId, number[]>`，60 s）统计本进程发出的尝试数；达到上限的 Key 在选择排序时进入**“限流避让层”**，位置在**正常层之后、观察层之前**：层序为 正常 → 避让 → 观察 → 冷却（只排序、不摘除，与 D-14/F7 一致）；避让层内按“窗口内尝试数 / `rpm_limit`”升序。原因：达到软上限的 Key 仍然健康，应优先于已知失效或正在冷却的 Key〔RV2-7〕。轮转游标仍只在**正常层非空**时推进 | 在 429 发生前主动避让；多实例/重启后计数清零属已知局限（多实例共享池状态仍是非目标） |
+| N-11 | **不做**加权策略：`providers.key_strategy` 的 CHECK 约束随 additive 列固化在旧库里，SQLite 无法原地放宽，改约束需要整表重建，风险远大于收益 | 记录为被否决方案，避免下游重复评估；“大额度 Key 多分担”用 `position` 优先级 + `failover` 策略表达 |
+| N-12 | 列表排序：`sort ∈ {priority,label,health,lastUsed,lastChecked,latency,failures,expires,created}`（白名单，映射到固定 SQL 片段，绝不拼接请求值），`order ∈ {asc,desc}`。`sort=priority`（默认）继续用游标分页；其余排序用 `offset` 分页（`offset ≤ 5000`），响应带 `total` | 游标需要稳定唯一键，多列可空排序下难做；池上限 2000，offset 成本可接受 |
+| N-13 | “按筛选条件全选”：`bulk` 支持 `filter:{status,search}` 作为 `ids` 的替代作用域，另增 `GET …/credentials/ids`；服务端解析成 id 集合（上限 `FILTER_SCOPE_MAX=2000`，即池上限），前端先取得数量再提交。**范围漂移保护**〔RV2-5〕：凡带 `filter` 的 `bulk` 请求**必须**同时带 `expectedTotal`（用户确认时看到的数量）；服务端解析后数量 ≠ `expectedTotal` → `409 {error:{code:'scope_changed', actual}}`，**一行都不改**，前端提示 “The list changed — N keys match now” 并刷新让用户重新确认。`ids` 作用域不受影响 | 客户端分页只持有部分行，“全选 1000 条”不能靠逐页点；服务端解析避免客户端提交超大 id 列表 |
+| N-14 | 删除的撤销：**1–19 把**用客户端延迟提交（8 s `Undo` Toast；仅在组件 `unmount` / `pagehide` 时立即 flush，flush 用 `fetch keepalive`；**不**在 `visibilitychange:hidden` 时 flush——切标签页不应等于放弃 Undo，页面被系统杀掉的最坏结果是“该删的还在”，属安全侧〔RV2-18〕；同时有多笔待删时各自独立计时，互不 flush）；**≥20 把或“按筛选全选”**不做撤销，改为键入确认（输入 `DELETE <数量>`） | 服务端软删除要改动所有查询与唯一约束，不值得；延迟提交 + 大批量键入确认覆盖“手滑”与“误删整池”两类事故 |
+| N-15 | 导入新增 `format: 'keys'(默认) \| 'key-label'`：`key-label` 每行 `KEY` 后跟一个 `,` 或 TAB 再跟标签（≤64，取第一个分隔符之后的剩余部分并 trim）；`keys` 行为与迭代 1 **完全一致**。`label` 在库里**不要求唯一**（无 UNIQUE），所以 `key-label` 中重复标签、与既有凭证同名的标签都**照常导入**，不报错、不自动改名；只有 Key 本身重复（指纹相同）才算 duplicate〔RV2-17〕；标签为空/缺失 → 走默认标签序号；超长（> 64）→ 该行记入 `invalid`（`reason:'label_too_long'`），不截断 | 显式开关避免改变既有语义（`sk-…,` 尾随逗号会被剥掉）；标签含逗号时仍可用 |
+| N-16 | CSV 导出只含元数据：`label,maskedKey,enabled,health,availability,lastStatus,lastCheckedAt,lastUsedAt,successCount,failureCount,note,expiresAt,createdAt`；单元格以 `=,+,-,@,TAB,CR` 开头时前置 `'`（CSV 注入防护）；上限 2000 行，`Content-Disposition: attachment` | 审计与交接需要；不含明文 Key（Part I 非目标“Key 明文导出”不变） |
+
+## 13. 技术设计（迭代 2）
+
+### 13.1 事件时间线（N1）
+
+```
+recordCredentialOutcome(...)        // health.ts —— 现返回 void；本迭代改为返回 {previous, next}（旧调用方忽略返回值即可，R2-14）
+                                    // 成功分支目前不读行：需在写入前加一次主键 SELECT health（微秒级），
+                                    // 且“读 → 写”必须在同一同步块内、中间不得 await（node:sqlite 同步，进程内即原子）〔RV2-12〕
+  └─ if previous.health !== next.health
+       appendCredentialEvent({kind:'health_changed', from, to, status, detail, actor:'system:traffic'|'system:probe'|'system:patrol'})
+管理动作 crud.ts：create/import/update/enable/disable/delete/replaceKey/resetHealth/makePrimary 各写一条（actor 由路由层传入）
+```
+
+* 新模块 `provider-credentials/events.ts`：`appendCredentialEvent(db, input)`、`listCredentialEvents(scope, {limit,cursor,kind?})`、`pruneCredentialEvents(providerId, now)`、`EVENT_KINDS` 常量。写入失败**不得**影响主流程（`try/catch` 后 `console.warn`；这是全仓唯一允许吞异常的新增点，因为事件是旁路审计，需在注释里写明原因）。
+* 事件写在 `recordCredentialOutcome` 的状态更新**之后**（不在其事务内），保证热路径的记账一致性不受事件表影响。
+* 批量动作（bulk / import）按**一条汇总事件**写入（`detail: "disabled 37 credentials"`、`import: 120 added, 4 duplicates`），不逐把写，避免 1000 把导入产生 1000 条；单把动作逐条写。
+* `kind` 枚举（**无 `probe`**，见 N-1）：`created imported updated key_replaced enabled disabled deleted health_changed reset_health made_primary auto_disabled`。枚举只在 `events.ts` 的 `EVENT_KINDS` 与读接口的 `kind` 过滤里校验，**表上不加 CHECK**（§14.1）。
+* 管理动作的 `actor` 来源：`withAdmin` 的 `context.user.id` → `admin:<userId>`。`crud.ts` 的函数已接近 5 形参，**不再追加位置参数**，统一新增一个 `ActionContext = {actor: string; now?: number}` 对象参数。
+* UI：行点击打开**详情抽屉**（§13.8），Activity 页签用 `GET …/credentials/:cid/events` 渲染时间线（图标 + 相对时间 + 绝对时间 `title`）。
+
+### 13.2 后台巡检（N2）
+
+```
+instrumentation.register()
+  └─ startPatrolScheduler()        // 单例；setInterval(tick, 60_000).unref()
+tick():  if running return; running = true
+  └─ runPatrolTick({now, fetchImpl, concurrency})      // patrol.ts，测试可直接调用
+       1. providers WHERE patrol_enabled=1 AND (patrol_last_run_at IS NULL OR now - patrol_last_run_at >= interval)
+          AND patrol_last_summary 未标记 unsupported
+       2. **认领**（先于探测）：UPDATE providers SET patrol_last_run_at=now WHERE id=? AND
+          (patrol_last_run_at IS NULL OR patrol_last_run_at <= now - interval)；changes=0 → 别的 tick/进程已认领，跳过〔RV2-11〕
+       3. 每个 provider：pickPatrolTargets(providerId, PATROL_BATCH)   // N-6 的两个配额
+       4. 有界并发探测（复用 probeCredential，actor='system:patrol'）；结果走同一套 recordCredentialOutcome
+       5. 若 auto_disable_after>0：按 N-7 更新 patrol_invalid_streak；达阈值 → setEnabled(false) + 事件 auto_disabled
+       6. UPDATE providers SET patrol_last_summary=json(…)   // 含 unsupported / partial 标记
+```
+
+* 每次探测前复查凭证仍存在、`enabled` 且未过期（RV-10 同款竞态）；整轮有总时限 `PATROL_TICK_BUDGET_MS=45_000`，超时则剩余对象**放弃本轮**（认领已把 `patrol_last_run_at` 推进，不会下一个 60 s 心跳立刻重跑），summary 标 `partial:true`，下一个间隔自然轮到——对象是按 `last_checked_at` 最旧优先挑的，所以被放弃的对象下一轮排在最前，不会饿死。
+* 并发保护有两层：进程内 `running` 标志防 tick 重入；**数据库认领**防同机多进程（如 pm2 cluster）重复巡检。多实例共享状态仍是非目标，README 写明“多进程各自巡检时靠认领串行化，但 RPM 窗口仍是每进程”。
+* **导入 instrumentation 的写法**〔RV2-21〕：`register()` 必须在 `NEXT_RUNTIME==='nodejs'` 分支内**动态** `await import('@/lib/provider-credentials/patrol-scheduler')`，顶层静态 import 会让 Edge 打包链路解析到 `node:sqlite` 而构建失败。
+* `tick` 内任何异常只 `console.error`（过 `redactSecrets`）并继续——定时器不能因一次异常死亡。
+* 无常驻进程的运行形态（`next build`、Edge、serverless）不巡检，README 写明；管理员可在详情页点 **Run patrol now**（`POST …/patrol/run`，同一 `runPatrolTick` 针对单个 provider，忽略间隔但仍受批大小与并发限制）。
+* 新环境变量 `CREDENTIAL_PATROL`（`on`/`off`，缺省 `on`；`off` 时调度器不启动，手动 Run now 仍可用）。
+
+### 13.3 池预警（N2）
+
+`PoolHealthSummary = {total, enabled, usable, cooling, attention, expiring, expired}`；`usable` = 启用、未过期、未冷却、`health ∉ {invalid,exhausted}`。`level`：令 `threshold = min(enabled, max(2, ceil(enabled*0.2)))`，则 `ok`（`usable ≥ threshold`）→ `low`（`1 ≤ usable < threshold`）→ `depleted`（`usable = 0` 且 `enabled > 0`）→ `empty`（`enabled = 0`）〔RV2-1〕。
+
+* **边界**：只有 1 把启用 Key 且健康 → `threshold=1` → `ok`（迭代 1 迁移出的全部单 Key 老部署升级后**不得**出现警示）；2 把启用、1 把不可用 → `low`；`empty` 是配置状态而非故障，不进 `poolAlerts`；**`providers.enabled=0` 的服务商不进 `poolAlerts`**，行内也不显示池徽标。
+* `usable` 与迭代 1 的 `CredentialSummary.available`（只减冷却）口径不同，且 `cooling`/`attention` 相互重叠，**不能用减法推出**：扩展既有 `repository.ts` 的 `SUMMARY_SQL`，用单个 `CASE WHEN` 谓词直接求 `usable/expiring/expired`，**不另写第二套分组 SQL**（`pool-health.ts` 只放 `level` 判定与类型）；UI 上 `Available`（旧）与 `Usable`（新）的磁贴文案必须区分，避免两个相近数字让人困惑〔RV2-15〕。
+* 一条分组 SQL 同时算出所有 provider 的汇总（避免 N+1）；`GET /api/admin/providers` 每项追加 `pool: PoolHealthSummary & {level}`（迭代 1 的 `credentials: CredentialSummary` 保留不动）。
+* `GET /api/admin/stats` 追加 `poolAlerts: [{providerId, name, level, usable, enabled}]`（仅 `low/depleted`，且 provider 已启用）。控制台 `OverviewPanel` 顶部渲染**警示横幅**（`role="status"`，链接直达对应 provider 页），`ProvidersPanel` 行内 `Pool depleted / Pool low` 徽标。
+* 无外发通知（邮件/Webhook 属非目标，见 §20）。
+
+### 13.4 用量统计（N3）
+
+* `GET /api/admin/providers/:id/credentials/usage?window=24h` →
+  `{data:{window, perCredential:[{credentialId, requests, failures, failovers, avgLatencyMs, inputTokens, outputTokens}], pool:{requests, failures, failoverRate, buckets:[{t, requests, failures}]}}}`；
+  带 `credentialId=<id>`（须属于该 provider，否则 404）时额外返回该凭证自己的 `buckets`（供抽屉 Usage 页签），其余结构不变〔RV2-6〕。
+  `failures` = 最终 `status ∈ {401,402,403,429}` 或 `≥ 500`（口径见 N-8）；`failovers` = `credential_attempts > 1`；分桶：1h 窗口按 5 min、24h 按 1 h、7d 按 6 h（SQL `GROUP BY created_at / bucketMs`，桶数固定）。
+* 服务端对该聚合加 **15 s 内存缓存**（key = provider + window + credentialId，存于 `globalThis` Symbol 单例，同 RV-11），控制台刷新按钮带 `?fresh=1` 绕过。
+* UI：行内 `Served` 列只显示 24 h 请求数（文本）；迷你 sparkline（纯 SVG，`aria-hidden`，数值以文本呈现）只出现在池级磁贴与抽屉 Usage 页签；`PoolSummaryTiles` 增 “Failover rate” 磁贴；抽屉 Usage 页签显示窗口选择、延迟与 token。文案注明“按最终服务的 Key 归属”。
+
+### 13.5 凭证元数据（N4）
+
+* `PATCH …/credentials/:cid` 与 `POST …/credentials` 新增可选字段 `note`（string|null，≤200）、`expiresAt`（ISO 8601 字符串或 `YYYY-MM-DD`|null，**不得早于当前时间**，否则 400）、`rpmLimit`（int|null，1–100000）。
+* `CredentialPublic` 追加 `note, expiresAt, rpmLimit, expiry: 'none'|'ok'|'soon'|'expired'`（`soon` = 7 天内）。`availability` 追加取值 `expired`（优先级：`disabled` > `expired` > `cooling` > `available`）。
+* 选择层：`selectCredentialOrder` 的候选 SQL 加 `AND (expires_at IS NULL OR expires_at > ?)`；候选被全部过滤时 `no_credential` 的原因文案区分 `all credentials expired`；`RoutePreview` 的排除原因同步。
+* RPM 软上限（S）：`rate-window.ts`（`globalThis` 单例）提供 `noteAttempt(credentialId, now)`、`isAtLimit(credentialId, limit, now)`；`selection.ts` 把达到上限的 Key 放入“限流避让层”，位置在**正常层之后、观察层之前**（N-10〔RV2-7〕）；只追踪设置了 `rpm_limit` 的凭证，窗口在查询时惰性裁剪，Map 条目超过 5000 时按 LRU 清理。`listCandidateStubs` 的 `CredentialStub` 需追加 `rpmLimit`，`orderCredentials` 增加可选入参 `isAtLimit(id)`（纯函数可测，默认恒为 false，不设上限的部署行为不变）。
+
+### 13.6 大池管理（N5 / N6）
+
+* **排序**（N-12）：`repository.listCredentials` 增加 `sort/order/offset`；白名单映射表 `SORT_SQL: Record<SortKey, string>`；`health` 排序用固定 `CASE` 序（最需要关注者在前）；可空列统一“空值在后”（`ORDER BY col IS NULL, col`），再以 `id` 兜底保证稳定。
+* **按筛选全选**（N-13）：`GET …/credentials/ids?status=&search=` 返回 `{data:{ids, total, truncated}}`；`bulk` 请求体为 `{action, ids?: string[≤500], filter?: {status?, search?}}`，二者**恰好一个**，`filter` 由服务端解析后沿用既有 500 条分块事务。前端选择条出现 “Select all N matching” 入口（Gmail 式），选中后所有批量操作（含批量检测）都作用于全集；提交 `bulk` 时带上 `expectedTotal`（N-13），`409 scope_changed` 时刷新并重新确认。
+* **Shift 区间选择**：`pool-selection.ts` 增 `selectRange(anchorId, targetId, visibleIds)`。
+* **URL 状态**：`status/q/sort/order/page` 同步到查询串。读用 `useSearchParams`（组件外层包 `Suspense`），写用 **`window.history.replaceState`**（Next 15 会把它同步进 `useSearchParams`；防抖 250 ms，不产生历史栈）——**不用 `router.replace`**，它在动态路由上每次都会触发一次 RSC 往返〔RV2-19〕；非法值回落默认值。刷新与分享链接可还原视图。
+* **键盘**：`/` 聚焦搜索，`Esc` 清空选择，`?` 打开快捷键提示；所有功能不依赖快捷键，快捷键只是加速。为满足 WCAG 2.1.4：快捷键**仅在工作台区域内、且焦点不在输入框/文本域/可编辑元素时生效**，并在 `ShortcutHelp` 里提供“Turn off keyboard shortcuts”开关（`localStorage`，try/catch 包裹，默认开）〔RV2-20〕。
+* **CSV 与 keepalive 的传输层**〔RV2-8〕：`console/api/transport.ts` 目前只解析 JSON，且是全仓唯一 `fetch` 出口，故在其中新增 `requestBlob(path, options)`（返回 `Blob` 与 `Content-Disposition` 文件名，复用同一套 401 处理）以及 `options.keepalive`（供 `pagehide` flush；keepalive 请求体 ≤ 64 KiB，19 个 id 远低于此）。CSV 文件名由服务端固定为 `credentials-<providerId>-<YYYYMMDD>.csv`，**不含 provider 名**，以免特殊字符进入响应头〔RV2-21〕。
+* **撤销与键入确认**（N-14）：`use-credential-actions` 新增 `deferDelete(ids)`；`ConfirmDialog` 增 `requireText` 属性（输入匹配前确认按钮 `disabled`，`aria-describedby` 说明需输入的文字）。
+* **CSV 导出**（N-16）：`GET …/credentials/export` → `text/csv; charset=utf-8`，带 BOM 以便 Excel；控制台 “Export metadata” 按钮用 `fetch → Blob → a[download]`。
+
+### 13.7 导入增强（N7）
+
+* 请求体增加 `format?: 'keys'|'key-label'`。`parseKeyLines(text, {format})` 返回 `entries:[{key,label?}]`；前端镜像 `credential-import.ts` 同步实现，并共用同一份固定用例 `tests/shared/import-cases.json`（服务端与前端测试读同一份，防镜像漂移）。
+* 报告新增 `duplicates:[{line, existingLabel}]`（≤100）与 `duplicatesTotal`；`existingLabel` 是既有凭证的标签，**不含任何 Key 片段**。UI 第三步显示 “Line 14 is already in the pool as ‘Key 003’”。
+* 拖拽 `.txt` 到对话框任意位置即选中文件；文件读取用 `File.text()`，非 UTF-8（含 UTF-16 BOM）给出明确提示而非乱码；粘贴区支持 `Ctrl+Enter` 进入预览。
+* 默认标签序号沿用 RV-13 的“最大序号 + 1”。
+
+### 13.8 UI 打磨（N8）
+
+* **详情抽屉**：新增 `src/components/ui/Drawer.tsx`（右侧滑出，复用 `Modal` 的焦点陷阱、`Esc`、`aria-modal`、焦点归还；窄屏全屏）。**打开方式**〔RV2-20〕：行内标签是一个真正的 `<button>`（键盘可达，`aria-haspopup="dialog"`），点击它或整行空白处打开；行内复选框、启停开关、操作菜单的点击必须 `stopPropagation`，不得触发抽屉。三个页签（`Tabs`）：`Overview`（状态、冷却倒计时、最近错误、备注/到期/RPM 编辑）、`Activity`（§13.1）、`Usage`（§13.4）。
+* **窄屏**（< 768 px）：`CredentialTable` 改为卡片列表（同一份数据，隐藏次要列，保留复选框、状态徽标、操作菜单）；工具栏折叠为“筛选”弹层；`SelectionBar` 吸底。
+* **状态可读性**：状态不只靠颜色——徽标始终带图标与文字；冷却显示倒计时（只更新可见行，节流；`prefers-reduced-motion` 下不做动画）。
+* **a11y 复核清单**（均有测试）：表头 `aria-sort`；队列进度 `aria-live="polite"` 且仅在百分比变化 ≥5% 或终态时播报；对话框关闭后焦点回到触发元素；图标按钮均有 `aria-label`；对比度 ≥ 4.5:1（亮/暗两套 token）；`Toast` 的 Undo 按钮可键盘聚焦且不抢焦点。
+* **空/加载/错误态**：池为空 → 引导 “Import a .txt / Add a key”；筛选无结果 → “Clear filters”；加载 → 骨架行（行数 = 页大小，避免布局跳动）；接口失败 → 行内重试而非整页报错。
+
+## 14. 数据模型变更（迭代 2）
+
+### 14.1 新表 `credential_events`
+
+```sql
+CREATE TABLE IF NOT EXISTS credential_events (
+  id TEXT PRIMARY KEY,
+  provider_id TEXT NOT NULL REFERENCES providers (id) ON DELETE CASCADE,
+  credential_id TEXT NOT NULL,                 -- 无外键：凭证删除后事件仍保留（N-2）
+  label TEXT NOT NULL,                         -- 事件发生时的标签快照
+  kind TEXT NOT NULL,                          -- 不加 CHECK：枚举在 events.ts 校验，日后加 kind 无需重建表（RV2-10）
+  from_health TEXT,
+  to_health TEXT,
+  status INTEGER,
+  detail TEXT,                                 -- 已脱敏、≤200
+  actor TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_credential_events_credential
+  ON credential_events (credential_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_credential_events_provider
+  ON credential_events (provider_id, created_at DESC);
+```
+
+### 14.2 Additive 列（进 `ADDITIVE_COLUMNS`）
+
+| 表 | 列 | 定义 |
+|---|---|---|
+| `provider_credentials` | `note` | `TEXT` |
+| `provider_credentials` | `expires_at` | `INTEGER` |
+| `provider_credentials` | `rpm_limit` | `INTEGER CHECK (rpm_limit IS NULL OR rpm_limit BETWEEN 1 AND 100000)` |
+| `provider_credentials` | `patrol_invalid_streak` | `INTEGER NOT NULL DEFAULT 0`（N-7 专用计数，**不复用** `consecutive_failures`〔RV2-2〕） |
+| `providers` | `patrol_enabled` | `INTEGER NOT NULL DEFAULT 0` |
+| `providers` | `patrol_interval_min` | `INTEGER NOT NULL DEFAULT 30 CHECK (patrol_interval_min BETWEEN 5 AND 1440)` |
+| `providers` | `auto_disable_after` | `INTEGER NOT NULL DEFAULT 0 CHECK (auto_disable_after BETWEEN 0 AND 20)` |
+| `providers` | `patrol_last_run_at` | `INTEGER` |
+| `providers` | `patrol_last_summary` | `TEXT`（JSON：`{checked, ok, failed, inconclusive, autoDisabled, partial?, unsupported?}`；`unsupported` 的置位/解除规则见 N-6） |
+
+**落点两处都要改**〔RV2-21〕：以上列必须**同时**写进 `SCHEMA_DDL` 里对应的 `CREATE TABLE`（新库直接带列）和 `ADDITIVE_COLUMNS`（老库 `ALTER`）；`db.ts` 现有注释已约定“新库经 `SCHEMA_DDL` 拥有这些列、探测发现后跳过 `ALTER`”，只改其一会在新库或老库其中一边缺列。`patrol_enabled` 等 `NOT NULL DEFAULT` 列与带 `CHECK` 的列均可用 `ALTER TABLE ADD COLUMN`（SQLite 允许，默认值回填旧行）。
+
+索引（`CREATE INDEX IF NOT EXISTS`，须在 additive 列之后执行，沿用 `applyAdditiveColumnMigrations` 末尾补索引的机制）：
+`idx_request_logs_credential ON request_logs (credential_id, created_at DESC)`；`idx_provider_credentials_expires ON provider_credentials (provider_id, expires_at)`。
+`idx_request_logs_credential` 在日志很大的库上**首次**建索引会阻塞启动数秒到数十秒（`migrate()` 同步执行）：这是一次性成本，README 升级说明里注明；不要为此改成后台建索引（迁移必须在 `getDb()` 缓存建立前完成，F6）。
+表数 14 → 15；`tests/unit/db.test.ts`、README、`.claude-index/index.md` 的表数/列数断言同步更新。**没有任何破坏性迁移**：旧库启动后新列取默认值，行为等同迭代 1。
+
+### 14.3 常量（`validation.ts` 单一来源，前端镜像）
+
+`CREDENTIAL_NOTE_MAX=200`、`RPM_LIMIT_MIN/MAX=1/100000`、`EXPIRY_SOON_DAYS=7`、`PATROL_INTERVAL_MIN/MAX/DEFAULT=5/1440/30`、`PATROL_BATCH=10`、`PATROL_SWEEP_SLOTS=3`、`PATROL_GLOBAL_CONCURRENCY=3`、`EVENT_FLAP_WINDOW_MS=60000`、`EVENT_FLAP_MAX=6`、`PATROL_TICK_BUDGET_MS=45000`、`AUTO_DISABLE_MAX=20`、`EVENTS_PER_PROVIDER_MAX=5000`、`EVENTS_RETENTION_DAYS=30`、`EVENTS_LIST_LIMIT_DEFAULT/MAX=50/200`、`FILTER_SCOPE_MAX=2000`、`LIST_OFFSET_MAX=5000`、`USAGE_WINDOWS=['1h','24h','7d']`、`UNDO_DELETE_MAX=19`、`UNDO_DELETE_MS=8000`。
+
+## 15. 接口设计（迭代 2）
+
+均 `withAdmin`；错误格式、越权 404 约定同 §6。
+
+| 方法 路径 | 请求 | 成功响应 |
+|---|---|---|
+| `GET …/credentials`（扩展） | 追加 `sort`、`order`、`offset`；`status` 追加 `expiring`、`expired` | `{data, nextCursor, total, summary}`；`sort≠priority` 时 `nextCursor=null`，以 `offset+limit<total` 判断下一页 |
+| `GET …/credentials/ids` | `status`、`search` | `{data:{ids, total, truncated}}` |
+| `POST …/credentials/bulk`（扩展） | `{action, ids?, filter?, expectedTotal?}`，`action` 追加 `set-expiry`（需 `expiresAt`）、`clear-expiry`；**`filter` 时 `expectedTotal` 必填**，`ids` 时不接受 | `{data:{affected, missing}}`；`filter` 解析数量 ≠ `expectedTotal` → `409 scope_changed`（含 `actual`），不做任何修改 |
+| `PATCH/POST …/credentials[/:cid]`（扩展） | 追加 `note`、`expiresAt`、`rpmLimit` | `CredentialPublic`（含新字段） |
+| `GET …/credentials/:cid/events` | `limit`、`cursor`、`kind?` | `{data: CredentialEvent[], nextCursor}`，`CredentialEvent={id,credentialId,label,kind,fromHealth,toHealth,status,detail,actor,createdAt}` |
+| `GET …/credentials/events` | 同上（整池时间线） | 同上 |
+| `GET …/credentials/usage` | `window=1h\|24h\|7d`、`fresh=1?`、`credentialId?` | 见 §13.4 |
+| `GET …/credentials/export` | `status`、`search` | `text/csv` 附件 |
+| `POST …/credentials/import`（扩展） | 追加 `format` | 报告追加 `duplicates`、`duplicatesTotal` |
+| `PATCH /api/admin/providers/:id`（扩展） | 追加 `patrolEnabled`、`patrolIntervalMin`、`autoDisableAfter` | `ProviderPublic` 追加 `patrol:{enabled,intervalMin,autoDisableAfter,lastRunAt,lastSummary}`、`pool:{…, level}` |
+| `POST /api/admin/providers/:id/patrol/run` | 空 body | `{data:{summary}}`；该 provider 已有巡检在跑 → `409` |
+| `GET /api/admin/stats`（扩展） | — | 追加 `poolAlerts` |
+
+校验错误统一 `400`，消息含字段名与允许范围，**不回显输入值**（避免 Key 经 `note` 字段泄漏到错误消息）。`note` 与 `label` 一样不做 Key 形态检测，UI 提示“不要把 Key 写进备注”；`note`/`label` 在日志与事件中同样过 `redactSecrets`（命中该 provider 任一已存 Key 片段时替换）。
+
+## 16. 文件 / 模块变更计划（迭代 2）
+
+| 文件 | 类型 | 意图 |
+|---|---|---|
+| `src/lib/db.ts` | M | `credential_events` DDL、新增 additive 列与两个索引 |
+| `src/lib/provider-credentials/events.ts` | N | 事件追加/查询/清理 |
+| `src/lib/provider-credentials/patrol.ts` | N | `runPatrolTick`、`pickPatrolTargets`、自动停用 |
+| `src/lib/provider-credentials/patrol-scheduler.ts` | N | 单例定时器启停 |
+| `src/lib/provider-credentials/usage.ts` | N | 用量聚合 + 15 s 缓存 |
+| `src/lib/provider-credentials/pool-health.ts` | N | `PoolHealthSummary` 类型与 `level` 判定（计数来自 `repository.ts` 的扩展 `SUMMARY_SQL`） |
+| `src/lib/provider-credentials/rate-window.ts` | N | RPM 滑动窗口（S） |
+| `src/lib/provider-credentials/export.ts` | N | CSV 序列化与注入防护 |
+| `src/lib/provider-credentials/repository.ts` | M | 排序/offset/total、`expiring/expired` 过滤、`listCredentialIds`；扩展 `SUMMARY_SQL` 求 `usable/expiring/expired`（不另写分组 SQL） |
+| `src/lib/provider-credentials/crud.ts` | M | 新字段读写、`set-expiry`、各动作写事件（统一经 `ActionContext` 对象参数传 actor）。**导入逻辑（`importCredentials` 及 `format`/`duplicates`）先搬到新文件 `import.ts` 再改**，避免 `crud.ts`（现 437 行）逼近阈值〔RV2-16〕 |
+| `src/lib/provider-credentials/import.ts` | N | 从 `crud.ts` 搬出的导入流程 + `key-label` 与 `duplicates` |
+| `src/lib/provider-credentials/validation.ts` | M | 新常量、`parseKeyLines({format})`、note/expiry/rpm 校验 |
+| `src/lib/provider-credentials/health.ts` | M | `recordCredentialOutcome` 返回前后状态并触发事件；维护 `patrol_invalid_streak`（任何成功清零） |
+| `src/lib/provider-credentials/selection.ts` | M | 过期过滤、RPM 避让层（正常层之后、观察层之前，`CredentialStub` 加 `rpmLimit`） |
+| `src/lib/provider-credentials/probe.ts` | M | `actor` 透传；供巡检复用 |
+| `src/lib/provider-credentials/rotation.ts` | M | 尝试后 `noteAttempt`；`no_credential` 原因细分 `expired` |
+| `src/lib/providers.ts` | M | 巡检字段读写、`pool` 汇总挂到 `ProviderPublic` |
+| `src/instrumentation.ts` | N | `register()` 启动巡检调度器（守卫见 N-4） |
+| `src/app/api/admin/providers/[id]/credentials/{ids,events,usage,export}/route.ts` | N | 4 个新读接口 |
+| `src/app/api/admin/providers/[id]/credentials/[credentialId]/events/route.ts` | N | 单凭证时间线 |
+| `src/app/api/admin/providers/[id]/patrol/run/route.ts` | N | 立即巡检 |
+| `src/app/api/admin/providers/[id]/credentials/{route,bulk/route,import/route,_shared}.ts` | M | 新参数、`filter` 作用域、DTO 新字段 |
+| `src/app/api/admin/providers/[id]/route.ts`、`stats/route.ts` | M | 巡检设置；`poolAlerts` |
+| `src/components/ui/Drawer.tsx` | N | 抽屉基础组件（并入 `ui/index.ts`） |
+| `src/components/ui/Modal.tsx`（`ConfirmDialog` 在此） | M | `requireText` 键入确认〔RV2-8，已核实位置〕 |
+| `src/components/ui/Toast.tsx` | M | `ToastInput` 增 `action?: {label, onAction}`（Undo 按钮可键盘聚焦、不抢焦点、点击后关闭该 toast）；带 action 的 toast 默认 `durationMs` 取调用方值，悬停/聚焦时暂停计时〔RV2-8〕 |
+| `src/components/console/api/transport.ts` | M | `requestBlob`（CSV）与 `keepalive` 选项（§13.6）；仍是全仓唯一 `fetch` 出口 |
+| `src/components/console/providers/CredentialDrawer.tsx`、`CredentialTimeline.tsx`、`CredentialUsagePanel.tsx` | N | 抽屉三页签 |
+| `src/components/console/providers/PatrolSettingsCard.tsx`、`PoolAlertBanner.tsx`、`Sparkline.tsx`、`ShortcutHelp.tsx` | N | 巡检设置、预警横幅、迷你图、快捷键提示 |
+| `console/providers/{CredentialTable,CredentialToolbar,SelectionBar,ImportKeysDialog,ImportSteps,PoolSummaryTiles,PoolSettingsCard,ProviderPoolPanel}.tsx` | M | 排序表头、卡片窄屏、全选入口、导入格式/重复展示、新磁贴 |
+| `console/providers/{use-credential-pool,use-credential-actions,pool-selection,credential-pool-state}.ts` | M | URL 状态、区间选择、延迟删除、按筛选全选 |
+| `console/{credential-view,credential-copy,credential-import,types,validation}.ts`、`console/api/credentials.ts` | M | 新状态/文案/镜像解析/DTO/调用 |
+| `console/{OverviewPanel,ProvidersPanel}.tsx` | M | 预警横幅、池徽标 |
+| `tests/shared/import-cases.json` | N | 服务端与前端共用的导入解析用例 |
+| `tests/unit/provider-credentials/{events,patrol,patrol-scheduler,usage,pool-health,export,expiry,rate-window,list-sort,bulk-filter,import-format,migration-v3}.test.ts` | N | 见 §17 |
+| `tests/ui/credential-{drawer,sort-url,undo-delete,bulk-filter,import-format,pool-alert}.test.tsx` | N | 见 §17 |
+| `tests/integration/stub-harness.ts`、`scripts/test-api.ps1` | M | 清偿 IM-9；收尾竞态修复 |
+| `README.md`、`.env.example`、`.claude-index/index.md` | M | 巡检/事件/用量/导出文档；`CREDENTIAL_PATROL`；章节编号不动 |
+| `.gitignore` | M | 忽略根目录 `/*.log`、`/vitest-*.txt`、`/*.done` |
+| 仓库根目录临时文件（`$null`、`{const`、`!head.includes(n))`、`%MUT%`、`vitest-*.txt/.log/.done`、`integ-*.log`） | D | 先 `git ls-files` 确认均未被跟踪或属测试残留，再删除 |
+
+## 17. 测试与验收（迭代 2）
+
+### 17.1 验收标准
+
+| AC | 通过条件 |
+|----|----------|
+| AC2-1 | 一把 Key 因 401 被标 `invalid` → 时间线出现一条 `health_changed(ok→invalid)`；再 Test 成功 → 出现 `health_changed(invalid→ok)`；连续 50 次成功不新增事件；删除该凭证后事件仍可由整池时间线查到，且 `label` 为快照 |
+| AC2-2 | 事件 `detail`、CSV、`usage` 响应、导入 `duplicates` 在注入 `sk-test-SECRET…` 的全部入口下扫描无明文或可还原片段（扩展 `admin-leak-sweep`） |
+| AC2-3 | 开启巡检且间隔到期：每 provider 每轮 ≤10 把，其中复验配额（观察层）≤7、巡视配额（`unknown` → 最久未检）保底 3；**100 把观察层 + 20 把健康**的池里，每轮仍有 3 把健康 Key 被巡视；全局并发 ≤3；未到期/未开启的 provider 一次探测都不发；整轮 `inconclusive`（≥3 把）→ `unsupported:true` 之后被整体跳过，Run now/改 `baseUrl` 后解除；两个并发 tick 对同一 provider 只有一个认领成功 |
+| AC2-4 | `auto_disable_after=3`：同一 Key 巡检连续 3 次 `invalid` → `enabled=0` + `auto_disabled` 事件；2 次后成功（任何来源）则 `patrol_invalid_streak` 清零；`rate_limited/exhausted/error` 与线上流量的 401 均**不**触发停用；**反例**：线上 2 次 401（`consecutive_failures=2`）+ 巡检 1 次 invalid → `patrol_invalid_streak=1`，**不**停用 |
+| AC2-5 | 调度器单例：重复 `register()` 只产生一个定时器；`CREDENTIAL_PATROL=off` 不启动；`tick` 抛异常后下一次仍会执行；`next build` 阶段不启动 |
+| AC2-6 | 池预警：5 把启用的 Key 中 4 把 `invalid` → `level=low`；全部冷却 → `depleted`；`GET /stats` 的 `poolAlerts` 恰含这两类；Overview 渲染横幅，链接指向正确 provider。**误报护栏**：仅 1 把启用且健康 → `ok`；2 把启用其中 1 把不可用 → `low`；`empty` 与 `providers.enabled=0` 的服务商不进 `poolAlerts`；迭代 1 的老库迁移后 Overview 无任何横幅 |
+| AC2-7 | 用量：造 3 把 Key、20 条带 `credential_id` 的日志（含 4 条 `credential_attempts=2`）→ `usage` 的 `requests/failures/failovers/avgLatencyMs/tokens` 与手算一致；窗口之外的行不计入；15 s 内不重复查询，`fresh=1` 绕过 |
+| AC2-8 | `expires_at` 已过 → 该 Key 不会被选中（`availability='expired'`），全部过期 → 503 且原因文案为 expired；把到期日延后后无需任何任务即恢复；`soon` 判定边界（7 天）正确 |
+| AC2-9 | （S）`rpm_limit=2`：同一分钟内第 3 次选择时该 Key 进入避让层——排在**所有正常层 Key 之后、观察层与冷却层 Key 之前**；一分钟后恢复；仍在候选中（只排序不摘除）；全池都设了上限且都饱和时仍按避让层内顺序照常服务；未设上限的池排序与迭代 1 逐项相同 |
+| AC2-10 | 排序：9 个 `sort` 键 × 两个方向在含空值数据上顺序正确且稳定（同值按 `id`）；非法 `sort/order/offset` → 400；有“白名单映射穷举”测试证明 SQL 不含请求值拼接 |
+| AC2-11 | 按筛选全选：`status=problem` 命中 N 把时 `ids` 返回 N；`bulk{filter, expectedTotal:N}` 与 `bulk{ids}` 结果一致；`ids`/`filter` 同时给出或都缺省 → 400；`filter` 缺 `expectedTotal` → 400；确认之后又有新匹配项使数量 ≠ `expectedTotal` → `409 scope_changed` 且**零修改**；超过 2000 时 `truncated=true` |
+| AC2-12 | URL 状态：改筛选/排序后 `location.search` 更新且不新增历史记录；用该查询串冷启动渲染出相同视图；非法值回落默认 |
+| AC2-13 | 撤销：删除 3 把 → 8 s 内点 Undo 无任何 DELETE 请求；超时或 `unmount`/`pagehide` 时恰好发出 1 次 bulk delete；`visibilitychange:hidden` **不**触发 flush；删除 ≥20 把需键入 `DELETE <n>`，不匹配时按钮保持禁用 |
+| AC2-14 | 导入：`format=keys` 对既有全部用例结果不变；`key-label` 的标签切分、超长标签、缺标签、空标签用例通过；`tests/shared/import-cases.json` 同时驱动服务端与前端镜像，两侧结果一致；`duplicates` 指向正确的既有标签 |
+| AC2-15 | CSV：以 `=`/`@`/`+`/`-`/TAB 开头的标签被前置 `'`；含逗号/引号/换行的单元格按 RFC 4180 转义；不含 Key 明文；BOM 存在 |
+| AC2-16 | a11y：表头 `aria-sort`、抽屉焦点陷阱与归还、`aria-live` 节流、窄屏卡片布局、`prefers-reduced-motion` 均有 UI 测试断言 |
+| AC2-17 | 迭代 1 的全部既有用例**零修改**通过（仅允许 §14.2 要求的表数/列数/路由清单断言更新）；`npm run typecheck`、`npm test`、`vitest -c tests/ui/vitest.config.ts`、`vitest -c tests/integration/vitest.config.ts` 全绿 |
+| AC2-18 | 端到端（IM-9）：桩服务提供两把 Key，首把回 429 → 客户端仍 200、日志 `credential_attempts=2`、管理端读到该 Key `rate_limited` 且时间线有对应事件；脚本结束后端口被正确释放，连续运行两次均通过 |
+| AC2-19 | 根目录无临时文件残留；`git status` 除本次改动外干净；新增/修改文件满足 `CLAUDE.md` 阈值（`proxy.ts` 不增长，`upstream.ts` 零改动） |
+
+### 17.2 测试清单（原则不变：真实 `:memory:` SQLite、不 mock 数据库/加密，上游用注入 `fetchImpl`，时间用注入 `now`）
+
+* `events.test.ts`：状态变化才写事件、批量汇总一条、保留策略（条数/天数）、脱敏、写失败不影响主流程、凭证删除后保留、**抖动抑制**（60 s 内第 7 次翻转不写、后续事件带 `(+N suppressed)`）、探测不产生 `probe` 事件。
+* 新增护栏用例：`bulk-filter.test.ts` 含 `scope_changed` 零修改；`patrol.test.ts` 含“线上 401×2 + 巡检 invalid×1 不停用”与“100 死 Key 不饿死巡视配额”；`pool-health.test.ts` 含“单 Key 健康为 ok / 停用 provider 不告警”；`rate-window.test.ts`/`selection` 含避让层位置（正常 → 避让 → 观察 → 冷却）。
+* `patrol.test.ts`：目标选择优先级与批量上限、并发上限、时限截断、自动停用阈值与清零、`inconclusive` 跳过、竞态（探测前被删除/停用）、`tick` 重入保护。
+* `patrol-scheduler.test.ts`：单例、`off` 开关、构建阶段不启动、异常自愈（fake timers）。
+* `usage.test.ts`、`pool-health.test.ts`、`export.test.ts`、`expiry.test.ts`、`rate-window.test.ts`：对应 AC2-6…9、15。
+* `list-sort.test.ts`：AC2-10；`bulk-filter.test.ts`：AC2-11；`import-format.test.ts` + 共享用例：AC2-14。
+* `migration-v3.test.ts`：迭代 1 的库（含数据）升级后新列默认值正确、再次启动幂等、事件表可写。
+* UI：抽屉、URL 同步、延迟删除（fake timers + keepalive 桩）、按筛选全选、导入格式切换、预警横幅、窄屏（`matchMedia` 桩）。
+* 回归护栏：`admin-leak-sweep` 与 `contract-sweep` 追加新端点；路由清单数量断言同步更新。
+
+## 18. 风险与缓解（迭代 2）
+
+| ID | 风险 | 影响 | 缓解 |
+|----|------|------|------|
+| R2-1 | 巡检消耗上游额度 / 触发风控 | Key 被封 | 默认关闭（N-5）；批大小 10、全局并发 3、间隔 ≥5 min；`inconclusive` 服务商整体跳过；UI 开关旁明示“每轮至多 10 次 `GET /v1/models`” |
+| R2-2 | 自动停用误伤（上游临时故障被判 invalid） | 健康 Key 被关 | 只对 401/403 且连续 N 次（默认关）；只限巡检；写事件、可一键重新启用；README 说明 |
+| R2-3 | `instrumentation.ts` 在 `next dev` 热重载下重复启动 | 多个定时器 | `globalThis` Symbol 单例 + 启动前先 `clearInterval` 旧句柄 |
+| R2-4 | 事件表写入拖慢热路径或无限增长 | 吞吐/磁盘 | 仅状态变化写；每 200 次写入顺带按条数/天数清理；批量汇总一条 |
+| R2-5 | `request_logs` 聚合在大表上慢 | 抽屉卡顿 | 新索引 + 15 s 缓存 + 固定桶数；窗口白名单；`EXPLAIN QUERY PLAN` 测试断言走索引 |
+| R2-6 | 排序键拼接造成 SQL 注入 | 数据泄漏 | 仅白名单映射到固定片段；请求值只作绑定参数；“非法值 400”与“映射表穷举”测试 |
+| R2-7 | CSV 注入 / 公式执行 | 管理员本机被攻击 | N-16 前缀转义 + 测试；仅元数据 |
+| R2-8 | 延迟删除期间页面崩溃/断网，用户以为已删 | 状态不一致 | Toast 文案明确 “Deleting in 8 s”；flush 失败时恢复行并报错；`pagehide` 用 keepalive；最坏结果是“该删的还在”，处于安全侧 |
+| R2-9 | `note/label` 被管理员写入 Key | 泄漏面 | 校验提示 + 入库/出库统一 `redactSecrets`；错误消息不回显输入 |
+| R2-10 | 过期时间的时区歧义 | 误判过期 | 接口只收 ISO 8601（含时区）或 `YYYY-MM-DD`（按 UTC 当天 23:59:59.999 到期）；UI 展示本地时区并在 `title` 给出 UTC |
+| R2-11 | 内存 RPM 窗口多进程不一致 / 重启清零 | 避让不精确 | 明确是软上限、仅排序；文案标注 “per process”；真正限流仍由上游 429 + 轮换兜底 |
+| R2-12 | 范围过大，一轮做不完 | 半成品 | 严格分 M/S；S 项（RPM、撤销/导出）可整项延后；WP 顺序保证每步可独立合并（§19） |
+| R2-13 | 新增路由与迭代 1 的契约测试（路由清单、README 契约）冲突 | 红测 | 同一提交内同步更新清单与 README；不重排章节编号（F12） |
+| R2-14 | `recordCredentialOutcome` 改为返回前后状态，影响既有调用方 | 回归 | 返回值向后兼容地扩展（旧调用方忽略即可）；先加测试再改签名；成功分支新增的主键读与写在同一同步块内 |
+| R2-15 | 巡检覆盖周期被误解：10 把/轮 × 30 min，1000 把池全覆盖需约 50 h | 管理员以为“每 30 分钟检查全池” | UI 在巡检开关旁显示 “Checks up to 10 keys every 30 min — full sweep ≈ N h”（`ceil(enabled/10)×间隔`）；想更快覆盖用批量检测 |
+| R2-16 | 新库/老库列不一致（只改了 `ADDITIVE_COLUMNS` 或只改了 `SCHEMA_DDL`） | 一边启动即报 `no such column` | §14.2 要求两处同改；`migration-v3.test.ts` 同时覆盖“全新库”与“迭代 1 的库升级”，并断言两者 `PRAGMA table_info` 一致 |
+| R2-17 | `request_logs` 首次建索引阻塞启动 | 大库升级后冷启动变慢 | 一次性成本，README 升级说明注明；不改后台建索引（F6） |
+| R2-18 | 按筛选批量操作的范围漂移 | 误删未确认的 Key | `expectedTotal` + `409 scope_changed`（N-13）；键入确认含数量 |
+
+## 19. 实施顺序（迭代 2 工作包）
+
+1. **WP2-0 债务清偿与基线**：先跑三套测试记录基线；清理根目录临时文件并补 `.gitignore`；修 `scripts/test-api.ps1` 收尾竞态（端口释放改为轮询 + 超时，进程树用 `taskkill /T`）；补 IM-9 的桩与端到端。
+2. **WP2-1 数据层**：DDL/additive 列/索引、`validation` 新常量与校验、`events.ts`、`health.ts` 触发事件、`crud.ts` 新字段与写事件、过期过滤；`migration-v3` 与单测。
+3. **WP2-2 读接口**：`repository` 排序/offset/total/ids、`usage.ts`、`pool-health.ts`、`export.ts`；HTTP 路由（`ids/events/usage/export` + `bulk filter` + `stats.poolAlerts`）与 `admin-leak-sweep`/`contract-sweep` 更新。
+4. **WP2-3 巡检**：`patrol.ts`、`patrol-scheduler.ts`、`instrumentation.ts`、`patrol/run` 路由、provider 设置字段；调度器与巡检单测。
+5. **WP2-4 前端基础**：`Drawer`、`ConfirmDialog.requireText`、`Toast` 的 `action`、`transport.ts` 的 `requestBlob/keepalive`、`api/credentials.ts` 新调用、`credential-view/copy/import` 与共享用例、`pool-selection` 区间选择、URL 状态 hook、延迟删除。
+6. **WP2-5 前端页面**：抽屉三页签、排序表头与窄屏卡片、全选入口、导入格式/重复展示、巡检设置卡、预警横幅与徽标；UI 测试。
+7. **WP2-6（S）** RPM 软上限（`rate-window.ts` + 选择层 + UI 字段）与 CSV 导出入口。
+8. **WP2-7 文档与收口**：README（新增小节，不改既有编号）/`.env.example`/`.claude-index` 重新生成；四项质量门全绿；对照 AC2-1…19 逐条自检。
+
+每个 WP 结束必须 `npm run typecheck` + 对应 vitest 配置全绿；不得跳过 hooks；仅在用户要求时提交。
+
+**砍序（时间不足时，RV2-22）**：先砍 WP2-6 里的 RPM 软上限（N-10），再砍 N-14 的撤销（保留键入确认），最后才碰 CSV 导出。M 项（N1/N2/N3/N4 备注与到期/N5/N7/N8/N9）不得砍；任一项砍掉须整项下线（含其 UI、路由、文档与测试），不得半成品。`WP2-0` 必须第一个完成并全绿。
+
+## 20. 非目标与被否决方案（迭代 2 补充）
+
+* **非目标**：外发通知（邮件/Webhook/Slack）；多实例共享的 RPM 与巡检状态；按 Key 的计费/配额；Key 明文查看或导出；真实聊天的深度探测；流式响应中途换 Key。
+* **否决：加权轮询策略**（N-11）——旧库 CHECK 约束无法放宽。
+* **否决：服务端软删除/回收站**——需改动所有查询与 `UNIQUE(provider_id, key_fingerprint)` 语义，用客户端延迟提交 + 大批量键入确认替代（N-14）。
+* **否决：为用量统计新增物化汇总表**——写放大与一致性成本大于收益，聚合 + 索引 + 15 s 缓存足够（N-8）。
+* **否决：巡检默认开启**——会静默改变现有部署的上游流量（N-5）。
+
+## 21. 对下游节点的交接要点
+
+1. **先读 Part I 的 §4.3/§4.4/§4.5 与「实施过程发现的方案缺陷」**，理解 D-14 三层排序与 D-16 防抖；Part II 的“过期”（直接从候选中过滤，等价禁用）和“RPM 避让”（插在正常层与观察层之间的一层）只是在这三层上再加条件，**不得改变其既有语义**；未设置 `rpm_limit`/`expires_at` 的池，排序必须与 `d9f608e` 逐项相同（用迭代 1 的既有 `selection` 用例零修改验证）。另：自动停用只读写 `patrol_invalid_streak`，**不得**读 `consecutive_failures`。
+2. 所有新读接口先写 `withAdmin` 与 provider 归属校验，再写业务；每个新接口都要进 `admin-leak-sweep`。
+3. `recordCredentialOutcome` 是热路径：事件写入放在状态更新**之后**、失败吞掉（N-1/§13.1），并以单测断言“50 次成功零新增事件”。
+4. 前端新逻辑一律先落成**纯函数 + 单测**（URL 状态序列化、区间选择、延迟删除调度、导入解析），再接组件。
+5. 任何新增文件超过阈值立即拆分；`proxy.ts`、`upstream.ts` 不应出现在本迭代的改动列表里（如确需改动，先在文档中说明）。
+6. 测试节点重点：AC2-2（泄漏）、AC2-4（自动停用边界）、AC2-10（排序注入）、AC2-13（撤销与 flush）、AC2-18（端到端可重复）。
+
+---
+
+## 评审结论（迭代 2 · Part II）
+
+**结论：有条件通过**（Part II 评审后 v2；全文 v3.1）。
+
+方向正确，范围与迭代 1 的“能用”→“可运营”目标匹配：事件时间线、可选开启的后台巡检、取自 `request_logs` 的用量统计、
+备注/到期/RPM 元数据、大池管理人体工学都能在现有栈（Next 15.5 + `node:sqlite` + 自研 UI）上落地，**无新依赖**，
+全部 additive、默认关闭或默认等价，未启用的部署与 `d9f608e` 行为一致。评审中未发现 P0；8 项 P1（RV2-1…RV2-8：池预警对单 Key 老部署误报、
+自动停用计数口径矛盾、巡检被死 Key 饿死、`inconclusive` 判定缺失、按筛选批量删除范围漂移、sparkline 数据源缺失、RPM 避让层位置、
+遗漏 `Toast`/`transport`/`Modal` 的必需改动）与 14 项 P2 已全部并入正文，**不存在未解决的 P0/P1**。
+
+通过的条件（下游实现与测试节点必须满足，否则不得视为完成）：
+
+1. **C2-1（RV2-2）**：自动停用只读写 `patrol_invalid_streak`，不得读 `consecutive_failures`；AC2-4 的反例用例（线上 401×2 + 巡检 invalid×1 不停用）必须存在。
+2. **C2-2（RV2-1）**：升级后 Overview 不得对任何单 Key 老部署出现警示；AC2-6 的误报护栏用例必须存在。
+3. **C2-3（RV2-5）**：`bulk{filter}` 必须带 `expectedTotal`，不一致时 `409 scope_changed` 且零修改；前端按此流程重新确认。
+4. **C2-4（RV2-3/4/11）**：巡检两个配额、`unsupported` 判定与“先认领再探测”必须落地并有单测；`patrol_last_run_at` 不得改回结束时才写。
+5. **C2-5（RV2-7）**：层序严格为 正常 → 避让 → 观察 → 冷却；不设 `rpm_limit`/`expires_at` 的池排序与迭代 1 逐项一致（既有 `selection` 用例零修改通过）。
+6. **C2-6（RV2-21、R2-16）**：新增列同时进 `SCHEMA_DDL` 与 `ADDITIVE_COLUMNS`；`instrumentation.ts` 在 `nodejs` 分支内动态 import；`migration-v3.test.ts` 覆盖新库与升级库并比对 `table_info`。
+7. **C2-7（质量门）**：`npm run typecheck`、`npm test`、`vitest -c tests/ui/vitest.config.ts`、`vitest -c tests/integration/vitest.config.ts` 全绿；新增/修改文件满足 `CLAUDE.md` 阈值；`proxy.ts`、`upstream.ts` 不出现在改动列表；`crud.ts` 的导入逻辑先搬到 `import.ts`。
+
+留给实现阶段的观察项（不阻塞通过）：RV2-22 范围偏满，按 §19 砍序处理；RV2-13 抖动抑制的常量（60 s / 6 条）可依实测调整，但需在 `validation.ts` 单一来源修改；
+迭代 3 可评估的方向（本期不做）：外发通知（Webhook）、巡检的上游成本自适应、事件导出。

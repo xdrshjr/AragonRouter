@@ -17,8 +17,9 @@ import {
   type CredentialOutcomeKind,
   type CredentialVerdict,
 } from './health';
+import { noteAttempt } from './rate-window';
 import { openCredential } from './repository';
-import { readPoolSettings, selectCredentialOrder } from './selection';
+import { describeEmptyPool, readPoolSettings, selectCredentialOrder } from './selection';
 
 /** A provider as the relay sees it: addressing only, never a secret. */
 export interface PoolProvider {
@@ -283,8 +284,10 @@ export async function sendWithCredentialPool(input: PoolSendInput): Promise<Pool
 
   for (let index = 0; index < order.length; index += 1) {
     if (tried >= limit || input.budget.remaining <= 0) break;
-    const opened = openOrSkip((order[index] as { id: string }).id, outcome);
+    const stub = order[index] as (typeof order)[number];
+    const opened = openOrSkip(stub.id, outcome);
     if (!opened) continue;
+    if (typeof stub.rpmLimit === 'number') noteAttempt(stub.id, now());
     const isLast = tried === limit - 1 || input.budget.remaining === 1;
     tried += 1;
     input.budget.remaining -= 1;
@@ -310,11 +313,14 @@ export async function sendWithCredentialPool(input: PoolSendInput): Promise<Pool
   }
 
   if (outcome.upstreamCalls === 0 && !outcome.failure) {
+    const expired = order.length === 0 && describeEmptyPool(input.provider.id, now()) === 'expired';
     outcome.failure = {
       kind: 'no_credential',
       status: 503,
       type: 'api_error',
-      message: `provider "${input.provider.name}" has no usable credential`,
+      message:
+        `provider "${input.provider.name}" has no usable credential` +
+        (expired ? ' (all credentials expired)' : ''),
     };
   }
   const kind = outcome.failure?.kind ?? 'no_credential';

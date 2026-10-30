@@ -28,7 +28,14 @@ export {
   type ProgressProps,
   type ProgressTone,
 } from '@/components/ui/Progress';
-export { ConfirmDialog, Modal, type ConfirmDialogProps, type ModalProps } from '@/components/ui/Modal';
+export { Drawer, type DrawerProps } from '@/components/ui/Drawer';
+export {
+  ConfirmDialog,
+  Modal,
+  isConfirmTextMatch,
+  type ConfirmDialogProps,
+  type ModalProps,
+} from '@/components/ui/Modal';
 export { Select, toOptions, type SelectOption, type SelectProps } from '@/components/ui/Select';
 export { LoadingBlock, Spinner, type LoadingBlockProps, type SpinnerProps } from '@/components/ui/Spinner';
 export { Switch, type SwitchProps } from '@/components/ui/Switch';
@@ -46,4 +53,4 @@ export {
   type TableRowProps,
 } from '@/components/ui/Table';
 export { Tabs, type TabItem, type TabsProps } from '@/components/ui/Tabs';
-export { ToastProvider, useToast, type ToastInput } from '@/components/ui/Toast';
+export { ToastProvider, useToast, type ToastAction, type ToastInput } from '@/components/ui/Toast';

@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Progress } from '@/components/ui/Progress';
@@ -32,6 +32,44 @@ function headline(view: QueueView): string {
   if (summary?.stoppedBySession) return 'Test run stopped';
   if (summary?.cancelled) return `Test run cancelled · ${progress.done} of ${progress.total} done`;
   return `Test run finished · ${progress.done} of ${progress.total} tested`;
+}
+
+/** Percentage of the run that is done, 0-100. */
+export function queuePercent(view: QueueView): number {
+  const { done, total } = view.progress;
+  return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+}
+
+/** Progress is announced again only after it moved this many percentage points. */
+export const ANNOUNCE_STEP_PERCENT = 5;
+
+/**
+ * Whether a screen reader should hear the new state: the first one, the end of the run,
+ * or progress of at least 5 points since the last announcement. A 600-key run would
+ * otherwise speak 600 times.
+ */
+export function shouldAnnounceProgress(
+  lastPercent: number | null,
+  percent: number,
+  terminal: boolean,
+): boolean {
+  if (lastPercent === null || terminal) return true;
+  return Math.abs(percent - lastPercent) >= ANNOUNCE_STEP_PERCENT;
+}
+
+/** The sentence a screen reader hears; updated only when {@link shouldAnnounceProgress}. */
+function useThrottledAnnouncement(view: QueueView): string {
+  const text = `${headline(view)}. ${describeQueueProgress(view)}`;
+  const [announced, setAnnounced] = useState(text);
+  const last = useRef<number | null>(null);
+  const percent = queuePercent(view);
+  const terminal = view.phase !== 'running';
+  useEffect(() => {
+    if (!shouldAnnounceProgress(last.current, percent, terminal)) return;
+    last.current = percent;
+    setAnnounced(text);
+  }, [percent, terminal, text]);
+  return announced;
 }
 
 function modeLabel(view: QueueView): string {
@@ -71,18 +109,19 @@ function QueueActions(props: TestQueueBannerProps): ReactNode {
 
 /**
  * Live status of a batch test: a progress bar, the running tallies and Cancel; once the
- * run ends, a summary with "Retest failed" and "Dismiss". `role="status"` + `aria-live`
- * make screen readers announce the progress without stealing focus.
+ * run ends, a summary with "Retest failed" and "Dismiss". A separate `role="status"`
+ * region announces progress without stealing focus, but only every 5 percentage points
+ * (and at the end), so a long run does not talk over the operator.
  */
 export function TestQueueBanner(props: TestQueueBannerProps): ReactNode {
   const { view } = props;
   const running = view.phase === 'running';
+  const announcement = useThrottledAnnouncement(view);
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="rounded-card border border-border bg-surface p-4 shadow-card"
-    >
+    <div className="rounded-card border border-border bg-surface p-4 shadow-card">
+      <p role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="flex items-center gap-2 text-sm font-medium text-text">

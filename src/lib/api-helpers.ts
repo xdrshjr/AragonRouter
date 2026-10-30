@@ -12,6 +12,7 @@ import { assertModelAllowedFor, resolveKeyAccess } from '@/lib/model-catalog';
 import {
   CredentialConflictError,
   CredentialNotFoundError,
+  CredentialScopeChangedError,
   CredentialValidationError,
 } from '@/lib/provider-credentials/validation';
 import { ProviderValidationError } from '@/lib/providers';
@@ -531,6 +532,10 @@ export function mapDomainError(error: unknown): Response | null {
   }
   if (error instanceof CredentialNotFoundError) {
     return notFound(error.message);
+  }
+  if (error instanceof CredentialScopeChangedError) {
+    const body = { error: { message: error.message, code: 'scope_changed', actual: error.actual } };
+    return jsonResponse(body, 409);
   }
   if (error instanceof CredentialConflictError) {
     return fail(error.message, 409);

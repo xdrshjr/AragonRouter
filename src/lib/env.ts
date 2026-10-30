@@ -92,6 +92,15 @@ export function getProviderTestTimeoutMs(): number {
 }
 
 /**
+ * `CREDENTIAL_PATROL=off` keeps the background key check from starting (an operator can
+ * still run it by hand from the console). Anything else, or nothing, means `on`; the
+ * check itself is opt-in per provider, so `on` alone sends no traffic upstream.
+ */
+export function getCredentialPatrolMode(): 'on' | 'off' {
+  return readRaw('CREDENTIAL_PATROL')?.toLowerCase() === 'off' ? 'off' : 'on';
+}
+
+/**
  * Upper bound for an inbound client request body.
  *
  * Any holder of an `ar-...` key can POST to the relay, so an unbounded read would

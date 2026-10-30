@@ -1,11 +1,10 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { KeyRound, Plus, Search, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState, ErrorState } from '@/components/ui/EmptyState';
-import { LoadingBlock } from '@/components/ui/Spinner';
 import {
   EMPTY_POOL_DESCRIPTION,
   EMPTY_POOL_TITLE,
@@ -14,7 +13,10 @@ import {
   NO_MATCH_TITLE,
   describeShowing,
 } from '@/components/console/credential-copy';
+import { NARROW_QUERY, useMediaQuery } from '@/components/console/use-media-query';
 import { CredentialTable } from '@/components/console/providers/CredentialTable';
+import { INITIAL_SORT } from '@/components/console/providers/credential-pool-state';
+import { useCsvExport } from '@/components/console/providers/use-csv-export';
 import { CredentialToolbar } from '@/components/console/providers/CredentialToolbar';
 import { SelectionBar } from '@/components/console/providers/SelectionBar';
 import { TestQueueBanner } from '@/components/console/providers/TestQueueBanner';
@@ -23,11 +25,38 @@ import {
   shouldOfferSelectAllMatching,
 } from '@/components/console/providers/pool-selection';
 import type { PoolController } from '@/components/console/providers/use-pool-controller';
-import type { KeyStrategy } from '@/components/console/types';
+import { CREDENTIAL_PAGE_SIZE, type KeyStrategy } from '@/components/console/types';
 
 export interface PoolListCardProps {
   controller: PoolController;
   strategy: KeyStrategy;
+  /** Focus target of the `/` shortcut. */
+  searchRef?: Ref<HTMLInputElement>;
+  onShowShortcuts?: () => void;
+}
+
+/** Rows shown while the first page loads: as many as will arrive, so nothing jumps. */
+export function skeletonRowCount(total: number): number {
+  return total > 0 ? Math.min(CREDENTIAL_PAGE_SIZE, total) : 8;
+}
+
+/** Placeholder rows for the first load. Divs, not a table: there is nothing to read yet. */
+function PoolSkeleton({ rows }: { rows: number }): ReactNode {
+  return (
+    <div role="status" aria-busy="true" aria-live="polite">
+      <span className="sr-only">Loading keys</span>
+      <ul aria-hidden="true" className="divide-y divide-border">
+        {Array.from({ length: rows }, (_unused, index) => (
+          <li key={index} className="flex items-center gap-3 px-4 py-3">
+            <span className="h-4 w-4 rounded bg-surface-2" />
+            <span className="h-4 w-40 rounded bg-surface-2 motion-safe:animate-pulse" />
+            <span className="h-4 w-24 rounded bg-surface-2 motion-safe:animate-pulse" />
+            <span className="ml-auto h-4 w-32 rounded bg-surface-2 motion-safe:animate-pulse" />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 export function EmptyPool({ controller }: { controller: PoolController }): ReactNode {
@@ -86,14 +115,18 @@ function ListFooter({ controller }: { controller: PoolController }): ReactNode {
       }
     >
       <p className="text-[11px] leading-4 text-muted" aria-live="polite">
-        {describeShowing(state.items.length, pool.total, state.nextCursor !== null)}
+        {describeShowing(
+          state.items.length,
+          pool.total,
+          state.nextCursor !== null || state.hasMore,
+        )}
       </p>
       {state.errorMessage !== null && state.phase === 'ready' ? (
         <p role="alert" className="text-xs leading-5 text-danger">
           Could not load more keys: {state.errorMessage}
         </p>
       ) : null}
-      {state.nextCursor !== null ? (
+      {state.nextCursor !== null || state.hasMore ? (
         <Button
           variant="secondary"
           size="sm"
@@ -113,7 +146,10 @@ function ListFooter({ controller }: { controller: PoolController }): ReactNode {
 export function PoolListBody({ controller, strategy }: PoolListCardProps): ReactNode {
   const { pool, queue, actions, runner } = controller;
   const { state } = pool;
-  if (state.phase === 'loading') return <LoadingBlock label="Loading keys" />;
+  const narrow = useMediaQuery(NARROW_QUERY);
+  if (state.phase === 'loading') {
+    return <PoolSkeleton rows={skeletonRowCount(state.summary.total)} />;
+  }
   // A 401 is answered by the shell (sign-in dialog); this panel shows nothing meanwhile.
   if (state.phase === 'error' && state.errorStatus === 401) return null;
   if (state.phase === 'error') {
@@ -154,6 +190,10 @@ export function PoolListBody({ controller, strategy }: PoolListCardProps): React
         onEdit={controller.openEdit}
         onMakePrimary={actions.makePrimary}
         onDelete={controller.requestDelete}
+        onOpen={controller.openDetails}
+        sort={pool.sort ?? INITIAL_SORT}
+        onSort={pool.setSort}
+        narrow={narrow}
       />
       <ListFooter controller={controller} />
     </>
@@ -172,10 +212,12 @@ function PoolSelectionBar({ controller }: { controller: PoolController }): React
       offerSelectAllMatching={shouldOfferSelectAllMatching(
         items,
         pool.selected,
-        nextCursor !== null,
+        nextCursor !== null || pool.state.hasMore,
       )}
       matchingTotal={pool.total}
-      collecting={controller.selectingAll}
+      collecting={controller.selectingAll ? 0 : null}
+      scopeActive={pool.matchScope !== null}
+      onSetExpiry={controller.openExpiry}
       busy={actions.mutation.pending}
       testBusy={queue.view.phase === 'running' || runner.collecting !== null}
       concurrency={runner.concurrency}
@@ -198,9 +240,15 @@ function PoolSelectionBar({ controller }: { controller: PoolController }): React
 }
 
 /** Toolbar, selection bar, test banner and the list itself, in one card. */
-export function PoolListCard({ controller, strategy }: PoolListCardProps): ReactNode {
+export function PoolListCard({
+  controller,
+  strategy,
+  searchRef,
+  onShowShortcuts,
+}: PoolListCardProps): ReactNode {
   const { pool, queue, runner } = controller;
   const testBusy = queue.view.phase === 'running' || runner.collecting !== null;
+  const csv = useCsvExport(controller.providerId, pool.filters);
   return (
     <div className="space-y-3">
       <CredentialToolbar
@@ -217,6 +265,16 @@ export function PoolListCard({ controller, strategy }: PoolListCardProps): React
         concurrency={runner.concurrency}
         onConcurrencyChange={runner.setConcurrency}
         testBusy={testBusy}
+        searchRef={searchRef}
+        sort={pool.sort}
+        onSortChange={(key, order) => {
+          pool.setSortTo(key, order);
+        }}
+        onExport={() => {
+          void csv.exportCsv();
+        }}
+        exporting={csv.exporting}
+        onShowShortcuts={onShowShortcuts}
       />
       {pool.selected.size > 0 ? <PoolSelectionBar controller={controller} /> : null}
       {queue.view.phase !== 'idle' ? (

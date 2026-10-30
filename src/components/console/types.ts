@@ -8,6 +8,16 @@
  * here and by `tests/ui/*.test.ts`.
  */
 
+import type {
+  CredentialSummary,
+  KeyStrategy,
+  PatrolSettings,
+  PoolAlert,
+  PoolHealth,
+} from '@/components/console/credential-types';
+
+export * from '@/components/console/credential-types';
+
 /** C6: upstream protocol family. */
 export type Protocol = 'anthropic' | 'openai';
 
@@ -57,6 +67,10 @@ export interface ProviderPublic {
   keyStrategy?: KeyStrategy;
   keyMaxAttempts?: number;
   credentials?: CredentialSummary;
+  /** Usable-key count and alert level; absent on a server that predates pool health. */
+  pool?: PoolHealth;
+  /** Background key check settings; absent on a server that predates the patrol. */
+  patrol?: PatrolSettings;
 }
 
 /** C6: `POST /api/admin/providers/[id]/test`. */
@@ -136,6 +150,8 @@ export interface StatsPayload {
   series: StatsSeriesPoint[];
   byModel: StatsByModel[];
   byKey: StatsByKey[];
+  /** Enabled providers whose key pool is low or depleted; absent on an older server. */
+  poolAlerts?: PoolAlert[];
 }
 
 /** C4: success envelope. */
@@ -183,6 +199,9 @@ export interface UpdateProviderPayload {
   enabled?: boolean;
   keyStrategy?: KeyStrategy;
   keyMaxAttempts?: number;
+  patrolEnabled?: boolean;
+  patrolIntervalMin?: number;
+  autoDisableAfter?: number;
 }
 
 /** Client-side filters accepted by `GET /api/admin/logs` (C8). */
@@ -671,191 +690,3 @@ export const DEFAULT_ROUTE_TARGET_WEIGHT = 1;
 export const ROUTE_MAX_ATTEMPTS_MIN = 1;
 export const ROUTE_MAX_ATTEMPTS_MAX = 5;
 export const DEFAULT_ROUTE_MAX_ATTEMPTS = 2;
-
-/* -------------------------------------------------------------------------- */
-/* Provider credential pool - keys, rotation settings, probes and .txt import  */
-/* -------------------------------------------------------------------------- */
-
-/** Last observed outcome of a key (`health`); `availability` is derived from the clock. */
-export type CredentialHealth =
-  | 'unknown'
-  | 'ok'
-  | 'rate_limited'
-  | 'invalid'
-  | 'exhausted'
-  | 'error';
-
-export const CREDENTIAL_HEALTHS: readonly CredentialHealth[] = [
-  'unknown',
-  'ok',
-  'rate_limited',
-  'invalid',
-  'exhausted',
-  'error',
-];
-
-export type CredentialAvailability = 'available' | 'cooling' | 'disabled';
-
-export const CREDENTIAL_AVAILABILITIES: readonly CredentialAvailability[] = [
-  'available',
-  'cooling',
-  'disabled',
-];
-
-/** How a provider's pool picks the next key. */
-export type KeyStrategy = 'failover' | 'round-robin' | 'random';
-
-export const KEY_STRATEGIES: readonly KeyStrategy[] = ['round-robin', 'failover', 'random'];
-
-export const DEFAULT_KEY_STRATEGY: KeyStrategy = 'round-robin';
-
-/** One key of a pool as the API exposes it: a mask, never the secret. */
-export interface CredentialPublic {
-  id: string;
-  providerId: string;
-  label: string;
-  maskedKey: string;
-  enabled: boolean;
-  health: CredentialHealth;
-  availability: CredentialAvailability;
-  cooldownUntil: string | null;
-  consecutiveFailures: number;
-  lastStatus: number | null;
-  /** Already redacted and capped by the server. */
-  lastError: string | null;
-  lastCheckedAt: string | null;
-  lastCheckLatencyMs: number | null;
-  lastUsedAt: string | null;
-  lastSuccessAt: string | null;
-  lastFailureAt: string | null;
-  successCount: number;
-  failureCount: number;
-  position: number;
-  createdAt: string | null;
-  updatedAt: string | null;
-}
-
-/** Pool-wide counters. `attention` (enabled and invalid/exhausted) overlaps `cooling`. */
-export interface CredentialSummary {
-  total: number;
-  enabled: number;
-  available: number;
-  cooling: number;
-  attention: number;
-  disabled: number;
-}
-
-/** Server-side filter of `GET .../credentials`. */
-export type CredentialStatusFilter =
-  | 'all'
-  | 'enabled'
-  | 'disabled'
-  | 'healthy'
-  | 'problem'
-  | 'cooling'
-  | 'attention';
-
-/** The segment shown at all times; the other filters are reached from the summary tiles. */
-export const CREDENTIAL_STATUS_FILTERS: readonly CredentialStatusFilter[] = [
-  'all',
-  'enabled',
-  'disabled',
-  'problem',
-];
-
-export interface CredentialListQuery {
-  search?: string;
-  status?: CredentialStatusFilter;
-  limit?: number;
-  cursor?: string | null;
-}
-
-export interface CredentialListPage {
-  data: CredentialPublic[];
-  nextCursor: string | null;
-  summary: CredentialSummary;
-}
-
-export interface CreateCredentialPayload {
-  apiKey: string;
-  label?: string;
-  enabled?: boolean;
-}
-
-/** Any subset; a new `apiKey` resets the key's health on the server. */
-export interface UpdateCredentialPayload {
-  label?: string;
-  apiKey?: string;
-  enabled?: boolean;
-  makePrimary?: true;
-  resetHealth?: true;
-}
-
-/** Answer of one probe (`GET {baseUrl}/v1/models` with a single key). */
-export interface CredentialProbeResult {
-  ok: boolean;
-  /** The provider offers no /v1/models: the key could not be verified either way. */
-  inconclusive: boolean;
-  health: CredentialHealth;
-  status: number | null;
-  latencyMs: number | null;
-  message: string;
-  checkedAt: string | null;
-}
-
-export interface CredentialTestOutcome {
-  credential: CredentialPublic;
-  result: CredentialProbeResult;
-}
-
-export type CredentialBulkAction = 'enable' | 'disable' | 'delete' | 'reset-health';
-
-export interface CredentialBulkResult {
-  affected: number;
-  missing: string[];
-}
-
-/** `POST .../credentials/import`: `text` or `keys`, never both. */
-export interface ImportKeysPayload {
-  text?: string;
-  keys?: string[];
-  labelPrefix?: string;
-  enabled?: boolean;
-  dryRun?: boolean;
-}
-
-export interface ImportInvalidLine {
-  line: number;
-  reason: string;
-}
-
-/** Statistics of an import (or its dry run); never contains key material. */
-export interface ImportReport {
-  dryRun: boolean;
-  totalLines: number;
-  blankLines: number;
-  commentLines: number;
-  candidates: number;
-  imported: number;
-  duplicateInFile: number;
-  alreadyInPool: number;
-  invalid: ImportInvalidLine[];
-  invalidTotal: number;
-  credentialIds: string[];
-}
-
-/* ---- Pool limits the console mirrors (single source: the gateway's validation) ---- */
-
-export const CREDENTIAL_LABEL_MAX_LENGTH = 64;
-export const CREDENTIAL_KEY_MIN_LENGTH = 8;
-export const CREDENTIAL_KEY_MAX_LENGTH = 4096;
-export const PROVIDER_CREDENTIALS_MAX = 2000;
-export const IMPORT_KEYS_MAX = 1000;
-export const IMPORT_FILE_MAX_BYTES = 2 * 1024 * 1024;
-export const IMPORT_LABEL_PREFIX_MAX_LENGTH = 32;
-export const BULK_IDS_MAX = 500;
-export const CREDENTIAL_PAGE_SIZE = 50;
-export const CREDENTIAL_PAGE_SIZE_MAX = 500;
-export const KEY_MAX_ATTEMPTS_MIN = 1;
-export const KEY_MAX_ATTEMPTS_MAX = 10;
-export const DEFAULT_KEY_MAX_ATTEMPTS = 3;

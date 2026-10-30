@@ -1,0 +1,148 @@
+{
+  "description": "Fixed cases for the key-list parser. The gateway (src/lib/provider-credentials/validation.ts) and the console mirror (src/components/console/credential-import.ts) are both tested against this one file, so the two copies cannot drift apart. `labels` is index-aligned with `keys`; null = no label given.",
+  "cases": [
+    {
+      "name": "keys: plain list",
+      "format": "keys",
+      "text": "sk-aaaaaaaa1\nsk-bbbbbbbb2\n",
+      "expect": {
+        "keys": ["sk-aaaaaaaa1", "sk-bbbbbbbb2"],
+        "labels": [null, null],
+        "lines": [1, 2],
+        "invalid": [],
+        "duplicateInFile": 0,
+        "blankLines": 1,
+        "commentLines": 0
+      }
+    },
+    {
+      "name": "keys: comments, blanks, quotes and trailing separators",
+      "format": "keys",
+      "text": "# my keys\r\n\r\n\"sk-aaaaaaaa1\",\r\n'sk-bbbbbbbb2';\r\nsk-cccccccc3",
+      "expect": {
+        "keys": ["sk-aaaaaaaa1", "sk-bbbbbbbb2", "sk-cccccccc3"],
+        "labels": [null, null, null],
+        "lines": [3, 4, 5],
+        "invalid": [],
+        "duplicateInFile": 0,
+        "blankLines": 1,
+        "commentLines": 1
+      }
+    },
+    {
+      "name": "keys: whitespace, short key and in-file duplicate",
+      "format": "keys",
+      "text": "Bearer sk-aaaaaaaa1\nshort\nsk-bbbbbbbb2\nsk-bbbbbbbb2",
+      "expect": {
+        "keys": ["sk-bbbbbbbb2"],
+        "labels": [null],
+        "lines": [3],
+        "invalid": [
+          { "line": 1, "reason": "contains whitespace" },
+          { "line": 2, "reason": "shorter than 8 characters" }
+        ],
+        "duplicateInFile": 1,
+        "blankLines": 0,
+        "commentLines": 0
+      }
+    },
+    {
+      "name": "keys: a comma is not a label separator",
+      "format": "keys",
+      "text": "sk-aaaaaaaa1,Primary",
+      "expect": {
+        "keys": ["sk-aaaaaaaa1,Primary"],
+        "labels": [null],
+        "lines": [1],
+        "invalid": [],
+        "duplicateInFile": 0,
+        "blankLines": 0,
+        "commentLines": 0
+      }
+    },
+    {
+      "name": "key-label: comma and tab separators",
+      "format": "key-label",
+      "text": "sk-aaaaaaaa1,Primary\nsk-bbbbbbbb2\tBackup",
+      "expect": {
+        "keys": ["sk-aaaaaaaa1", "sk-bbbbbbbb2"],
+        "labels": ["Primary", "Backup"],
+        "lines": [1, 2],
+        "invalid": [],
+        "duplicateInFile": 0,
+        "blankLines": 0,
+        "commentLines": 0
+      }
+    },
+    {
+      "name": "key-label: the label keeps everything after the first separator",
+      "format": "key-label",
+      "text": "sk-aaaaaaaa1,  Team A, prod  ",
+      "expect": {
+        "keys": ["sk-aaaaaaaa1"],
+        "labels": ["Team A, prod"],
+        "lines": [1],
+        "invalid": [],
+        "duplicateInFile": 0,
+        "blankLines": 0,
+        "commentLines": 0
+      }
+    },
+    {
+      "name": "key-label: missing or empty label falls back to the default",
+      "format": "key-label",
+      "text": "sk-aaaaaaaa1\nsk-bbbbbbbb2,\nsk-cccccccc3,   ",
+      "expect": {
+        "keys": ["sk-aaaaaaaa1", "sk-bbbbbbbb2", "sk-cccccccc3"],
+        "labels": [null, null, null],
+        "lines": [1, 2, 3],
+        "invalid": [],
+        "duplicateInFile": 0,
+        "blankLines": 0,
+        "commentLines": 0
+      }
+    },
+    {
+      "name": "key-label: a label over 64 characters rejects the line",
+      "format": "key-label",
+      "text": "sk-aaaaaaaa1,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nsk-bbbbbbbb2,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "expect": {
+        "keys": ["sk-bbbbbbbb2"],
+        "labels": ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],
+        "lines": [2],
+        "invalid": [{ "line": 1, "reason": "label_too_long" }],
+        "duplicateInFile": 0,
+        "blankLines": 0,
+        "commentLines": 0
+      }
+    },
+    {
+      "name": "key-label: key problems are reported before label problems",
+      "format": "key-label",
+      "text": "short,Label\nsk-aaaaaaaa1,Same\nsk-bbbbbbbb2,Same\nsk-aaaaaaaa1,Other",
+      "expect": {
+        "keys": ["sk-aaaaaaaa1", "sk-bbbbbbbb2"],
+        "labels": ["Same", "Same"],
+        "lines": [2, 3],
+        "invalid": [{ "line": 1, "reason": "shorter than 8 characters" }],
+        "duplicateInFile": 1,
+        "blankLines": 0,
+        "commentLines": 0
+      }
+    },
+    {
+      "name": "key-label: comments and a BOM are skipped",
+      "format": "key-label",
+      "text": "﻿# exported\nsk-aaaaaaaa1,One",
+      "expect": {
+        "keys": ["sk-aaaaaaaa1"],
+        "labels": ["One"],
+        "lines": [2],
+        "invalid": [],
+        "duplicateInFile": 0,
+        "blankLines": 0,
+        "commentLines": 1
+      }
+    }
+  ]
+}

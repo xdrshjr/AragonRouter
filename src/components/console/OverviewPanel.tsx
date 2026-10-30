@@ -13,6 +13,7 @@ import { LogTable } from '@/components/console/LogTable';
 import { StatCard, StatCardSkeleton } from '@/components/console/StatCard';
 import { UsageChart } from '@/components/console/UsageChart';
 import { MeUsagePanel } from '@/components/console/me/MeUsagePanel';
+import { PoolAlertBanner } from '@/components/console/providers/PoolAlertBanner';
 import { useAdminQuery } from '@/components/console/use-admin-query';
 import { useSessionExpiryRedirect } from '@/components/console/AuthGuard';
 import { getStats, listLogs, isUnauthorized } from '@/components/console/api';
@@ -106,6 +107,8 @@ function OperatorOverviewPanel(): ReactNode {
           </Button>
         </div>
       </div>
+
+      <PoolAlertBanner alerts={stats.data?.poolAlerts} />
 
       {stats.error ? (
         isUnauthorized(stats.error) ? null : (

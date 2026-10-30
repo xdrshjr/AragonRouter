@@ -1,5 +1,6 @@
 import { fail, mapDomainError } from '@/lib/api-helpers';
-import { requireProvider } from '@/lib/provider-credentials';
+import { requireProvider, type ActionContext } from '@/lib/provider-credentials';
+import type { AuthContext } from '@/lib/types';
 
 /** Route params of every handler under `/providers/:id/credentials`. */
 export interface CredentialsRouteContext {
@@ -20,6 +21,11 @@ export async function guardCredentials(
     if (mapped) return mapped;
     throw error;
   }
+}
+
+/** The timeline actor of an admin request: `admin:<userId>`. */
+export function actionContext(auth: AuthContext): ActionContext {
+  return { actor: `admin:${auth.user.id}` };
 }
 
 /** 404 unless the provider exists; credentials of another provider are never revealed. */

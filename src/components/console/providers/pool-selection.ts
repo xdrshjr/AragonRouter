@@ -92,3 +92,22 @@ export function wouldEmptyPool(
   }
   return enabledInPool - enabledAffected <= 0;
 }
+
+/**
+ * Ids between two rows, inclusive, in table order (Shift + click).
+ *
+ * `anchorId` is the row last clicked without Shift. An anchor that is no longer visible
+ * (filtered away, deleted) leaves just the target, as a plain click would.
+ */
+export function selectRange(
+  anchorId: string | null,
+  targetId: string,
+  visibleIds: readonly string[],
+): string[] {
+  const target = visibleIds.indexOf(targetId);
+  if (target < 0) return [];
+  const anchor = anchorId === null ? -1 : visibleIds.indexOf(anchorId);
+  if (anchor < 0) return [targetId];
+  const [from, to] = anchor <= target ? [anchor, target] : [target, anchor];
+  return visibleIds.slice(from, to + 1);
+}

@@ -1,15 +1,29 @@
 'use client';
 
-import { useMemo, type ReactNode } from 'react';
-import { Plus, Search, Upload } from 'lucide-react';
+import { useMemo, useState, type ReactNode, type Ref } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Download,
+  Keyboard,
+  ListFilter,
+  Plus,
+  Search,
+  Upload,
+} from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { Select } from '@/components/ui/Select';
 import { Tabs, type TabItem } from '@/components/ui/Tabs';
-import { FILTER_LABELS } from '@/components/console/credential-copy';
+import { FILTER_LABELS, SORT_LABELS } from '@/components/console/credential-copy';
+import { NARROW_QUERY, useMediaQuery } from '@/components/console/use-media-query';
+import type { PoolSort } from '@/components/console/providers/credential-pool-state';
 import { TestModeMenu } from '@/components/console/providers/TestModeMenu';
 import type { QueueMode } from '@/components/console/credential-test-queue';
 import {
+  CREDENTIAL_SORT_KEYS,
   CREDENTIAL_STATUS_FILTERS,
+  type CredentialSortKey,
   type CredentialStatusFilter,
   type CredentialSummary,
 } from '@/components/console/types';
@@ -29,6 +43,14 @@ export interface CredentialToolbarProps {
   testBusy: boolean;
   /** Add / import are refused while the pool is full or a write is running. */
   writesDisabled?: boolean;
+  /** Focus target of the `/` shortcut. */
+  searchRef?: Ref<HTMLInputElement>;
+  sort?: PoolSort;
+  /** Pick a column directly (the narrow-screen replacement for the table headers). */
+  onSortChange?: (key: CredentialSortKey, order: PoolSort['order']) => void;
+  onExport?: () => void;
+  exporting?: boolean;
+  onShowShortcuts?: () => void;
 }
 
 /** Counts shown on the tabs the pool counters can answer for. */
@@ -47,8 +69,49 @@ function filterBadge(
 
 type FilterProps = Pick<
   CredentialToolbarProps,
-  'searchInput' | 'onSearchChange' | 'status' | 'onStatusChange' | 'summary'
+  'searchInput' | 'onSearchChange' | 'status' | 'onStatusChange' | 'summary' | 'searchRef'
 >;
+
+const SORT_OPTIONS = CREDENTIAL_SORT_KEYS.map((key) => ({ value: key, label: SORT_LABELS[key] }));
+
+/** Sort picker for screens without column headers: a field and a direction toggle. */
+function SortPicker({
+  sort,
+  onChange,
+}: {
+  sort: PoolSort;
+  onChange: (key: CredentialSortKey, order: PoolSort['order']) => void;
+}): ReactNode {
+  const Icon = sort.order === 'asc' ? ArrowUp : ArrowDown;
+  return (
+    <div className="flex items-center gap-1.5">
+      <div className="w-36">
+        <Select
+          aria-label="Sort keys by"
+          options={SORT_OPTIONS}
+          value={sort.sort}
+          onChange={(event) => {
+            onChange(event.target.value as CredentialSortKey, sort.order);
+          }}
+        />
+      </div>
+      <Button
+        size="icon"
+        variant="secondary"
+        aria-label={
+          sort.order === 'asc'
+            ? 'Ascending, press for descending'
+            : 'Descending, press for ascending'
+        }
+        onClick={() => {
+          onChange(sort.sort, sort.order === 'asc' ? 'desc' : 'asc');
+        }}
+      >
+        <Icon size={14} aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}
 
 /** Search box and the status segment. */
 function ToolbarFilters(props: FilterProps): ReactNode {
@@ -65,10 +128,14 @@ function ToolbarFilters(props: FilterProps): ReactNode {
     }));
   }, [status, summary]);
 
+  const narrow = useMediaQuery(NARROW_QUERY);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const showTabs = !narrow || filtersOpen;
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
       <div className="w-full sm:w-64">
         <Input
+          ref={props.searchRef}
           type="search"
           value={props.searchInput}
           onChange={(event) => {
@@ -81,12 +148,27 @@ function ToolbarFilters(props: FilterProps): ReactNode {
           spellCheck={false}
         />
       </div>
-      <Tabs
-        items={items}
-        value={status}
-        onChange={props.onStatusChange}
-        label="Filter keys by status"
-      />
+      {narrow ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          aria-expanded={filtersOpen}
+          leftIcon={<ListFilter size={13} aria-hidden="true" />}
+          onClick={() => {
+            setFiltersOpen((open) => !open);
+          }}
+        >
+          Filters{status !== 'all' ? ` · ${FILTER_LABELS[status]}` : ''}
+        </Button>
+      ) : null}
+      {showTabs ? (
+        <Tabs
+          items={items}
+          value={status}
+          onChange={props.onStatusChange}
+          label="Filter keys by status"
+        />
+      ) : null}
     </div>
   );
 }
@@ -101,13 +183,22 @@ type ActionProps = Pick<
   | 'onConcurrencyChange'
   | 'testBusy'
   | 'writesDisabled'
+  | 'sort'
+  | 'onSortChange'
+  | 'onExport'
+  | 'exporting'
+  | 'onShowShortcuts'
 >;
 
 /** Test all, Import and Add. */
 function ToolbarActions(props: ActionProps): ReactNode {
   const { writesDisabled = false } = props;
+  const narrow = useMediaQuery(NARROW_QUERY);
   return (
     <div className="flex flex-wrap items-center gap-2">
+      {narrow && props.sort && props.onSortChange ? (
+        <SortPicker sort={props.sort} onChange={props.onSortChange} />
+      ) : null}
       <TestModeMenu
         label="Test all"
         align="right"
@@ -116,6 +207,19 @@ function ToolbarActions(props: ActionProps): ReactNode {
         onConcurrencyChange={props.onConcurrencyChange}
         disabled={props.testBusy || props.summary.enabled === 0}
       />
+      {props.onExport ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={props.onExport}
+          loading={props.exporting}
+          loadingLabel="Exporting"
+          title="Download a CSV of labels, masked keys, status and notes (never the keys)"
+          leftIcon={<Download size={13} aria-hidden="true" />}
+        >
+          Export metadata
+        </Button>
+      ) : null}
       <Button
         variant="secondary"
         size="sm"
@@ -134,6 +238,17 @@ function ToolbarActions(props: ActionProps): ReactNode {
       >
         Add key
       </Button>
+      {props.onShowShortcuts ? (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Keyboard shortcuts"
+          title="Keyboard shortcuts (?)"
+          onClick={props.onShowShortcuts}
+        >
+          <Keyboard size={15} aria-hidden="true" />
+        </Button>
+      ) : null}
     </div>
   );
 }

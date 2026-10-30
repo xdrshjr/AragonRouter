@@ -760,7 +760,67 @@ try {
         Write-Host ("      | totals.requests=" + $totalRequests + " (窗口内日志=" + $logCount + " / 本页 " + $allLogs.Count + " 条)")
     }
 
-    # ---- 19) 清理测试数据 ------------------------------------------------
+    # ---- 19) 号池故障转移（Iteration 2 / AC2-18）--------------------------------
+    # 同一个 provider 里放两把 Key：首把（凭证以 stub-rate-limited 开头，桩上游一律回 429）排在前面。
+    # 客户端仍应得到 200；上游依次收到限流 Key 与健康 Key；管理端能读到首把 Key 的 rate_limited
+    # 状态与对应的时间线事件。该步骤放在 [18] 之后，不影响前面对统计与凭证注入的断言。
+    Invoke-Step '号池轮换：首把 Key 被限流（429）时网关自动换下一把并返回 200，管理端可见健康状态与时间线' {
+        Assert-True ($state.AnthropicProvider.Length -gt 0) '依赖的前置步骤失败：provider 未创建'
+        Assert-True ($state.ApiKey.Length -gt 0) '依赖的前置步骤失败：API Key 未创建'
+        Assert-True ($state.StubPort -gt 0) '依赖的前置步骤失败：桩上游不可用'
+        $limitedKey = 'stub-rate-limited-upstream-credential'
+        $providerPath = "/api/admin/providers/$($state.AnthropicProvider)"
+
+        $response = Invoke-GatewayRequest -Method PATCH -Path $providerPath -Body '{"keyStrategy":"failover"}' -UseSession
+        Assert-Equal 200 $response.Status '切换到 failover 策略的状态码'
+
+        $keyBody = @{ apiKey = $limitedKey; label = 'Limited' } | ConvertTo-Json -Compress
+        $response = Invoke-GatewayRequest -Method POST -Path "$providerPath/credentials" -Body $keyBody -UseSession
+        Assert-Equal 201 $response.Status '添加限流 Key 的状态码'
+        Assert-NotContains $response.Content $limitedKey '添加 Key 的响应'
+        $limitedId = [string](ConvertFrom-JsonSafe -Text $response.Content -What '添加 Key 响应').data.id
+
+        $response = Invoke-GatewayRequest -Method PATCH -Path "$providerPath/credentials/$limitedId" -Body '{"makePrimary":true}' -UseSession
+        Assert-Equal 200 $response.Status '设为首选的状态码'
+
+        $stateUrl = "http://127.0.0.1:$($state.StubPort)/__stub/state"
+        $before = Invoke-HttpRequest -Method GET -Url $stateUrl -TimeoutSec 20
+        $beforeCount = [int]((ConvertFrom-JsonSafe -Text $before.Content -What '桩上游状态').count)
+
+        $payload = @{
+            model      = 'stub-anthropic-model'
+            max_tokens = 16
+            messages   = @(@{ role = 'user'; content = 'pool failover check' })
+        } | ConvertTo-Json -Compress -Depth 8
+        $headers = @{ 'x-api-key' = $state.ApiKey; 'anthropic-version' = '2023-06-01' }
+        $response = Invoke-GatewayRequest -Method POST -Path '/api/v1/messages' -Headers $headers -Body $payload
+        Assert-Equal 200 $response.Status '客户端请求状态码（首把 Key 限流时应由网关换 Key）'
+        Assert-NotContains $response.Content $limitedKey '转发响应'
+
+        $after = Invoke-HttpRequest -Method GET -Url $stateUrl -TimeoutSec 20
+        $afterJson = ConvertFrom-JsonSafe -Text $after.Content -What '桩上游状态'
+        Assert-Equal ($beforeCount + 2) ([int]$afterJson.count) '上游应恰好收到两次请求（限流 Key + 健康 Key）'
+        $recent = @($afterJson.requests | Select-Object -Last 2)
+        Assert-Equal $limitedKey ([string]$recent[0].apiKeyValue) '第一次上游请求使用的凭证'
+        Assert-Equal $UpstreamAnthropicKey ([string]$recent[1].apiKeyValue) '第二次上游请求使用的凭证'
+
+        $list = Invoke-GatewayRequest -Method GET -Path "$providerPath/credentials" -UseSession
+        Assert-Equal 200 $list.Status '凭证列表状态码'
+        Assert-NotContains $list.Content $limitedKey '凭证列表响应'
+        $rows = @((ConvertFrom-JsonSafe -Text $list.Content -What '凭证列表').data)
+        $limitedRow = @($rows | Where-Object { $_.id -eq $limitedId })[0]
+        Assert-Equal 'rate_limited' ([string]$limitedRow.health) '限流 Key 的健康状态'
+
+        $timeline = Invoke-GatewayRequest -Method GET -Path "$providerPath/credentials/events" -UseSession
+        Assert-Equal 200 $timeline.Status '时间线状态码'
+        Assert-NotContains $timeline.Content $limitedKey '时间线响应'
+        $changes = @((ConvertFrom-JsonSafe -Text $timeline.Content -What '时间线').data |
+                Where-Object { $_.kind -eq 'health_changed' -and $_.toHealth -eq 'rate_limited' })
+        Assert-True ($changes.Count -ge 1) '时间线里没有限流 Key 的 health_changed 事件'
+        Write-Host '      | 首把 Key 429 -> 自动换 Key -> 200；时间线已记录 rate_limited'
+    }
+
+    # ---- 20) 清理测试数据 ------------------------------------------------
     Invoke-Step '清理测试数据（删除本次创建的 provider / API Key，恢复历史 provider）' {
         $problems = Invoke-TestDataCleanup
         $state.CleanupDone = $true
@@ -768,7 +828,7 @@ try {
         Write-Host ("      | 已删除 provider " + $state.CreatedProviders.Count + " 个、API Key 1 个，恢复历史 provider " + $state.DisabledProviders.Count + " 个")
     }
 
-    # ---- 20/21) 停机链路；-KeepServer 时改为断言现场被保留 -----------------
+    # ---- 21/22) 停机链路；-KeepServer 时改为断言现场被保留 -----------------
     if ($KeepServer) {
         # -KeepServer 的语义是“保留开发服务器便于手动排查”，所以停机、端口释放断言与幂等停机
         # 必须整体跳过：一边停掉一边断言保留是互相矛盾的（旧实现只跳过 finally 的兜底停机，

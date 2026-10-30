@@ -690,10 +690,13 @@ describe('sign-in dialog', () => {
   it('is a real modal: aria-modal, Escape, backdrop dismissal and a focus trap', () => {
     const modal = read('components/ui/Modal.tsx');
     expect(modal).toContain('aria-modal="true"');
-    expect(modal).toContain("event.key === 'Escape'");
     expect(modal).toContain('onClick={requestClose}');
-    expect(modal).toContain('const FOCUSABLE');
-    expect(modal).toContain('previouslyFocused.current?.focus?.()');
+    // Escape, the focus trap and focus return live in the behaviour Modal shares with Drawer.
+    expect(modal).toContain('useDialogBehavior(open, panelRef, requestClose)');
+    const behaviour = read('components/ui/use-dialog-behavior.ts');
+    expect(behaviour).toContain("event.key === 'Escape'");
+    expect(behaviour).toContain('const FOCUSABLE');
+    expect(behaviour).toContain('previouslyFocused.current?.focus?.()');
 
     const dialog = read('components/auth/LoginModal.tsx');
     expect(dialog).toContain('<Modal');

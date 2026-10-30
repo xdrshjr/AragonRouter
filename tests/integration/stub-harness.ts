@@ -52,11 +52,14 @@ export interface StubHandle {
  * Start `tests/integration/stub-upstream.mjs` and resolve once it reports its port.
  * Mirrors the script: the port is the first stdout line and must be a bare integer.
  */
-export async function startStubUpstream(timeoutMs = 20_000): Promise<StubHandle> {
+export async function startStubUpstream(
+  timeoutMs = 20_000,
+  extraEnv: Record<string, string> = {},
+): Promise<StubHandle> {
   const child = spawn(process.execPath, [STUB_SCRIPT_PATH], {
     cwd: fileURLToPath(new URL('../..', import.meta.url)),
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, STUB_CHUNK_DELAY_MS: '2' },
+    env: { ...process.env, STUB_CHUNK_DELAY_MS: '2', ...extraEnv },
   });
 
   const stdoutLines: string[] = [];

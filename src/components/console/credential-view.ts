@@ -2,6 +2,8 @@ import type {
   CredentialProbeResult,
   CredentialPublic,
   CredentialSummary,
+  PoolHealth,
+  PoolLevel,
   ProviderPublic,
 } from '@/components/console/types';
 import { formatLatency, formatRelativeTime } from '@/components/console/format';
@@ -85,6 +87,9 @@ export function describeCredentialStatus(
 ): CredentialStatusView {
   const detail = credential.lastError;
   if (!credential.enabled) return { label: 'Disabled', tone: 'neutral', glyph: 'pause', detail };
+  if (credential.availability === 'expired') {
+    return { label: 'Expired', tone: 'danger', glyph: 'clock', detail };
+  }
   switch (credential.health) {
     case 'ok':
       return { label: 'Healthy', tone: 'success', glyph: 'check', detail };
@@ -200,6 +205,7 @@ export function withEnabled(
   now: number,
 ): CredentialPublic {
   if (!enabled) return { ...credential, enabled, availability: 'disabled' };
+  if (credential.expiry === 'expired') return { ...credential, enabled, availability: 'expired' };
   const until =
     credential.cooldownUntil === null ? Number.NaN : Date.parse(credential.cooldownUntil);
   return { ...credential, enabled, availability: until > now ? 'cooling' : 'available' };
@@ -239,4 +245,89 @@ export function keysPageHref(providerId: string): string {
 /** A provider created without a key cannot serve yet, so the console sends the operator on. */
 export function needsFirstKey(payload: { apiKey?: string }): boolean {
   return payload.apiKey === undefined || payload.apiKey.trim().length === 0;
+}
+
+/* ---------------------------------------------------------------- expiry --- */
+
+export interface ExpiryView {
+  label: string;
+  tone: CredentialTone;
+  /** Absolute moment for a tooltip (UTC); `null` when there is no expiry. */
+  title: string | null;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** `Expires in 3 days`, `Expires today`, `Expired 2 d ago`, or `No expiry`. */
+export function describeExpiry(
+  credential: Pick<CredentialPublic, 'expiresAt' | 'expiry'>,
+  now: number,
+): ExpiryView {
+  if (credential.expiresAt === null || credential.expiry === 'none') {
+    return { label: 'No expiry', tone: 'neutral', title: null };
+  }
+  const at = Date.parse(credential.expiresAt);
+  const title = Number.isFinite(at) ? `${new Date(at).toISOString()} (UTC)` : null;
+  if (credential.expiry === 'expired') {
+    const label = `Expired ${formatRelativeTime(credential.expiresAt, now)}`;
+    return { label, tone: 'danger', title };
+  }
+  const days = Math.max(0, Math.floor((at - now) / DAY_MS));
+  const label = days === 0 ? 'Expires today' : `Expires in ${days} ${days === 1 ? 'day' : 'days'}`;
+  return { label, tone: credential.expiry === 'soon' ? 'warning' : 'neutral', title };
+}
+
+/** `YYYY-MM-DD` of an ISO moment (UTC), for a date input; `''` when there is none. */
+export function expiryInputValue(expiresAt: string | null): string {
+  if (expiresAt === null) return '';
+  const at = Date.parse(expiresAt);
+  return Number.isFinite(at) ? new Date(at).toISOString().slice(0, 10) : '';
+}
+
+/* ------------------------------------------------------------- pool health --- */
+
+/** Provider's pool health; a server without it is read from the summary (no alerts). */
+export function readPoolHealth(
+  provider: Pick<ProviderPublic, 'pool' | 'credentials'>,
+): PoolHealth {
+  if (provider.pool) return provider.pool;
+  const summary = readPoolSummary(provider);
+  return {
+    total: summary.total,
+    enabled: summary.enabled,
+    usable: summary.available,
+    cooling: summary.cooling,
+    attention: summary.attention,
+    expiring: 0,
+    expired: 0,
+    level: summary.enabled === 0 ? 'empty' : 'ok',
+  };
+}
+
+export interface PoolBadgeView {
+  level: Extract<PoolLevel, 'low' | 'depleted'>;
+  label: string;
+  tone: CredentialTone;
+}
+
+/**
+ * The warning badge of a provider row. Only an enabled provider whose pool is low or
+ * depleted gets one: a switched-off provider is quiet on purpose, and `empty` is a
+ * to-do the row already shows as "No keys".
+ */
+export function poolBadge(
+  provider: Pick<ProviderPublic, 'enabled' | 'pool' | 'credentials'>,
+): PoolBadgeView | null {
+  if (!provider.enabled) return null;
+  const { level } = readPoolHealth(provider);
+  if (level === 'depleted') return { level, label: 'Pool depleted', tone: 'danger' };
+  if (level === 'low') return { level, label: 'Pool low', tone: 'warning' };
+  return null;
+}
+
+/** Share of requests that needed a second key, as `3.2%` (`0%` when none). */
+export function formatFailoverRate(rate: number): string {
+  if (!Number.isFinite(rate) || rate <= 0) return '0%';
+  const percent = rate * 100;
+  return percent < 10 ? `${percent.toFixed(1)}%` : `${Math.round(percent)}%`;
 }

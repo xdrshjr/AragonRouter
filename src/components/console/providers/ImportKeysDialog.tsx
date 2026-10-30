@@ -1,13 +1,17 @@
 'use client';
 
-import { useCallback, useEffect, useReducer, type ReactNode } from 'react';
+import { useCallback, useEffect, useReducer, useRef, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { useAsyncAction } from '@/components/console/use-admin-query';
 import { useSessionExpiryRedirect } from '@/components/console/AuthGuard';
 import { importCredentials } from '@/components/console/api';
-import { checkImportFile, parseKeyLines } from '@/components/console/credential-import';
-import { countKeys } from '@/components/console/credential-copy';
+import {
+  checkImportFile,
+  looksLikeText,
+  parseKeyLines,
+} from '@/components/console/credential-import';
+import { IMPORT_ENCODING_HINT, countKeys } from '@/components/console/credential-copy';
 import {
   INITIAL_IMPORT_STATE,
   countWillImport,
@@ -36,6 +40,7 @@ function payloadFor(state: ImportState, dryRun: boolean): ImportKeysPayload {
     enabled: state.enableImported,
     dryRun,
   };
+  if (state.format !== 'keys') payload.format = state.format;
   const prefix = labelPrefixPayload(state.labelPrefix);
   if (prefix !== undefined) payload.labelPrefix = prefix;
   return payload;
@@ -73,7 +78,12 @@ function useImportFlow(
       return;
     }
     try {
-      dispatch({ type: 'file-read', text: await file.text(), fileName: file.name });
+      const text = await file.text();
+      if (!looksLikeText(text)) {
+        dispatch({ type: 'rejected', error: IMPORT_ENCODING_HINT });
+        return;
+      }
+      dispatch({ type: 'file-read', text, fileName: file.name });
     } catch {
       dispatch({ type: 'rejected', error: 'That file could not be read.' });
     }
@@ -111,7 +121,7 @@ function PrimaryAction({ flow, onClose, onTestImported }: FooterProps): ReactNod
       <Button
         variant="primary"
         size="sm"
-        disabled={parseKeyLines(state.text).keys.length === 0}
+        disabled={parseKeyLines(state.text, { format: state.format }).keys.length === 0}
         loading={action.pending}
         loadingLabel="Checking"
         onClick={flow.review}
@@ -184,6 +194,35 @@ const STEP_DESCRIPTIONS = {
 } as const;
 
 /**
+ * While the dialog is open a `.txt` dropped anywhere on the page is taken as the list:
+ * the browser would otherwise navigate away to the file, losing the operator's place.
+ */
+function useWindowFileDrop(active: boolean, onFile: (file: File) => void): void {
+  const handler = useRef(onFile);
+  handler.current = onFile;
+  useEffect(() => {
+    if (!active) return;
+    const hasFiles = (event: DragEvent): boolean =>
+      event.dataTransfer?.types.includes('Files') ?? false;
+    const onDragOver = (event: DragEvent): void => {
+      if (hasFiles(event)) event.preventDefault();
+    };
+    const onDrop = (event: DragEvent): void => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      const file = event.dataTransfer?.files[0];
+      if (file) handler.current(file);
+    };
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, [active]);
+}
+
+/**
  * Import keys from a `.txt` file or pasted text, in three steps.
  *
  * Choose shows an instant local preview; Review asks the gateway for a dry run (the
@@ -194,6 +233,11 @@ export function ImportKeysDialog(props: ImportKeysDialogProps): ReactNode {
   const flow = useImportFlow(props.open, props.providerId, props.onImported);
   const { state, dispatch, action } = flow;
   const error = action.error?.message ?? state.error;
+  const { readFile } = flow;
+  useWindowFileDrop(props.open && state.step === 'choose' && !action.pending, (file) => {
+    void readFile(file);
+  });
+  const canReview = parseKeyLines(state.text, { format: state.format }).keys.length > 0;
   return (
     <Modal
       open={props.open}
@@ -210,11 +254,18 @@ export function ImportKeysDialog(props: ImportKeysDialogProps): ReactNode {
         <ChooseStep
           text={state.text}
           fileName={state.fileName}
+          format={state.format}
           poolSize={props.poolSize}
           error={error}
           disabled={action.pending}
           onTextChange={(text) => {
             dispatch({ type: 'text-changed', text });
+          }}
+          onFormatChange={(format) => {
+            dispatch({ type: 'format-changed', format });
+          }}
+          onSubmit={() => {
+            if (canReview && !action.pending) flow.review();
           }}
           onFile={(file) => {
             void flow.readFile(file);

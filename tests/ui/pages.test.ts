@@ -690,6 +690,16 @@ const CONSOLE_API_ADDED_LATER = [
   'testCredential',
   'bulkCredentials',
   'importCredentials',
+  // Pool operations (api/credential-ops.ts) and the file / keepalive transport.
+  'exportCredentialsCsv',
+  'getCredentialUsage',
+  'isScopeChanged',
+  'listCredentialEvents',
+  'listCredentialIds',
+  'normalizeUsage',
+  'parseContentDispositionFilename',
+  'requestBlob',
+  'runPatrol',
 ] as const;
 
 /** The types the contract promises from `@/components/console/api`. */
@@ -1159,6 +1169,7 @@ const CONSOLE_API_BLOCK_LOADERS: ReadonlyArray<readonly [string, () => Promise<u
   ['admin', () => import('@/components/console/api/admin')],
   ['routes', () => import('@/components/console/api/routes')],
   ['credentials', () => import('@/components/console/api/credentials')],
+  ['credential-ops', () => import('@/components/console/api/credential-ops')],
   ['auth', () => import('@/components/console/api/auth')],
   ['me', () => import('@/components/console/api/me')],
 ];

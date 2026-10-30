@@ -1,26 +1,30 @@
 import { newId, seal } from '@/lib/crypto';
 import { execute, queryAll, queryOne, withTransaction } from '@/lib/db';
-import type { CredentialImportReport, CredentialPublic } from '@/lib/types';
+import type { CredentialEventKind, CredentialPublic } from '@/lib/types';
+import { appendCredentialEvent } from './events';
 import { resetCredentialHealth } from './health';
 import {
   countCredentials,
+  listCredentialIds,
+  parseStatus,
   requireCredentialRow,
   requireProvider,
   toCredentialPublic,
+  type CredentialRow,
 } from './repository';
 import {
   BULK_IDS_MAX,
+  CredentialScopeChangedError,
   CredentialValidationError,
   DEFAULT_IMPORT_LABEL_PREFIX,
-  IMPORT_INVALID_REPORT_MAX,
-  IMPORT_KEYS_MAX,
-  IMPORT_LABEL_PREFIX_MAX,
   PROVIDER_CREDENTIALS_MAX,
   fingerprintKey,
   maskKey,
   normalizeCredentialKey,
   normalizeCredentialLabel,
-  parseKeyLines,
+  normalizeCredentialNote,
+  normalizeExpiresAt,
+  normalizeRpmLimit,
 } from './validation';
 
 /** Knobs for callers that predate the pool's stricter key rules. */
@@ -29,22 +33,42 @@ export interface KeyRuleOptions {
   minKeyLength?: number;
 }
 
+/** Who is acting; recorded on the timeline. Routes pass `admin:<userId>`. */
+export interface ActionContext {
+  actor: string;
+  /** Clock override for the event timestamp (tests). */
+  now?: number;
+}
+
+export const UNKNOWN_ACTOR = 'system:unknown';
+const DEFAULT_CONTEXT: ActionContext = { actor: UNKNOWN_ACTOR };
+
 /** What a caller may set when adding one credential. */
 export interface NewCredentialInput {
   apiKey: unknown;
   label?: unknown;
   enabled?: unknown;
+  note?: unknown;
+  expiresAt?: unknown;
+  rpmLimit?: unknown;
 }
 
-function parseEnabled(value: unknown, fallback: boolean): boolean {
+export function parseEnabled(value: unknown, fallback: boolean): boolean {
   if (value === undefined || value === null) return fallback;
   if (typeof value === 'boolean') return value;
   throw new CredentialValidationError('enabled must be a boolean');
 }
 
-function nextPosition(providerId: string): number {
+export function parseFlag(value: unknown, field: string): boolean {
+  if (value === undefined || value === false || value === null) return false;
+  if (value === true) return true;
+  throw new CredentialValidationError(`${field} must be a boolean`);
+}
+
+export function nextPosition(providerId: string): number {
   const row = queryOne<{ next: number }>(
-    'SELECT COALESCE(MAX(position), -1) + 1 AS next FROM provider_credentials WHERE provider_id = ?',
+    `SELECT COALESCE(MAX(position), -1) + 1 AS next
+       FROM provider_credentials WHERE provider_id = ?`,
     [providerId],
   );
   return row ? Number(row.next) : 0;
@@ -58,7 +82,7 @@ function fingerprintTaken(providerId: string, fingerprint: string, exceptId?: st
   return row !== undefined && row.id !== exceptId;
 }
 
-function assertRoomFor(providerId: string, additional: number): void {
+export function assertRoomFor(providerId: string, additional: number): void {
   if (countCredentials(providerId) + additional > PROVIDER_CREDENTIALS_MAX) {
     throw new CredentialValidationError(
       `this would exceed the limit of ${PROVIDER_CREDENTIALS_MAX} keys per provider`,
@@ -66,7 +90,7 @@ function assertRoomFor(providerId: string, additional: number): void {
   }
 }
 
-interface InsertParams {
+export interface InsertParams {
   providerId: string;
   apiKey: string;
   label: string;
@@ -74,16 +98,18 @@ interface InsertParams {
   position: number;
   fingerprint: string;
   now: number;
-  createdAt?: number;
+  note?: string | null;
+  expiresAt?: number | null;
+  rpmLimit?: number | null;
 }
 
-function insertCredentialRow(params: InsertParams): string {
+export function insertCredentialRow(params: InsertParams): string {
   const id = newId();
   execute(
     `INSERT INTO provider_credentials
        (id, provider_id, label, key_enc, key_hint, key_fingerprint, enabled, position,
-        created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        created_at, updated_at, note, expires_at, rpm_limit)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       params.providerId,
@@ -93,28 +119,54 @@ function insertCredentialRow(params: InsertParams): string {
       params.fingerprint,
       params.enabled ? 1 : 0,
       params.position,
-      params.createdAt ?? params.now,
       params.now,
+      params.now,
+      params.note ?? null,
+      params.expiresAt ?? null,
+      params.rpmLimit ?? null,
     ],
   );
   return id;
+}
+
+function recordEvent(
+  row: Pick<CredentialRow, 'provider_id' | 'id' | 'label'>,
+  kind: CredentialEventKind,
+  context: ActionContext,
+  now: number,
+  detail?: string,
+): void {
+  appendCredentialEvent({
+    providerId: row.provider_id,
+    credentialId: row.id,
+    label: row.label,
+    kind,
+    detail,
+    actor: context.actor,
+    now,
+  });
 }
 
 /**
  * Add one credential to a provider's pool.
  *
  * @throws CredentialNotFoundError when the provider does not exist.
- * @throws CredentialValidationError for a bad key/label, a duplicate key or a full pool.
+ * @throws CredentialValidationError for a bad key/label/metadata, a duplicate key or a
+ *   full pool.
  */
 export function createCredential(
   providerId: string,
   input: NewCredentialInput,
   now: number = Date.now(),
   rules: KeyRuleOptions = {},
+  context: ActionContext = DEFAULT_CONTEXT,
 ): CredentialPublic {
   const apiKey = normalizeCredentialKey(input.apiKey, rules.minKeyLength);
   const label = normalizeCredentialLabel(input.label);
   const enabled = parseEnabled(input.enabled, true);
+  const note = normalizeCredentialNote(input.note);
+  const expiresAt = normalizeExpiresAt(input.expiresAt, now);
+  const rpmLimit = normalizeRpmLimit(input.rpmLimit);
   return withTransaction(() => {
     requireProvider(providerId);
     assertRoomFor(providerId, 1);
@@ -131,8 +183,13 @@ export function createCredential(
       position,
       fingerprint,
       now,
+      note,
+      expiresAt,
+      rpmLimit,
     });
-    return toCredentialPublic(requireCredentialRow(providerId, id), now);
+    const row = requireCredentialRow(providerId, id);
+    recordEvent(row, 'created', context, now);
+    return toCredentialPublic(row, now);
   });
 }
 
@@ -143,17 +200,16 @@ export interface CredentialPatch {
   enabled?: unknown;
   makePrimary?: unknown;
   resetHealth?: unknown;
-}
-
-function isTrue(value: unknown, field: string): boolean {
-  if (value === undefined || value === false || value === null) return false;
-  if (value === true) return true;
-  throw new CredentialValidationError(`${field} must be a boolean`);
+  note?: unknown;
+  expiresAt?: unknown;
+  rpmLimit?: unknown;
 }
 
 interface Assignments {
   sql: string[];
   params: (string | number | null)[];
+  /** Metadata fields changed, for the `updated` event. */
+  changed: string[];
 }
 
 function applyKeyChange(
@@ -172,9 +228,52 @@ function applyKeyChange(
   assignments.params.push(seal(apiKey), maskKey(apiKey), fingerprint);
 }
 
+function applyMetadata(
+  assignments: Assignments,
+  patch: CredentialPatch,
+  current: CredentialRow,
+  now: number,
+): void {
+  const label = normalizeCredentialLabel(patch.label);
+  if (patch.label !== undefined && label !== undefined && label !== current.label) {
+    assignments.sql.push('label = ?');
+    assignments.params.push(label);
+    assignments.changed.push('label');
+  }
+  const note = normalizeCredentialNote(patch.note);
+  if (note !== undefined && note !== current.note) {
+    assignments.sql.push('note = ?');
+    assignments.params.push(note);
+    assignments.changed.push('note');
+  }
+  const expiresAt = normalizeExpiresAt(patch.expiresAt, now);
+  if (expiresAt !== undefined && expiresAt !== current.expires_at) {
+    assignments.sql.push('expires_at = ?');
+    assignments.params.push(expiresAt);
+    assignments.changed.push('expiry');
+  }
+  const rpmLimit = normalizeRpmLimit(patch.rpmLimit);
+  if (rpmLimit !== undefined && rpmLimit !== current.rpm_limit) {
+    assignments.sql.push('rpm_limit = ?');
+    assignments.params.push(rpmLimit);
+    assignments.changed.push('rpm limit');
+  }
+}
+
+function lowestPosition(providerId: string): number {
+  const row = queryOne<{ lowest: number }>(
+    `SELECT COALESCE(MIN(position), 0) - 1 AS lowest
+       FROM provider_credentials WHERE provider_id = ?`,
+    [providerId],
+  );
+  return row ? Number(row.lowest) : -1;
+}
+
 /**
  * Patch one credential. Replacing the key resets its health: what the gateway learned
- * about the old secret says nothing about the new one.
+ * about the old secret says nothing about the new one. Re-enabling a key also clears the
+ * patrol's `invalid` streak, so an operator's second chance is not cut short by the
+ * count that disabled it.
  *
  * @throws CredentialNotFoundError when the credential is not in that provider.
  */
@@ -184,29 +283,27 @@ export function updateCredential(
   patch: CredentialPatch,
   now: number = Date.now(),
   rules: KeyRuleOptions = {},
+  context: ActionContext = DEFAULT_CONTEXT,
 ): CredentialPublic {
   return withTransaction(() => {
-    requireCredentialRow(providerId, id);
-    const assignments: Assignments = { sql: [], params: [] };
-    const label = normalizeCredentialLabel(patch.label);
-    if (patch.label !== undefined && label !== undefined) {
-      assignments.sql.push('label = ?');
-      assignments.params.push(label);
-    }
+    const current = requireCredentialRow(providerId, id);
+    const assignments: Assignments = { sql: [], params: [], changed: [] };
+    applyMetadata(assignments, patch, current, now);
+    let enabledNow: boolean | null = null;
     if (patch.enabled !== undefined) {
+      enabledNow = parseEnabled(patch.enabled, true);
       assignments.sql.push('enabled = ?');
-      assignments.params.push(parseEnabled(patch.enabled, true) ? 1 : 0);
+      assignments.params.push(enabledNow ? 1 : 0);
+      if (enabledNow) assignments.sql.push('patrol_invalid_streak = 0');
     }
     const replacesKey = patch.apiKey !== undefined;
     if (replacesKey) applyKeyChange(assignments, providerId, id, patch.apiKey, rules);
-    if (isTrue(patch.makePrimary, 'makePrimary')) {
-      const row = queryOne<{ lowest: number }>(
-        'SELECT COALESCE(MIN(position), 0) - 1 AS lowest FROM provider_credentials WHERE provider_id = ?',
-        [providerId],
-      );
+    const makesPrimary = parseFlag(patch.makePrimary, 'makePrimary');
+    if (makesPrimary) {
       assignments.sql.push('position = ?');
-      assignments.params.push(row ? Number(row.lowest) : -1);
+      assignments.params.push(lowestPosition(providerId));
     }
+    const resets = parseFlag(patch.resetHealth, 'resetHealth');
     if (assignments.sql.length > 0) {
       assignments.sql.push('updated_at = ?');
       execute(`UPDATE provider_credentials SET ${assignments.sql.join(', ')} WHERE id = ?`, [
@@ -215,22 +312,56 @@ export function updateCredential(
         id,
       ]);
     }
-    if (replacesKey || isTrue(patch.resetHealth, 'resetHealth')) resetCredentialHealth([id], now);
-    return toCredentialPublic(requireCredentialRow(providerId, id), now);
+    if (replacesKey || resets) resetCredentialHealth([id], now);
+    const row = requireCredentialRow(providerId, id);
+    const emit = (kind: CredentialEventKind, detail?: string): void =>
+      recordEvent(row, kind, context, now, detail);
+    if (assignments.changed.length > 0) emit('updated', assignments.changed.join(', '));
+    if (replacesKey) emit('key_replaced');
+    if (enabledNow !== null && enabledNow !== (Number(current.enabled) === 1)) {
+      emit(enabledNow ? 'enabled' : 'disabled');
+    }
+    if (makesPrimary) emit('made_primary');
+    if (resets && !replacesKey) emit('reset_health');
+    return toCredentialPublic(row, now);
   });
 }
 
 /** @returns false when the credential does not exist in that provider. */
-export function deleteCredential(providerId: string, id: string): boolean {
-  const result = execute('DELETE FROM provider_credentials WHERE id = ? AND provider_id = ?', [
-    id,
-    providerId,
-  ]);
-  return result.changes > 0;
+export function deleteCredential(
+  providerId: string,
+  id: string,
+  context: ActionContext = DEFAULT_CONTEXT,
+): boolean {
+  return withTransaction(() => {
+    const row = queryOne<CredentialRow>(
+      'SELECT * FROM provider_credentials WHERE id = ? AND provider_id = ?',
+      [id, providerId],
+    );
+    if (!row) return false;
+    execute('DELETE FROM provider_credentials WHERE id = ?', [id]);
+    recordEvent(row, 'deleted', context, context.now ?? Date.now());
+    return true;
+  });
 }
 
-export type BulkAction = 'enable' | 'disable' | 'delete' | 'reset-health';
-export const BULK_ACTIONS: readonly BulkAction[] = ['enable', 'disable', 'delete', 'reset-health'];
+/* --------------------------------------------------------------------- bulk */
+
+export type BulkAction =
+  | 'enable'
+  | 'disable'
+  | 'delete'
+  | 'reset-health'
+  | 'set-expiry'
+  | 'clear-expiry';
+export const BULK_ACTIONS: readonly BulkAction[] = [
+  'enable',
+  'disable',
+  'delete',
+  'reset-health',
+  'set-expiry',
+  'clear-expiry',
+];
 
 export interface BulkResult {
   affected: number;
@@ -261,12 +392,171 @@ export function normalizeCredentialIds(value: unknown, max: number): string[] {
 }
 
 function existingIds(providerId: string, ids: readonly string[]): Set<string> {
-  const marks = ids.map(() => '?').join(', ');
-  const rows = queryAll<{ id: string }>(
-    `SELECT id FROM provider_credentials WHERE provider_id = ? AND id IN (${marks})`,
-    [providerId, ...ids],
-  );
-  return new Set(rows.map((row) => row.id));
+  const found = new Set<string>();
+  for (let start = 0; start < ids.length; start += BULK_IDS_MAX) {
+    const chunk = ids.slice(start, start + BULK_IDS_MAX);
+    const marks = chunk.map(() => '?').join(', ');
+    const rows = queryAll<{ id: string }>(
+      `SELECT id FROM provider_credentials WHERE provider_id = ? AND id IN (${marks})`,
+      [providerId, ...chunk],
+    );
+    rows.forEach((row) => found.add(row.id));
+  }
+  return found;
+}
+
+/** Run `statement` over `ids` in chunks of {@link BULK_IDS_MAX}; sums the changes. */
+function runChunked(ids: readonly string[], statement: (marks: string) => string, lead: SqlLead) {
+  let changes = 0;
+  for (let start = 0; start < ids.length; start += BULK_IDS_MAX) {
+    const chunk = ids.slice(start, start + BULK_IDS_MAX);
+    const marks = chunk.map(() => '?').join(', ');
+    changes += execute(statement(marks), [...lead, ...chunk]).changes;
+  }
+  return changes;
+}
+
+type SqlLead = (string | number | null)[];
+
+/** One bulk request: explicit `ids`, or a `filter` plus the count the operator confirmed. */
+export interface BulkRequest {
+  action?: unknown;
+  ids?: unknown;
+  filter?: unknown;
+  expectedTotal?: unknown;
+  expiresAt?: unknown;
+}
+
+interface Scope {
+  ids: string[];
+  viaFilter: boolean;
+}
+
+function readFilter(value: unknown): { status?: string; search?: string } {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new CredentialValidationError('filter must be an object');
+  }
+  const { status, search } = value as { status?: unknown; search?: unknown };
+  if (status !== undefined && typeof status !== 'string') {
+    throw new CredentialValidationError('filter.status must be a string');
+  }
+  if (search !== undefined && typeof search !== 'string') {
+    throw new CredentialValidationError('filter.search must be a string');
+  }
+  parseStatus(status as string | undefined);
+  return { status: status as string | undefined, search: search as string | undefined };
+}
+
+/**
+ * Resolve the target set. A `filter` scope must carry `expectedTotal`, the number of
+ * matches the operator saw when confirming: if the pool changed since, nothing is touched.
+ */
+function resolveScope(providerId: string, request: BulkRequest, now: number): Scope {
+  const hasIds = request.ids !== undefined && request.ids !== null;
+  const hasFilter = request.filter !== undefined && request.filter !== null;
+  if (hasIds === hasFilter) {
+    throw new CredentialValidationError('provide exactly one of ids or filter');
+  }
+  if (hasIds) {
+    if (request.expectedTotal !== undefined) {
+      throw new CredentialValidationError('expectedTotal is only accepted together with filter');
+    }
+    return { ids: parseIds(request.ids, BULK_IDS_MAX), viaFilter: false };
+  }
+  const expected = request.expectedTotal;
+  if (typeof expected !== 'number' || !Number.isInteger(expected) || expected < 0) {
+    throw new CredentialValidationError('expectedTotal is required with filter');
+  }
+  const scope = listCredentialIds(providerId, { ...readFilter(request.filter), now });
+  if (scope.total !== expected) throw new CredentialScopeChangedError(scope.total);
+  return { ids: scope.ids, viaFilter: true };
+}
+
+function parseBulkAction(action: unknown): BulkAction {
+  if (typeof action !== 'string' || !(BULK_ACTIONS as readonly string[]).includes(action)) {
+    throw new CredentialValidationError(`action must be one of ${BULK_ACTIONS.join(', ')}`);
+  }
+  return action as BulkAction;
+}
+
+function applyBulk(
+  action: BulkAction,
+  targets: readonly string[],
+  expiresAt: number | null,
+  now: number,
+): number {
+  if (action === 'reset-health') return resetCredentialHealth(targets, now);
+  if (action === 'delete') {
+    const sql = (marks: string): string =>
+      `DELETE FROM provider_credentials WHERE id IN (${marks})`;
+    return runChunked(targets, sql, []);
+  }
+  if (action === 'set-expiry' || action === 'clear-expiry') {
+    const sql = (marks: string): string =>
+      `UPDATE provider_credentials SET expires_at = ?, updated_at = ? WHERE id IN (${marks})`;
+    return runChunked(targets, sql, [action === 'clear-expiry' ? null : expiresAt, now]);
+  }
+  const enable = action === 'enable';
+  // Re-enabling is a second chance: it also clears the patrol's invalid streak.
+  const reset = enable ? ', patrol_invalid_streak = 0' : '';
+  const sql = (marks: string): string =>
+    `UPDATE provider_credentials SET enabled = ?, updated_at = ?${reset} WHERE id IN (${marks})`;
+  return runChunked(targets, sql, [enable ? 1 : 0, now]);
+}
+
+const BULK_EVENT_KIND: Record<BulkAction, CredentialEventKind> = {
+  enable: 'enabled',
+  disable: 'disabled',
+  delete: 'deleted',
+  'reset-health': 'reset_health',
+  'set-expiry': 'updated',
+  'clear-expiry': 'updated',
+};
+
+function bulkVerb(action: BulkAction): string {
+  if (action === 'set-expiry') return 'set an expiry on';
+  if (action === 'clear-expiry') return 'cleared the expiry of';
+  return `${action === 'reset-health' ? 'reset health of' : `${action}d`}`;
+}
+
+/**
+ * Apply one action to many credentials in one transaction (ids or a confirmed filter).
+ * A bulk action writes one summary event, not one per key.
+ *
+ * @throws CredentialValidationError for a malformed request.
+ * @throws CredentialScopeChangedError when a filter no longer matches `expectedTotal`.
+ */
+export function runBulkAction(
+  providerId: string,
+  request: BulkRequest,
+  now: number = Date.now(),
+  context: ActionContext = DEFAULT_CONTEXT,
+): BulkResult {
+  const action = parseBulkAction(request.action);
+  const expiresAt =
+    action === 'set-expiry' ? normalizeExpiresAt(request.expiresAt ?? null, now) : null;
+  if (action === 'set-expiry' && expiresAt === null) {
+    throw new CredentialValidationError('expiresAt is required for set-expiry');
+  }
+  return withTransaction(() => {
+    requireProvider(providerId);
+    const scope = resolveScope(providerId, request, now);
+    const present = existingIds(providerId, scope.ids);
+    const targets = scope.ids.filter((id) => present.has(id));
+    const missing = scope.ids.filter((id) => !present.has(id));
+    if (targets.length === 0) return { affected: 0, missing };
+    const affected = applyBulk(action, targets, expiresAt ?? null, now);
+    appendCredentialEvent({
+      providerId,
+      credentialId: '',
+      label: `${affected} keys`,
+      kind: BULK_EVENT_KIND[action],
+      detail: `${bulkVerb(action)} ${affected} credential${affected === 1 ? '' : 's'}`,
+      actor: context.actor,
+      now,
+    });
+    return { affected, missing };
+  });
 }
 
 /** Enable, disable, delete or reset the health of many credentials in one transaction. */
@@ -275,163 +565,7 @@ export function bulkCredentialAction(
   action: unknown,
   rawIds: unknown,
   now: number = Date.now(),
+  context: ActionContext = DEFAULT_CONTEXT,
 ): BulkResult {
-  if (typeof action !== 'string' || !(BULK_ACTIONS as readonly string[]).includes(action)) {
-    throw new CredentialValidationError(`action must be one of ${BULK_ACTIONS.join(', ')}`);
-  }
-  const ids = parseIds(rawIds, BULK_IDS_MAX);
-  return withTransaction(() => {
-    requireProvider(providerId);
-    const present = existingIds(providerId, ids);
-    const targets = ids.filter((id) => present.has(id));
-    const missing = ids.filter((id) => !present.has(id));
-    if (targets.length === 0) return { affected: 0, missing };
-    const marks = targets.map(() => '?').join(', ');
-    if (action === 'reset-health') {
-      return { affected: resetCredentialHealth(targets, now), missing };
-    }
-    if (action === 'delete') {
-      const result = execute(`DELETE FROM provider_credentials WHERE id IN (${marks})`, targets);
-      return { affected: result.changes, missing };
-    }
-    const result = execute(
-      `UPDATE provider_credentials SET enabled = ?, updated_at = ? WHERE id IN (${marks})`,
-      [action === 'enable' ? 1 : 0, now, ...targets],
-    );
-    return { affected: result.changes, missing };
-  });
-}
-
-/* ------------------------------------------------------------------- import */
-
-export interface ImportInput {
-  text?: unknown;
-  keys?: unknown;
-  labelPrefix?: unknown;
-  enabled?: unknown;
-  dryRun?: unknown;
-}
-
-function readImportSource(input: ImportInput): string {
-  const hasText = input.text !== undefined && input.text !== null;
-  const hasKeys = input.keys !== undefined && input.keys !== null;
-  if (hasText === hasKeys) {
-    throw new CredentialValidationError('provide exactly one of text or keys');
-  }
-  if (hasText) {
-    if (typeof input.text !== 'string') {
-      throw new CredentialValidationError('text must be a string');
-    }
-    return input.text;
-  }
-  const keys = input.keys;
-  if (!Array.isArray(keys) || keys.some((entry) => typeof entry !== 'string')) {
-    throw new CredentialValidationError('keys must be an array of strings');
-  }
-  return keys.join('\n');
-}
-
-function readLabelPrefix(value: unknown): string {
-  if (value === undefined || value === null || value === '') return DEFAULT_IMPORT_LABEL_PREFIX;
-  if (typeof value !== 'string') {
-    throw new CredentialValidationError('labelPrefix must be a string');
-  }
-  const prefix = normalizeCredentialLabel(value);
-  if (!prefix) return DEFAULT_IMPORT_LABEL_PREFIX;
-  if (prefix.length > IMPORT_LABEL_PREFIX_MAX) {
-    throw new CredentialValidationError(
-      `labelPrefix must be at most ${IMPORT_LABEL_PREFIX_MAX} characters`,
-    );
-  }
-  return prefix;
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/** Highest `{prefix} {n}` already used, so labels never repeat after deletions. */
-function highestLabelNumber(providerId: string, prefix: string): number {
-  const pattern = new RegExp(`^${escapeRegExp(prefix)} (\\d+)$`);
-  const rows = queryAll<{ label: string }>(
-    'SELECT label FROM provider_credentials WHERE provider_id = ?',
-    [providerId],
-  );
-  let highest = 0;
-  for (const { label } of rows) {
-    const match = pattern.exec(label);
-    if (match) highest = Math.max(highest, Number(match[1]));
-  }
-  return highest;
-}
-
-function existingFingerprints(providerId: string): Set<string> {
-  const rows = queryAll<{ key_fingerprint: string }>(
-    'SELECT key_fingerprint FROM provider_credentials WHERE provider_id = ?',
-    [providerId],
-  );
-  return new Set(rows.map((row) => row.key_fingerprint));
-}
-
-/**
- * Import a `.txt` key list (one key per line) into a provider's pool.
- *
- * Parsing and validation are authoritative here; the console only previews. Every valid
- * new key is written in one transaction (all or nothing). With `dryRun` nothing is
- * written and `imported` reports how many keys *would* be added. The report names line
- * numbers and reasons, never line content.
- *
- * @throws CredentialValidationError when the input is unusable or over a limit.
- */
-export function importCredentials(
-  providerId: string,
-  input: ImportInput,
-  now: number = Date.now(),
-): CredentialImportReport {
-  const source = readImportSource(input);
-  const prefix = readLabelPrefix(input.labelPrefix);
-  const enabled = parseEnabled(input.enabled, true);
-  const dryRun = isTrue(input.dryRun, 'dryRun');
-  const parsed = parseKeyLines(source);
-  if (parsed.keys.length > IMPORT_KEYS_MAX) {
-    throw new CredentialValidationError(`an import may contain at most ${IMPORT_KEYS_MAX} keys`);
-  }
-  return withTransaction(() => {
-    requireProvider(providerId);
-    const known = existingFingerprints(providerId);
-    const fresh = parsed.keys
-      .map((key) => ({ key, fingerprint: fingerprintKey(key) }))
-      .filter((entry) => !known.has(entry.fingerprint));
-    assertRoomFor(providerId, fresh.length);
-    const report: CredentialImportReport = {
-      dryRun,
-      totalLines: parsed.totalLines,
-      blankLines: parsed.blankLines,
-      commentLines: parsed.commentLines,
-      candidates: parsed.keys.length,
-      imported: fresh.length,
-      duplicateInFile: parsed.duplicateInFile,
-      alreadyInPool: parsed.keys.length - fresh.length,
-      invalid: parsed.invalid.slice(0, IMPORT_INVALID_REPORT_MAX),
-      invalidTotal: parsed.invalid.length,
-      credentialIds: [],
-    };
-    if (dryRun || fresh.length === 0) return report;
-    const basePosition = nextPosition(providerId);
-    const firstNumber = highestLabelNumber(providerId, prefix) + 1;
-    fresh.forEach((entry, index) => {
-      report.credentialIds.push(
-        insertCredentialRow({
-          providerId,
-          apiKey: entry.key,
-          label: `${prefix} ${firstNumber + index}`,
-          enabled,
-          position: basePosition + index,
-          fingerprint: entry.fingerprint,
-          now,
-        }),
-      );
-    });
-    return report;
-  });
+  return runBulkAction(providerId, { action, ids: rawIds }, now, context);
 }

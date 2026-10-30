@@ -46,6 +46,60 @@ export interface ProviderPublic {
   keyMaxAttempts: number;
   /** Pool counters; see {@link CredentialSummary}. */
   credentials: CredentialSummary;
+  /** Usable-key count and alert level; see {@link PoolHealth}. */
+  pool: PoolHealth;
+  /** Background key check ("patrol") settings and the last run. */
+  patrol: PatrolSettings;
+}
+
+/** Alert level of a pool; `empty` is a configuration state, not a fault. */
+export type PoolLevel = 'ok' | 'low' | 'depleted' | 'empty';
+
+/**
+ * Pool counters in the operator's terms. `usable` (enabled, not expired, not cooling,
+ * not invalid/exhausted) differs from {@link CredentialSummary.available}, which only
+ * subtracts cooldowns; `cooling`, `attention` and `expired` may overlap.
+ */
+export interface PoolHealth {
+  total: number;
+  enabled: number;
+  usable: number;
+  cooling: number;
+  attention: number;
+  expiring: number;
+  expired: number;
+  level: PoolLevel;
+}
+
+/** Outcome of the last patrol round of a provider. */
+export interface PatrolSummary {
+  checked: number;
+  ok: number;
+  failed: number;
+  inconclusive: number;
+  autoDisabled: number;
+  /** The round ran out of time and left some targets for the next one. */
+  partial?: boolean;
+  /** Every probed key answered "cannot tell": the patrol skips this provider. */
+  unsupported?: boolean;
+}
+
+export interface PatrolSettings {
+  enabled: boolean;
+  intervalMin: number;
+  /** Consecutive patrol-detected `invalid` results that disable a key; 0 = never. */
+  autoDisableAfter: number;
+  lastRunAt: string | null;
+  lastSummary: PatrolSummary | null;
+}
+
+/** One provider whose pool needs attention (shown on the overview). */
+export interface PoolAlert {
+  providerId: string;
+  name: string;
+  level: 'low' | 'depleted';
+  usable: number;
+  enabled: number;
 }
 
 export type KeyStrategy = 'failover' | 'round-robin' | 'random';
@@ -66,7 +120,10 @@ export type CredentialHealth =
   | 'error';
 
 /** Derived at read time from `enabled` and the cooldown clock; never stored. */
-export type CredentialAvailability = 'available' | 'cooling' | 'disabled';
+export type CredentialAvailability = 'available' | 'cooling' | 'disabled' | 'expired';
+
+/** Distance to `expiresAt`: `soon` means within 7 days. */
+export type CredentialExpiry = 'none' | 'ok' | 'soon' | 'expired';
 
 /** One credential in a provider's pool. Never contains the plaintext key. */
 export interface CredentialPublic {
@@ -90,6 +147,12 @@ export interface CredentialPublic {
   successCount: number;
   failureCount: number;
   position: number;
+  /** Operator's free-text remark (<= 200 characters); never put a key here. */
+  note: string | null;
+  expiresAt: string | null;
+  expiry: CredentialExpiry;
+  /** Soft per-process requests-per-minute cap used to steer rotation; `null` = none. */
+  rpmLimit: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -129,6 +192,64 @@ export interface CredentialImportReport {
   invalid: Array<{ line: number; reason: string }>;
   invalidTotal: number;
   credentialIds: string[];
+  /** Keys already in the pool, by the label they carry (never a key fragment). */
+  duplicates: Array<{ line: number; existingLabel: string }>;
+  duplicatesTotal: number;
+}
+
+export type CredentialEventKind =
+  | 'created'
+  | 'imported'
+  | 'updated'
+  | 'key_replaced'
+  | 'enabled'
+  | 'disabled'
+  | 'deleted'
+  | 'health_changed'
+  | 'reset_health'
+  | 'made_primary'
+  | 'auto_disabled';
+
+/** One entry of the key timeline. The label is a snapshot: the key may be gone. */
+export interface CredentialEvent {
+  id: string;
+  credentialId: string;
+  label: string;
+  kind: CredentialEventKind;
+  fromHealth: CredentialHealth | null;
+  toHealth: CredentialHealth | null;
+  status: number | null;
+  detail: string | null;
+  actor: string;
+  createdAt: string;
+}
+
+export type UsageWindow = '1h' | '24h' | '7d';
+
+export interface UsageBucket {
+  /** Bucket start, epoch ms. */
+  t: number;
+  requests: number;
+  failures: number;
+}
+
+export interface CredentialUsageRow {
+  credentialId: string;
+  requests: number;
+  failures: number;
+  failovers: number;
+  avgLatencyMs: number | null;
+  inputTokens: number;
+  outputTokens: number;
+}
+
+/** Usage attributed to the key that finally served (or last failed) each request. */
+export interface CredentialUsage {
+  window: UsageWindow;
+  perCredential: CredentialUsageRow[];
+  pool: { requests: number; failures: number; failoverRate: number; buckets: UsageBucket[] };
+  /** Only with `credentialId`: that key's own series. */
+  buckets?: UsageBucket[];
 }
 
 /** C8: one proxied request. */

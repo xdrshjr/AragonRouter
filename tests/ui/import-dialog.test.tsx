@@ -51,6 +51,8 @@ function report(overrides: Partial<ImportReport> = {}): ImportReport {
     ],
     invalidTotal: 2,
     credentialIds: [],
+    duplicates: [],
+    duplicatesTotal: 0,
     ...overrides,
   };
 }

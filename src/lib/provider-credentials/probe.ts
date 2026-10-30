@@ -9,6 +9,7 @@ import {
   type CredentialOutcomeKind,
   type CredentialVerdict,
 } from './health';
+import { clearPatrolUnsupported } from './patrol-state';
 import {
   findCredentialRow,
   getCredentialRow,
@@ -185,8 +186,15 @@ function inFlightProbes(): Set<string> {
   return set;
 }
 
+/** True while a test of this credential is in flight (the patrol steps around it). */
+export function isProbeRunning(credentialId: string): boolean {
+  return inFlightProbes().has(credentialId);
+}
+
 export interface ProbeOptions {
   fetchImpl?: typeof fetch;
+  /** Timeline actor for a health change this probe causes; defaults to `system:probe`. */
+  actor?: string;
 }
 
 export interface ProbedCredential {
@@ -278,8 +286,11 @@ export async function probeCredential(
       latencyMs: probe.latencyMs,
       secrets: [opened.apiKey],
       inconclusive: probe.inconclusive,
+      actor: options.actor,
       now: checkedAt,
     });
+    // Proof the provider does answer /v1/models: the patrol may stop skipping it.
+    if (!probe.inconclusive) clearPatrolUnsupported(providerId);
     const current = findCredentialRow(credentialId) ?? row;
     return resultFor(probe, current.health, checkedAt);
   } finally {

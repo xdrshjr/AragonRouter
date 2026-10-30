@@ -1,7 +1,12 @@
 import type {
   CredentialBulkAction,
+  CredentialEvent,
+  CredentialEventKind,
+  CredentialSortKey,
   CredentialStatusFilter,
   KeyStrategy,
+  PoolLevel,
+  UsageWindow,
 } from '@/components/console/types';
 import type { QueueMode } from '@/components/console/credential-test-queue';
 
@@ -46,6 +51,8 @@ export const FILTER_LABELS: Readonly<Record<CredentialStatusFilter, string>> = {
   problem: 'Problems',
   cooling: 'Cooling down',
   attention: 'Needs attention',
+  expiring: 'Expiring soon',
+  expired: 'Expired',
 };
 
 export const EMPTY_POOL_TITLE = 'No keys yet';
@@ -93,6 +100,8 @@ export const BULK_ACTION_LABELS: Readonly<Record<CredentialBulkAction, string>> 
   disable: 'Disable',
   delete: 'Delete',
   'reset-health': 'Reset health',
+  'set-expiry': 'Set expiry',
+  'clear-expiry': 'Clear expiry',
 };
 
 export function describeBulkDone(action: CredentialBulkAction, affected: number): string {
@@ -104,6 +113,10 @@ export function describeBulkDone(action: CredentialBulkAction, affected: number)
       return `${subject} disabled`;
     case 'delete':
       return `${subject} deleted`;
+    case 'set-expiry':
+      return `Expiry set for ${subject}`;
+    case 'clear-expiry':
+      return `Expiry cleared for ${subject}`;
     default:
       return `Health reset for ${subject}`;
   }
@@ -149,3 +162,170 @@ export const TEST_MODE_HINTS: Readonly<Record<QueueMode, string>> = {
 export const NO_ENABLED_TO_TEST = 'There are no enabled keys to test in this view.';
 
 export const SESSION_STOPPED_NOTE = 'Stopped: your session expired. Sign in again to continue.';
+
+/* ---------------------------------------------------------------- operations --- */
+
+export const SORT_LABELS: Readonly<Record<CredentialSortKey, string>> = {
+  priority: 'Priority',
+  label: 'Label',
+  health: 'Status',
+  lastUsed: 'Last used',
+  lastChecked: 'Last checked',
+  latency: 'Latency',
+  failures: 'Failures',
+  expires: 'Expires',
+  created: 'Created',
+};
+
+export const EVENT_KIND_LABELS: Readonly<Record<CredentialEventKind, string>> = {
+  created: 'Key added',
+  imported: 'Keys imported',
+  updated: 'Details changed',
+  key_replaced: 'Key replaced',
+  enabled: 'Enabled',
+  disabled: 'Disabled',
+  deleted: 'Deleted',
+  health_changed: 'Status changed',
+  reset_health: 'Health reset',
+  made_primary: 'Moved to the front',
+  auto_disabled: 'Disabled automatically',
+};
+
+/** `admin:3f2a…` -> `an administrator`, `system:patrol` -> `the patrol`. */
+export function describeActor(actor: string): string {
+  if (actor.startsWith('admin:')) return 'an administrator';
+  switch (actor) {
+    case 'system:patrol':
+      return 'the patrol';
+    case 'system:traffic':
+      return 'live traffic';
+    case 'system:probe':
+      return 'a key test';
+    case 'system:import':
+      return 'an import';
+    default:
+      return 'the gateway';
+  }
+}
+
+/** `Status changed: Healthy → Invalid (401)` style headline of one timeline entry. */
+export function describeEvent(event: CredentialEvent): string {
+  const title = EVENT_KIND_LABELS[event.kind];
+  if (event.kind !== 'health_changed' || event.toHealth === null) return title;
+  const from = event.fromHealth === null ? 'Untested' : HEALTH_WORDS[event.fromHealth];
+  const status = event.status === null ? '' : ` (${event.status})`;
+  return `${title}: ${from} → ${HEALTH_WORDS[event.toHealth]}${status}`;
+}
+
+const HEALTH_WORDS: Readonly<Record<string, string>> = {
+  unknown: 'Untested',
+  ok: 'Healthy',
+  rate_limited: 'Rate limited',
+  invalid: 'Invalid',
+  exhausted: 'Quota exhausted',
+  error: 'Error',
+};
+
+export const TIMELINE_EMPTY = 'Nothing has happened to this key yet.';
+export const TIMELINE_NOTE =
+  'Status changes and edits are listed here. Every request is not: see the Usage tab for traffic.';
+
+export const USAGE_WINDOW_LABELS: Readonly<Record<UsageWindow, string>> = {
+  '1h': 'Last hour',
+  '24h': 'Last 24 hours',
+  '7d': 'Last 7 days',
+};
+
+export const USAGE_NOTE =
+  'Each request counts for the key that finally served it (or failed last). Requests that ' +
+  'never reached a key, and requests of deleted keys, are not counted.';
+
+export const NOTE_HINT = 'A reminder for your team. Never put the key itself here.';
+export const RPM_HINT =
+  'Soft cap per minute, counted by this server process only. A key at its cap is tried after ' +
+  'the others; it is never skipped, and the provider’s own limits still apply.';
+export const EXPIRY_HINT =
+  'After this day (UTC) the key is not used. Moving the date out brings it back.';
+
+export const POOL_LEVEL_LABELS: Readonly<Record<Exclude<PoolLevel, 'ok' | 'empty'>, string>> = {
+  low: 'Pool low',
+  depleted: 'Pool depleted',
+};
+
+/** Sentence under the alert banner: `OpenAI main has 1 of 8 keys usable.` */
+export function describePoolAlert(alert: {
+  name: string;
+  level: 'low' | 'depleted';
+  usable: number;
+  enabled: number;
+}): string {
+  if (alert.level === 'depleted') return `${alert.name} has no usable key left.`;
+  return `${alert.name} has ${alert.usable} of ${alert.enabled} enabled keys usable.`;
+}
+
+export const SHORTCUT_ITEMS: ReadonlyArray<{ keys: string; action: string }> = [
+  { keys: '/', action: 'Focus the search box' },
+  { keys: 'Esc', action: 'Clear the selection' },
+  { keys: '?', action: 'Show this list' },
+  { keys: 'Shift + click', action: 'Select a range of rows' },
+];
+
+export const SHORTCUTS_OFF_LABEL = 'Turn off keyboard shortcuts';
+export const SHORTCUTS_ON_LABEL = 'Turn on keyboard shortcuts';
+
+/** Message after a filter-wide action found a different number of keys than confirmed. */
+export function describeScopeChanged(actual: number | null): string {
+  if (actual === null) return 'The list changed — review the keys and try again.';
+  return `The list changed — ${countKeys(actual)} match now. Review the selection and try again.`;
+}
+
+export function deleteConfirmPhrase(count: number): string {
+  return `DELETE ${count}`;
+}
+
+export function describeDeferredDelete(count: number, seconds: number): string {
+  return `Deleting ${countKeys(count)} in ${seconds} s`;
+}
+
+export const UNDO_LABEL = 'Undo';
+export const UNDONE_TITLE = 'Delete cancelled';
+
+export const IMPORT_FORMAT_LABELS = {
+  keys: 'One key per line',
+  'key-label': 'Key and label',
+} as const;
+
+export const IMPORT_FORMAT_HINTS = {
+  keys: 'sk-…',
+  'key-label': 'sk-…,Label  (comma or Tab between the key and its label)',
+} as const;
+
+export const IMPORT_ENCODING_HINT =
+  'That file does not look like UTF-8 text. Save it as UTF-8 and choose it again.';
+
+export function describeDuplicate(line: number, existingLabel: string): string {
+  const label = existingLabel.length > 0 ? `‘${existingLabel}’` : 'another key';
+  return `Line ${line} is already in the pool as ${label}`;
+}
+
+/** `ceil(enabled / 10) x interval`, in words: `45 min`, `5 h`, `3 days`. */
+export function formatSweepDuration(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.ceil(minutes / 60);
+  if (hours <= 96) return `${hours} h`;
+  return `${Math.ceil(hours / 24)} days`;
+}
+
+export function describePatrolCoverage(enabledKeys: number, intervalMin: number): string {
+  const rounds = Math.max(1, Math.ceil(enabledKeys / 10));
+  const sweep = formatSweepDuration(rounds * intervalMin);
+  return `Checks up to 10 keys every ${intervalMin} min — full sweep ≈ ${sweep}`;
+}
+
+export const PATROL_COST_WARNING =
+  'Each round sends up to 10 GET /v1/models requests to the provider with your keys. ' +
+  'It stays off until you switch it on.';
+
+export const PATROL_AUTO_DISABLE_HINT =
+  'Switch a key off after this many checks in a row find it invalid (401/403). 0 never does. ' +
+  'Rate limits, quota and errors never count.';

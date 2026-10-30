@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, type ReactNode } from 'react';
+import { Suspense, useCallback, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
 import { ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -15,12 +15,19 @@ import {
 } from '@/components/auth/messages';
 import { useAdminQuery, useAsyncAction } from '@/components/console/use-admin-query';
 import { useSessionExpiryRedirect } from '@/components/console/AuthGuard';
-import { isUnauthorized, listProviders, updateProvider } from '@/components/console/api';
+import {
+  getCredentialUsage,
+  isUnauthorized,
+  listProviders,
+  updateProvider,
+} from '@/components/console/api';
 import {
   PROVIDER_MISSING_DESCRIPTION,
   PROVIDER_MISSING_TITLE,
 } from '@/components/console/credential-copy';
-import { readPoolSummary } from '@/components/console/credential-view';
+import { readPoolHealth, readPoolSummary } from '@/components/console/credential-view';
+import { CredentialDrawer } from '@/components/console/providers/CredentialDrawer';
+import { PatrolSettingsCard } from '@/components/console/providers/PatrolSettingsCard';
 import { PoolDialogs } from '@/components/console/providers/PoolDialogs';
 import { PoolHeader } from '@/components/console/providers/PoolHeader';
 import { PoolListCard } from '@/components/console/providers/PoolListCard';
@@ -29,7 +36,9 @@ import {
   type PoolSettings,
 } from '@/components/console/providers/PoolSettingsCard';
 import { PoolSummaryTiles } from '@/components/console/providers/PoolSummaryTiles';
+import { ShortcutHelp } from '@/components/console/providers/ShortcutHelp';
 import { usePoolController } from '@/components/console/providers/use-pool-controller';
+import { usePoolShortcuts } from '@/components/console/providers/use-pool-shortcuts';
 import {
   DEFAULT_KEY_STRATEGY,
   type ProviderPublic,
@@ -131,7 +140,10 @@ function ProviderLoader({ providerId }: ProviderPoolPanelProps): ReactNode {
     );
   }
   return (
-    <PoolWorkbench key={provider.id} provider={provider} onProviderChanged={providers.refresh} />
+    // `useSearchParams` (the view in the address) needs a Suspense boundary in Next 15.
+    <Suspense fallback={<LoadingBlock label="Loading keys" />}>
+      <PoolWorkbench key={provider.id} provider={provider} onProviderChanged={providers.refresh} />
+    </Suspense>
   );
 }
 
@@ -196,10 +208,30 @@ interface PoolWorkbenchProps {
   onProviderChanged: () => void;
 }
 
+/** Pool usage of the last 24 h for the failover tile; a failure only hides the tile. */
+function usePoolUsage(providerId: string) {
+  const loader = useCallback(
+    (signal: AbortSignal) => getCredentialUsage(providerId, { window: '24h' }, signal),
+    [providerId],
+  );
+  return useAdminQuery(loader, [providerId]);
+}
+
 function PoolWorkbench({ provider, onProviderChanged }: PoolWorkbenchProps): ReactNode {
   const controller = usePoolController(provider.id);
   const api = useProviderSettings(provider, onProviderChanged);
+  const usage = usePoolUsage(provider.id);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
   const { pool } = controller;
+  const shortcuts = usePoolShortcuts(
+    rootRef,
+    {
+      onFocusSearch: () => searchRef.current?.focus(),
+      onClearSelection: pool.clearSelection,
+    },
+    pool.selected.size > 0,
+  );
   const { errorStatus } = pool.state;
   useSessionExpiryRedirect(errorStatus === null ? null : { status: errorStatus });
   // The list response carries fresher counters than the provider row fetched earlier.
@@ -207,7 +239,7 @@ function PoolWorkbench({ provider, onProviderChanged }: PoolWorkbenchProps): Rea
     pool.state.phase === 'loading' ? readPoolSummary(provider) : pool.state.summary;
 
   return (
-    <div className="space-y-4">
+    <div ref={rootRef} className="space-y-4">
       <PoolHeader
         provider={provider}
         togglePending={api.togglePending}
@@ -218,6 +250,8 @@ function PoolWorkbench({ provider, onProviderChanged }: PoolWorkbenchProps): Rea
         activeFilter={pool.filters.status}
         onSelectFilter={pool.setStatus}
         loading={pool.state.phase === 'loading'}
+        pool={readPoolHealth(provider)}
+        usage={usage.data}
       />
       <PoolSettingsCard
         provider={provider}
@@ -225,9 +259,31 @@ function PoolWorkbench({ provider, onProviderChanged }: PoolWorkbenchProps): Rea
         error={api.error}
         onSave={api.save}
       />
+      <PatrolSettingsCard provider={provider} onChanged={onProviderChanged} now={controller.now} />
       <PoolListCard
         controller={controller}
         strategy={provider.keyStrategy ?? DEFAULT_KEY_STRATEGY}
+        searchRef={searchRef}
+        onShowShortcuts={shortcuts.openHelp}
+      />
+      <CredentialDrawer
+        providerId={provider.id}
+        credential={controller.detail}
+        now={controller.now}
+        onClose={controller.closeDetails}
+        onUpdated={(credential) => {
+          pool.patch([credential]);
+          void pool.refreshSummary();
+        }}
+        onTest={(credential) => {
+          void controller.runner.testOne(credential);
+        }}
+      />
+      <ShortcutHelp
+        open={shortcuts.helpOpen}
+        enabled={shortcuts.enabled}
+        onEnabledChange={shortcuts.setEnabled}
+        onClose={shortcuts.closeHelp}
       />
       <PoolDialogs
         providerId={provider.id}
@@ -238,6 +294,8 @@ function PoolWorkbench({ provider, onProviderChanged }: PoolWorkbenchProps): Rea
         onFormClose={controller.closeForm}
         importOpen={controller.importOpen}
         onImportClose={controller.closeImport}
+        expiryOpen={controller.expiryOpen}
+        onExpiryClose={controller.closeExpiry}
         confirm={controller.confirm}
         onConfirmClose={controller.closeConfirm}
       />

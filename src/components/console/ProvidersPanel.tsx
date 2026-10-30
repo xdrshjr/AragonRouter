@@ -35,7 +35,12 @@ import {
   updateProvider,
 } from '@/components/console/api';
 import { formatDateTime, truncateEnd } from '@/components/console/format';
-import { keysPageHref, needsFirstKey, readPoolSummary } from '@/components/console/credential-view';
+import {
+  keysPageHref,
+  needsFirstKey,
+  poolBadge,
+  readPoolSummary,
+} from '@/components/console/credential-view';
 import { KeysLink, ProviderPoolCell } from '@/components/console/providers/ProviderPoolCell';
 import { ProviderFormDialog } from '@/components/console/providers/ProviderFormDialog';
 import {
@@ -85,7 +90,11 @@ function ProviderIdentityCells({ provider }: { provider: ProviderPublic }): Reac
         </span>
       </TableCell>
       <TableCell>
-        <ProviderPoolCell summary={readPoolSummary(provider)} maskedKey={provider.maskedKey} />
+        <ProviderPoolCell
+          summary={readPoolSummary(provider)}
+          maskedKey={provider.maskedKey}
+          badge={poolBadge(provider)}
+        />
       </TableCell>
     </>
   );

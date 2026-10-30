@@ -48,6 +48,16 @@ const CHUNK_DELAY_MS = Number.parseInt(process.env.STUB_CHUNK_DELAY_MS ?? '8', 1
  * 仍然会停下来、释放端口；正常使用与其它测试都不设置该变量。
  */
 const EXIT_AFTER_REQUESTS = Number.parseInt(process.env.STUB_EXIT_AFTER_REQUESTS ?? '0', 10) || 0;
+/**
+ * 限流演练：以 `stub-rate-limited` 开头的上游凭证，或 STUB_RATE_LIMIT_KEYS（逗号分隔）列出的凭证，一律回 429（带 retry-after）。
+ * tests/integration/pool-failover.integration.test.ts 用它验证"首把 Key 被限流时网关自动换下一把"。
+ */
+const RATE_LIMITED_KEYS = new Set(
+  (process.env.STUB_RATE_LIMIT_KEYS ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0),
+);
 /** 已记录的请求数（独立于 records 的滑动窗口，避免 MAX_RECORDS 截断后触发不了演练）。 */
 let recordedCount = 0;
 
@@ -170,6 +180,16 @@ function checkCredentials(request, response) {
     // C9 违规：网关把客户端的 API Key 泄漏给了上游。
     log('SECURITY: received a client API key (ar-...) instead of the provider credential');
     sendAuthError(response, 'client credential must never reach the upstream');
+    return false;
+  }
+  if (RATE_LIMITED_KEYS.has(presented) || presented.startsWith('stub-rate-limited')) {
+    log('429 rate limited credential (STUB_RATE_LIMIT_KEYS)');
+    sendJson(
+      response,
+      429,
+      { type: 'error', error: { type: 'rate_limit_error', message: 'slow down' } },
+      { 'retry-after': '30' },
+    );
     return false;
   }
   return true;

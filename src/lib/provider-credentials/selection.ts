@@ -1,5 +1,6 @@
 import { execute, queryAll, queryOne, withTransaction } from '@/lib/db';
 import type { CredentialHealth, KeyStrategy } from '@/lib/types';
+import { loadRatio } from './rate-window';
 
 /** What the picker needs of a credential: never the ciphertext. */
 export interface CredentialStub {
@@ -8,6 +9,8 @@ export interface CredentialStub {
   cooldownUntil: number | null;
   health: CredentialHealth;
   consecutiveFailures: number;
+  /** Soft requests-per-minute cap; `null` = none (the pool then orders as before). */
+  rpmLimit?: number | null;
 }
 
 interface StubRow {
@@ -16,15 +19,24 @@ interface StubRow {
   cooldown_until: number | null;
   health: CredentialHealth;
   consecutive_failures: number;
+  rpm_limit: number | null;
 }
 
-export function listCandidateStubs(providerId: string): CredentialStub[] {
+/**
+ * Enabled, unexpired credentials in priority order. An expired key is treated exactly
+ * like a disabled one, without touching its `enabled` flag: moving the expiry date out
+ * brings it back without any background job.
+ */
+export function listCandidateStubs(
+  providerId: string,
+  now: number = Date.now(),
+): CredentialStub[] {
   const rows = queryAll<StubRow>(
-    `SELECT id, position, cooldown_until, health, consecutive_failures
+    `SELECT id, position, cooldown_until, health, consecutive_failures, rpm_limit
        FROM provider_credentials
-      WHERE provider_id = ? AND enabled = 1
+      WHERE provider_id = ? AND enabled = 1 AND (expires_at IS NULL OR expires_at > ?)
       ORDER BY position ASC, id ASC`,
-    [providerId],
+    [providerId, now],
   );
   return rows.map((row) => ({
     id: row.id,
@@ -32,7 +44,26 @@ export function listCandidateStubs(providerId: string): CredentialStub[] {
     cooldownUntil: row.cooldown_until === null ? null : Number(row.cooldown_until),
     health: row.health,
     consecutiveFailures: Number(row.consecutive_failures),
+    rpmLimit: row.rpm_limit === null || row.rpm_limit === undefined ? null : Number(row.rpm_limit),
   }));
+}
+
+/**
+ * Why a pool offered nothing: `expired` when every enabled key is past its expiry, so the
+ * operator is told to renew keys rather than to "add one".
+ */
+export function describeEmptyPool(
+  providerId: string,
+  now: number = Date.now(),
+): 'expired' | 'none' {
+  const row = queryOne<{ enabled: number; expired: number }>(
+    `SELECT COUNT(*) AS enabled,
+            COALESCE(SUM(CASE WHEN expires_at <= ? THEN 1 ELSE 0 END), 0) AS expired
+       FROM provider_credentials WHERE provider_id = ? AND enabled = 1`,
+    [now, providerId],
+  );
+  const enabled = row ? Number(row.enabled) : 0;
+  return enabled > 0 && Number(row?.expired) === enabled ? 'expired' : 'none';
 }
 
 export interface PoolSettings {
@@ -81,17 +112,24 @@ export interface OrderInput {
   cursor: number;
   now: number;
   rng?: () => number;
+  /**
+   * Share of a key's soft RPM cap already used (1 or more = at the cap). Absent, or for
+   * keys without a cap, nothing is held back and the order is the three-tier order.
+   */
+  load?: (stub: CredentialStub) => number;
 }
 
 /**
- * Order candidates in three tiers.
+ * Order candidates in four tiers.
  *
  * 1. **normal** - not cooling and not known-bad; the strategy applies here only.
- * 2. **observation** - cooldown over, but the last result was `invalid`/`exhausted`.
+ * 2. **backoff** - healthy, but at its soft RPM cap. It still beats a key that is known
+ *    to be bad or cooling, and the least loaded goes first.
+ * 3. **observation** - cooldown over, but the last result was `invalid`/`exhausted`.
  *    These are lasting conditions, so a key stays behind every normal one until a
  *    real success (traffic or a manual test) clears it. Without this tier a pool of
  *    100 dead keys would spend `keyMaxAttempts` on them whenever their cooldowns end.
- * 3. **cooling** - still inside a cooldown, soonest-to-recover first. Cooling keys
+ * 4. **cooling** - still inside a cooldown, soonest-to-recover first. Cooling keys
  *    are reordered, never removed, so a pool that is entirely cooling still serves.
  */
 export function orderCredentials(input: OrderInput): { ordered: CredentialStub[]; normal: number } {
@@ -103,14 +141,27 @@ export function orderCredentials(input: OrderInput): { ordered: CredentialStub[]
   const observation = expired
     .filter((stub) => PERSISTENT_HEALTH.includes(stub.health))
     .sort((a, b) => a.consecutiveFailures - b.consecutiveFailures || a.position - b.position);
-  const normal = expired.filter((stub) => !observation.includes(stub));
+  const healthy = expired.filter((stub) => !observation.includes(stub));
+  const load = input.load ?? (() => 0);
+  const backoff = healthy
+    .filter((stub) => typeof stub.rpmLimit === 'number' && load(stub) >= 1)
+    .sort((a, b) => load(a) - load(b) || a.position - b.position);
+  const normal = healthy.filter((stub) => !backoff.includes(stub));
   const arranged =
     strategy === 'failover'
       ? normal
       : strategy === 'random'
         ? shuffle(normal, input.rng)
         : rotate(normal, cursor);
-  return { ordered: [...arranged, ...observation, ...cooling], normal: normal.length };
+  return {
+    ordered: [...arranged, ...backoff, ...observation, ...cooling],
+    normal: normal.length,
+  };
+}
+
+/** Load callback backed by the per-process sliding window. */
+function softLoad(now: number): (stub: CredentialStub) => number {
+  return (stub) => (typeof stub.rpmLimit === 'number' ? loadRatio(stub.id, stub.rpmLimit, now) : 0);
 }
 
 /** Read-only preview of the order the next request would try; moves no cursor. */
@@ -121,9 +172,10 @@ export function previewCredentialOrder(
 ): CredentialStub[] {
   const settings = readPoolSettings(providerId);
   if (!settings) return [];
-  const stubs = listCandidateStubs(providerId);
+  const stubs = listCandidateStubs(providerId, now);
   const { keyStrategy: strategy, keyCursor: cursor } = settings;
-  return orderCredentials({ stubs, strategy, cursor, now, rng }).ordered;
+  const load = softLoad(now);
+  return orderCredentials({ stubs, strategy, cursor, now, rng, load }).ordered;
 }
 
 /**
@@ -138,13 +190,14 @@ export function selectCredentialOrder(
   return withTransaction(() => {
     const settings = readPoolSettings(providerId);
     if (!settings) return [];
-    const stubs = listCandidateStubs(providerId);
+    const stubs = listCandidateStubs(providerId, now);
     const { ordered, normal } = orderCredentials({
       stubs,
       strategy: settings.keyStrategy,
       cursor: settings.keyCursor,
       now,
       rng,
+      load: softLoad(now),
     });
     if (settings.keyStrategy === 'round-robin' && normal > 0) {
       execute('UPDATE providers SET key_cursor = ? WHERE id = ?', [

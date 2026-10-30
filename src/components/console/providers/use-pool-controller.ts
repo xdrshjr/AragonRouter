@@ -1,8 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
-import { describeApiFailure } from '@/components/console/api';
+import { describeApiFailure, isScopeChanged } from '@/components/console/api';
+import { describeScopeChanged } from '@/components/console/credential-copy';
+import { canDeferDelete } from '@/components/console/providers/deferred-delete';
 import type { CredentialFormTarget } from '@/components/console/providers/CredentialFormDialog';
 import type { PoolConfirm } from '@/components/console/providers/PoolDialogs';
 import { wouldEmptyPool } from '@/components/console/providers/pool-selection';
@@ -38,6 +40,7 @@ function useNow(intervalMs: number): number {
 }
 
 interface DialogState {
+  detailId: string | null;
   formTarget: CredentialFormTarget;
   openCreate: () => void;
   openEdit: (credential: CredentialPublic) => void;
@@ -45,6 +48,11 @@ interface DialogState {
   importOpen: boolean;
   openImport: () => void;
   closeImport: () => void;
+  openDetails: (credential: CredentialPublic) => void;
+  closeDetails: () => void;
+  expiryOpen: boolean;
+  openExpiry: () => void;
+  closeExpiry: () => void;
   confirm: PoolConfirm | null;
   setConfirm: (confirm: PoolConfirm) => void;
   closeConfirm: () => void;
@@ -54,8 +62,24 @@ interface DialogState {
 function useDialogState(): DialogState {
   const [formTarget, setFormTarget] = useState<CredentialFormTarget>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [expiryOpen, setExpiryOpen] = useState(false);
   const [confirm, setConfirmState] = useState<PoolConfirm | null>(null);
   return {
+    detailId,
+    openDetails: useCallback((credential: CredentialPublic) => {
+      setDetailId(credential.id);
+    }, []),
+    closeDetails: useCallback(() => {
+      setDetailId(null);
+    }, []),
+    expiryOpen,
+    openExpiry: useCallback(() => {
+      setExpiryOpen(true);
+    }, []),
+    closeExpiry: useCallback(() => {
+      setExpiryOpen(false);
+    }, []),
     formTarget,
     openCreate: useCallback(() => {
       setFormTarget('create');
@@ -85,7 +109,7 @@ interface BulkRequests {
   requestDelete: (credential: CredentialPublic) => void;
   requestBulkDelete: () => void;
   requestBulkDisable: () => void;
-  selectingAll: number | null;
+  selectingAll: boolean;
   selectAllMatching: () => Promise<void>;
 }
 
@@ -96,25 +120,48 @@ function useBulkRequests(
   dialogs: DialogState,
 ): BulkRequests {
   const toast = useToast();
-  const [selectingAll, setSelectingAll] = useState<number | null>(null);
-  const { selected, collectView, selectIds } = pool;
+  const [selectingAll, setSelectingAll] = useState(false);
+  const { selected, selectMatching, matchScope } = pool;
   const { summary, items } = pool.state;
   const { setConfirm } = dialogs;
   const { reset: resetMutation } = actions.mutation;
   const { runBulk } = actions;
 
+  const { deferDelete } = actions;
+  const loaded = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
+
+  /**
+   * One to nineteen loaded keys are deleted after an Undo window, with no dialog - unless
+   * that would leave the provider without an enabled key, which still asks first. Twenty or
+   * more, a whole filter, or keys that are not on screen ask for a typed confirmation.
+   */
+  const requestDeleteOf = useCallback(
+    (ids: readonly string[], label: string | null) => {
+      const rows = ids.flatMap((id) => loaded.get(id) ?? []);
+      const filterWide = matchScope !== null;
+      const deferrable =
+        canDeferDelete(ids.length, filterWide) && rows.length === ids.length;
+      const empties = wouldEmptyPool(summary.enabled, items, ids);
+      if (deferrable && !empties) {
+        deferDelete(rows);
+        return;
+      }
+      resetMutation();
+      setConfirm({ kind: 'delete', ids, label, filterWide, defer: deferrable });
+    },
+    [loaded, matchScope, summary.enabled, items, deferDelete, resetMutation, setConfirm],
+  );
+
   const requestDelete = useCallback(
     (credential: CredentialPublic) => {
-      resetMutation();
-      setConfirm({ kind: 'delete', ids: [credential.id], label: credential.label });
+      requestDeleteOf([credential.id], credential.label);
     },
-    [resetMutation, setConfirm],
+    [requestDeleteOf],
   );
 
   const requestBulkDelete = useCallback(() => {
-    resetMutation();
-    setConfirm({ kind: 'delete', ids: [...selected], label: null });
-  }, [resetMutation, selected, setConfirm]);
+    requestDeleteOf([...selected], null);
+  }, [requestDeleteOf, selected]);
 
   const requestBulkDisable = useCallback(() => {
     const ids = [...selected];
@@ -123,25 +170,30 @@ function useBulkRequests(
   }, [items, runBulk, selected, setConfirm, summary.enabled]);
 
   const selectAllMatching = useCallback(async () => {
-    setSelectingAll(0);
+    setSelectingAll(true);
     try {
-      const keys = await collectView(setSelectingAll);
-      if (keys !== null) selectIds(keys.map((key) => key.id));
+      await selectMatching();
     } catch (error) {
       toast.push({
         title: 'Could not select every match',
-        description: describeApiFailure(error),
+        description: isScopeChanged(error)
+          ? describeScopeChanged((error as { actual: number | null }).actual)
+          : describeApiFailure(error),
         tone: 'danger',
       });
     } finally {
-      setSelectingAll(null);
+      setSelectingAll(false);
     }
-  }, [collectView, selectIds, toast]);
+  }, [selectMatching, toast]);
 
   return { requestDelete, requestBulkDelete, requestBulkDisable, selectingAll, selectAllMatching };
 }
 
-export interface PoolController extends Omit<DialogState, 'setConfirm'>, BulkRequests {
+export interface PoolController
+  extends Omit<DialogState, 'setConfirm' | 'detailId'>,
+    BulkRequests {
+  /** The key whose details drawer is open (the live row, so it follows patches). */
+  detail: CredentialPublic | null;
   providerId: string;
   pool: CredentialPool;
   queue: CredentialTestQueueControls;
@@ -163,6 +215,10 @@ export function usePoolController(providerId: string): PoolController {
   const now = useNow(CLOCK_TICK_MS);
   const dialogs = useDialogState();
   const requests = useBulkRequests(pool, actions, dialogs);
-  const { setConfirm: _setConfirm, ...visibleDialogs } = dialogs;
-  return { providerId, pool, queue, actions, runner, now, ...visibleDialogs, ...requests };
+  const { setConfirm: _setConfirm, detailId, ...visibleDialogs } = dialogs;
+  const detail = useMemo(
+    () => pool.state.items.find((item) => item.id === detailId) ?? null,
+    [pool.state.items, detailId],
+  );
+  return { providerId, pool, queue, actions, runner, now, detail, ...visibleDialogs, ...requests };
 }

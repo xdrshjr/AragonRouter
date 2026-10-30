@@ -1,4 +1,4 @@
-import type { ImportReport } from '@/components/console/types';
+import type { ImportFormat, ImportReport } from '@/components/console/types';
 
 /**
  * State machine of the three-step import dialog (Choose -> Review -> Done).
@@ -17,6 +17,8 @@ export interface ImportState {
   fileName: string | null;
   labelPrefix: string;
   enableImported: boolean;
+  /** How a line is read: a bare key, or `key,label`. Reset to `keys` on close. */
+  format: ImportFormat;
   /** Dry-run report in `review`, final report in `done`. */
   report: ImportReport | null;
   /** Problem with the file or the request, shown inline. */
@@ -29,6 +31,7 @@ export const INITIAL_IMPORT_STATE: ImportState = {
   fileName: null,
   labelPrefix: '',
   enableImported: true,
+  format: 'keys',
   report: null,
   error: null,
 };
@@ -40,6 +43,7 @@ export type ImportAction =
   | { type: 'reviewed'; report: ImportReport }
   | { type: 'prefix-changed'; labelPrefix: string }
   | { type: 'enable-changed'; enableImported: boolean }
+  | { type: 'format-changed'; format: ImportFormat }
   | { type: 'imported'; report: ImportReport }
   | { type: 'failed'; error: string }
   | { type: 'back' }
@@ -60,6 +64,8 @@ export function reduceImport(state: ImportState, action: ImportAction): ImportSt
       return { ...state, labelPrefix: action.labelPrefix };
     case 'enable-changed':
       return { ...state, enableImported: action.enableImported };
+    case 'format-changed':
+      return { ...state, format: action.format };
     case 'imported':
       return {
         ...state,

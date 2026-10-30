@@ -1,10 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from '@/components/ui/cn';
 import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import { useDialogBehavior } from '@/components/ui/use-dialog-behavior';
 
 export interface ModalProps {
   open: boolean;
@@ -33,9 +35,6 @@ const SIZES = {
   lg: 'max-w-2xl',
 } as const;
 
-const FOCUSABLE =
-  'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
-
 /**
  * Accessible modal dialog.
  *
@@ -57,7 +56,6 @@ export function Modal({
   className,
 }: ModalProps): ReactNode {
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const previouslyFocused = useRef<HTMLElement | null>(null);
   const titleId = useId();
   const descriptionId = useId();
 
@@ -66,65 +64,7 @@ export function Modal({
     onClose();
   }, [busy, onClose]);
 
-  // Move focus in on open, restore it on close.
-  useEffect(() => {
-    if (!open) return;
-    previouslyFocused.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const panel = panelRef.current;
-    const first = panel?.querySelector<HTMLElement>(FOCUSABLE);
-    (first ?? panel)?.focus();
-    return () => {
-      previouslyFocused.current?.focus?.();
-    };
-  }, [open]);
-
-  // Lock page scrolling while the dialog is open.
-  useEffect(() => {
-    if (!open) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, [open]);
-
-  // Escape to close, Tab to cycle inside the panel.
-  useEffect(() => {
-    if (!open) return;
-    function onKeyDown(event: KeyboardEvent): void {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        requestClose();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const panel = panelRef.current;
-      if (!panel) return;
-      const focusable = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-        (element) => element.offsetParent !== null || element === document.activeElement,
-      );
-      if (focusable.length === 0) {
-        event.preventDefault();
-        panel.focus();
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (!first || !last) return;
-      const active = document.activeElement;
-      if (event.shiftKey && (active === first || !panel.contains(active))) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && active === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [open, requestClose]);
+  useDialogBehavior(open, panelRef, requestClose);
 
   if (!open) return null;
   // `document` is unavailable during the server render; the portal waits for mount.
@@ -202,8 +142,45 @@ export interface ConfirmDialogProps {
   busy?: boolean;
   /** Failure message of the attempted action, rendered inside the dialog. */
   error?: string | null;
+  /**
+   * Text the operator must type before the confirm button enables (a guard for actions
+   * that cannot be undone and touch many rows, e.g. `DELETE 120`). Compared exactly.
+   */
+  requireText?: string;
   onConfirm: () => void;
   onCancel: () => void;
+}
+
+/** True once the typed text matches the required phrase (or none is required). */
+export function isConfirmTextMatch(typed: string, required: string | undefined): boolean {
+  return required === undefined || typed.trim() === required;
+}
+
+interface RequiredTextFieldProps {
+  required: string;
+  value: string;
+  onChange: (value: string) => void;
+}
+
+function RequiredTextField({ required, value, onChange }: RequiredTextFieldProps): ReactNode {
+  const hintId = useId();
+  return (
+    <div className="mt-3 space-y-1.5">
+      <p id={hintId} className="text-xs leading-5 text-muted">
+        Type <span className="font-mono font-semibold text-text">{required}</span> to confirm.
+      </p>
+      <Input
+        value={value}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+        aria-label={`Type ${required} to confirm`}
+        aria-describedby={hintId}
+        autoComplete="off"
+        spellCheck={false}
+      />
+    </div>
+  );
 }
 
 /** Two-button confirmation used before every destructive console action. */
@@ -216,9 +193,16 @@ export function ConfirmDialog({
   destructive = false,
   busy = false,
   error = null,
+  requireText,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps): ReactNode {
+  const [typed, setTyped] = useState('');
+  const matches = isConfirmTextMatch(typed, requireText);
+  // A guard phrase typed for one confirmation must not carry over to the next.
+  useEffect(() => {
+    if (!open) setTyped('');
+  }, [open]);
   return (
     <Modal
       open={open}
@@ -237,6 +221,7 @@ export function ConfirmDialog({
             size="sm"
             onClick={onConfirm}
             loading={busy}
+            disabled={!matches}
             loadingLabel="Working"
           >
             {confirmLabel}
@@ -245,6 +230,9 @@ export function ConfirmDialog({
       }
     >
       <div className="text-sm leading-6 text-muted">{description}</div>
+      {requireText !== undefined ? (
+        <RequiredTextField required={requireText} value={typed} onChange={setTyped} />
+      ) : null}
     </Modal>
   );
 }

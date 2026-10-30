@@ -80,6 +80,10 @@ function cred(overrides: Partial<CredentialPublic> = {}): CredentialPublic {
     successCount: 120,
     failureCount: 3,
     position: 0,
+    note: null,
+    expiresAt: null,
+    expiry: 'none',
+    rpmLimit: null,
     createdAt: '2025-05-01T00:00:00.000Z',
     updatedAt: '2025-06-01T11:58:00.000Z',
     ...overrides,
@@ -100,7 +104,7 @@ function page(
   nextCursor: string | null = null,
   summary: CredentialSummary = SUMMARY,
 ): CredentialListPage {
-  return { data, nextCursor, summary };
+  return { data, nextCursor, summary, total: null };
 }
 
 function ids(count: number, prefix = 'k'): string[] {
@@ -690,9 +694,20 @@ describe('static boundaries of the workbench', () => {
 
   it('never persists a key: no browser storage, no direct fetch', () => {
     for (const { name, source } of files) {
-      expect(source, name).not.toMatch(/localStorage|sessionStorage|indexedDB/);
+      // The one exception is the shortcut on/off preference: it is not key material,
+      // lives under its own key, and every access is inside try/catch.
+      if (name !== 'use-pool-shortcuts.ts') {
+        expect(source, name).not.toMatch(/localStorage|sessionStorage|indexedDB/);
+      }
       expect(source, name).not.toMatch(/\bfetch\(/);
     }
+  });
+
+  it('stores nothing but the shortcut preference in the browser', () => {
+    const source = files.find((file) => file.name === 'use-pool-shortcuts.ts')?.source ?? '';
+    expect(source).toContain("'aragon.pool.shortcuts'");
+    expect(source.match(/window\.localStorage/g)?.length).toBe(1);
+    expect(source).not.toMatch(/sessionStorage|indexedDB|apiKey|credential/i);
   });
 
   it('cancels a running test queue when the page goes away', () => {

@@ -32,6 +32,8 @@ export {
   SESSION_EXPIRED_MESSAGE,
   ADMIN_REQUIRED_MESSAGE,
   ApiError,
+  requestBlob,
+  parseContentDispositionFilename,
   isUnauthorized,
   isForbidden,
   describeApiFailure,
@@ -42,7 +44,12 @@ export {
   unwrapList,
 } from './transport';
 
-export type { ApiErrorKind, ParsedBody, AdminRequestOptions } from './transport';
+export type {
+  AdminRequestOptions,
+  ApiErrorKind,
+  BlobResponse,
+  ParsedBody,
+} from './transport';
 
 export {
   getSession,
@@ -96,6 +103,18 @@ export {
   bulkCredentials,
   importCredentials,
 } from './credentials';
+export type { BulkOptions } from './credentials';
+
+export {
+  exportCredentialsCsv,
+  getCredentialUsage,
+  isScopeChanged,
+  listCredentialEvents,
+  listCredentialIds,
+  normalizeUsage,
+  runPatrol,
+} from './credential-ops';
+export type { EventQuery, UsageQuery } from './credential-ops';
 
 export {
   fetchAuthState,

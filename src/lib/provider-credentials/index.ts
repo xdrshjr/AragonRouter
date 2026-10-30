@@ -1,8 +1,16 @@
 export * from './validation';
 export * from './repository';
 export * from './crud';
+export * from './import';
+export * from './events';
 export * from './health';
 export * from './selection';
 export * from './rotation';
 export * from './probe';
+export * from './rate-window';
+export * from './pool-health';
+export * from './patrol-state';
+export * from './patrol';
+export * from './usage';
+export * from './export';
 export { migrateLegacyProviderKeys, LEGACY_MIGRATION_MARKER } from './legacy-migration';

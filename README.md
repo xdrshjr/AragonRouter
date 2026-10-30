@@ -375,6 +375,7 @@ npm install
 | `RELAY_TIMEOUT_MS` | 否 | 单次转发超时，默认 600000（10 分钟） |
 | `RELAY_MAX_UPSTREAM_ATTEMPTS` | 否 | 一次客户端请求最多发出的上游调用数（路由目标数与凭证池换 Key 次数共用），默认 `8`，范围 1–32 |
 | `RELAY_ATTEMPT_HEADERS_TIMEOUT_MS` | 否 | 非最后一次尝试等待**响应头**的上限，默认 60000；超时即换下一把 Key。最后一次尝试沿用 `RELAY_TIMEOUT_MS` |
+| `CREDENTIAL_PATROL` | 否 | `off` 时不启动后台巡检调度器（默认 `on`；巡检本身仍需在 Provider 上逐个开启，“立即巡检”不受影响），见 §6.10 |
 | `COOKIE_SECURE` | 否 | 设为 `1`/`true` 时 Cookie 带 `Secure`（反代 HTTPS 场景） |
 
 手动生成密钥：
@@ -775,6 +776,55 @@ sk-bbbb...\",\"dryRun\":true}"
 只做一次，由 `settings.provider_credentials_migrated_v1` 记录，之后删光凭证也不会“复活”）。`providers.api_key_enc`
 列保留不动。回退到旧版本时，升级后新建的 Provider 或已在池里换过 Key 的 Provider 需要在旧版控制台重新保存 Key；
 升级前建议备份 `data/aragon.db`。池里没有任何已启用 Key 的 Provider 不会被转发选中。
+
+### 6.10 凭证池运维（时间线 / 巡检 / 用量 / 元数据 / 大池管理）
+
+§6.9 回答“池能不能工作”；这一节是运维每天会问的问题：**这把 Key 发生过什么？池会不会悄悄烂掉？每把 Key 扛了多少活？
+千把 Key 好不好管？** 全部是增量、默认等价：不开巡检、不填备注/到期日/RPM 上限的部署，转发行为与上一版逐字节一致，
+所有新接口仍是管理员会话保护、响应里没有 Key 明文。
+
+| 方法 路径 | 说明 |
+| --- | --- |
+| `GET …/credentials?sort=&order=&offset=` | `sort` = `priority`（默认，游标分页）`label` `health` `lastUsed` `lastChecked` `latency` `failures` `expires` `created`，`order` = `asc`/`desc`；非 `priority` 用 `offset`（≤ 5000）翻页；响应带 `total`；`status` 另增 `expiring`（7 天内到期）`expired` |
+| `GET …/credentials/ids?status=&search=` | 返回匹配筛选的全部 id（“选中全部 N 条”用），`{ids,total,truncated}` |
+| `POST …/credentials/bulk` | `action` 增加 `set-expiry`（需 `expiresAt`）与 `clear-expiry`；除 `ids` 外可用 `filter:{status,search}`——此时**必须**带用户确认时看到的 `expectedTotal`，数量对不上返回 `409 {error:{code:'scope_changed',actual}}` 且一行不改 |
+| `GET …/credentials/<cid>/events`、`GET …/credentials/events` | 单把 Key / 整池时间线（`limit` ≤ 200、`cursor`、`kind`），新到旧；Key 删除后事件仍在，标签是事件发生时的快照 |
+| `GET …/credentials/usage?window=1h\|24h\|7d&credentialId=&fresh=1` | 从 `request_logs` 聚合的请求数 / 失败数 / 故障转移数 / 平均延迟 / token，加池级时间序列；15 秒缓存，`fresh=1` 绕过 |
+| `GET …/credentials/export?status=&search=` | 元数据 CSV 附件（UTF-8 BOM，≤ 2000 行，只含掩码；以 `= + - @` 开头的单元格会被加 `'` 防公式注入） |
+| `POST …/credentials/import` | 增加 `format`：`keys`（默认，一行一把）或 `key-label`（`KEY,标签` 或 `KEY<TAB>标签`，标签 ≤ 64，取第一个分隔符之后的全部）；报告增加 `duplicates:[{line,existingLabel}]`，指向既有 Key 的**标签**而不是 Key 片段 |
+| `POST/PATCH …/credentials[/<cid>]` | 增加 `note`（≤ 200）、`expiresAt`（ISO 8601 或 `YYYY-MM-DD`，后者按 UTC 当日 23:59:59.999 到期；必须在未来；`null` 清除）、`rpmLimit`（1–100000，`null` 清除） |
+| `PATCH /api/admin/providers/<id>` | 增加 `patrolEnabled`、`patrolIntervalMin`（5–1440，默认 30）、`autoDisableAfter`（0–20，0 = 关） |
+| `POST /api/admin/providers/<id>/patrol/run` | “立即巡检”：忽略开关与间隔，仍受批大小与并发限制；该 Provider 已有巡检在跑返回 409 |
+| `GET /api/admin/stats` | 追加 `poolAlerts`：池为 `low`/`depleted` 的**已启用** Provider |
+
+**事件时间线**：只记状态变化与管理动作（创建、导入、改字段、换 Key、启停、删除、重置健康、设为首选、健康变化、自动停用），
+**不**记每次成功/失败请求；批量动作与导入各记一条汇总。同一把 Key 一分钟内最多写 6 条健康变化，超出的丢弃并在下一条写入的事件里
+注明 `(+N suppressed)`。保留每个 Provider 最近 5000 条且不超过 30 天。`actor` 是 `admin:<用户 id>` 或
+`system:traffic|probe|patrol|import`；`detail` 写入前一律脱敏并截断到 200 字符。
+
+**后台巡检（默认关闭）**：每个 Provider 单独开关。开启后每隔间隔（默认 30 分钟）用 `GET /v1/models` 检查最多 **10** 把 Key
+（全局并发 ≤ 3）：其中至多 7 个名额复验“最近为 invalid/exhausted 且冷却已过”的 Key（让它们不必等真实用户来试），保底 3 个名额巡视
+其余 Key（先 `unknown`，再最久未检查的），所以一池死 Key 不会饿死对好 Key 的巡视。冷却中、已禁用、已过期、正在被检测的 Key 不会被选中。
+覆盖整个池约需 `ceil(Key 数 / 10) × 间隔`（1000 把、30 分钟 ≈ 50 小时），想更快请用批量检测。一轮里至少 3 把 Key 全部回 404/405/501
+时记为 `unsupported`，之后整体跳过该 Provider，直到点“立即巡检”、改了 `baseUrl`/`protocol` 或手动检测得到明确结果。
+`autoDisableAfter = N` 时，**巡检**连续 N 次得到 `invalid`（401/403）的 Key 会被自动停用并写 `auto_disabled` 事件；任何来源的成功、
+巡检得到的其它失败都会把计数清零，线上流量里的 401 既不累加也不触发（线上 403 可能只是模型权限）。重新启用一把 Key 会清零计数。
+巡检由 `src/instrumentation.ts` 在 Node 服务启动时拉起一个 60 秒心跳（`next build`、Edge、无常驻进程的运行形态不会巡检）；
+多进程同时运行时靠数据库里“先认领再探测”串行化。`CREDENTIAL_PATROL=off` 可整体关闭调度器，“立即巡检”仍可用。
+
+**池预警**：`usable`（启用、未过期、未冷却、最近不是 invalid/exhausted）低于 `min(启用数, max(2, ceil(启用数 × 20%)))` 为 `low`，
+为 0 且仍有启用的 Key 为 `depleted`。只有一把启用 Key 且健康、全未启用（`empty`）、或 Provider 本身被停用，都不告警。概览页顶部显示横幅，
+Provider 行显示 `Pool low` / `Pool depleted`。没有邮件/Webhook 通知。
+
+**到期与 RPM 软上限**：过期的 Key 在选择阶段等同禁用（不会改 `enabled`，把日期延后即自动恢复）；全部过期时 503 的原因文案会写明
+`all credentials expired`。`rpmLimit` 是**每进程**的软上限：本进程一分钟内发出的尝试数达到上限的 Key 被排到“正常层之后、观察层之前”，
+只改变顺序、不摘除；重启或多实例之间不共享计数，真正的限流仍由上游 429 加轮换兜底。
+
+**用量口径**：一次请求只算在**最终服务（或最后失败）的那把 Key** 上，被换掉的中间 Key 看不到这次请求（时间线补足）；没有 `credential_id` 的请求
+（如 `no_credential` 503）与已删除 Key 的日志不计入；`failures` = 最终状态 401/402/403/429 或 ≥ 500。
+
+**升级说明（本节功能）**：全部列均为 additive，旧库启动后取默认值（新表 `credential_events`，库里共 15 张表）。首次启动会在 `request_logs`
+上建 `(credential_id, created_at)` 索引，日志很大的库会让**那一次**启动多等几秒到数十秒。
 
 ---
 
@@ -1492,7 +1542,7 @@ python design/build-brand-assets.py --channel geometric   # 跳过母版，直�
 
 ### 运行时与产品边界
 
-- **单租户、无操作人审计**：账号体系是单实例单租户；`request_logs` 不记录操作人（没有审计
+- **单租户、无通用操作人审计**（例外：凭证池的事件时间线会记录动作人，见 §6.10，只覆盖凭证）：账号体系是单实例单租户；`request_logs` 不记录操作人（没有审计
   日志），因此「谁改了这条路由 / 谁吊销了这个 Key」查不到；客户端 Key **可以**归属账号
   （`api_keys.owner_user_id`，系统的自动 Key 为 `NULL`），归属决定它的档位上限，但日志仍按
   Key 归属而不是按「本次是谁点的」记账；`ADMIN_PASSWORD` 只在 `users` 表还没有 admin 行时生效，

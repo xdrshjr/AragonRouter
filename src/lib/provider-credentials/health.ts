@@ -1,5 +1,7 @@
 import { execute } from '@/lib/db';
+import type { CredentialHealth } from '@/lib/types';
 import { redactPreview } from '@/lib/upstream';
+import { SYSTEM_ACTORS, appendCredentialEvent } from './events';
 import { findCredentialRow } from './repository';
 
 const SECOND_MS = 1_000;
@@ -136,7 +138,17 @@ export interface RecordOutcomeInput {
   secrets?: Array<string | null | undefined>;
   /** A probe that could not decide: only the "last check" columns move. */
   inconclusive?: boolean;
+  /** Who caused it (timeline `actor`); defaults to the traffic / probe subsystem. */
+  actor?: string;
   now?: number;
+}
+
+/** Health before and after a booked outcome; `null` when the credential is gone. */
+export interface OutcomeTransition {
+  previous: CredentialHealth | null;
+  next: CredentialHealth | null;
+  /** Patrol-detected consecutive `invalid` results after this outcome. */
+  patrolInvalidStreak: number;
 }
 
 function clipError(input: RecordOutcomeInput): string | null {
@@ -154,6 +166,7 @@ interface OutcomeColumns {
   lastSuccessAt?: number;
   successInc?: number;
   failureInc?: number;
+  patrolInvalidStreak?: number;
 }
 
 function writeOutcome(input: RecordOutcomeInput, columns: OutcomeColumns, now: number): void {
@@ -170,6 +183,7 @@ function writeOutcome(input: RecordOutcomeInput, columns: OutcomeColumns, now: n
   set('cooldown_until', columns.cooldownUntil);
   set('last_failure_at', columns.lastFailureAt);
   set('last_success_at', columns.lastSuccessAt);
+  set('patrol_invalid_streak', columns.patrolInvalidStreak);
   if (traffic) {
     set('last_used_at', now);
   } else {
@@ -183,6 +197,50 @@ function writeOutcome(input: RecordOutcomeInput, columns: OutcomeColumns, now: n
 }
 
 /**
+ * The patrol-owned `invalid` streak after an outcome (`undefined` = leave it alone).
+ *
+ * Only the patrol's own `invalid` results count toward auto-disable: a 403 on live
+ * traffic may merely mean "this model is not allowed for this key". Any success, and any
+ * other failure the patrol sees, proves the key is not simply revoked, so they clear it.
+ */
+function nextInvalidStreak(
+  kind: CredentialOutcomeKind,
+  actor: string,
+  current: number,
+): number | undefined {
+  if (kind === 'ok') return 0;
+  if (actor !== SYSTEM_ACTORS.patrol || !isCredentialFailure(kind)) return undefined;
+  return kind === 'invalid' ? current + 1 : 0;
+}
+
+function defaultActor(source: OutcomeSource): string {
+  return source === 'probe' ? SYSTEM_ACTORS.probe : SYSTEM_ACTORS.traffic;
+}
+
+/** Columns that follow from a failed attempt, including the debounce rule. */
+function failureColumns(
+  input: RecordOutcomeInput,
+  kind: FailureKind,
+  row: NonNullable<ReturnType<typeof findCredentialRow>>,
+  now: number,
+): OutcomeColumns {
+  const previousUntil = row.cooldown_until === null ? null : Number(row.cooldown_until);
+  const cooling = previousUntil !== null && previousUntil > now;
+  const sinceLast = row.last_failure_at === null ? Infinity : now - Number(row.last_failure_at);
+  const debounced = cooling && sinceLast < FAILURE_DEBOUNCE_MS;
+  const failures = Number(row.consecutive_failures) + (debounced ? 0 : 1);
+  const until = now + cooldownFor(kind, failures, input.verdict.retryAfterMs);
+  return {
+    health: kind,
+    consecutiveFailures: failures,
+    cooldownUntil: debounced ? Math.max(previousUntil ?? 0, until) : until,
+    // Anchor the burst window at its first failure, or a steady trickle never escalates.
+    lastFailureAt: debounced ? undefined : now,
+    failureInc: 1,
+  };
+}
+
+/**
  * Book one outcome against a credential. Shared by live traffic and probes.
  *
  * `request` / `aborted` outcomes never touch the key. `source: 'probe'` leaves the
@@ -191,47 +249,63 @@ function writeOutcome(input: RecordOutcomeInput, columns: OutcomeColumns, now: n
  * {@link FAILURE_DEBOUNCE_MS} of the previous one on a key that is already cooling
  * only extends the cooldown: a burst of in-flight requests must not climb the ladder
  * in one step.
+ *
+ * A change of `health` is appended to the credential's timeline *after* the update, so
+ * the books never depend on the event table. The read and the write below share one
+ * synchronous block (`node:sqlite` is synchronous), so the transition is atomic here.
  */
-export function recordCredentialOutcome(input: RecordOutcomeInput): void {
+export function bookCredentialOutcome(input: RecordOutcomeInput): OutcomeTransition {
   const now = input.now ?? Date.now();
   const kind = input.verdict.kind;
+  const actor = input.actor ?? defaultActor(input.source);
+  const row = findCredentialRow(input.credentialId);
+  const gone: OutcomeTransition = { previous: null, next: null, patrolInvalidStreak: 0 };
+  if (!row) return gone;
+  const previous = row.health;
+  const streak = Number(row.patrol_invalid_streak ?? 0);
+  const unchanged: OutcomeTransition = { previous, next: previous, patrolInvalidStreak: streak };
   if (input.inconclusive) {
     writeOutcome(input, {}, now);
-    return;
+    return unchanged;
   }
-  if (kind === 'ok') {
-    const columns = {
-      health: 'ok',
-      consecutiveFailures: 0,
-      cooldownUntil: null,
-      lastSuccessAt: now,
-      successInc: 1,
-    };
-    writeOutcome(input, columns, now);
-    return;
+  if (kind !== 'ok' && !isCredentialFailure(kind)) return unchanged;
+  const patrolInvalidStreak = nextInvalidStreak(kind, actor, streak);
+  const columns: OutcomeColumns =
+    kind === 'ok'
+      ? {
+          health: 'ok',
+          consecutiveFailures: 0,
+          cooldownUntil: null,
+          lastSuccessAt: now,
+          successInc: 1,
+        }
+      : failureColumns(input, kind as FailureKind, row, now);
+  writeOutcome(input, { ...columns, patrolInvalidStreak }, now);
+  const next = (columns.health ?? previous) as CredentialHealth;
+  if (next !== previous) {
+    appendCredentialEvent({
+      providerId: row.provider_id,
+      credentialId: row.id,
+      label: row.label,
+      kind: 'health_changed',
+      fromHealth: previous,
+      toHealth: next,
+      status: input.verdict.status,
+      detail: clipError(input),
+      actor,
+      secrets: input.secrets,
+      now,
+    });
   }
-  if (!isCredentialFailure(kind)) return;
-  const row = findCredentialRow(input.credentialId);
-  if (!row) return;
-  const previousUntil = row.cooldown_until === null ? null : Number(row.cooldown_until);
-  const cooling = previousUntil !== null && previousUntil > now;
-  const sinceLast = row.last_failure_at === null ? Infinity : now - Number(row.last_failure_at);
-  const recent = sinceLast < FAILURE_DEBOUNCE_MS;
-  const debounced = cooling && recent;
-  const failures = Number(row.consecutive_failures) + (debounced ? 0 : 1);
-  const until = now + cooldownFor(kind, failures, input.verdict.retryAfterMs);
-  writeOutcome(
-    input,
-    {
-      health: kind,
-      consecutiveFailures: failures,
-      cooldownUntil: debounced ? Math.max(previousUntil ?? 0, until) : until,
-      // Anchor the burst window at its first failure, or a steady trickle never escalates.
-      lastFailureAt: debounced ? undefined : now,
-      failureInc: 1,
-    },
-    now,
-  );
+  return { previous, next, patrolInvalidStreak: patrolInvalidStreak ?? streak };
+}
+
+/**
+ * {@link bookCredentialOutcome} for callers that only need the books kept. Kept as a
+ * `void` function so existing call sites (and their typed callbacks) stay valid.
+ */
+export function recordCredentialOutcome(input: RecordOutcomeInput): void {
+  bookCredentialOutcome(input);
 }
 
 /** Forget everything the gateway learned about keys (health, cooldown, last result). */
@@ -241,7 +315,7 @@ export function resetCredentialHealth(ids: readonly string[], now: number = Date
   const result = execute(
     `UPDATE provider_credentials
         SET health = 'unknown', consecutive_failures = 0, cooldown_until = NULL,
-            last_error = NULL, last_status = NULL, updated_at = ?
+            last_error = NULL, last_status = NULL, patrol_invalid_streak = 0, updated_at = ?
       WHERE id IN (${marks})`,
     [now, ...ids],
   );

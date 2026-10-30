@@ -1,9 +1,11 @@
 import {
   CREDENTIAL_KEY_MAX_LENGTH,
+  CREDENTIAL_LABEL_MAX_LENGTH,
   CREDENTIAL_KEY_MIN_LENGTH,
   IMPORT_FILE_MAX_BYTES,
   IMPORT_KEYS_MAX,
   PROVIDER_CREDENTIALS_MAX,
+  type ImportFormat,
   type ImportInvalidLine,
 } from '@/components/console/types';
 
@@ -21,6 +23,10 @@ import {
  *     (so `Bearer sk-...` is reported, not guessed at);
  *  5. a repeat inside the file keeps the first copy.
  *
+ * With `format: 'key-label'` a line is `KEY`, a `,` or Tab, then the label (everything
+ * after the first separator, trimmed; at most 64 characters, else `label_too_long`).
+ * The same fixed cases (`tests/shared/import-cases.json`) drive this copy and the gateway's.
+ *
  * A problem is reported as a line number and a reason, never as the line itself: this
  * module is the place most likely to hold a plaintext key, so it never echoes one.
  */
@@ -29,6 +35,7 @@ export const REASON_TOO_SHORT = `shorter than ${CREDENTIAL_KEY_MIN_LENGTH} chara
 export const REASON_TOO_LONG = `longer than ${CREDENTIAL_KEY_MAX_LENGTH} characters`;
 export const REASON_CONTROL = 'contains control characters';
 export const REASON_WHITESPACE = 'contains whitespace';
+export const REASON_LABEL_TOO_LONG = 'label_too_long';
 
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 const WHITESPACE = /\s/;
@@ -39,8 +46,16 @@ export interface ParsedKeyLines {
   commentLines: number;
   /** Accepted keys in file order, in-file duplicates already removed. */
   keys: string[];
+  /** Same order as `keys`: the 1-based source line and the label of a `key-label` row. */
+  entries: ParsedKeyEntry[];
   duplicateInFile: number;
   invalid: ImportInvalidLine[];
+}
+
+export interface ParsedKeyEntry {
+  key: string;
+  line: number;
+  label?: string;
 }
 
 /** Why a key is unusable, or `null`. Same checks and order as the gateway. */
@@ -59,8 +74,40 @@ function stripWrapping(line: string): string {
   return quoted ? line.slice(1, -1) : line;
 }
 
+interface ParsedRow {
+  key: string;
+  label?: string;
+  problem?: string;
+}
+
+/** Split `KEY<,|Tab>label` at the first separator; the label may hold commas. */
+function splitKeyAndLabel(line: string): { keyPart: string; label: string | null } {
+  const at = line.search(/[,\t]/);
+  if (at < 0) return { keyPart: line, label: null };
+  return { keyPart: line.slice(0, at), label: line.slice(at + 1).trim() };
+}
+
+function readRow(trimmed: string, format: ImportFormat): ParsedRow {
+  if (format === 'keys') {
+    const key = stripWrapping(trimmed.replace(/[,;]$/, '').trim()).trim();
+    return { key, problem: describeKeyProblem(key) ?? undefined };
+  }
+  const { keyPart, label } = splitKeyAndLabel(trimmed);
+  const key = stripWrapping(keyPart.trim()).trim();
+  const keyProblem = describeKeyProblem(key);
+  if (keyProblem !== null) return { key, problem: keyProblem };
+  if (label !== null && label.length > CREDENTIAL_LABEL_MAX_LENGTH) {
+    return { key, problem: REASON_LABEL_TOO_LONG };
+  }
+  return { key, label: label || undefined };
+}
+
 /** Parse a key list the way the gateway will. */
-export function parseKeyLines(text: string): ParsedKeyLines {
+export function parseKeyLines(
+  text: string,
+  options: { format?: ImportFormat } = {},
+): ParsedKeyLines {
+  const format = options.format ?? 'keys';
   const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   const lines = source.split(/\r\n|\n|\r/);
   const result: ParsedKeyLines = {
@@ -68,6 +115,7 @@ export function parseKeyLines(text: string): ParsedKeyLines {
     blankLines: 0,
     commentLines: 0,
     keys: [],
+    entries: [],
     duplicateInFile: 0,
     invalid: [],
   };
@@ -82,18 +130,18 @@ export function parseKeyLines(text: string): ParsedKeyLines {
       result.commentLines += 1;
       return;
     }
-    const key = stripWrapping(trimmed.replace(/[,;]$/, '').trim()).trim();
-    const problem = describeKeyProblem(key);
-    if (problem !== null) {
-      result.invalid.push({ line: index + 1, reason: problem });
+    const row = readRow(trimmed, format);
+    if (row.problem !== undefined) {
+      result.invalid.push({ line: index + 1, reason: row.problem });
       return;
     }
-    if (seen.has(key)) {
+    if (seen.has(row.key)) {
       result.duplicateInFile += 1;
       return;
     }
-    seen.add(key);
-    result.keys.push(key);
+    seen.add(row.key);
+    result.keys.push(row.key);
+    result.entries.push({ key: row.key, line: index + 1, label: row.label });
   });
   return result;
 }
@@ -128,4 +176,15 @@ export function checkImportFile(file: { name: string; size: number }): string | 
   }
   if (file.size === 0) return 'That file is empty.';
   return null;
+}
+
+/**
+ * Whether decoded file text is plausibly UTF-8 text.
+ *
+ * `File.text()` replaces undecodable bytes with U+FFFD and decodes UTF-16 without a BOM as
+ * a string of NULs, so either marker means the file would import as garbage: say so instead
+ * of previewing nonsense.
+ */
+export function looksLikeText(text: string): boolean {
+  return !text.includes('\uFFFD') && !text.includes('\u0000');
 }

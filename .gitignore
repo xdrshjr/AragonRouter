@@ -38,8 +38,10 @@ data/
 # must never be committed)
 %MUT%/
 
-# logs
+# logs and ad-hoc test run output dropped in the repo root
 *.log
+/vitest-*.txt
+/*.done
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*

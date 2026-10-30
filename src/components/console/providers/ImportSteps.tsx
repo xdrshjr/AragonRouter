@@ -12,10 +12,20 @@ import {
   parseKeyLines,
   type ParsedKeyLines,
 } from '@/components/console/credential-import';
-import { IMPORT_HINT, IMPORT_PRIVACY_NOTE, countKeys } from '@/components/console/credential-copy';
+import {
+  IMPORT_FORMAT_HINTS,
+  IMPORT_FORMAT_LABELS,
+  IMPORT_HINT,
+  IMPORT_PRIVACY_NOTE,
+  countKeys,
+  describeDuplicate,
+} from '@/components/console/credential-copy';
 import { countWillImport } from '@/components/console/providers/import-dialog-state';
 import {
+  IMPORT_FORMATS,
   IMPORT_LABEL_PREFIX_MAX_LENGTH,
+  type ImportDuplicate,
+  type ImportFormat,
   type ImportInvalidLine,
   type ImportReport,
 } from '@/components/console/types';
@@ -128,23 +138,65 @@ function LocalPreview({
 export interface ChooseStepProps {
   text: string;
   fileName: string | null;
+  format?: ImportFormat;
   /** Keys already in the pool, for the 2000-key ceiling. */
   poolSize: number;
   error: string | null;
   disabled: boolean;
   onTextChange: (text: string) => void;
+  onFormatChange?: (format: ImportFormat) => void;
+  /** Ctrl/Cmd + Enter in the paste area: go on to the review. */
+  onSubmit?: () => void;
   onFile: (file: File) => void;
+}
+
+/** Which of the two line shapes the list uses. A real radio group: arrow keys move. */
+function FormatSwitch({
+  format,
+  disabled,
+  onChange,
+}: {
+  format: ImportFormat;
+  disabled: boolean;
+  onChange: (format: ImportFormat) => void;
+}): ReactNode {
+  return (
+    <fieldset className="space-y-1.5" disabled={disabled}>
+      <legend className="label-caps">Format</legend>
+      <div className="flex flex-wrap gap-4">
+        {IMPORT_FORMATS.map((option) => (
+          <label key={option} className="flex items-center gap-2 text-sm text-text">
+            <input
+              type="radio"
+              name="import-format"
+              value={option}
+              checked={format === option}
+              onChange={() => {
+                onChange(option);
+              }}
+              className="h-4 w-4 accent-[color:var(--brand)]"
+            />
+            {IMPORT_FORMAT_LABELS[option]}
+          </label>
+        ))}
+      </div>
+      <p className="mono text-[11px] leading-4 text-muted">{IMPORT_FORMAT_HINTS[format]}</p>
+    </fieldset>
+  );
 }
 
 /** Drop target plus a paste area, with an instant local preview of what was understood. */
 export function ChooseStep(props: ChooseStepProps): ReactNode {
-  const { text, poolSize, disabled, error } = props;
-  const parsed = text.length > 0 ? parseKeyLines(text) : null;
+  const { text, poolSize, disabled, error, format = 'keys' } = props;
+  const parsed = text.length > 0 ? parseKeyLines(text, { format }) : null;
   const limit = parsed ? checkImportLimits(parsed.keys.length, poolSize) : null;
   return (
     <div className="space-y-3">
+      {props.onFormatChange ? (
+        <FormatSwitch format={format} disabled={disabled} onChange={props.onFormatChange} />
+      ) : null}
       <FileDropZone fileName={props.fileName} disabled={disabled} onFile={props.onFile} />
-      <Field label="Or paste the list" hint={IMPORT_PRIVACY_NOTE}>
+      <Field label="Or paste the list" hint={`${IMPORT_PRIVACY_NOTE} Ctrl + Enter to review.`}>
         {({ id, describedBy }) => (
           <Textarea
             id={id}
@@ -158,6 +210,12 @@ export function ChooseStep(props: ChooseStepProps): ReactNode {
             className="mono text-xs"
             onChange={(event) => {
               props.onTextChange(event.target.value);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                event.preventDefault();
+                props.onSubmit?.();
+              }
             }}
           />
         )}
@@ -243,6 +301,30 @@ export function InvalidLines({
   );
 }
 
+/** Keys already in the pool, each pointed at the label it collides with (no key text). */
+export function DuplicateLines({
+  rows,
+  total,
+}: {
+  rows: readonly ImportDuplicate[];
+  total: number;
+}): ReactNode {
+  if (rows.length === 0) return null;
+  return (
+    <div className="rounded-md border border-border bg-surface-2 px-3 py-2">
+      <p className="text-xs font-medium text-text">Already in the pool</p>
+      <ul className="mt-1 max-h-32 space-y-0.5 overflow-auto text-xs text-muted">
+        {rows.map((row) => (
+          <li key={row.line}>{describeDuplicate(row.line, row.existingLabel)}</li>
+        ))}
+      </ul>
+      {total > rows.length ? (
+        <p className="mt-1 text-xs text-muted">and {total - rows.length} more</p>
+      ) : null}
+    </div>
+  );
+}
+
 export interface ReviewStepProps {
   report: ImportReport;
   labelPrefix: string;
@@ -261,6 +343,7 @@ export function ReviewStep(props: ReviewStepProps): ReactNode {
     <div className="space-y-3">
       <ReportStats report={report} />
       <InvalidLines lines={report.invalid} total={report.invalidTotal} />
+      <DuplicateLines rows={report.duplicates} total={report.duplicatesTotal} />
       <Field
         label="Label prefix"
         hint={`Optional. Keys are named “${prefix} 1”, “${prefix} 2” and so on.`}
@@ -311,6 +394,7 @@ export function DoneStep({ report }: { report: ImportReport }): ReactNode {
       </p>
       <ReportStats report={report} />
       <InvalidLines lines={report.invalid} total={report.invalidTotal} />
+      <DuplicateLines rows={report.duplicates} total={report.duplicatesTotal} />
     </div>
   );
 }

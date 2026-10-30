@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { Power, PowerOff, RotateCcw, Trash2, X } from 'lucide-react';
+import { CalendarClock, Power, PowerOff, RotateCcw, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { TestModeMenu } from '@/components/console/providers/TestModeMenu';
 import { describeSelectedLoaded } from '@/components/console/credential-copy';
@@ -15,8 +15,12 @@ export interface SelectionBarProps {
   offerSelectAllMatching: boolean;
   /** Matching keys when the counters know, else `null`. */
   matchingTotal: number | null;
-  /** Running count while the whole view is being collected, else `null`. */
+  /** Set while the ids of the whole view are being fetched (a count while it is known). */
   collecting: number | null;
+  /** The selection is a whole filter's worth of keys (bulk actions then act on the filter). */
+  scopeActive?: boolean;
+  /** Open the "set expiry" dialog for the selected keys. */
+  onSetExpiry?: () => void;
   busy: boolean;
   testBusy: boolean;
   concurrency: number;
@@ -53,9 +57,29 @@ function SelectAllOffer({
         size="sm"
         onClick={onSelectAllMatching}
         loading={collecting !== null}
-        loadingLabel={`Selecting ${collecting ?? 0} keys`}
+        loadingLabel={collecting ? `Selecting ${collecting} keys` : 'Selecting keys'}
       >
         Select all {noun}
+      </Button>
+    </div>
+  );
+}
+
+/** Shown once "select all N matching" went through: what the next action applies to. */
+function ScopeNote({ count, onClear }: { count: number; onClear: () => void }): ReactNode {
+  return (
+    <div
+      className={
+        'flex flex-wrap items-center gap-2 border-t border-border px-4 py-2 ' +
+        'text-xs text-muted'
+      }
+    >
+      <span>
+        All <span className="tabular font-medium text-text">{count}</span> matching keys are
+        selected, including those not on screen.
+      </span>
+      <Button variant="link" size="sm" onClick={onClear}>
+        Clear selection
       </Button>
     </div>
   );
@@ -71,7 +95,10 @@ export function SelectionBar(props: SelectionBarProps): ReactNode {
     <div
       role="region"
       aria-label="Selected keys"
-      className="sticky top-16 z-20 rounded-card border border-brand/40 bg-surface shadow-pop"
+      className={
+        'fixed inset-x-3 bottom-3 z-30 rounded-card border border-brand/40 bg-surface shadow-pop ' +
+        'sm:sticky sm:inset-x-auto sm:bottom-auto sm:top-16 sm:z-20'
+      }
     >
       <div className="flex flex-wrap items-center gap-2 px-4 py-2.5">
         <span className="tabular mr-1 text-sm font-medium text-text" aria-live="polite">
@@ -92,6 +119,12 @@ export function SelectionBar(props: SelectionBarProps): ReactNode {
           onConcurrencyChange={props.onConcurrencyChange}
           disabled={busy || props.testBusy}
         />
+        {props.onSetExpiry ? (
+          <Button size="sm" variant="secondary" disabled={busy} onClick={props.onSetExpiry}
+            leftIcon={<CalendarClock size={13} aria-hidden="true" />}>
+            Set expiry
+          </Button>
+        ) : null}
         <Button size="sm" variant="secondary" disabled={busy} onClick={props.onResetHealth}
           leftIcon={<RotateCcw size={13} aria-hidden="true" />}>
           Reset health
@@ -105,7 +138,8 @@ export function SelectionBar(props: SelectionBarProps): ReactNode {
           Clear selection
         </Button>
       </div>
-      {props.offerSelectAllMatching ? (
+      {props.scopeActive ? <ScopeNote count={count} onClear={props.onClear} /> : null}
+      {props.offerSelectAllMatching && !props.scopeActive ? (
         <SelectAllOffer
           loadedCount={props.loadedCount}
           matchingTotal={props.matchingTotal}

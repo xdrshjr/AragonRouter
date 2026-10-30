@@ -249,6 +249,8 @@ describe('C6 providers: CRUD, masked credential and connectivity probe', () => {
       'keyStrategy',
       'maskedKey',
       'name',
+      'patrol',
+      'pool',
       'protocol',
     ]);
   });

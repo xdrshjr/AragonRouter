@@ -1,24 +1,38 @@
 import { newId } from '@/lib/crypto';
 import { execute, queryAll, queryOne, withTransaction } from '@/lib/db';
 import {
+  AUTO_DISABLE_MAX,
   KEY_MAX_ATTEMPTS_MAX,
   KEY_MAX_ATTEMPTS_MIN,
+  PATROL_INTERVAL_MAX,
+  PATROL_INTERVAL_MIN,
+  clearPatrolUnsupported,
   countCredentials,
   createCredential,
+  emptyPoolHealth,
   emptySummary,
   importCredentials,
   maskKey,
   mergeSignals,
   primaryHints,
   probeUpstream,
+  readAllPoolHealth,
+  readPoolHealth,
   sendWithCredentialPool,
   summarizeAllCredentials,
+  toPatrolSettings,
   updateCredential,
   type PoolOutcome,
   type PoolProvider,
   type ProbeTarget,
 } from '@/lib/provider-credentials';
-import type { CredentialSummary, KeyStrategy, Protocol, ProviderPublic } from '@/lib/types';
+import type {
+  CredentialSummary,
+  KeyStrategy,
+  PoolHealth,
+  Protocol,
+  ProviderPublic,
+} from '@/lib/types';
 import { isKeyStrategy, isProtocol } from '@/lib/types';
 import { MODELS_PATH, joinUpstreamUrl, upstreamAuthHeaders } from '@/lib/upstream';
 
@@ -38,6 +52,11 @@ export interface ProviderRow {
   key_strategy: KeyStrategy;
   key_max_attempts: number;
   key_cursor: number;
+  patrol_enabled: number;
+  patrol_interval_min: number;
+  auto_disable_after: number;
+  patrol_last_run_at: number | null;
+  patrol_last_summary: string | null;
 }
 
 /**
@@ -56,7 +75,12 @@ export class ProviderValidationError extends Error {
 
 export { maskKey };
 
-function toPublic(row: ProviderRow, summary?: CredentialSummary, hint?: string): ProviderPublic {
+function toPublic(
+  row: ProviderRow,
+  summary?: CredentialSummary,
+  hint?: string,
+  pool?: PoolHealth,
+): ProviderPublic {
   return {
     id: row.id,
     name: row.name,
@@ -68,6 +92,8 @@ function toPublic(row: ProviderRow, summary?: CredentialSummary, hint?: string):
     keyStrategy: row.key_strategy,
     keyMaxAttempts: Number(row.key_max_attempts),
     credentials: summary ?? emptySummary(),
+    pool: pool ?? readPoolHealth(row.id),
+    patrol: toPatrolSettings(row),
   };
 }
 
@@ -155,7 +181,10 @@ export function listProviders(): ProviderPublic[] {
   );
   const summaries = summarizeAllCredentials();
   const hints = primaryHints();
-  return rows.map((row) => toPublic(row, summaries.get(row.id), hints.get(row.id)));
+  const pools = readAllPoolHealth();
+  return rows.map((row) =>
+    toPublic(row, summaries.get(row.id), hints.get(row.id), pools.get(row.id) ?? emptyPoolHealth()),
+  );
 }
 
 export function getProvider(id: string): ProviderPublic | null {
@@ -169,6 +198,14 @@ function parseKeyStrategy(value: unknown): KeyStrategy {
     throw new ProviderValidationError("keyStrategy must be 'failover', 'round-robin' or 'random'");
   }
   return value;
+}
+
+function parseBoundedInt(value: unknown, field: string, min: number, max: number): number {
+  const valid = typeof value === 'number' && Number.isInteger(value);
+  if (!valid || (value as number) < min || (value as number) > max) {
+    throw new ProviderValidationError(`${field} must be an integer between ${min} and ${max}`);
+  }
+  return value as number;
 }
 
 function parseKeyMaxAttempts(value: unknown): number {
@@ -252,6 +289,10 @@ export interface UpdateProviderInput {
   keyStrategy?: unknown;
   keyMaxAttempts?: unknown;
   enabled?: unknown;
+  /** Background key check: opt-in, off by default. */
+  patrolEnabled?: unknown;
+  patrolIntervalMin?: unknown;
+  autoDisableAfter?: unknown;
 }
 
 /** Apply the legacy `apiKey` field to the provider's pool. */
@@ -274,6 +315,34 @@ function applyLegacyApiKey(id: string, rawKey: unknown): void {
     [id],
   );
   if (only) updateCredential(id, only.id, { apiKey }, Date.now(), LEGACY_KEY_OPTIONS);
+}
+
+/** Validate the patrol fields of a patch and hand each column to `assign`. */
+function assignPatrolSettings(
+  patch: UpdateProviderInput,
+  assign: (column: string, value: string | number) => void,
+): void {
+  if (patch.patrolEnabled !== undefined) {
+    if (typeof patch.patrolEnabled !== 'boolean') {
+      throw new ProviderValidationError('patrolEnabled must be a boolean');
+    }
+    assign('patrol_enabled', patch.patrolEnabled ? 1 : 0);
+  }
+  if (patch.patrolIntervalMin !== undefined) {
+    const interval = parseBoundedInt(
+      patch.patrolIntervalMin,
+      'patrolIntervalMin',
+      PATROL_INTERVAL_MIN,
+      PATROL_INTERVAL_MAX,
+    );
+    assign('patrol_interval_min', interval);
+  }
+  if (patch.autoDisableAfter !== undefined) {
+    assign(
+      'auto_disable_after',
+      parseBoundedInt(patch.autoDisableAfter, 'autoDisableAfter', 0, AUTO_DISABLE_MAX),
+    );
+  }
 }
 
 /**
@@ -299,12 +368,18 @@ export function updateProvider(id: string, patch: UpdateProviderInput): Provider
   if (patch.keyMaxAttempts !== undefined) {
     assign('key_max_attempts', parseKeyMaxAttempts(patch.keyMaxAttempts));
   }
+  assignPatrolSettings(patch, assign);
+  // A new address or protocol may support what the old one did not: check again.
+  const moved =
+    (patch.baseUrl !== undefined && normalizeBaseUrl(patch.baseUrl) !== row.base_url) ||
+    (patch.protocol !== undefined && normalizeProtocol(patch.protocol) !== row.protocol);
 
   withTransaction(() => {
     if (patch.apiKey !== undefined) applyLegacyApiKey(id, patch.apiKey);
     if (assignments.length > 0) {
       execute(`UPDATE providers SET ${assignments.join(', ')} WHERE id = ?`, [...params, id]);
     }
+    if (moved) clearPatrolUnsupported(id);
   });
   return getProvider(id);
 }
