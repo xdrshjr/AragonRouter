@@ -280,10 +280,16 @@ describe('no script hardcodes the dev port', () => {
 
 describe('scripts/lib/dev-common.ps1 (C11 runtime artefacts)', () => {
   it('exposes exactly the artefact paths the contract names', () => {
-    expect(scripts.common).toMatch(/PidFile\s*=\s*Join-Path \$ProjectRoot '\.dev-server\.pid'/);
-    expect(scripts.common).toMatch(/PortFile\s*=\s*Join-Path \$ProjectRoot '\.dev-server\.port'/);
-    expect(scripts.common).toMatch(/\$logDir = Join-Path \$ProjectRoot '\.dev-logs'/);
+    // The names must stay .dev-server.pid / .dev-server.port / .dev-logs/dev.log. They are
+    // derived from `$stateRoot`, which *defaults to the project root* — `-StateDir` moves the
+    // runtime records of one isolated run without changing what the artefacts are called.
+    expect(scripts.common).toMatch(/PidFile\s*=\s*Join-Path \$stateRoot '\.dev-server\.pid'/);
+    expect(scripts.common).toMatch(/PortFile\s*=\s*Join-Path \$stateRoot '\.dev-server\.port'/);
+    expect(scripts.common).toMatch(/\$logDir = Join-Path \$stateRoot '\.dev-logs'/);
     expect(scripts.common).toMatch(/LogFile\s*=\s*Join-Path \$logDir 'dev\.log'/);
+    // The default is the project root, and it is only replaced by an explicit -StateDir.
+    expect(scripts.common).toMatch(/\$stateRoot = \$ProjectRoot/);
+    expect(scripts.common).toMatch(/if \(\$isIsolated\) \{ \$stateRoot = Resolve-StateDirectory -StateDir \$StateDir \}/);
   });
 
   it('generates cryptography-grade secrets for .env.local', () => {
@@ -298,6 +304,60 @@ describe('scripts/lib/dev-common.ps1 (C11 runtime artefacts)', () => {
 
   it('reads files that the dev server still holds open', () => {
     expect(scripts.common).toContain('[System.IO.FileShare]::ReadWrite');
+  });
+});
+
+/**
+ * C-TEST-ISOLATION: the runtime scripts must be able to give one run its own state, and the
+ * integration suite must actually use that. Checked statically here so a future edit that
+ * reintroduces "read the repository's .dev-server.* records" or "wait for 3000" fails fast,
+ * before the (slow) runtime suites boot a real server.
+ */
+describe('scripts keep one run isolated from another (C-TEST-ISOLATION)', () => {
+  it('start-dev.ps1 accepts its own state directory and database file', () => {
+    expect(scripts.start).toMatch(/\[string\]\$StateDir = ''/);
+    expect(scripts.start).toMatch(/\[string\]\$DatabasePath = ''/);
+    // The state directory feeds the artefact locator, so records/logs follow it.
+    expect(scripts.start).toContain('Get-DevArtifacts -ProjectRoot $ProjectRoot -StateDir $StateDir');
+    // The database override must be applied after the inherited environment is normalised,
+    // otherwise Reset-DevEnvironment would erase it.
+    const resetIndex = scripts.start.indexOf('$normalizedNames = Reset-DevEnvironment');
+    const overrideIndex = scripts.start.indexOf('$env:DATABASE_PATH = $resolvedDatabase');
+    expect(resetIndex).toBeGreaterThan(-1);
+    expect(overrideIndex).toBeGreaterThan(resetIndex);
+    // An explicit -Port that loses to an already-recorded instance must be reported, not
+    // silently replaced by the old port.
+    expect(scripts.start).toContain('-Port $Port 未被采用');
+  });
+
+  it('stop-dev.ps1 stops exactly the instance of the state directory it is given', () => {
+    expect(scripts.stop).toMatch(/\[string\]\$StateDir = ''/);
+    expect(scripts.stop).toContain('Get-DevArtifacts -ProjectRoot $ProjectRoot -StateDir $StateDir');
+    // Isolated runs skip the repository-wide orphan scan by default: stopping one case must
+    // not kill a server the operator (or another case) left in the project root.
+    expect(scripts.stop).toContain('[switch]$ScanRepositoryRange');
+    expect(scripts.stop).toMatch(/if \(\$artifacts\.IsIsolated -and -not \$ScanRepositoryRange\) \{ \$scanRepository = \$false \}/);
+  });
+
+  it('test-api.ps1 hands the same state directory to start and stop', () => {
+    expect(scripts.testApi).toMatch(/\[string\]\$StateDir = ''/);
+    expect(scripts.testApi).toMatch(/\[string\]\$DatabasePath = ''/);
+    expect(scripts.testApi).toContain('Get-DevArtifacts -ProjectRoot $ProjectRoot -StateDir $IsolatedStateDir');
+    // Both stop calls (the shutdown step, the idempotency step and the finally fallback) go
+    // through one helper, so none of them can forget -StateDir and stop the wrong instance.
+    expect(scripts.testApi).toContain('function Get-StopArguments');
+    const stopCalls = scripts.testApi.match(/Invoke-PowerShellScript -ScriptPath \$artifacts\.StopScript -ScriptArguments \(Get-StopArguments/g) ?? [];
+    expect(stopCalls.length).toBe(3);
+  });
+
+  it('the usage-statistics assertion compares against a baseline instead of an absolute count', () => {
+    // Historical rows in data/aragon.db must not be able to make [18] red: the totals are
+    // compared as a delta against the value read before the first relay.
+    expect(scripts.testApi).toContain('$state.StatsBaseline');
+    expect(scripts.testApi).toContain('本次运行新增统计');
+    // And the log page is filtered by the *statistics window* (series[0].t), not by now-24h.
+    expect(scripts.testApi).toContain('$windowStartText = [string]$seriesBuckets[0].t');
+    expect(scripts.testApi).not.toContain('(Get-Date).ToUniversalTime().AddHours(-24)');
   });
 });
 

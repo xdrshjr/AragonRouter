@@ -13,7 +13,7 @@
 <p align="center">
   <sub><b>适合</b>：想给一堆客户端一个统一出口、上游 Key 自己攥着、又要看用量的人 ·
   <b>不适合</b>：需要多租户、多实例共享同一份数据、或跨协议互转（见
-  <a href="#11-已知限制">已知限制</a>）</sub>
+  <a href="#13-已知限制">已知限制</a>）</sub>
 </p>
 
 <p align="center">
@@ -37,7 +37,9 @@
   <a href="#功能特性">功能特性</a> ·
   <a href="#6-api-与-curl-示例">API 示例</a> ·
   <a href="#7-用户系统">用户系统</a> ·
-  <a href="#8-故障排查">故障排查</a>
+  <a href="#8-用户档位与模型授权">档位</a> ·
+  <a href="#9-模型路由虚拟模型--聚合模型">模型路由</a> ·
+  <a href="#10-故障排查">故障排查</a>
 </p>
 
 **能力速览**（逐条说明见「功能特性」表）：
@@ -46,6 +48,10 @@
   `POST /api/v1/chat/completions`（OpenAI 兼容）、`GET /api/v1/models`
 - 管理侧（控制台 + REST）：登录会话、Key 增查吊销、Provider 增删改查/连通性测试、
   日志分页、用量统计
+- 模型路由（虚拟模型 / 聚合模型）：给客户端**一个对外模型名**，背后是多个
+  「provider + 上游真实模型名」组成的目标池；三种选路策略、失败切换与冷却、可选的系统
+  提示词注入、响应里的模型名回写。对外模型名同样受档位矩阵管辖（见
+  [9. 模型路由](#9-模型路由虚拟模型--聚合模型)）
 - 用户系统：游客可浏览控制台外壳，注册/登录强制图形验证码，管理员在
   `/console/users` 管理账号（角色、状态、重置口令、删除）并开关注册
 - `stream: true` 时按 SSE 逐块透传，不整体缓冲
@@ -101,10 +107,11 @@
 | [6. API 与 curl 示例](#6-api-与-curl-示例) | 管理侧与客户侧可直接粘贴的调用 |
 | [7. 用户系统](#7-用户系统) | 角色模型、`/api/auth/**` 与 `/api/admin/users/**`、验证码与注册开关 |
 | [8. 用户档位与模型授权](#8-用户档位与模型授权) | 三档语义、模型目录与授权矩阵、转发 403、自助凭证 |
-| [9. 故障排查](#9-故障排查) | 报错原文 → 原因与处理 |
-| [10. 安全说明](#10-安全说明) | 凭证、会话与请求上限 |
-| [11. 品牌资源与图标流水线](#11-品牌资源与图标流水线) | 图标母版怎么打分、三档产物怎么生成 |
-| [12. 已知限制](#12-已知限制) | 明确不做、自动化覆盖不到的部分 |
+| [9. 模型路由（虚拟模型 / 聚合模型）](#9-模型路由虚拟模型--聚合模型) | 对外模型名与上游模型名、三种策略、故障切换与冷却、提示词注入、模型名回写、协议边界、四张新表与端点 |
+| [10. 故障排查](#10-故障排查) | 报错原文 → 原因与处理 |
+| [11. 安全说明](#11-安全说明) | 凭证、会话与请求上限 |
+| [12. 品牌资源与图标流水线](#12-品牌资源与图标流水线) | `public/brand/` 资产、生成通道与 `design/README.md` |
+| [13. 已知限制](#13-已知限制) | 明确不做、自动化覆盖不到的部分 |
 
 ---
 
@@ -166,8 +173,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1
 | 用量统计 | 已实现 | `GET /api/admin/stats?range=24h\|7d\|30d` 聚合请求数与 tokens，`series` 为等宽时间桶可直接画图；控制台「概览」页内联 SVG 折线 |
 | 一键启停脚本 | 已实现 | `scripts\start-dev.ps1`（自动挑端口、依赖缺失自动装、命名互斥量防并发、就绪后复查端口归属）与 `scripts\stop-dev.ps1`（按 PID 结束进程树、只杀**能证明属于本仓库**的进程），幂等可重复执行 |
 | 离线端到端测试 | 已实现 | `scripts\test-api.ps1` 自带本地桩上游（`tests/integration/stub-upstream.mjs`），无网络也能跑通「401 → 登录 → 建 Key → 建 Provider → 非流式 → SSE → OpenAI → models → 坏 key → 凭证注入/剥离 → 日志 → 统计 → 停机」并逐条打印 `PASS`/`FAIL` |
-| 管理控制台 | 已实现 | 暗色优先 UI（`/console`）：概览、Key、Provider（含「Test」连通性按钮）、日志、用户（仅管理员）、设置；账号会话为数据库行 + HttpOnly Cookie，登录失败限流。长相见[截图](#截图) |
+| 管理控制台 | 已实现 | 暗色优先 UI（`/console`）：概览、Key、Provider（含「Test」连通性按钮）、模型、Routes（虚拟模型）、日志、用户（仅管理员）、设置，以及成员自己的我的凭据页；账号会话为数据库行 + HttpOnly Cookie，登录失败限流。长相见[截图](#截图) |
 | 用户系统 | 已实现 | 游客可浏览控制台外壳；登录/注册走同一个弹窗并强制图形验证码；注册出来的 `member` 可登录但调不动 `/api/admin/**`；管理员在 `/console/users` 搜索/过滤/分页、创建账号、改角色与状态、重置口令、删除账号，最后一个管理员与自我锁定由服务端拒绝并在界面内联显示。详见[用户系统](#7-用户系统) |
+| 模型路由（虚拟模型） | 已实现 | 客户端只发一个**对外模型名**（`model_routes.public_model_id`），网关按策略从目标池里挑一个「provider + 上游真实模型名」并发出去；`failover` / `round-robin` / `weighted` 三种策略，每个请求的尝试次数 1–5；可选系统提示词按协议注入；响应里的 `model`（含 Anthropic 的 `message.model` 与 SSE 的 `data:` 行）回写成对外名。管理界面 `/console/routes`（仅管理员）。详见[模型路由](#9-模型路由虚拟模型--聚合模型) |
+| 路由健康与试运行 | 已实现 | 每次尝试都写一条健康记录：连续失败按 30 秒 → 2 分钟 → 5 分钟递增冷却（上限 5 分钟，一次成功即清零），冷却中的目标只是被排到队尾、绝不会被移出池子；`POST /api/admin/model-routes/[id]/preview?protocol=…` 是零副作用的试运行（不推进轮转游标、不写计数器、不碰上游） |
+| 成员自助数据面 | 已实现 | `member` 登录后 `/console` 看自己的用量、`/console/logs` 看自己的请求、`/console/models` 看**自己档位可用的模型**（含「Route / aggregate」徽标）、`/console/my-keys` 管自己的 Key、`/console/settings` 只读；这些页面读 `/api/me/**`，作用域恒为本人，管理整个实例的页面仍对 `member` 遮罩 |
 
 ---
 
@@ -183,6 +193,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1
 │      ├─ 鉴权      src/lib/apikeys.ts    只比较 sha256，库里不存明文               │
 │      ├─ 转发      src/lib/proxy.ts      选 provider → 剥离入站凭证 → 注入上游凭证 │
 │      │                                  → 流式/非流式透传 → 写 request_logs       │
+│      ├─ 路由      src/lib/model-routes/  对外名 → 目标池：策略/冷却/提示词/回写   │
+│      │                                   每次尝试写健康记录，失败就换下一个目标   │
 │      └─ 上游路径  src/lib/upstream.ts   /v1/messages · /v1/chat/completions       │
 │                                          · /v1/models                             │
 │                                                                                   │
@@ -201,10 +213,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1
 
 - **双协议独立转发**：每个 provider 自带 `protocol`，网关按协议选路，不做协议转换；
   Anthropic 请求带 `anthropic-version`（缺省 `2023-06-01`），OpenAI 请求用 `Bearer`。
+- **对外一个名，背后一个池**：入站 `body.model` 先按**对外模型名**解析到一条路由
+  （`model_routes`）；命中就由目标池承接（选路 → 注入提示词 → 失败切换 → 模型名回写），
+  未命中就走原来的 provider 直连路径。没有配置任何路由时，转发行为与引入路由之前逐字节一致。
+  协议边界不变：目标必须与入站端点同协议，**不做跨协议互转**（见
+  [9. 模型路由](#9-模型路由虚拟模型--聚合模型)）。
 - **凭证不出网关**：入站的 `authorization` / `x-api-key` / `cookie` 一律剥离后才发往
   上游；上游错误体回传客户端前会做凭证脱敏，避免运维 Key 泄漏给低权限的 `ar-` 持有者。
 - **流式不缓冲**：`stream: true` 走 `TransformStream` 逐块透传，仅旁路解析 SSE 以统计
   input/output tokens；连接断开时也会补写日志。
+- **凭证池不做的事**：不回显或导出 Key 明文；没有按 Key 的用量配额与计费；Key 不能跨 Provider 共享；流式响应中途不会换 Key；池状态（冷却、轮转游标）是单实例的；检测只是 `GET /v1/models`，不做真实对话的深度探测，上游把配额错误放在 200 流里时无法换 Key；
 - **无 Mock 模式**：没有可用 provider 时，转发返回可读的结构化错误 JSON
   （`{"type":"error","error":{"type":...,"message":...}}`），不会假装成功。
 
@@ -217,41 +235,65 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1
 ├── src/
 │   ├── app/
 │   │   ├── api/
-│   │   │   ├── v1/messages/route.ts            Anthropic 协议转发
-│   │   │   ├── v1/chat/completions/route.ts    OpenAI 兼容转发
-│   │   │   ├── v1/models/route.ts              聚合模型列表
+│   │   │   ├── v1/messages/route.ts            Anthropic 协议转发（命中路由时由目标池承接）
+│   │   │   ├── v1/chat/completions/route.ts    OpenAI 兼容转发（命中路由时由目标池承接）
+│   │   │   ├── v1/models/route.ts              聚合模型列表（上游 ∪ 启用的路由，再按档位过滤）
 │   │   │   ├── auth/                           session / captcha / login / register / logout / password
-│   │   │   └── admin/                          会话 / keys / providers / logs / stats / users / settings
+│   │   │   ├── me/                             keys / usage / logs / models / sessions（作用域恒为本人）
+│   │   │   └── admin/                          会话 / keys / providers / models / model-routes / logs /
+│   │   │                                       stats / users / settings
 │   │   ├── login/                              登录页（弹窗表单的直链兜底，服务端校验 next）
-│   │   ├── console/                            控制台页面（概览/Key/Provider/日志/用户/设置）
+│   │   ├── console/                            控制台页面（概览 / Key / Provider / 模型 / Routes / 日志 /
+│   │   │                                       用户 / 我的凭据 / 设置）
 │   │   ├── icon.png · apple-icon.png           图标路由（App Router 文件约定，构建产物见 brand-mark）
-│   │   ├── layout.tsx · globals.css            全局布局与样式
-│   │   └── page.tsx                            `/` 重定向到 `/console`（见 next.config.ts）
+│   │   └── layout.tsx · globals.css            全局布局与样式（`/` → `/console` 由 next.config.ts 重定向，
+│   │                                           本目录下没有 page.tsx）
 │   ├── components/                             控制台组件
 │   │   ├── auth/                               登录弹窗、注册表单、AuthProvider、图形验证码
-│   │   ├── console/                            面板、api.ts（唯一 HTTP 客户端）、导航与格式化
+│   │   ├── console/                            面板、api/（唯一 HTTP 客户端）、导航与格式化
+│   │   │   ├── api/                            transport + shapes + admin / routes / auth / me + barrel
+│   │   │   ├── routes/                         模型路由面板：列表、编辑器、目标池、试运行对话框
+│   │   │   ├── me/                             成员自助面板（自己的用量 / 自己的模型 / 账号）
 │   │   │   └── users/                          用户管理的表格、列表状态机与三个对话框
 │   │   ├── ui/                                 自建设计系统（按钮/表格/弹窗/Toast…）
 │   │   └── brand/BrandMark.tsx                 品牌标识（消费 public/brand-mark.png）
 │   └── lib/                                    db / env / crypto / auth / sessions / users / settings /
 │                                               captcha / password / apikeys / providers / upstream /
-│                                               proxy / logs / stats
+│                                               proxy / logs / stats / model-catalog
+│       └── model-routes/                       validation / repository / crud / state / selection +
+│                                               只做重导出的 index.ts（对外仍是 @/lib/model-routes）
 ├── public/
 │   ├── brand-mark.png                          512×512 品牌母版（页面内使用）
+│   ├── brand/                                  多尺寸位图与矢量品牌资产（由 design/ 流水线生成）
+│   │   ├── brand-mark-1024.png · -256.png · -64.png
+│   │   ├── brand-mark-on-light.png             亮色主题用的透明底板版本（品牌绿墨）
+│   │   └── wordmark.svg · wordmark-on-light.svg · lockup.svg
 │   ├── screenshot-01.png                       README 截图：概览页（/console）
 │   └── screenshot-02.png                       README 截图：Provider 页（/console/providers）
-├── design/                                     图标美术资产与可复现流水线
-│   ├── ai/                                     AI 生成的候选母版（qwen-image-3.0-pro，1328×1328）
-│   ├── ai-logo.py                              生成候选（提示词按 motif 拆分，负面词统一）
+├── design/                                     品牌美术资产与可复现流水线（生成通道见 design/README.md）
+│   ├── README.md                               资产清单、生成通道取舍、流水线原理与阈值
+│   ├── ai/                                     AI 生成的候选母版（含随仓库提交的 codex-fork.png）
+│   ├── ai-logo.py                              MaaS 通道：生成候选（提示词按 motif 拆分，负面词统一）
 │   ├── score-logos.py                          客观打分：覆盖率/完整度/对称/居中/留白/色板
 │   ├── contact-sheet.py                        拼对比图（原始 / 双色 / 16px / 32px）
-│   ├── build-brand-assets.py                   投影到 C10 双色 → 派生出三档图标
-│   └── inspect-logo.py                         像素自检（出血 / 主色板 / 包围盒 / 居中）
+│   ├── build-brand-assets.py                   投影到 C10 双色 → 派生全部尺寸与矢量资产（唯一写盘者）
+│   ├── inspect-logo.py                         像素自检（出血 / 主色板 / 包围盒 / 居中）
+│   ├── preview-ascii.py                        把 PNG 的强调色掩膜渲成终端 ASCII（16px 可读性）
+│   └── preview-svg.py                          把生成的 SVG 路径渲成 ASCII（字形是否读得出来）
 ├── tests/
 │   ├── unit/                                   Vitest 单元测试（根 vitest.config.ts 唯一 include）
+│   │   ├── routing/                            路由内核：CRUD / 校验 / 选路 / 冷却 / 四张表与迁移
+│   │   ├── relay-routing/                      转发侧：失败切换、策略分布、提示词注入、模型名回写、日志列
+│   │   ├── model-routes-api/                   管理端 /api/admin/model-routes 的 CRUD、守卫、试运行、凭证卫生
+│   │   ├── member-api/                         成员自助数据面 /api/me/**
+│   │   ├── model-tier/ · user-core/ · user-api/  档位授权 / 账号内核 / 账号与认证接口
+│   │   └── *.test.ts                           转发、日志统计、安全边界、品牌资产、工具链等横切用例
 │   ├── ui/                                     控制台 UI 测试（独立配置，需 --config 显式运行）
 │   │   ├── vitest.config.ts                    含 .tsx、esbuild jsx=automatic、node 环境
 │   │   ├── support/admin-harness.ts             把 fetch 接到真实路由处理器并维护 cookie jar
+│   │   ├── support/console-client-source.ts     读取整个 components/console/api 目录做静态断言
+│   │   ├── model-routes-*.test.ts(x)           路由面板：抓取/表单/试运行/外壳/静态渲染
+│   │   ├── me-*.test.ts(x) · member-*.test.ts(x) 成员自助面板、模型徽标与外壳访问
 │   │   ├── users-panel.test.tsx                 /console/users：入口 / 守卫 / 表格 / 过滤 / 创建校验
 │   │   └── *.test.ts · *.test.tsx              查询构建 / 格式化 / SVG 几何 / 渲染与 a11y
 │   ├── users-admin-ui/                          用户管理测试（与 tests/ui 同一份配置，同样需 --config）
@@ -271,10 +313,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1
 │       ├── scripts-races.test.ts               并发启动 / 孤儿进程扫描的回归测试（沙箱 + 假 dev server）
 │       ├── scripts-readiness.test.ts           就绪预算 / 运行期记录完整性回归（桩 dev server 跑真实 start-dev.ps1）
 │       ├── scripts-resilience.test.ts          损坏的运行期记录 + README/路由契约边界测试
-│       ├── scripts-runtime.test.ts             启停脚本运行时行为、test-api.ps1 失败语义
+│       ├── scripts-runtime.test.ts             启停脚本运行时行为、test-api.ps1 失败语义（每例自带隔离
+│       │                                       与清理：独立端口、独立运行期记录目录、必清 .dev-server.*）
 │       └── port-listener.ps1                   测试用的端口占用辅助进程（验证端口兜底不误杀外部进程）
 ├── scripts/
 │   ├── lib/dev-common.ps1                      启停脚本公共函数库
+│   ├── lib/child-process.ps1                   子进程启动与输出收集（cmd 包裹、退出码、口令行脱敏）
+│   ├── lib/api-assert.ps1                      test-api.ps1 的断言助手（Assert-True / Assert-Equal 等）
 │   ├── start-dev.ps1                           一键启动
 │   ├── stop-dev.ps1                            一键停止
 │   └── test-api.ps1                            端到端验证（自带桩上游）
@@ -328,6 +373,8 @@ npm install
 | `MAX_REQUEST_BODY_BYTES` | 否 | 入站请求体上限，默认 32 MiB，超出返回 413 |
 | `MAX_BUFFERED_RESPONSE_BYTES` | 否 | 非流式上游响应缓冲上限，默认 64 MiB，超出改为透传 |
 | `RELAY_TIMEOUT_MS` | 否 | 单次转发超时，默认 600000（10 分钟） |
+| `RELAY_MAX_UPSTREAM_ATTEMPTS` | 否 | 一次客户端请求最多发出的上游调用数（路由目标数与凭证池换 Key 次数共用），默认 `8`，范围 1–32 |
+| `RELAY_ATTEMPT_HEADERS_TIMEOUT_MS` | 否 | 非最后一次尝试等待**响应头**的上限，默认 60000；超时即换下一把 Key。最后一次尝试沿用 `RELAY_TIMEOUT_MS` |
 | `COOKIE_SECURE` | 否 | 设为 `1`/`true` 时 Cookie 带 `Secure`（反代 HTTPS 场景） |
 
 手动生成密钥：
@@ -623,7 +670,43 @@ curl -b cookies.txt "http://127.0.0.1:3001/api/admin/stats?range=24h"
 `stats.data.totals.requests` 等于该区间内 `request_logs` 的行数；`series` 为等宽时间桶，
 可直接内联 SVG 绘图。
 
-### 6.7 鉴权失败示例
+### 6.7 模型路由（虚拟模型）
+
+一条路由就是「一个对外模型名 + 一个目标池」。下面的 `deepseek-chat` 只是示例对外名，
+池里的两个目标分别是同一协议的两个上游（详见 [9. 模型路由](#9-模型路由虚拟模型--聚合模型)）。
+
+```cmd
+rem 1) 建路由：对外名 + 目标池（providerId 来自 /api/admin/providers 的 id）
+curl -b cookies.txt -X POST http://127.0.0.1:3001/api/admin/model-routes ^
+  -H "content-type: application/json" ^
+  -d "{\"publicModelId\":\"deepseek-chat\",\"displayName\":\"DeepSeek (aggregate)\",\"strategy\":\"failover\",\"maxAttempts\":2,\"targets\":[{\"providerId\":\"<providerA>\",\"upstreamModelId\":\"deepseek-chat\",\"weight\":3},{\"providerId\":\"<providerB>\",\"upstreamModelId\":\"deepseek-chat-v3\",\"weight\":1}]}"
+
+rem 2) 列表（按 updatedAt 倒序，每条带完整目标池）
+curl -b cookies.txt http://127.0.0.1:3001/api/admin/model-routes
+
+rem 3) 试运行：这一秒会先试哪个上游（零副作用，不推进轮转游标）
+curl -b cookies.txt -X POST ^
+  "http://127.0.0.1:3001/api/admin/model-routes/deepseek-chat/preview?protocol=openai"
+
+rem 4) 改策略 / 换池子（targets 出现即整体替换，未提及的目标被删除）
+curl -b cookies.txt -X PATCH http://127.0.0.1:3001/api/admin/model-routes/deepseek-chat ^
+  -H "content-type: application/json" ^
+  -d "{\"strategy\":\"weighted\",\"systemPrompt\":\"Answer as a terse SRE.\"}"
+
+rem 5) 删除（204，且对不存在的 id 也是 204）
+curl -b cookies.txt -X DELETE http://127.0.0.1:3001/api/admin/model-routes/deepseek-chat
+```
+
+客户端只认对外名，发出去的就是它：
+
+```cmd
+curl -s http://127.0.0.1:3001/api/v1/chat/completions ^
+  -H "authorization: Bearer ar-0123456789abcdef0123456789abcdef" ^
+  -H "content-type: application/json" ^
+  -d "{\"model\":\"deepseek-chat\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"
+```
+
+### 6.8 鉴权失败示例
 
 ```json
 HTTP/1.1 401 Unauthorized
@@ -632,7 +715,69 @@ HTTP/1.1 401 Unauthorized
 
 客户端的 Key 只会以 `ar-` + 32 位十六进制存在，库里只保存其 SHA-256。
 
+### 6.9 凭证池（一个 Provider 挂多把 Key）
+
+一个 Provider（含自定义的 `baseUrl + protocol`）下可以挂最多 **2000** 把上游 Key。控制台入口：
+`/console/providers` → 点某个 Provider 的 **Keys**（`/console/providers/<id>`）。所有接口都需要管理员会话，
+响应里**只有掩码**（`maskedKey`），任何接口、日志、错误消息都不会出现 Key 明文。
+
+| 方法 路径 | 说明 |
+| --- | --- |
+| `GET /api/admin/providers/<id>/credentials?search=&status=&limit=&cursor=` | 列表（游标分页，`limit` 1–500，默认 50）；`status` = `all` `enabled` `disabled` `healthy` `problem` `cooling` `attention`；附 `summary` |
+| `POST …/credentials` | 新增一把：`{apiKey, label?, enabled?}`（重复 Key 返回 400） |
+| `PATCH …/credentials/<cid>` | 改 `label` / `apiKey`（换 Key 会清空健康状态）/ `enabled`（启停）/ `makePrimary` / `resetHealth` |
+| `DELETE …/credentials/<cid>` | 删除 |
+| `POST …/credentials/<cid>/test` | 单个检测（`GET /v1/models`，5 秒）；同一把在途再测返回 409 |
+| `POST …/credentials/test` | 脚本用批量检测：`{ids(≤25), mode: sequential\|parallel, concurrency?(1-10)}`；控制台自己按队列逐个调用单个检测 |
+| `POST …/credentials/bulk` | `{action: enable\|disable\|delete\|reset-health, ids(≤500)}` |
+| `POST …/credentials/import` | 导入 `.txt`：`{text 或 keys[], labelPrefix?, enabled?, dryRun?}`，请求体 ≤ 2 MiB；`dryRun` 只出报告 |
+| `PATCH /api/admin/providers/<id>` | 池策略：`keyStrategy`（`round-robin`/`failover`/`random`）与 `keyMaxAttempts`（1–10，默认 3） |
+
+```cmd
+:: 一行一把的 keys.txt（空行与 # 注释会被忽略，可带引号和行尾逗号）；先预演再导入
+curl -s -b cookies.txt -X POST http://127.0.0.1:3001/api/admin/providers/<id>/credentials/import ^
+  -H "content-type: application/json" ^
+  -d "{\"text\":\"sk-aaaa...
+sk-bbbb...\",\"dryRun\":true}"
+```
+
+**导入规则**：按 `
+
+` / `
+` / `
+` 切行，首行去 BOM；去掉一对包裹引号与行尾 `,` `;`；长度 8–4096，含空白
+（例如 `Bearer sk-…`）或控制字符的行被跳过；文件内重复保留首条，与池内已有 Key 重复的跳过；一次最多 1000 把。
+报告里只有**行号与原因**，不回显任何行内容；所有有效行在**一个事务**里写入，要么全进要么全不进。
+
+**自动轮换**：请求命中某个 Provider 后，网关在它的池里按策略挑 Key，遇到限流 / 欠费 / 失效 / 上游故障就在**同一次
+客户端请求内**换下一把，客户端无感；一次请求最多尝试 `keyMaxAttempts` 把。失败的 Key 进入按原因分级的冷却，**冷却只排序、
+不摘除**，一次成功清零：
+
+| 上游答案 | 处理 | 冷却 |
+| --- | --- | --- |
+| 429 | 换 Key | 优先 `Retry-After`（夹到 1 秒–10 分钟），否则 30 秒 → 2 分钟 → 5 分钟 |
+| 401 / 403 / 400 且正文说 Key 无效 | 换 Key（`invalid`） | 5 分钟 → 30 分钟 |
+| 402，或 429/403 且正文说额度/计费（`exhausted`） | 换 Key | 30 分钟 → 2 小时 |
+| 408 / 5xx / 网络错误 / 超时 | 换 Key（`error`） | 30 秒 → 2 分钟 → 5 分钟 |
+| 其他 4xx（请求本身有问题） | 不换 Key、不惩罚 Key，原样回给客户端 | — |
+
+选择顺序分三层：**正常层**（未冷却、且最近不是 `invalid/exhausted`）按策略排；**观察层**（冷却已过但最近为
+`invalid/exhausted`，只有一次真实成功或手动检测通过才回到正常层）和**冷却层**（最早到期的先试）依次排在后面。
+所以 100 把失效 Key 加 20 把好 Key 的池不会把 `keyMaxAttempts` 浪费在死 Key 上。
+
+约定：只在**拿到响应头之前**换 Key，流式响应一旦开始透传不再切换；客户端中断不记账。路由（§9）的每个目标
+自己带一个池，目标之间与池内换 Key **共用** `RELAY_MAX_UPSTREAM_ATTEMPTS` 预算，并且每个目标开始前会为后面
+尚未尝试的目标各留 1 次，靠前的目标吃不光预算。一个目标整池被拒（401/402/403/无可用 Key）时，路由会换下一个目标。
+探测遇到 404/405/501（Provider 没有 `/v1/models`）记为 **Inconclusive**：既不算健康也不算失败，不改状态、不冷却。
+最坏耗时约为 `(尝试数-1) × RELAY_ATTEMPT_HEADERS_TIMEOUT_MS + RELAY_TIMEOUT_MS`。
+
+**升级说明**：首次启动新版本会把每个 Provider 原有的单把 Key 复制为池内第一把（标签 `Primary key`，密文原样复制，
+只做一次，由 `settings.provider_credentials_migrated_v1` 记录，之后删光凭证也不会“复活”）。`providers.api_key_enc`
+列保留不动。回退到旧版本时，升级后新建的 Provider 或已在池里换过 Key 的 Provider 需要在旧版控制台重新保存 Key；
+升级前建议备份 `data/aragon.db`。池里没有任何已启用 Key 的 Provider 不会被转发选中。
+
 ---
+
 
 ## 7. 用户系统
 
@@ -644,8 +789,8 @@ HTTP/1.1 401 Unauthorized
 | 角色 | 怎么来的 | 能做什么 | 不能做什么 |
 | --- | --- | --- | --- |
 | 游客（无会话） | 默认状态，没有登录 | 打开 `/console/**` 的外壳（侧边栏、顶栏、页脚），看到「登录后查看」遮罩；点任意受保护操作会弹出登录弹窗 | 读不到任何面板数据；所有 `/api/admin/**` 一律 `401` |
-| `member` | 自助注册（`POST /api/auth/register`）或被管理员创建 | 登录、看控制台外壳、改自己的口令（`POST /api/auth/password`）、在 `/console/my-keys` 管理**自己**的客户端 key；默认 `basic` 档，能调的模型由档位决定 | 调不动 `/api/admin/**`（`403`）；侧边栏看不到 Users 与 Models 入口，直接访问 `/console/users`、`/console/models` 显示「需要管理员权限」提示 |
-| `admin` | 首次启动用 `ADMIN_PASSWORD` 建出的 `admin` 账号，或被另一个管理员提权 | 全部管理动作、用户管理、注册开关 | 不能停用/降级/删除自己；不能让实例失去最后一个可用管理员（服务端一律 `400`） |
+| `member` | 自助注册（`POST /api/auth/register`）或被管理员创建 | 登录、看控制台外壳、改自己的口令（`POST /api/auth/password`）、在 `/console/my-keys` 管理**自己**的客户端 key；五个页面读的都是 `/api/me/**`（作用域恒为本人）：`/console`（自己的用量）、`/console/logs`（自己的请求）、`/console/models`（**我能用的模型**，含 `Route / aggregate` 徽标）、`/console/my-keys`、`/console/settings`（只读）；默认 `basic` 档，能调的模型与对外模型名都由档位决定 | 调不动 `/api/admin/**`（`403`）；侧边栏看不到 API keys、Providers、Routes 与 Users 入口，直接访问 `/console/keys`、`/console/providers`、`/console/routes`、`/console/users` 会显示「需要管理员权限」遮罩 |
+| `admin` | 首次启动用 `ADMIN_PASSWORD` 建出的 `admin` 账号，或被另一个管理员提权 | 全部管理动作：账号与注册开关、模型目录与档位矩阵、**模型路由（虚拟模型）与目标池**、上游与 Key；不受档位限制 | 不能停用/降级/删除自己；不能让实例失去最后一个可用管理员（服务端一律 `400`） |
 
 字段规则（服务端是唯一权威，前端只是提前拦一遍）：
 
@@ -686,6 +831,10 @@ HTTP/1.1 401 Unauthorized
 （例如 `at least one active admin must remain`）、未知 id `404 user not found`。
 控制台把这些服务端文案翻成可读句子再内联显示，绝不静默吞掉。
 
+其余端点分章列出，避免一张表越拉越长：模型目录与档位矩阵见 §8.4，成员自助
+`/api/me/**` 见 §8.5，模型路由（`/api/admin/model-routes` 的 CRUD + 试运行）见 §9.9。
+控制台侧只有一处 HTTP 客户端（`src/components/console/api/`，四套 scope 共用一条 transport）。
+
 ### 7.3 验证码策略
 
 - **登录与注册都强制**图形验证码：请求里没有 `challengeId` / `captchaAnswer` 一律 `400`。
@@ -716,14 +865,20 @@ HTTP/1.1 401 Unauthorized
   登录弹窗的「Create account」页签立刻同步。
 - 关闭后：`/api/auth/register` 返回 `403`，弹窗隐藏注册页签；管理员仍可在 `/console/users`
   创建账号。
-- **非管理员没有「只读的设置页」可看**：`AuthGuard` 的 `ConsoleBody` 对所有非管理员把主区换成
-  「需要管理员权限」遮罩（`Administrator access required`），因此 `member` 直接打开
-  `/console/settings` 看到的是这块遮罩，而不是一个拨不动的开关；侧边栏里也没有管理员专属入口。
-  `SettingsPanel` 内部仍保留一段只读降级（`read-only: open/closed` 徽标、不发任何管理员请求的
-  空摘要），用于面板**不经过控制台外壳**被单独挂载的场景：那时它既不该替一个 `member` 去发
-  `/api/admin/**`，也不该渲染一个按下去只会 403 的开关。这是纵深防御，不是线上 `member`
-  看到的界面 —— `tests/users-admin-ui/users-shell-access.test.tsx` 钉住外壳行为，
-  `tests/users-admin-ui/readme-contract.test.ts` 钉住这段文案本身。
+- **`member` 也有设置页，但只有只读分支**：`/console/settings` 是「登录即可进入」的页面
+  （`requiresAuth`），`AuthGuard` 的 `ConsoleBody` 会真的把 `SettingsPanel` 挂给 `member`，
+  他看到的是 `read-only: open/closed` 徽标，而不是一只按下去只会 `403` 的开关；这条路径也不会替
+  账号去发 `/api/admin/settings`、`/api/admin/keys`、`/api/admin/providers` 任何一条请求
+  （`summarizeDeployment(false)` 直接返回空摘要）。
+- **仍然被遮罩的是真正管理整个实例的页面**：`/console/keys`、`/console/providers`、
+  `/console/routes`、`/console/users`，以及任何未登记的 `/console/**` 路径 —— `AuthGuard` 把主区换成
+  「需要管理员权限」遮罩（`Administrator access required`），并在遮罩里列出 `member` 自己
+  可用的页面（概览、日志、可用模型、我的凭据、设置），所以成员不会撞上一块只讲原因的空白。
+  遮罩清单与 `nav.ts` 的 `adminOnly` 标记是同一份真相：`/console/models` 对 `member` 是
+  **放开**的，他看到的是 `GET /api/me/models` 返回的「我能用的模型」，而不是管理员遮罩。
+- `SettingsPanel` 内部的只读降级因此不再只是纵深防御，它就是成员看到的界面。
+  `tests/users-admin-ui/users-shell-access.test.tsx` 与 `tests/ui/member-shell.test.tsx`
+  钉住外壳行为，`tests/users-admin-ui/readme-contract.test.ts` 钉住这段文案本身。
 
 ### 7.6 控制台里的用户管理
 
@@ -749,8 +904,11 @@ HTTP/1.1 401 Unauthorized
   创建校验的验收测试就是验收项点名的 `tests/ui/users-panel.test.tsx`，其余职责各有一份
   （`tests/users-admin-ui/`：列表状态机 / 注册开关 / 真实路由边界 / 分页竞态 / 外壳访问 /
   只读态 / README 契约），两处共用同一份 vitest 配置。
-- 游客点任何受保护操作会弹登录弹窗；`member` 直接打开 `/console/users`（或任何面板）看到
-  「Administrator access required」提示，不会白屏也不会崩溃，也不会发出任何管理员请求。
+- 游客点任何受保护操作会弹登录弹窗；`member` 直接打开 `/console/users`，或另外三个管理整个实例的
+  `/console/keys`、`/console/providers`、`/console/routes`，看到的是「Administrator access required」
+  提示，不会白屏也不会崩溃，也不会发出任何管理员请求。`/console`、`/console/logs`、`/console/models`、
+  `/console/settings`、`/console/my-keys` 是 `member` 自己的页面（见 §7.5 与 §8.6），不再被遮罩；
+  其中 `/console/models` 显示的是「我能用的模型」（`GET /api/me/models`），不是管理员的三档矩阵。
 
 ### 7.7 curl 示例
 
@@ -808,7 +966,8 @@ curl -b admin-cookies.txt -X PATCH http://127.0.0.1:3001/api/admin/settings ^
 `model_tier_grants` 决定，强制点在两个转发入口与 `/api/v1/models` 列表，管理界面在
 `/console/models`，普通用户的自助凭证页在 `/console/my-keys`。
 
-数据层只有四处变化（全部幂等迁移，旧库直接升级）：
+数据层这一层只有四处变化（全部幂等迁移，旧库直接升级；模型路由另加了四张表与
+`request_logs` 四列，见 §9.8）：
 
 | 位置 | 变化 |
 | --- | --- |
@@ -891,19 +1050,49 @@ curl -b admin-cookies.txt -X PATCH http://127.0.0.1:3001/api/admin/settings ^
 - 普通 key 的 `ApiKeyPublic` 只**新增**了 `ownerUserId` / `ownerUsername` 两个字段，旧字段一个没删；
   旧客户端按原字段渲染不会坏。
 
+成员自助数据面 `/api/me/{usage,logs,models,sessions}`：同一个 `withAuth` 守卫与信封，
+**作用域恒为「调用者本人名下的 `api_keys`」**（含已吊销的 key，历史用量仍归属本人）；
+管理员调这组端点同样只看到自己的数据，全实例视角仍归 `/api/admin/**`。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/me/usage` | `range`（`24h`/`7d`/`30d`）→ `{data:StatsPayload}`；缺省或非法 `range` 回落 `7d` |
+| `GET` | `/api/me/logs` | `limit`/`cursor`/`status`/`model` → `{data:RequestLogPublic[], nextCursor}`；`limit` 缺省 50、上限 200 |
+| `GET` | `/api/me/models` | `{data:MyModelPublic[]}`，只有本账号档位被授权且 `enabled` 的模型 |
+| `GET` | `/api/me/sessions` | `{data:UserSessionPublic[]}`，只有本人设备，发起本次请求的会话带 `current:true` |
+| `DELETE` | `/api/me/sessions/[id]` | `{data:{ok:true}}`；他人的与不存在的 id 一律 `404`，重复删除仍是 `200` |
+
+- `MyModelPublic = {modelId, displayName, provider, note, kind?}`：没有目录行 id、`enabled`、授权矩阵，
+  也没有任何上游密钥或 `base_url`。普通目录行的 `displayName` 是 `null`（目录没有显示名列），
+  控制台回落显示 `modelId`；路由行则由路由自己提供 `displayName`（默认等于对外模型名）、
+  `provider: 'route'`，并带上 `kind: 'route'`，控制台据此渲染 `Route / aggregate` 徽标。
+  `kind` 缺省等价于 `'upstream'`，所以旧生产者写出的四个键仍然成立。
+- `model` 过滤**默认全等**（沿用 `src/lib/logs.ts` 的既有语义）；`modelMatch=prefix` 或
+  `modelMatch=contains` 才切换成前缀/子串匹配，且 `%` 与 `_` 按字面量处理。`model` 超过 200 字符、
+  `status` 不是整数、`cursor` 形状不对都是 `400`；`limit` 不可用则回落缺省而不是报错。
+- 参数只从 URL 读取：`protocol`/`path`/`apiKeyId` 不接受，避免把「按别人的 key 过滤」变成探测面。
+- 作用域为空（账号名下没有 key）时走显式「无匹配」短路：返回全零，而不是退化成全实例数据。
+
 ### 8.6 控制台界面
 
-- `/console/models`（侧边栏 `Models`，**仅 admin 可见**）：行=模型，列=`basic`/`standard`/`premium`
+- `/console/models`（侧边栏 `Models`，**登录即可见**）：`member` 看到的是自己档位可用的模型列表
+  （只读，没有开关与写操作）—— 也就是 `GET /api/me/models` 的「我能用的模型」，其中路由行带
+  `Route / aggregate` 徽标与一句 `title` 说明；`admin` 看到行=模型，列=`basic`/`standard`/`premium`
   三个 `Switch`，切换立即写 `PUT .../grants` 并 Toast；顶部有「Sync from upstream」与「Add model」；
-  每行还有一个 `enabled` 开关（关掉不动授权）。`member` 直接访问会看到
-  「Administrator access required」提示，不会白屏也不会发出管理员请求。
+  每行还有一个 `enabled` 开关（关掉不动授权）。真正管理整个实例的 `/console/users`、
+  `/console/keys`、`/console/providers`、`/console/routes` 对 `member` 显示
+  「Administrator access required」遮罩，不会白屏也不会发出管理员请求。
+- `/console/routes`（侧边栏 `Routes`，**仅管理员**）：虚拟模型的列表与编辑器（对外模型名、
+  描述、系统提示词、策略、尝试次数、目标池），行内 `enabled` 开关、`Preview` 试运行与删除
+  `ConfirmDialog`；对外模型名创建后锁定（它就是客户端发的那串名字）。细节见 §9.10。
 - `/console/my-keys`（侧边栏 `My credentials`，**登录即可见**）：自己的 key 列表（名称、前缀、创建时间、
   最后一次使用）、创建对话框（明文只在创建后弹一次，带 `CopyButton`）、吊销走 `ConfirmDialog`；
   游客打开显示登录遮罩。
 - `/console/users`：表格新增 `Tier` 列，创建/编辑对话框都能设置档位，并说明「档位决定可用模型」
   （`TIER_HINT`）；保存后列表立即反映。
 - 界面只复用 `src/components/ui` 与既有 tailwind 令牌（无新颜色/字体/依赖），暗亮主题都成立；
-  所有请求仍然只经 `src/components/console/api.ts` 这一个客户端，没有第二套 HTTP 管线。
+  所有请求仍然只经 `src/components/console/api/` 这一个客户端（barrel 下的四套 scope），
+  没有第二套 HTTP 管线。
 
 ### 8.7 curl 示例
 
@@ -945,7 +1134,8 @@ curl -i -H "x-api-key: ar-..." -H "content-type: application/json" ^
 
 - 数据层与授权矩阵：`tests/unit/model-tier/**`（档位读写、默认全开、幂等 upsert、同步不重置授权、
   凭证归属与 fail-closed 解析）。
-- 路由清单：`tests/unit/toolchain.test.ts` 逐条比对 29 个路由文件（含新增的 7 条）。
+- 路由清单：`tests/unit/toolchain.test.ts` 逐条比对 `src/app/api` 下 **37** 个 `route.ts`
+  （档位 7 条、成员自助 5 条、模型路由 3 条都是在原先 22 条之上新增的）。
 - 接口契约：`tests/unit/model-tier/wire.test.ts`（目录 / 授权 / 同步 / 自助凭证的信封与状态码）、
   `tests/unit/model-tier/wire-hardening.test.ts`（入参边界、同步语义、自助作用域、凭证不外泄）。
 - 界面：`tests/ui/tier-nav.test.ts`（导航可见性与外壳判定、表单校验）、
@@ -954,12 +1144,220 @@ curl -i -H "x-api-key: ar-..." -H "content-type: application/json" ^
 
 ---
 
-## 9. 故障排查
+## 9. 模型路由（虚拟模型 / 聚合模型）
+
+「路由」= 一个**对外模型名** + 一个**目标池**。客户端 SDK 里写的仍然只是 `model: "..."`，
+但这个名字不再直接等于某个上游的模型名：网关把它解析成一条路由，再从池子里挑一个
+「provider + 上游真实模型名」把请求发出去。对客户端来说，改的只是名字背后的东西 ——
+协议、流式行为与错误形状都保持不变。
+
+它也不是一层抽象税：**没有配置任何路由时，两个转发入口的行为与引入路由之前逐字节一致。**
+
+### 9.1 对外模型名 vs 上游真实模型名
+
+| 概念 | 存在哪 | 谁看得见 |
+| --- | --- | --- |
+| 对外模型名 | `model_routes.public_model_id` | 客户端（`body.model`）、控制台、`/api/v1/models` 与 `/api/me/models` 里的 `id` |
+| 上游真实模型名 | `model_route_targets.upstream_model_id` | 只出现在出站请求体、管理员视图与 `request_logs.upstream_model` |
+| 目标 | `(provider_id, upstream_model_id)` | 控制台的目标池编辑区；每条目标带 `weight` / `enabled` / `position` |
+
+- **匹配是精确的，唯一性不区分大小写**：`body.model` 去掉控制字符与首尾空白后与 `public_model_id`
+  逐字比较；`public_model_id_lower` 上有 UNIQUE 约束，所以 `DeepSeek-Chat` 建不了第二条。
+- **对外模型名创建后不可修改**：`PATCH` 里重复同一个值可以（控制台会把读到的对象原样回传），
+  换成别的值直接 `400 publicModelId cannot be changed after a route is created` —— 改它会静默
+  打断所有已经指向这个名字的客户端。
+- **停用 = 假装不存在**：`enabled = 0` 的路由在网关侧完全不可见，请求回落到「provider 直连」路径；
+  管理员视图仍然看得到它（先检查、再打开）。
+- **目录行是自动的**：创建/更新路由会给对外名 upsert 一行 `models`（`provider='route'`、
+  `note=displayName`），所以档位矩阵、`/api/v1/models` 与 `/api/me/models` 不需要第二套逻辑就能
+  覆盖到它（见 §9.7）。
+- 约束：目标 1–16 个、权重 1–100（默认 1）、尝试次数 1–5（默认 2）、`systemPrompt` ≤ 8000 字符、
+  `description` ≤ 2000、`displayName` ≤ 120（缺省等于对外模型名）、对外模型名 ≤ 200。
+
+### 9.2 三种策略
+
+`strategy` 三选一。DDL 的 CHECK 约束、后端守卫与前端下拉共用同一份常量（`ROUTING_STRATEGIES`）：
+
+| 策略 | 语义 | 状态 |
+| --- | --- | --- |
+| `failover`（默认） | 主备：按 `position` 挑**第一个可用**目标，失败才试下一个 | 无（纯顺序） |
+| `round-robin` | 轮转：按 `(route, protocol)` 持久化游标，让健康目标逐个接 | `model_route_cursor.cursor` |
+| `weighted` | 平滑加权轮询：权重大的按比例多接，而且均匀铺开，不是先集中后稀疏 | `model_route_cursor.state`（JSON 权重量） |
+
+- 权重 1 与 3 的两个目标，连续四次的顺序是 `B, A, B, B` —— 任意四连窗都是 1:3，轻的那个也不会被
+  挤到一段里。平手按 `position` 决胜，所以同样的输入永远给同样的顺序。
+- **冷却优先于策略**（§9.3）：三种策略都只对「健康目标」执行各自的算法，冷却中的目标统一排到队尾。
+  于是「所有目标都在冷却」时路由仍然可用，只是退化为 `position` 顺序的兜底。
+- `maxAttempts`（1–5，默认 2）是**单个请求**最多能烧掉几个目标；它只截断候选列表，不改写策略。
+- 选路读的是 provider 的**当前** `enabled` 与 `protocol`，所以停用一个上游对下一次请求立即生效，
+  不需要回去编辑路由。
+
+### 9.3 故障切换与冷却
+
+候选顺序由策略给出，然后逐个尝试，直到「有人接住」「拿到不可重试的答案」或 `maxAttempts` 用完：
+
+| 上游给的答案 | 处理 |
+| --- | --- |
+| 2xx，或 204/205/304 这类无 body 状态 | 成功，立刻返回 |
+| 408 / 429 / 5xx | 可重试：记一次失败，换下一个目标 |
+| 401 / 402 / 403，或该目标的池里没有可用 Key | 先在目标自己的凭证池里逐把换 Key（见 [6.9](#69-凭证池一个-provider-挂多把-key)）；整池都被拒时才算目标失败并换下一个目标。单目标路由没有下一个目标，客户端仍拿到 401 |
+| 非 429 的 4xx（上一行的 401 / 402 / 403 除外） | 最终失败：请求本身错了，换目标只会把同一个错误重放一遍 |
+| 网络错误、超时、`Response` 表达不了的状态码 | 可重试 |
+
+失败链走到底时，客户端拿到的是**最后一次**上游错误（错误体按已知凭证脱敏后再转，取不到就回
+结构化错误 JSON），而这一次请求只写**一行** `request_logs`（`attempts` 记烧掉了几个目标）。
+
+冷却阶梯（`routeCooldownForFailures`）：连续第 1 次失败 → **30 秒**，第 2 次 → **2 分钟**，
+第 3 次及以后 → **5 分钟**（封顶，长时间故障不会无限增长）；**一次成功就把计数与冷却一起清零**。
+冷却中的目标**只是被排到队尾，永远不会被摘下** —— 健康全灭时它仍然会被尝试。
+
+- 每次尝试都写一条 `recordRouteOutcome`：成功刷新 `last_success_at`；失败累加
+  `consecutive_failures` 并把 `cooldown_until` 推到 `now + 阶梯值`（已在冷却的目标从新的 `now`
+  往后延，这就是「冷却递增」）。
+- 健康落在 `model_route_state`（主键 `(route_id, target_id)`），轮转游标落在 `model_route_cursor`
+  （主键 `(route_id, protocol)`）。没有状态行的目标按健康处理；读路径遇到坏数据只会开一轮新的
+  确定性循环，绝不会让客户端请求失败。
+- 复位：删除路由会级联清掉它的池、健康行与游标；库层另有 `resetRouteState(identifier)` 用于
+  「从干净的池子开始」，目前**没有**对应的 HTTP 端点（控制台不暴露它）。
+
+### 9.4 系统提示词注入
+
+路由可以带一段 `systemPrompt`（≤ 8000 字符，空值 = **不碰请求体**）。每次尝试都从**客户端的
+原始 body** 重新构造出站 body，所以失败切换不会叠加多段提示词：
+
+| 协议 | 注入位置 | 具体形状 |
+| --- | --- | --- |
+| Anthropic | 顶层 `system` | 原本是字符串 → 路由提示词在前、客户端原文在后，中间空一行；原本是内容块数组 → 最前面插入一个 `{type:"text", text:"..."}` 块；原本没有 `system` → 直接作为 `system` |
+| OpenAI 兼容 | `messages` 的第一条 | 最前面插入 `{role:"system", content:"..."}`；`messages` 不是数组时原样不动 |
+
+两条原则：**只增不替换**（客户端自己的提示词一律留在原处，从不被覆盖或重排），
+**不做跨协议翻译**（Anthropic 的 `system` 永远注入成 Anthropic 的形状，反之亦然）。
+
+### 9.5 响应里的模型名回写
+
+客户端只应该看见自己发的那个名字，所以成功响应会把上游真实模型名改回对外名：
+
+- 非流式：解析响应 JSON，改写顶层 `model` 与 Anthropic `message_start` 信封里的 `message.model`，
+  再重新序列化；解析不了、没有 `model` 字段、或响应体超过缓冲预算（默认 64 MiB）时**按原字节透传**
+  —— 少改一个字段名，远好过破坏一份响应。
+- 流式：逐条 `data:` 行改写，`data:` 前缀与两端空白保持原样；注释行、`event:`/`id:` 行、`[DONE]`
+  以及解析不出的 JSON 一律按原字节透传，也从不重新分帧 —— 改写不能把流拖住。
+- `request_logs` 用两列分开记：`route_model` 是对外名，`upstream_model` 是这次真正服务请求的那串
+  名字，`model` 仍然写客户端发的名字，`route_id` 把整行挂回路由。
+
+### 9.6 协议边界：目标必须同协议
+
+**不做跨协议互转。** `/api/v1/messages` 只会用 `protocol = anthropic` 的 provider 上的目标，
+`/api/v1/chat/completions` 只会用 `openai` 的。一个目标能不能服务这次请求，在选路时就判掉，
+并且**给出原因**而不是悄悄跳过：
+
+| 排除原因 | 含义 |
+| --- | --- |
+| `target_disabled` | 这个目标在池子里被关掉了 |
+| `provider_disabled` | 目标所属的上游被停用 |
+| `provider_missing` | 目标指向的 provider 已不存在（外键也会拦住新配置） |
+| `protocol_mismatch` | 这个 provider 说的是另一种协议 —— 它不是坏了，只是属于另一个入口 |
+
+一个协议池里**没有可用目标**时，答案是 `503 route "<对外名>" has no usable <protocol> target`：
+这是「这条路由服务不了你」，不是上游故障，所以不会伪造成 `502`。
+
+### 9.7 档位矩阵同样作用于对外模型名
+
+- 路由的对外名就是 `models.model_id`，所以 `model_tier_grants` 的三档布尔格对它**同等生效**：
+  越权在**选上游之前**就 `403`，不碰上游、不消耗额度，并写一条 `status = 403` 的审计行。
+- `/api/v1/models` = 上游聚合 ∪ 启用的路由，再按目录 `enabled` 与该 Key 的档位过滤；路由条目用
+  `provider: "route"` 与 `display_name`（= 路由的显示名）标识，撞名时**路由优先** —— 它才是我们
+  让客户端用的名字。
+- `/api/me/models` 的成员视图同样包含路由行，并带 `kind: "route"`，控制台据此渲染
+  `Route / aggregate` 徽标（见 §8.5 与 §8.6）。
+- 删掉路由只把目录行置为 `enabled = 0`（**不删行**），所以三档授权原样保留；重建同名路由时它会
+  重新出现，不需要再配一遍授权。
+
+### 9.8 数据模型：四张新表 + `request_logs` 四列
+
+四张表由 `src/lib/db.ts` 的内联幂等 DDL 建出（`CREATE TABLE IF NOT EXISTS` + 外键级联）：
+
+| 表 | 关键列 | 作用 |
+| --- | --- | --- |
+| `model_routes` | `public_model_id`、`public_model_id_lower`（UNIQUE）、`display_name`、`description`、`system_prompt`、`strategy`（CHECK 三选一）、`enabled`、`max_attempts`（CHECK 1–5）、`created_at`、`updated_at` | 一条路由 = 一个对外模型名 + 元数据 |
+| `model_route_targets` | `route_id`→`model_routes`、`provider_id`→`providers`、`upstream_model_id`、`weight`（1–100）、`enabled`、`position` | 目标池；`(route_id, position)` 与 `provider_id` 各有索引 |
+| `model_route_state` | 主键 `(route_id, target_id)`、`consecutive_failures`、`cooldown_until`、`last_failure_at`、`last_success_at`、`updated_at` | 每个目标的健康与冷却 |
+| `model_route_cursor` | 主键 `(route_id, protocol)`、`cursor`、`state`（加权状态 JSON）、`updated_at` | `round-robin` / `weighted` 的轮转位置，按协议各一份 |
+
+`request_logs` 的路由部分是四列（凭证池另加 `credential_id` / `credential_attempts` 两列，见 [6.9](#69-凭证池一个-provider-挂多把-key)），全部在 `ADDITIVE_COLUMNS` 里，旧库启动时用 `ALTER TABLE` 补上，
+并建索引 `idx_request_logs_route_id (route_id, created_at DESC)`：
+
+| 列 | 含义 |
+| --- | --- |
+| `route_id` | 这次请求命中的路由行 id（非路由请求为 `NULL`） |
+| `route_model` | 对外模型名 |
+| `upstream_model` | 本次真正服务请求的上游模型名 |
+| `attempts` | 这次请求烧掉的尝试次数 |
+| `credential_id` | 凭证池：最终服务（或最后尝试）的那把 Key 的 id，仅管理端日志可见 |
+| `credential_attempts` | 凭证池：这次请求实际发出的上游调用总数（含换 Key） |
+
+四列都**可空**：路由之前写下的历史行没有路由、也没有重试预算，`NULL` 就是「不适用」，
+不编造默认值。迁移全部幂等，重复启动不会报 `duplicate column`。
+
+### 9.9 管理端端点表（`/api/admin/model-routes/**`）
+
+全部走 `withAdmin`：游客 `401 unauthorized`，`member` `403 forbidden`，而且守卫在任何路由代码
+之前执行 —— 两种拒绝都**不含任何路由字段**。响应里没有上游凭证，也没有 `base_url`。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/admin/model-routes` | `{data:ModelRoutePublic[]}`，按 `updatedAt` 倒序，每条带完整目标池（`position` 序） |
+| `POST` | `/api/admin/model-routes` | `{publicModelId, targets:[{providerId, upstreamModelId, weight?, enabled?}], displayName?, description?, systemPrompt?, strategy?, enabled?, maxAttempts?}` → `201 {data:ModelRoutePublic}`；同时 upsert 目录行（三档全开） |
+| `GET` | `/api/admin/model-routes/[id]` | `{data:ModelRoutePublic}`；`[id]` 既可以是行 id 也可以是**对外模型名**；未知 `404 route not found` |
+| `PATCH` | `/api/admin/model-routes/[id]` | 局部更新，省略的字段保留原值；`description`/`systemPrompt` 传 `null` 表示清空；`targets` 出现即**整体替换**池子（同 `(providerId, upstreamModelId)` 的目标保住行 id，失败计数/冷却/权重不丢），未提及的目标被删除 |
+| `DELETE` | `/api/admin/model-routes/[id]` | **恒 `204`**（无 body）：连池、健康行、游标一起删，目录行改为 `enabled = 0`；未知 id 也是 `204`，幂等 |
+| `POST` | `/api/admin/model-routes/[id]/preview?protocol=anthropic\|openai` | 零副作用试运行：返回 `selected`（接下来会试的目标顺序）、`candidates`（含被排除的，带 `reason` 与 `message`）与 `effectiveSystemPrompt`；**不推进游标、不写计数器、不碰上游**；`protocol` 不合法是 `400`，省略则描述池子里第一个目标的协议 |
+
+错误一律是 `{error:{message}}`：任一字段非法 `400`（例如 `publicModelId "…" is already in use`、
+`targets[0].providerId is an unknown provider`、池子为空或超过 16 个），未知 id `404`，
+请求体超限 `413`。curl 示例见 [6.7](#67-模型路由虚拟模型)。
+
+### 9.10 控制台 `/console/routes`
+
+侧边栏 `Routes`（**仅管理员**，`adminOnly`）：`member` 直接敲这个 URL 会得到
+「Administrator access required」遮罩，也不会发出任何管理员请求。
+
+- 列表：对外模型名（等宽字体）、显示名、策略徽标、目标数（含「不可用」计数）、`enabled` 开关、
+  最后编辑时间；按最后编辑倒序（由服务端 `updatedAt` 排序保证）。
+- 编辑器：对外模型名（创建后锁定，并说明原因）、显示名、描述、系统提示词（带字符计数，空值提示
+  「不碰请求体」）、策略下拉（每种策略附一句说明）、尝试次数、目标池（顺序 = `failover` 优先级，
+  权重只被 `weighted` 使用）。
+- 试运行对话框：把 `selected` 按尝试顺序列出来，被排除的目标单独列出原因（`Other protocol`、
+  `Provider switched off` …）与服务器给的原句；提示词块并排显示字符数与正文，空值显示
+  `None: the forwarded body is left untouched.`（即不碰请求体）。注入**位置**（Anthropic 顶层
+  `system` / OpenAI 首条 `messages`）见 §9.4。
+- 删除走 `ConfirmDialog` 二次确认；保存与删除成功都弹 Toast。
+- 请求仍然只经 `src/components/console/api/` 的 `routes` scope（`listModelRoutes` /
+  `getModelRoute` / `createModelRoute` / `updateModelRoute` / `deleteModelRoute` /
+  `previewModelRoute`）。
+
+### 9.11 验收与测试落点
+
+- 路由内核：`tests/unit/routing/**` —— CRUD 与校验、四种排除原因、三种策略的确定性顺序、
+  冷却阶梯与复位、四张表与旧库迁移。
+- 转发侧：`tests/unit/relay-routing/**` —— 失败切换与尝试上限、策略在真 socket 上的分布、
+  提示词注入到真正的请求体、响应与 SSE 的模型名回写、`request_logs` 四列、
+  `/api/v1/models` 与 `/api/me/models` 的视图。
+- 管理端接口：`tests/unit/model-routes-api/**` —— 信封与状态码、401/403 矩阵且不带路由数据、
+  `targets` 整体替换语义、试运行的三条非副作用、凭证与 `base_url` 从不回显。
+- 界面：`tests/ui/model-routes-*.test.ts(x)`（客户端 scope、表单校验与 payload、试运行渲染、
+  外壳访问），`tests/ui/me-models-kind*.test.ts(x)` 与 `tests/ui/member-panels.test.tsx` 钉住
+  成员侧的 `Route / aggregate` 徽标与只读态。
+
+---
+
+## 10. 故障排查
 
 | 现象 | 原因与处理 |
 | --- | --- |
 | `Node.js 版本过低：当前 18.x，要求 >= 22.5` | 升级 Node（官网安装包 / `winget upgrade --id OpenJS.NodeJS.LTS` / `nvm use 22.5.0`），重开终端 |
 | `无法加载内置模块 node:sqlite` | Node 版本过旧或该构建仍门控该模块：升级到 22.13+/23+，或 `set NODE_OPTIONS=--experimental-sqlite` 后重启 |
+| 转发返回 `503 … has no usable credential`，或控制台 Key 池里是 `Error` / `stored key cannot be decrypted` | 池里的 Key 解密失败（`ENCRYPTION_KEY` 与加密时不一致）或没有启用的 Key。先配置正确的 `ENCRYPTION_KEY` 再重启（升级迁移也在它缺失时被推迟），再到 Provider 的 Keys 页重存这把 Key |
 | `端口 <n> 已被占用` | 省略 `-Port` 让脚本自动挑空闲端口，或换一个端口；也可先 `stop-dev.ps1` 清掉旧实例 |
 | 启动卡在「等待服务就绪」然后失败 | 看 `.dev-logs/dev.log` 与 `.dev-logs/dev.err.log` 末尾；常见原因是 `.env.local` 缺字段或依赖装了一半，删掉 `node_modules` 重装 |
 | `等待超过 120 秒仍未就绪` | 就绪等待上限是 `-TimeoutSeconds <n>`（默认 **120 秒**，例如 `scripts\start-dev.ps1 -TimeoutSeconds 300`）；`test-api.ps1` 用 `-StartTimeoutSeconds <n>` 透传同一个上限。超时后脚本会自动打印 `.dev-logs/dev.log` / `dev.err.log` 的最后 30 行，先据此判断是编译慢还是端口/环境问题 |
@@ -983,6 +1381,13 @@ curl -i -H "x-api-key: ar-..." -H "content-type: application/json" ^
 | `SESSION_SECRET is not set` / `must be at least 32 characters` | 只有遗留校验器 `getSessionSecret()` 会抛这个错（已无生产调用方：会话是 `user_sessions` 行，不再签名）。补齐 32+ 字符即可，或直接忽略该变量 |
 | `ENCRYPTION_KEY must be exactly 64 hex characters` | 换成 64 位十六进制；注意全零样例等于没有加密 |
 | 转发 `503 no enabled <protocol> provider is configured` | 去 `/console/providers` 新建并启用对应协议的 provider |
+| 转发 `503 route "<对外名>" has no usable <protocol> target` | 这条路由在该协议下没有可用目标：目标被关掉、其 provider 被停用/删除，或它属于**另一种协议**。在 `/console/routes` 打开该路由点 `Preview`（可切协议）逐条看 `reason` 与 `message` |
+| 试运行报 `400 protocol must be 'anthropic' or 'openai'` | `?protocol=` 只接受这两个值；省略时描述池子里第一个目标的协议 |
+| `400 publicModelId "x" is already in use` | 对外模型名**唯一性**不区分大小写：换一个名字，或先删除旧路由（重复大小写也算重名） |
+| `400 publicModelId cannot be changed after a route is created` | 对外模型名不可改：新建一条新名字的路由，再把客户端切过去 |
+| `400 targets[0].providerId is an unknown provider` | 目标必须指向**已存在**的 provider：先去 `/console/providers` 建上游，再把它加进池子 |
+| `/api/v1/models` 里看不到刚建的路由 | 三个开关都要过：路由 `enabled`、目录行 `enabled`（`PATCH /api/admin/models/[id]`）与 Key 的档位授权；路由创建时会自动写目录行并三档全开，但如果曾被关掉就要重新打开 |
+| 客户端拿到的 `model` 仍是上游真名 | 只有**命中路由**的请求才回写。检查 `body.model` 是否与对外名**逐字**相同（唯一性不区分大小写，匹配是精确比较），以及该路由是否 `enabled` |
 | 转发 `500 provider "x" cannot be used: …` | 更换过 `ENCRYPTION_KEY`，旧密文无法解密：在控制台重新保存该 provider 的上游 Key |
 | 转发 `502 upstream request failed: …` | 上游不可达 / BaseURL 写错 / 需要代理；先用 provider 的「测试连通性」定位 |
 | 转发 `504 upstream request timed out` | 上游过慢或被网络拦截；可调大 `RELAY_TIMEOUT_MS` |
@@ -993,7 +1398,7 @@ curl -i -H "x-api-key: ar-..." -H "content-type: application/json" ^
 
 ---
 
-## 10. 安全说明
+## 11. 安全说明
 
 - 上游凭证以 AES-256-GCM 加密存 SQLite，接口只返回 `maskedKey`（如 `sk-a…a1b2`）；
 - 入站凭证（`authorization`、`x-api-key`、`cookie`）在下发上游前被剥离，上游错误体
@@ -1005,44 +1410,77 @@ curl -i -H "x-api-key: ar-..." -H "content-type: application/json" ^
   （按设备吊销就是给对应的 `user_sessions` 行写 `revoked_at`）；`SESSION_SECRET` 不再参与
   会话，属遗留配置项；
 - 请求体与缓冲响应都有硬上限，防止单个低权限 Key 或恶意上游耗尽内存；
-- `.env.local`、`data/`、`.dev-logs/` 与运行期 PID/端口文件均在 `.gitignore` 中。
+- 模型路由的管理端接口（`/api/admin/model-routes/**`）只回 provider 的**标签与协议**，从不回显
+  上游凭证或 `base_url`；试运行也不联网、不写状态，因此它不是一条新的外泄面；
+  `.env.local`、`data/`、`.dev-logs/` 与运行期 PID/端口文件均在 `.gitignore` 中。
 
 ---
 
-## 11. 品牌资源与图标流水线
+## 12. 品牌资源与图标流水线
 
-头部的图标（`public/brand-mark.png` 与两档 favicon）是 AI 生成后用
-`design/build-brand-assets.py` 规整的位图：脚本把画面投影到 C10 双色
-（`#121212` 底板 + `#3ecf8e` 品牌绿）再逐级下采样，因此图标里的绿与控制台的强调色是同一个
-色值。母版来自阿里云 MaaS 的 `qwen-image-3.0-pro`（见 `design/ai-logo.py`），一次生成多个
-构图方向后用 `design/score-logos.py` 按覆盖率、形状完整度、对称性、居中与留白客观打分，
-再把胜出的那张规整成图标。同一份母版派生出三处产物，全部走 Next.js App Router 的文件约定，
-不依赖外链图片：
+品牌美术全部从**一张母版**出发，由 `design/build-brand-assets.py` 离线生成，仓库里没有任何外链
+图片或构建期的网络依赖。它的完整说明（资产清单、生成通道的取舍、流水线原理与数值阈值）在
+[`design/README.md`](design/README.md)，本节只讲「产物在哪、怎么重新生成」。
 
-| 文件 | 尺寸 | 用途 | Next 注入的标签 |
-| --- | --- | --- | --- |
-| `public/brand-mark.png` | 512×512 | 页面内品牌标识（`BrandMark`） | —（普通 `<img>`） |
-| `src/app/icon.png` | 256×256 | 浏览器标签页 favicon | `<link rel="icon" type="image/png">` |
-| `src/app/apple-icon.png` | 180×180 | iOS 主屏图标 | `<link rel="apple-touch-icon" sizes="180x180">` |
+脚本把画面投影到 C10 双色（`#121212` 底板 → `#3ecf8e` 品牌绿）再逐级下采样，因此图标里的绿与
+控制台的强调色是同一个色值。同一张母版派生出下面这些产物：
 
-重新生成整套图标（换一版美术只需换 `--source`）：
+| 文件 | 尺寸 | 用途 |
+| --- | --- | --- |
+| `public/brand-mark.png` | 512×512 | 页面内品牌标识的稳定 `src` 锚点 |
+| `public/brand/brand-mark-256.png` | 256×256 | `srcSet` 的小档（12–40px 的 UI 尺寸） |
+| `public/brand/brand-mark-1024.png` | 1024×1024 | `srcSet` 的大档（高分屏与首屏大图） |
+| `public/brand/brand-mark-64.png` | 64×64 | 更小的 chrome（面板图标等） |
+| `public/brand/brand-mark-on-light.png` | 512×512 | 亮色主题的透明底板版本 |
+| `public/brand/wordmark.svg` | 矢量 | 文字标，暗底墨色 `#f5f5f5` |
+| `public/brand/wordmark-on-light.svg` | 矢量 | 同一组路径，亮底墨色 `#121212` |
+| `public/brand/lockup.svg` | 矢量 | 图形标 + 文字标的横向组合（路径从**已发布的 512 图标**描出） |
+| `src/app/icon.png` | 256×256 | 浏览器标签页 favicon（Next.js 文件约定自动注入 `<link rel="icon">`） |
+| `src/app/apple-icon.png` | 180×180 | iOS 主屏图标（`<link rel="apple-touch-icon" sizes="180x180">`） |
+
+`BrandMark` 只消费这些文件（`src` / `srcSet` / 亮色切换 / 可选文字标），不 import `next/image`，
+也不在运行时做任何图像处理。
+
+### 生成通道与重新生成
+
+母版 `design/ai/codex-fork.png` 是**随仓库提交**的，所以一次全新的 clone 在**完全离线**的情况下
+就能重建全部资产。`design/README.md` 记录了三条通道的取舍（codex CLI 的 `image_generation` 工具
+→ 实际使用；阿里云 MaaS `qwen-image-3.0-pro` → 有 `MAAS_API_KEY` 时的备选；纯 Python 几何绘制
+`--channel geometric` → 无网无 key 也能跑的兜底）。
 
 ```bash
-python design/ai-logo.py --all                                   # 生成候选（需 design/.env）
-python design/score-logos.py design/ai/*.png                     # 客观打分排序
-python design/contact-sheet.py                                   # 拼对比图 design/logo-candidates.png
-python design/build-brand-assets.py --source design/ai/<选中>.png  # 规整成三档图标
+python design/build-brand-assets.py               # 重建全部产物（离线，唯一写盘者）
+python design/build-brand-assets.py --check-only  # 只校验磁盘上的文件，不写盘
+python design/build-brand-assets.py --report      # 追加 16px 可读性诊断
+python design/build-brand-assets.py --master design/ai/<新母版>.png   # 换一版美术母版
+python design/build-brand-assets.py --channel geometric   # 跳过母版，直接用几何通道
 ```
 
-`design/` 下保留 AI 生成的原始母版（`design/ai/`，1328×1328）、打分脚本、对比图生成器与
-像素自检脚本 `design/inspect-logo.py`（检查出血、主色板、包围盒与居中情况）。生成用的端点
-与 Key 放在 `design/.env`，该文件被 `.gitignore` 覆盖，不会进仓库。
+脚本写完文件后会自己跑一遍资产契约的全部数值规则（正方形、8bit 真彩、非交错、四角与边中点恰好
+`#121212`、所有像素都在 `#121212`→`#3ecf8e` 线段 12 个单位内、峰值绿度 ≥ 135、水平居中偏差 < 6%、
+留白 > 5%、16px 可读性、每个 SVG 都是合法 XML），任一条不满足就以非零退出码结束。同一批规则在
+`tests/unit/brand-assets.test.ts` 里被独立断言一遍，`tests/unit/brand-wire.test.ts` 再钉住
+`BrandMark` 的 `srcSet`、亮色切换与尺寸钳制 —— 一次回归必须同时骗过脚本和两份测试才能发版。
+
+`--check-only` 还会把描出来的矢量路径重新栅格化并与 512 图标比对，IoU 低于 90% 即失败（当前
+98.8%），所以 lockup 与位图图标不会各走各的。
+
+`design/` 下另有 `score-logos.py`（按覆盖率/完整度/对称/居中/留白打分排序候选）、
+`contact-sheet.py`（拼对比图）、`inspect-logo.py`（出血/主色板/包围盒/居中自检），以及
+`preview-ascii.py` / `preview-svg.py` 两个把掩膜或矢量路径渲成终端 ASCII 的肉眼检查工具 ——
+流水线是跑在无头环境里的，「16px 之下还是一个形状吗」这类问题统计量答不了。生成用的端点与 Key
+放在 `design/.env`，该文件被 `.gitignore` 覆盖，不会进仓库。
 
 ---
 
-## 12. 已知限制
+## 13. 已知限制
 
 诚实划界：下面是当前实现**明确不做**或**覆盖不到**的部分。按现状规划使用方式，不要指望它们。
+
+> 编号说明：本轮新增了「[9. 模型路由](#9-模型路由虚拟模型--聚合模型)」一章，本章因此从上一版的
+> §12 顺延为 §13。上一版这一章曾把「模型名映射 / 别名」列为不做项，那条声明已经**失效并被删除** ——
+> 模型路由提供的正是「对外模型名 → 上游真实模型名」的映射。仍然成立、也仍然不做的是**跨协议互转**。
+> 下面列的是现在的真相。
 
 ### 测试覆盖的边界
 
@@ -1055,9 +1493,17 @@ python design/build-brand-assets.py --source design/ai/<选中>.png  # 规整成
 ### 运行时与产品边界
 
 - **单租户、无操作人审计**：账号体系是单实例单租户；`request_logs` 不记录操作人（没有审计
-  日志）；API Key 不与账号绑定，任何有效 `ar-` Key 都等价于该实例的匿名客户端；`ADMIN_PASSWORD`
-  只在 `users` 表还没有 admin 行时生效，此后以库内记录为准（改它不会改口令）；
-- **不做协议互转**：provider 行上的 `protocol` 决定上游路径，OpenAI 形状的请求不会被翻译成 Anthropic 形状（反之亦然），也没有模型名映射/别名；
+  日志），因此「谁改了这条路由 / 谁吊销了这个 Key」查不到；客户端 Key **可以**归属账号
+  （`api_keys.owner_user_id`，系统的自动 Key 为 `NULL`），归属决定它的档位上限，但日志仍按
+  Key 归属而不是按「本次是谁点的」记账；`ADMIN_PASSWORD` 只在 `users` 表还没有 admin 行时生效，
+  此后以库内记录为准（改它不会改口令）；
+- **不做协议互转**：provider 行上的 `protocol` 决定上游路径，OpenAI 形状的请求不会被翻译成
+  Anthropic 形状（反之亦然）；模型路由也一样 —— **目标必须与入站端点同协议**，跨协议的池成员
+  在选路时被排除（原因 `protocol_mismatch`）。路由做的是「名字映射 + 多上游聚合」，不是协议网关；
+- **路由状态是单实例的**：健康计数、冷却与轮转游标都存在同一个 SQLite 文件里，语义默认「一个
+  实例独占一份数据」。多实例共享同一份数据不在支持范围内（见下一条），所以冷却也不会跨进程协商；
+- **冷却只是排序，不是熔断**：没有「连续失败 N 次后彻底摘下目标」的开关，也没有半开探测；
+  冷却中的目标在健康目标全灭时仍会被尝试 —— 这是刻意的，代价是一次故障期间可能多打几次失败的上游；
 - **单机单进程**：数据层是 `node:sqlite` 本地单文件（WAL），启停互斥量是按仓库路径派生的 Windows 命名 Mutex，因此不支持多机/多实例共享同一份数据，也不适合水平扩展；
 - **无 Mock 模式**：没有可用 provider 时转发直接返回结构化错误 JSON，不会伪造成功响应；
 - **启停脚本仅 Windows PowerShell**：`scripts/*.ps1` 依赖 Windows 的进程/端口内核对象，Linux/macOS 上请自行 `npm run dev -- -p <port> -H 127.0.0.1` 并用 `curl` 等工具验证。

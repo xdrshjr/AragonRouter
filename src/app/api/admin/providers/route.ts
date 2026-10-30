@@ -20,6 +20,9 @@ export async function POST(request: Request): Promise<Response> {
         protocol: parsed.body.protocol,
         baseUrl: parsed.body.baseUrl,
         apiKey: parsed.body.apiKey,
+        apiKeys: parsed.body.apiKeys,
+        keyStrategy: parsed.body.keyStrategy,
+        keyMaxAttempts: parsed.body.keyMaxAttempts,
         enabled: parsed.body.enabled,
       });
       return ok(provider);

@@ -23,6 +23,15 @@
 .PARAMETER Port
     透传给 start-dev.ps1 的端口。省略时由 start-dev.ps1 自动从 3000 起挑选空闲端口。
 
+.PARAMETER StateDir
+    透传给 start-dev.ps1 / stop-dev.ps1：运行期产物（.dev-server.pid / .dev-server.port 与诊断日志）
+    落在该目录而不是仓库根目录。集成测试用它做到「一条用例一份状态」：既不会被仓库根目录上残留的
+    记录短路（"开发服务器已在运行"），也不会把开发服务器留给下一条用例。省略时行为与以前一致。
+
+.PARAMETER DatabasePath
+    透传给 start-dev.ps1：本次运行使用指定的 SQLite 文件（通常是 os 临时目录下的全新库），
+    用量统计（[18]）因此不受历史日志影响。省略时沿用 .env.local 的 DATABASE_PATH。
+
 .PARAMETER SkipInstall
     透传给 start-dev.ps1：依赖缺失时不自动 npm install。
 
@@ -38,7 +47,7 @@
 .PARAMETER AbortAfterStep
     **仅供回归自检**，生产使用请保持默认 0。
     在第 N 条断言之后注入一条致命错误，用来验证「运行被中途打断」时 finally 仍然会停止服务、
-    释放端口并清理运行期产物。tests/integration/scripts-races.test.ts 用它在真实服务器上覆盖
+    释放端口并清理运行期产物。tests/integration/scripts-runtime.test.ts 用它在真实服务器上覆盖
     这条路径（普通断言失败不会中断脚本，只有致命错误才会走到 finally）。
 
 .EXAMPLE
@@ -57,6 +66,10 @@
 param(
     [ValidateRange(0, 65535)]
     [int]$Port = 0,
+
+    [string]$StateDir = '',
+
+    [string]$DatabasePath = '',
 
     [switch]$SkipInstall,
 
@@ -78,9 +91,17 @@ try {
 }
 
 . (Join-Path (Join-Path $PSScriptRoot 'lib') 'dev-common.ps1')
+. (Join-Path (Join-Path $PSScriptRoot 'lib') 'api-assert.ps1')
+. (Join-Path (Join-Path $PSScriptRoot 'lib') 'child-process.ps1')
 
 $ProjectRoot = Resolve-ProjectRoot -StartPath $PSScriptRoot
-$artifacts = Get-DevArtifacts -ProjectRoot $ProjectRoot
+# -StateDir：运行期记录与日志搬进隔离目录，仓库根目录那份记录既不读也不写（C-TEST-ISOLATION）。
+$IsolatedStateDir = Resolve-StateDirectory -StateDir $StateDir
+$artifacts = Get-DevArtifacts -ProjectRoot $ProjectRoot -StateDir $IsolatedStateDir
+
+# 停机命令的打印文本：隔离运行时必须带同一个 -StateDir，否则操作员照抄过去找不到记录。
+$stopHint = 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1'
+if ($artifacts.IsIsolated) { $stopHint = $stopHint + ' -StateDir "' + $artifacts.StateRoot + '"' }
 
 # 桩上游凭证：只用于断言网关是否正确注入/剥离，值本身不是真实密钥。
 $UpstreamAnthropicKey = 'stub-anthropic-upstream-credential'
@@ -108,6 +129,10 @@ $state = @{
     OpenAiProvider    = ''
     ServerStopped     = $false
     CleanupDone       = $false
+    # [18] 增量对比的基线（在第一条转发之前取），$null 表示未能取到、只做窗口对齐比较。
+    StatsBaseline     = $null
+    # 本次运行使用的数据库文件（-DatabasePath 时为临时库，否则沿用 .env.local 的取值）。
+    DatabasePath      = ''
     # 本次运行创建的 provider（结束时删除，避免污染下一次运行）
     CreatedProviders  = New-Object System.Collections.Generic.List[string]
     # 运行前已启用、被临时禁用的历史 provider（结束时恢复启用状态）
@@ -117,80 +142,6 @@ $state = @{
 # ---------------------------------------------------------------------------
 # 断言与执行框架
 # ---------------------------------------------------------------------------
-function Assert-True {
-    param(
-        [bool]$Condition,
-        [Parameter(Mandatory = $true)]
-        [string]$Message
-    )
-    if (-not $Condition) { throw $Message }
-}
-
-function Assert-Equal {
-    param(
-        $Expected,
-        $Actual,
-        [Parameter(Mandatory = $true)]
-        [string]$What
-    )
-    if ($Expected -ne $Actual) {
-        throw "$What 期望 [$Expected]，实际 [$Actual]"
-    }
-}
-
-function Assert-Contains {
-    param(
-        [string]$Haystack,
-        [string]$Needle,
-        [Parameter(Mandatory = $true)]
-        [string]$What
-    )
-    if ([string]::IsNullOrEmpty($Haystack) -or -not $Haystack.Contains($Needle)) {
-        throw "$What 中未找到 [$Needle]"
-    }
-}
-
-function Assert-NotContains {
-    param(
-        [string]$Haystack,
-        [string]$Needle,
-        [Parameter(Mandatory = $true)]
-        [string]$What
-    )
-    if (-not [string]::IsNullOrEmpty($Haystack) -and $Haystack.Contains($Needle)) {
-        throw "$What 中泄漏了 [$Needle]"
-    }
-}
-
-function Assert-Match {
-    param(
-        [string]$Value,
-        [string]$Pattern,
-        [Parameter(Mandatory = $true)]
-        [string]$What
-    )
-    if ([string]::IsNullOrEmpty($Value) -or -not ($Value -match $Pattern)) {
-        throw "$What 不匹配 [$Pattern]，实际为 [$Value]"
-    }
-}
-
-function ConvertFrom-JsonSafe {
-    param(
-        [string]$Text,
-        [Parameter(Mandatory = $true)]
-        [string]$What
-    )
-    if ([string]::IsNullOrWhiteSpace($Text)) { throw "$What 的响应体为空" }
-    try {
-        return ($Text | ConvertFrom-Json)
-    }
-    catch {
-        $preview = $Text
-        if ($preview.Length -gt 200) { $preview = $preview.Substring(0, 200) }
-        throw "$What 的响应不是合法 JSON：$preview"
-    }
-}
-
 function Invoke-Step {
     <#
     .SYNOPSIS
@@ -262,17 +213,6 @@ function Invoke-GatewayRequest {
     return Invoke-HttpRequest @parameters
 }
 
-function Quote-Argument {
-    <#
-    .SYNOPSIS
-        为 Start-Process 的 -ArgumentList 加引号（路径可能含空格）。
-    #>
-    param([string]$Value)
-    if ($null -eq $Value) { return '""' }
-    if ($Value -match '[\s"]') { return '"' + $Value.Replace('"', '\"') + '"' }
-    return $Value
-}
-
 function Invoke-TestDataCleanup {
     <#
     .SYNOPSIS
@@ -334,145 +274,23 @@ function Invoke-TestDataCleanup {
     return $problems
 }
 
-function Hide-GeneratedPassword {
+function Get-StopArguments {
     <#
     .SYNOPSIS
-        把子脚本输出里的管理口令明文替换成占位串，用于写回日志文件。
+        组装 scripts/stop-dev.ps1 的参数：隔离运行时必须带上同一个 -StateDir。
     .DESCRIPTION
-        start-dev.ps1 首次运行（或修补 .env.local）时会把新生成的 ADMIN_PASSWORD 打印一次。
-        本脚本把它的 stdout 重定向到 .dev-logs\child-start-dev.out.log，那一行会原样落到磁盘上，
-        等于给这份一次性口令又存了一份明文副本（.dev-logs 虽被 gitignore，仍是本机可读文件）。
-        这里只遮住口令值，保留“已重新生成”等诊断尾巴，排查信息不丢；控制台回显仍然完整，因为
-        “口令只打印一次”正是 start-dev.ps1 的约定。
+        漏掉 -StateDir 会出现"启动了隔离实例、停机时却去停仓库根目录那份记录"的错配：
+        隔离实例活着、脚本却报告已停止。参数集中在一个地方生成，调用点就不会各自出错。
     #>
-    param([string]$Text)
+    param([switch]$QuietMode)
 
-    if ([string]::IsNullOrEmpty($Text)) { return $Text }
-    $result = New-Object System.Collections.Generic.List[string]
-    foreach ($line in ($Text -split "`r?`n")) {
-        if ($line -notmatch '管理口令 ADMIN_PASSWORD') { $result.Add($line); continue }
-        $labelIndex = $line.IndexOf('ADMIN_PASSWORD', [System.StringComparison]::Ordinal)
-        if ($labelIndex -lt 0) { $result.Add($line); continue }
-        $label = $line.Substring(0, $labelIndex + 'ADMIN_PASSWORD'.Length)
-        $suffix = ''
-        $suffixIndex = $line.IndexOf('（', $labelIndex)
-        if ($suffixIndex -gt 0) { $suffix = $line.Substring($suffixIndex) }
-        $result.Add($label + ' : ***（已脱敏，见 .env.local）' + $suffix)
-    }
-    return ($result -join "`n")
-}
-
-function Read-ChildLogText {
-    <#
-    .SYNOPSIS
-        以正确的编码读取子脚本日志（共享读，允许子进程仍持有句柄）。
-    .DESCRIPTION
-        子脚本（start-dev.ps1 / stop-dev.ps1）自己会把 [Console]::OutputEncoding 设成 UTF-8，
-        但设置失败时（没有控制台句柄等）就会按系统默认代码页写出。固定按 UTF-8 解码时那种
-        文件会变成乱码，脱敏匹配（按标签文字）随之失效，口令就又留在磁盘上了。
-        因此先用严格 UTF-8 解码，失败再退回系统默认代码页。
-    #>
-    param([Parameter(Mandatory = $true)][string]$Path)
-
-    if (-not (Test-Path -LiteralPath $Path)) { return $null }
-    $stream = $null
-    try {
-        $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
-        $buffer = New-Object byte[] ([int]$stream.Length)
-        if ($buffer.Length -eq 0) { return $null }
-        $read = 0
-        while ($read -lt $buffer.Length) {
-            $chunk = $stream.Read($buffer, $read, $buffer.Length - $read)
-            if ($chunk -le 0) { break }
-            $read = $read + $chunk
-        }
-    }
-    finally {
-        if ($null -ne $stream) { try { $stream.Dispose() } catch { } }
-    }
-
-    try { return ([System.Text.UTF8Encoding]::new($false, $true)).GetString($buffer, 0, $read) }
-    catch { return ([System.Text.Encoding]::Default).GetString($buffer, 0, $read) }
-}
-
-function Invoke-PowerShellScript {
-    <#
-    .SYNOPSIS
-        以独立进程运行仓库内脚本，返回 {ExitCode, Output}。
-    .DESCRIPTION
-        三个坑一次绕开：
-          1. 输出不能用管道捕获 —— 被调用的脚本（start-dev.ps1）会再拉起一个长期运行的
-             后台 dev server，孙进程继承管道写端后父进程读不到 EOF，会一直挂住；
-          2. 输出也不能直接用 .NET 读文件 —— 孙进程继承了日志文件句柄，普通 ReadAllLines
-             会撞上共享冲突，因此这里交给 cmd.exe 做重定向并统一用共享读读取；
-          3. Windows PowerShell 5.1 下 Start-Process -PassThru + WaitForExit(ms) 取不到
-             ExitCode，而 -Wait 在 PowerShell 7 又会等待整棵进程树（dev server 不停就永不返回），
-             所以改用 [System.Diagnostics.Process] + cmd.exe 包装，只等 cmd 本身。
-    #>
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$ScriptPath,
-        [string[]]$ScriptArguments = @(),
-        [int]$TimeoutMs = 600000
-    )
-
-    $logDir = $artifacts.LogDir
-    if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
-    $baseName = [System.IO.Path]::GetFileNameWithoutExtension($ScriptPath)
-    $stdoutFile = Join-Path $logDir ("child-" + $baseName + ".out.log")
-    $stderrFile = Join-Path $logDir ("child-" + $baseName + ".err.log")
-
-    $innerCommand = '"' + (Get-PowerShellHostPath) + '" -NoProfile -ExecutionPolicy Bypass -File "' + $ScriptPath + '"'
-    foreach ($argument in $ScriptArguments) { $innerCommand += ' ' + (Quote-Argument $argument) }
-    $innerCommand += ' > "' + $stdoutFile + '" 2> "' + $stderrFile + '"'
-
-    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-    $startInfo.FileName = $env:ComSpec
-    if ([string]::IsNullOrWhiteSpace($startInfo.FileName)) { $startInfo.FileName = 'cmd.exe' }
-    $startInfo.Arguments = '/c "' + $innerCommand + '"'
-    $startInfo.UseShellExecute = $false
-    $startInfo.CreateNoWindow = $true
-    $startInfo.WorkingDirectory = $ProjectRoot
-
-    $process = [System.Diagnostics.Process]::Start($startInfo)
-    if ($null -eq $process) { throw "无法启动子进程：$ScriptPath" }
-
-    if (-not $process.WaitForExit($TimeoutMs)) {
-        try { Stop-ProcessTree -ProcessId $process.Id | Out-Null } catch { }
-        throw "子进程执行超时（$TimeoutMs ms）：$ScriptPath"
-    }
-    $exitCode = $process.ExitCode
-    try { $process.Dispose() } catch { }
-
-    $output = @()
-    foreach ($logPath in @($stdoutFile, $stderrFile)) {
-        $raw = Read-ChildLogText -Path $logPath
-        if ([string]::IsNullOrEmpty($raw)) { continue }
-
-        # 磁盘上的副本要脱敏：否则一次性口令会以明文长期留在 .dev-logs 里。
-        $masked = Hide-GeneratedPassword -Text $raw
-        if ($masked -ne $raw) {
-            try {
-                $utf8NoBom = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
-                [System.IO.File]::WriteAllText($logPath, $masked, $utf8NoBom)
-            }
-            catch {
-                Write-Host "      | 警告：无法脱敏 $logPath（$($_.Exception.Message)）" -ForegroundColor Yellow
-            }
-        }
-
-        # 控制台回显保持原样：一次性口令本来就该在控制台出现一次。
-        $output += @($raw -split "`r?`n")
-    }
-
-    $clean = @()
-    foreach ($line in $output) {
-        if ($null -eq $line) { continue }
-        $text = [string]$line
-        if ($text.Length -eq 0) { continue }
-        $clean += $text
-    }
-    return [pscustomobject]@{ ExitCode = $exitCode; Output = $clean }
+    $arguments = @()
+    if ($artifacts.IsIsolated) { $arguments += @('-StateDir', $artifacts.StateRoot) }
+    if ($QuietMode) { $arguments += '-Quiet' }
+    # 一元逗号是必需的：PowerShell 的 return 走管道，会把数组摊平 —— 只有 -Quiet 时结果会退化成
+    # 裸字符串，非隔离且非安静时会退化成 $null。`return , $arguments` 保证调用方永远拿到一个
+    # 数组（实测：空 → Object[0]、-Quiet → Object[1]、隔离 → Object[2]）。
+    return , $arguments
 }
 
 function Write-NativeOutput {
@@ -488,6 +306,17 @@ Write-Host '============================================================' -Foreg
 Write-Host ' AragonRouter 端到端验证（离线，自带本地桩上游）' -ForegroundColor Cyan
 Write-Host '============================================================' -ForegroundColor Cyan
 Write-Host "项目根目录：$ProjectRoot"
+if ($artifacts.IsIsolated) {
+    Write-Host "运行期状态目录：$($artifacts.StateRoot)（-StateDir：不读也不写仓库根目录的 .dev-server.* 记录）"
+}
+if (-not [string]::IsNullOrWhiteSpace($DatabasePath)) {
+    $resolvedDatabasePath = $DatabasePath
+    if (-not [System.IO.Path]::IsPathRooted($resolvedDatabasePath)) {
+        $resolvedDatabasePath = Join-Path $ProjectRoot $resolvedDatabasePath
+    }
+    $state.DatabasePath = [System.IO.Path]::GetFullPath($resolvedDatabasePath)
+    Write-Host "数据库 DATABASE_PATH：$($state.DatabasePath)（-DatabasePath，统计断言不受历史日志影响）"
+}
 
 try {
     # ---- 1) 启动开发服务器 ------------------------------------------------
@@ -496,6 +325,10 @@ try {
         $scriptArguments = @('-TimeoutSeconds', [string]$StartTimeoutSeconds)
         if ($Port -gt 0) { $scriptArguments = @('-Port', [string]$Port) + $scriptArguments }
         if ($SkipInstall) { $scriptArguments += '-SkipInstall' }
+        if ($artifacts.IsIsolated) { $scriptArguments += @('-StateDir', $artifacts.StateRoot) }
+        if (-not [string]::IsNullOrWhiteSpace($state.DatabasePath)) {
+            $scriptArguments += @('-DatabasePath', $state.DatabasePath)
+        }
 
         $native = Invoke-PowerShellScript -ScriptPath $artifacts.StartScript -ScriptArguments $scriptArguments
         Write-NativeOutput -Native $native
@@ -702,6 +535,24 @@ try {
     # ---- 11) 非流式转发 ---------------------------------------------------
     Invoke-Step '非流式转发（POST /api/v1/messages）返回 200 与 usage' {
         Assert-True ($state.ApiKey.Length -gt 0) '依赖的前置步骤失败：API Key 未创建'
+
+        # [18] 的统计基线：本步骤是本次运行的第一条转发，此刻 totals 只包含历史数据。
+        # 取不到基线不影响转发断言本身，[18] 会退回到"按统计窗口对齐"的比较。
+        $state.StatsBaseline = $null
+        try {
+            $baselineResponse = Invoke-GatewayRequest -Method GET -Path '/api/admin/stats?range=24h' -UseSession
+            if ($baselineResponse.Status -eq 200) {
+                $baselineJson = ConvertFrom-JsonSafe -Text $baselineResponse.Content -What '统计基线'
+                $state.StatsBaseline = [int]$baselineJson.data.totals.requests
+            }
+            else {
+                Write-Host ("      | 警告：统计基线不可用（HTTP " + $baselineResponse.Status + "），[18] 将只做窗口对齐比较") -ForegroundColor Yellow
+            }
+        }
+        catch {
+            $state.StatsBaseline = $null
+            Write-Host ("      | 警告：统计基线不可用（" + $_.Exception.Message + "），[18] 将只做窗口对齐比较") -ForegroundColor Yellow
+        }
         $payload = @{
             model      = 'stub-anthropic-model'
             max_tokens = 64
@@ -853,29 +704,60 @@ try {
         Assert-True (@($json.data.series).Count -gt 0) 'series 不能为空'
         Assert-True (@($json.data.byModel).Count -gt 0) 'byModel 不能为空'
 
+        $seriesBuckets = @($json.data.series)
+        # 24h 的 series 是逐小时稠密补零的 24 个桶（src/lib/stats.ts RANGE_CONFIG）。
+        Assert-Equal 24 $seriesBuckets.Count '24h 的 series 桶数'
+
+        # ---- 增量对比：历史行再多也不影响结论 ----
+        # 基线在 [11] 的第一条转发之前取，因此「现在 - 基线」就是本次运行新增的统计行数。
+        if ($null -ne $state.StatsBaseline) {
+            $delta = $totalRequests - [int]$state.StatsBaseline
+            Assert-True ($delta -ge 3) ("本次运行至少应新增 3 条统计（messages / 流式 / chat completions），" +
+                "实际增量 $delta（基线 $($state.StatsBaseline)，现在 $totalRequests）")
+            Write-Host ("      | 本次运行新增统计 " + $delta + " 条（基线 " + $state.StatsBaseline + "）")
+        }
+
+        # ---- 本次运行自己的行必须都在 ----
+        # 按 API Key 归属过滤：历史行、别人的行都不会混进来，也不依赖库里有没有旧数据。
         $logs = Invoke-GatewayRequest -Method GET -Path '/api/admin/logs?limit=200' -UseSession
         Assert-Equal 200 $logs.Status '日志接口状态码'
         $logJson = ConvertFrom-JsonSafe -Text $logs.Content -What '日志响应'
         $allLogs = @($logJson.data)
-        # totals.requests 统计的是 range=24h **窗口内**的行数，而 /api/admin/logs 返回的是全部时间里
-        # 最新的一页。data/aragon.db 会被多次运行复用：一旦库里留下超过 24h 的历史行，直接拿"本页
-        # 条数"与窗口总量比大小，就会得出与网关行为无关的 FAIL（例如库里 300 行、其中只有 150 行落在
-        # 24h 内时：窗口内 150 条 vs 本页 200 条）。这里先把本页按 24h 窗口过滤，再作比较。
-        $windowStart = (Get-Date).ToUniversalTime().AddHours(-24)
+        $ownRows = @($allLogs | Where-Object { [string]$_.apiKeyId -eq $state.ApiKeyId })
+        Assert-Equal 3 $ownRows.Count '本次运行写入的日志条数（按 API Key 归属）'
+        Assert-Equal 3 (@($ownRows | Where-Object { [int]$_.status -eq 200 }).Count) '本次运行记为 200 的日志条数'
+        Assert-Equal 1 (@($ownRows | Where-Object { $_.stream -eq $true }).Count) '本次运行记为 stream=true 的日志条数'
+
+        # ---- 统计窗口对齐 ----
+        # totals.requests 统计的是 range=24h **窗口内**的行数，窗口按 UTC 小时对齐（buildWindow），
+        # 起点就是 series 的第一个桶，而不是 now-24h。/api/admin/logs 返回的却是全部时间里最新的一页。
+        # 以前按 now-24h 过滤，会把窗口起点之前的历史行算进来（窗口内 1 条 vs totals 0 条这类
+        # 与网关行为无关的 FAIL），库里历史行越多越容易误红。现在两端用同一个窗口起点：
+        $windowStartText = [string]$seriesBuckets[0].t
+        try {
+            $windowStart = [datetimeoffset]::Parse($windowStartText, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal)
+        }
+        catch {
+            throw "无法解析 series[0].t（[$windowStartText]）：统计窗口起点不可判定，无法核对 totals.requests"
+        }
         $recentLogs = @($allLogs | Where-Object {
                 $isRecent = $false
-                try { $isRecent = (([datetime]$_.createdAt).ToUniversalTime() -ge $windowStart) } catch { $isRecent = $false }
+                try {
+                    $created = [datetimeoffset]::Parse([string]$_.createdAt, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal)
+                    $isRecent = ($created -ge $windowStart)
+                }
+                catch { $isRecent = $false }
                 $isRecent
             })
         $logCount = $recentLogs.Count
         if ($allLogs.Count -lt 200) {
-            # 全部行都在这一页里：C7 要求 totals.requests 等于 24h 窗口内的 request_logs 行数。
-            Assert-Equal $totalRequests $logCount 'totals.requests 与日志条数（24h 窗口内）'
+            # 全部行都在这一页里：C7 要求 totals.requests 等于统计窗口内的 request_logs 行数。
+            Assert-Equal $totalRequests $logCount 'totals.requests 与日志条数（统计窗口内）'
         }
         else {
-            Assert-True ($totalRequests -ge $logCount) 'totals.requests 不应少于本页 24h 窗口内的日志条数'
+            Assert-True ($totalRequests -ge $logCount) 'totals.requests 不应少于本页统计窗口内的日志条数'
         }
-        Write-Host ("      | totals.requests=" + $totalRequests + " (24h 内日志=" + $logCount + " / 本页 " + $allLogs.Count + " 条)")
+        Write-Host ("      | totals.requests=" + $totalRequests + " (窗口内日志=" + $logCount + " / 本页 " + $allLogs.Count + " 条)")
     }
 
     # ---- 19) 清理测试数据 ------------------------------------------------
@@ -905,14 +787,14 @@ try {
             Assert-Equal 200 $probeLogin.Status '保留现场后的管理员登录状态码'
 
             Write-Host ("      | 服务保留在 " + $state.BaseUrl + "（管理员口令仍有效，可继续手工排查）")
-            Write-Host '      | 停止命令: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1'
+            Write-Host ("      | 停止命令: " + $stopHint)
         }
     }
     else {
         # ---- 20) 停机并断言端口释放 -------------------------------------
         Invoke-Step '停机（scripts/stop-dev.ps1）后端口释放且运行期产物被清理' {
             Assert-True ($state.Port -gt 0) '依赖的前置步骤失败：未记录端口'
-            $native = Invoke-PowerShellScript -ScriptPath $artifacts.StopScript
+            $native = Invoke-PowerShellScript -ScriptPath $artifacts.StopScript -ScriptArguments (Get-StopArguments)
             Write-NativeOutput -Native $native
             Assert-Equal 0 $native.ExitCode 'stop-dev.ps1 退出码'
             $state.ServerStopped = $true
@@ -925,7 +807,7 @@ try {
 
         # ---- 21) 幂等停机 -----------------------------------------------
         Invoke-Step '重复执行 stop-dev.ps1 幂等（退出码 0）' {
-            $native = Invoke-PowerShellScript -ScriptPath $artifacts.StopScript
+            $native = Invoke-PowerShellScript -ScriptPath $artifacts.StopScript -ScriptArguments (Get-StopArguments)
             Write-NativeOutput -Native $native
             Assert-Equal 0 $native.ExitCode '第二次 stop-dev.ps1 退出码'
         }
@@ -975,13 +857,13 @@ finally {
         if ($state.Port -gt 0) {
             Write-Host ''
             Write-Host "已指定 -KeepServer：开发服务器保持运行 $($state.BaseUrl)" -ForegroundColor Yellow
-            Write-Host '  停止命令: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1'
+            Write-Host ("  停止命令: " + $stopHint)
         }
     }
     else {
         $stopExit = 1
         try {
-            $cleanup = Invoke-PowerShellScript -ScriptPath $artifacts.StopScript -ScriptArguments @('-Quiet')
+            $cleanup = Invoke-PowerShellScript -ScriptPath $artifacts.StopScript -ScriptArguments (Get-StopArguments -QuietMode)
             $stopExit = $cleanup.ExitCode
             if ($cleanup.ExitCode -ne 0) {
                 Write-Host '兜底停止服务时出现问题：' -ForegroundColor Yellow
@@ -1013,7 +895,7 @@ finally {
             Write-Host ''
             Write-Host '收尾停机验证失败（服务可能仍在运行，请手动处理）：' -ForegroundColor Red
             foreach ($violation in $violations) { Write-Host ("  - " + $violation) -ForegroundColor Red }
-            Write-Host '  手动处理: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1' -ForegroundColor Red
+            Write-Host ("  手动处理: " + $stopHint) -ForegroundColor Red
         }
         elseif ($script:Failed -gt 0 -or $script:FatalMessage.Length -gt 0) {
             # 有失败时也明确写出"服务已经停干净了"，避免操作员误以为还需要再收拾现场。
@@ -1039,14 +921,14 @@ if ($script:Failed -gt 0 -or $script:FatalMessage.Length -gt 0 -or $script:Final
     }
     foreach ($detail in $script:FailureDetails) { Write-Host ("  - " + $detail) -ForegroundColor Red }
     if ($script:FinallyStopFailed) {
-        Write-Host '  - 收尾停机未能释放服务端口或清理运行期产物，请手动运行 scripts\stop-dev.ps1 检查。' -ForegroundColor Red
+        Write-Host ("  - 收尾停机未能释放服务端口或清理运行期产物，请手动运行 " + $stopHint + " 检查。") -ForegroundColor Red
     }
     exit 1
 }
 
 if ($KeepServer) {
     Write-Host ("全部断言通过（-KeepServer）：开发服务器保留在 " + $state.BaseUrl + "，可继续手工排查（日志见 .dev-logs/dev.log）。") -ForegroundColor Green
-    Write-Host '停止命令: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1' -ForegroundColor Yellow
+    Write-Host ("停止命令: " + $stopHint) -ForegroundColor Yellow
 }
 else {
     Write-Host '全部断言通过：转发、流式、鉴权、日志、统计、启停链路均正常。' -ForegroundColor Green

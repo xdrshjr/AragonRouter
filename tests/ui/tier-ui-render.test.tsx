@@ -302,17 +302,20 @@ const ADMIN_ACCOUNT = account({
 });
 
 describe('acceptance 3: /console/models never blanks out for a non-administrator', () => {
-  it('renders the administrator notice for a signed-in member', () => {
+  it('renders the read-only model list for a signed-in member (A4 member panels)', () => {
     const html = renderWithProviders(
       { status: 'authenticated', user: account() },
       <ModelsPanel />,
     );
-    expect(html).toContain(ADMIN_REQUIRED_TITLE);
+    // The route is `requiresAuth` since C-SHELL, so a member gets the models their plan
+    // unlocks (`GET /api/me/models`) instead of the administrator mask.
+    expect(html).toContain('Models you can call');
+    expect(html).not.toContain(ADMIN_REQUIRED_TITLE);
     // Not a blank page and not a half-loaded matrix.
     expect(html).not.toContain('role="switch"');
     expect(html).not.toContain('Loading the model catalog');
     expect(html).not.toContain('Sync from upstream');
-    // The notice names the reason the request would be refused.
+    // The list still names the reason a refused model answers with.
     expect(html).toContain('403');
   });
 
@@ -340,8 +343,12 @@ describe('acceptance 3: /console/models never blanks out for a non-administrator
 
   it('decides the identity before the querying sub-panel is even created', () => {
     const panel = read('components/console/ModelsPanel.tsx');
-    // The guard runs before `ModelsAdminPanel`, the only component that queries.
-    expect(panel).toMatch(/if \(!auth\.isAdmin\) \{\s*return \(\s*<ModelsAccessNotice/);
+    // The guard runs before any querying component: a member goes to the me-scope list,
+    // a guest to the sign-in notice, and only an administrator reaches `ModelsAdminPanel`.
+    expect(panel).toMatch(
+      /if \(!auth\.isAdmin\) \{\s*if \(auth\.user !== null\) return <MeModelsPanel \/>;/,
+    );
+    expect(panel).toMatch(/return \(\s*<ModelsAccessNotice/);
     // C-AUTH-CONTEXT: identity comes from the context, not from a probe of its own.
     expect(panel).not.toContain('fetchAuthState');
     expect(panel).not.toContain('/api/auth/session');
@@ -351,7 +358,7 @@ describe('acceptance 3: /console/models never blanks out for a non-administrator
 });
 
 describe('acceptance 3: the rail entries follow the role and the sign-in state', () => {
-  it('shows Models to an administrator only', () => {
+  it('shows Models to everyone who may mount it (member and administrator)', () => {
     const guest = renderWithProviders({ status: 'guest', registrationEnabled: true }, <Sidebar />);
     const member = renderWithProviders(
       { status: 'authenticated', user: account() },
@@ -361,8 +368,9 @@ describe('acceptance 3: the rail entries follow the role and the sign-in state',
       { status: 'authenticated', user: ADMIN_ACCOUNT },
       <Sidebar />,
     );
+    // C-SHELL: /console/models is `requiresAuth`, so a signed-in member may enter it.
     expect(guest).not.toContain('href="/console/models"');
-    expect(member).not.toContain('href="/console/models"');
+    expect(member).toContain('href="/console/models"');
     expect(admin).toContain('href="/console/models"');
     expect(admin).toContain('Models');
   });
@@ -419,19 +427,22 @@ describe('acceptance 4: the credential page is the account\u2019s own', () => {
 });
 
 describe('acceptance 3/4: the shell itself decides what a member may mount', () => {
-  it('masks /console/models for a member instead of blanking the page', () => {
+  it('opens /console/models for a member and renders the read-only list', () => {
     const html = renderWithProviders(
       { status: 'authenticated', user: account() },
       <AuthGuard>
         <ModelsPanel />
       </AuthGuard>,
     );
-    expect(html).toContain(ADMIN_REQUIRED_TITLE);
+    // A4/C-SHELL: the route is open to a signed-in member, who sees the models their plan
+    // unlocks instead of the administrator mask.
+    expect(html).not.toContain(ADMIN_REQUIRED_TITLE);
+    expect(html).toContain('Models you can call');
     expect(html).not.toContain('Sync from upstream');
     expect(html).not.toContain('role="switch"');
-    // The rail is rendered around the mask, so the page is never a white screen.
+    // The rail is rendered around the page, so the member can reach the route.
     expect(html).toContain('Console sections');
-    expect(html).not.toContain('href="/console/models"');
+    expect(html).toContain('href="/console/models"');
   });
 
   it('opens /console/my-keys for a member, which is the one self-service surface', () => {

@@ -1,13 +1,12 @@
 import { authorizeClientRequest, clientError } from '@/lib/api-helpers';
-import { getProviderTestTimeoutMs } from '@/lib/env';
 import {
   assertModelAllowedFor,
   listModels,
   resolveKeyAccess,
   type KeyAccess,
 } from '@/lib/model-catalog';
-import { listEnabledProviders, type RelayProvider } from '@/lib/providers';
-import { MODELS_PATH, joinUpstreamUrl, upstreamAuthHeaders } from '@/lib/upstream';
+import { listEnabledRoutes } from '@/lib/model-routes';
+import { fetchModelsViaPool, listEnabledProviders, type RelayProvider } from '@/lib/providers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,20 +16,14 @@ interface ModelEntry {
   object: 'model';
   owned_by: string;
   provider: string;
+  /** C-RELAY-LOG sibling: the human-facing label, on route entries only. */
+  display_name?: string;
 }
 
 async function modelsForProvider(provider: RelayProvider): Promise<ModelEntry[]> {
   try {
-    const response = await fetch(joinUpstreamUrl(provider.baseUrl, MODELS_PATH), {
-      method: 'GET',
-      headers: {
-        accept: 'application/json',
-        ...upstreamAuthHeaders(provider.protocol, provider.apiKey),
-      },
-      signal: AbortSignal.timeout(getProviderTestTimeoutMs()),
-      cache: 'no-store',
-    });
-    if (!response.ok) return [];
+    const response = await fetchModelsViaPool(provider);
+    if (!response) return [];
     const payload = (await response.json()) as { data?: unknown };
     if (!Array.isArray(payload?.data)) return [];
     const entries: ModelEntry[] = [];
@@ -88,12 +81,52 @@ function disabledModelIds(): Set<string> {
 }
 
 /**
- * Aggregated model catalogue for clients: every enabled provider is asked for
- * `{baseUrl}/v1/models` and the answers are merged (OpenAI list shape), then filtered by
- * the catalog's `enabled` switch and by the tier of the presented key.
+ * C-ROUTE-RELAY: the routes a client may call, as model entries.
  *
- * The degradation rule is unchanged: when no upstream answers, the response is
- * `200 {object:'list', data: []}` rather than an error.
+ * A route is a model name this gateway serves itself, so it is listed even when every
+ * upstream is unreachable: the pool is local configuration, not an upstream fact. The
+ * catalog row `createRoute` writes is `provider='route'`, which is what makes the tier
+ * matrix and the `enabled` switch below apply to a route exactly as they apply to an
+ * upstream model - no second filtering rule is invented here.
+ *
+ * A route read failure degrades to "no route entries" instead of failing the listing.
+ */
+function routeEntries(): ModelEntry[] {
+  try {
+    return listEnabledRoutes().map((route) => ({
+      id: route.publicModelId,
+      object: 'model' as const,
+      owned_by: 'aragon',
+      provider: 'route',
+      display_name: route.displayName,
+    }));
+  } catch (error) {
+    console.error('[models] unable to read the model routes:', error);
+    return [];
+  }
+}
+
+/**
+ * Merge the upstream catalogue with the local route entries.
+ *
+ * A route wins a name collision: it is the name clients are told to use, and its upstream
+ * models are exactly what the pool members are called.
+ */
+function mergeEntries(upstream: ModelEntry[], routes: ModelEntry[]): ModelEntry[] {
+  const byId = new Map<string, ModelEntry>();
+  for (const entry of upstream) byId.set(entry.id, entry);
+  for (const entry of routes) byId.set(entry.id, entry);
+  return [...byId.values()];
+}
+
+/**
+ * Aggregated model catalogue for clients: every enabled provider is asked for
+ * `{baseUrl}/v1/models` and the answers are merged (OpenAI list shape) with the locally
+ * configured routes, then filtered by the catalog's `enabled` switch and by the tier of
+ * the presented key.
+ *
+ * The degradation rule is unchanged: when no upstream answers and no route is configured,
+ * the response is `200 {object:'list', data: []}` rather than an error.
  */
 export async function GET(request: Request): Promise<Response> {
   const auth = authorizeClientRequest(request);
@@ -108,13 +141,7 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   const settled = await Promise.all(providers.map((provider) => modelsForProvider(provider)));
-  const seen = new Set<string>();
-  const merged: ModelEntry[] = [];
-  for (const entry of settled.flat()) {
-    if (seen.has(entry.id)) continue;
-    seen.add(entry.id);
-    merged.push(entry);
-  }
+  const merged = mergeEntries(settled.flat(), routeEntries());
 
   let data: ModelEntry[];
   try {

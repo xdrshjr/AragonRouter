@@ -18,11 +18,14 @@ export interface SidebarProps {
  * sections, muted labels, brand-tinted active row).
  *
  * Which entries exist is decided by `visibleNavItems({isAdmin, isAuthenticated})` from
- * the auth context (C-AUTH-CONTEXT), never by a fetch of its own: a guest and a `member`
- * cannot use `adminOnly` sections, so those links are absent instead of dead, and
- * `requiresAuth` entries (the account's own credentials) stay hidden from a guest. An
- * admin sees the administrator entries with a small "Admin" marker so the scope of the
- * page is obvious before clicking it.
+ * the auth context (C-AUTH-CONTEXT), never by a fetch of its own: an `adminOnly` section
+ * manages the whole instance and is absent for everybody else, while a `requiresAuth`
+ * section (the pages scoped to the account itself) is present for any signed-in visitor
+ * and hidden from a guest. An admin sees the administrator entries with a small "Admin"
+ * marker so the scope of the page is obvious before clicking it.
+ *
+ * A guest therefore gets no section links at all - every entry is gated by one of the
+ * two markers - and the rail says so instead of rendering an empty list.
  */
 export function Sidebar({ onNavigate }: SidebarProps): React.ReactNode {
   const pathname = usePathname();
@@ -37,12 +40,23 @@ export function Sidebar({ onNavigate }: SidebarProps): React.ReactNode {
       <Link
         href="/console"
         onClick={onNavigate}
-        className="flex items-center gap-2 rounded-md px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
       >
-        {/* Product mark + wordmark stacked over the subtitle.
-            `pl-9` (36px) = 28px mark + 8px BrandMark gap-2: keep it in sync with the
-            `size={28}` below, otherwise the subtitle silently drifts out of alignment. */}
-        <span className="min-w-0">
+        {/*
+          Brand lockup + subtitle.
+
+          Narrow-width policy: the desktop rail is 224px and the mobile drawer is
+          256px, so the row itself must never grow past its container. `min-w-0`
+          lets the flex item shrink below its content width, and `overflow-hidden`
+          turns that shrink into a hard clip: `BrandMark` clips the wordmark at its
+          right edge (C-BRANDMARK-PROPS) and the subtitle truncates with an
+          ellipsis. Without both, a long wordmark would push the nav links out of
+          the drawer instead of being cut.
+
+          `pl-9` (36px) = 28px mark + 8px BrandMark gap-2: keep it in sync with the
+          `size={28}` below, otherwise the subtitle silently drifts out of alignment.
+        */}
+        <span className="block min-w-0 overflow-hidden">
           <BrandMark size={28} withWordmark />
           <span className="mt-0.5 block truncate pl-9 text-[11px] leading-4 text-muted">
             Relay console
@@ -53,6 +67,14 @@ export function Sidebar({ onNavigate }: SidebarProps): React.ReactNode {
       <div className="flex-1 space-y-6">
         <div>
           <p className="label-caps px-2 pb-1.5">Platform</p>
+          {items.length === 0 ? (
+            // Every section is gated (C-SHELL), so a guest has nothing to click. Saying
+            // so is more honest than an empty list under a "Platform" heading.
+            <p className="px-2 text-[11px] leading-4 text-muted">
+              Sign in to open your pages. Sections appear here as soon as the console knows
+              who you are.
+            </p>
+          ) : null}
           <ul className="space-y-0.5">
             {items.map((item) => {
               const active = isActivePath(pathname, item.href, item.exact);

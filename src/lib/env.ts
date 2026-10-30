@@ -118,3 +118,30 @@ export function getMaxBufferedResponseBytes(): number {
   const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_MAX_BUFFERED_RESPONSE_BYTES;
 }
+
+export const DEFAULT_MAX_UPSTREAM_ATTEMPTS = 8;
+
+/**
+ * Upstream calls one client request may make across its route targets and the
+ * credentials inside each provider's pool (1-32). Bounds the multiplication of
+ * `maxAttempts x keyMaxAttempts`.
+ */
+export function getMaxUpstreamAttempts(): number {
+  const raw = readRaw('RELAY_MAX_UPSTREAM_ATTEMPTS');
+  const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
+  if (!Number.isFinite(parsed)) return DEFAULT_MAX_UPSTREAM_ATTEMPTS;
+  return Math.min(32, Math.max(1, parsed));
+}
+
+export const DEFAULT_ATTEMPT_HEADERS_TIMEOUT_MS = 60_000;
+
+/**
+ * How long a non-final credential attempt may wait for response headers before the
+ * gateway moves on to the next credential. The final attempt keeps the full
+ * `RELAY_TIMEOUT_MS`.
+ */
+export function getAttemptHeadersTimeoutMs(): number {
+  const raw = readRaw('RELAY_ATTEMPT_HEADERS_TIMEOUT_MS');
+  const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_ATTEMPT_HEADERS_TIMEOUT_MS;
+}

@@ -46,14 +46,26 @@ export interface ProviderPublic {
   protocol: Protocol;
   baseUrl: string;
   enabled: boolean;
+  /** Masked hint of the pool's first key; empty when the pool has none. */
   maskedKey: string;
   createdAt: string;
+  /**
+   * Credential-pool fields. Additive on purpose (like the ownership fields of a key): a
+   * server that predates the pool never sends them, and every reader falls back through
+   * `readPoolSummary` instead of assuming they exist.
+   */
+  keyStrategy?: KeyStrategy;
+  keyMaxAttempts?: number;
+  credentials?: CredentialSummary;
 }
 
 /** C6: `POST /api/admin/providers/[id]/test`. */
 export interface ProviderTestResult {
   ok: boolean;
   message: string;
+  /** Pool key that answered (or last failed); absent on a server without the pool. */
+  credentialId?: string;
+  attempts?: number;
 }
 
 /** C8: one proxied request row. */
@@ -71,6 +83,14 @@ export interface RequestLogPublic {
   apiKeyId: string | null;
   error: string | null;
   stream: boolean;
+  /**
+   * Credential-pool columns of the administrator log only. `credentialLabel` is `null`
+   * while `credentialId` is set when the key was deleted afterwards. A member's own log
+   * never carries these three fields.
+   */
+  credentialId?: string | null;
+  credentialLabel?: string | null;
+  credentialAttempts?: number | null;
 }
 
 /** C7: supported dashboard windows. */
@@ -148,7 +168,8 @@ export interface CreateProviderPayload {
   name: string;
   protocol: Protocol;
   baseUrl: string;
-  apiKey: string;
+  /** Optional: further keys are added on the provider's Keys page. */
+  apiKey?: string;
   enabled?: boolean;
 }
 
@@ -157,9 +178,11 @@ export interface UpdateProviderPayload {
   name?: string;
   protocol?: Protocol;
   baseUrl?: string;
-  /** Omit to keep the stored credential untouched. */
+  /** Omit to keep the stored credential untouched; only an empty pool accepts it. */
   apiKey?: string;
   enabled?: boolean;
+  keyStrategy?: KeyStrategy;
+  keyMaxAttempts?: number;
 }
 
 /** Client-side filters accepted by `GET /api/admin/logs` (C8). */
@@ -389,3 +412,450 @@ export interface UsersPage {
   data: UserPublic[];
   nextCursor: string | null;
 }
+
+/* -------------------------------------------------------------------------- */
+/* C-ME-API - member self-service mirrors                                      */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * C-ME-API: one row of `GET /api/me/models` - the models the caller's plan unlocks.
+ *
+ * Deliberately narrower than {@link ModelPublic}: the self-service answer is a *view*
+ * of the catalog for one account, so it carries no row id, no `enabled` flag and no
+ * grant matrix. `modelId` is the name a client sends to `/api/v1/**`; the three other
+ * fields are optional presentation metadata and are `null` when the catalog has none.
+ */
+export interface MyModelPublic {
+  /** Upstream model name - the only field a client needs. Never blank. */
+  modelId: string;
+  /** Friendly label chosen by an administrator, or `null` to fall back to `modelId`. */
+  displayName: string | null;
+  /** Provider label the catalog recorded, or `null` when unknown. */
+  provider: string | null;
+  /** Free-form operator note, or `null`. */
+  note: string | null;
+  /**
+   * C-ME-MODELS: `route` for a virtual model the gateway serves from its own pool,
+   * `upstream` for a plain catalog entry.
+   *
+   * Optional because an older server simply omits it, and then it *means* `upstream` -
+   * the meaning of a missing field is the pre-routing behaviour. A route row also
+   * carries `provider: 'route'`, so the badge survives even when the field is absent
+   * and the two signals can be cross-checked.
+   */
+  kind?: MyModelKind;
+}
+
+/** C-ME-MODELS: how a row of the member model list is served. */
+export type MyModelKind = 'route' | 'upstream';
+
+/** C-ME-MODELS: the `provider` label every route-backed catalog row carries. */
+export const ROUTE_CATALOG_PROVIDER = 'route';
+
+/**
+ * C-ME-API: query of `GET /api/me/logs`, typed the way the console passes it.
+ *
+ * Numbers stay numbers here (the admin logs filter keeps them as strings because they
+ * come straight from `<input>`s); the client normalises them once, in
+ * `buildMyLogsQuery`, before they reach the URL. Normalisation is the whole point of
+ * the type being distinct from `LogsQueryInput`:
+ *
+ *  - a field that is absent, `null`, empty or meaningless is **left out of the URL**, so
+ *    the server's own default applies (`limit` 50) instead of a filter the operator
+ *    never asked for;
+ *  - `limit` is clamped into `1..200` (the endpoint's ceiling);
+ *  - `status` must be an integer in `0..999` - the range the endpoint's own parser
+ *    accepts - to be sent;
+ *  - `model` is trimmed and stripped of control characters, and is **not** truncated:
+ *    the endpoint owns the 200-character budget and answers a readable 400 above it.
+ */
+export interface MyLogsQuery {
+  /** Page size; omitted or non-positive means "server default" (50), capped at 200. */
+  limit?: number;
+  /** Opaque keyset cursor from the previous page (`<created_at>|<id>`). */
+  cursor?: string | null;
+  /** Exact HTTP status code filter; a non-integer or anything outside 0..999 is dropped. */
+  status?: number | null;
+  /** Model filter (the endpoint matches it against the stored name); blank is dropped. */
+  model?: string | null;
+}
+
+/* -------------------------------------------------------------------------- */
+/* C-ROUTE-CORE / C-ADMIN-ROUTE-API - model routes ("virtual models")           */
+/*                                                                             */
+/* A route is the one model name a client sees; behind it sits a pool of        */
+/* upstream targets. These shapes are a transcription of the published admin    */
+/* contract and of the kernel constants it enforces, kept in this file because   */
+/* the console never imports `src/lib` (see the module docstring above).        */
+/* -------------------------------------------------------------------------- */
+
+/** C-ROUTE-CORE: how a route spreads a request over its usable targets. */
+export type RoutingStrategy = 'failover' | 'round-robin' | 'weighted';
+
+/** C-ROUTE-CORE: every strategy, in the order the console offers them. */
+export const ROUTING_STRATEGIES: readonly RoutingStrategy[] = [
+  'failover',
+  'round-robin',
+  'weighted',
+];
+
+/** C-ROUTE-CORE: the strategy a new route starts with. */
+export const DEFAULT_ROUTING_STRATEGY: RoutingStrategy = 'failover';
+
+/** C-ROUTE-CORE: runtime guard for a strategy read off the wire. */
+export function isRoutingStrategy(value: unknown): value is RoutingStrategy {
+  return typeof value === 'string' && (ROUTING_STRATEGIES as readonly string[]).includes(value);
+}
+
+/**
+ * C-ROUTE-CORE: one upstream member of a pool as `GET /api/admin/model-routes` returns it.
+ *
+ * `providerName` and `protocol` are the provider's label and protocol - never a
+ * credential and never a `base_url`, which is why this shape is safe to render verbatim.
+ */
+export interface RouteTargetPublic {
+  id: string;
+  providerId: string;
+  providerName: string;
+  /** Protocol of the provider, i.e. what this target can serve (no cross-protocol relay). */
+  protocol: Protocol;
+  upstreamModelId: string;
+  /** Relative traffic share for `weighted`, 1..100. */
+  weight: number;
+  enabled: boolean;
+  /** Ascending priority inside the pool (0-based): the `failover` order. */
+  position: number;
+}
+
+/** C-ROUTE-CORE: a full route, pool included and in `position` order. */
+export interface ModelRoutePublic {
+  id: string;
+  /** Client-visible model name: unique, case-insensitively, and immutable after create. */
+  publicModelId: string;
+  /** Human-facing label; freely editable, defaults to `publicModelId`. */
+  displayName: string;
+  description: string | null;
+  /** Injected into every forwarded request; `null` means "leave the body alone". */
+  systemPrompt: string | null;
+  strategy: RoutingStrategy;
+  enabled: boolean;
+  /** Failure budget per request, {@link ROUTE_MAX_ATTEMPTS_MIN}..{@link ROUTE_MAX_ATTEMPTS_MAX}. */
+  maxAttempts: number;
+  targets: RouteTargetPublic[];
+  /** Epoch milliseconds (the route tables store integers, not ISO strings). */
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** C-ROUTE-CORE: one target as `POST`/`PATCH /api/admin/model-routes` accepts it. */
+export interface RouteTargetInput {
+  providerId: string;
+  upstreamModelId: string;
+  /** Defaults to 1 on the server. */
+  weight?: number;
+  /** Defaults to true on the server. */
+  enabled?: boolean;
+}
+
+/** C-ROUTE-CORE: the create payload; `publicModelId` and `targets` are required. */
+export interface CreateModelRoutePayload {
+  publicModelId: string;
+  targets: RouteTargetInput[];
+  displayName?: string;
+  description?: string | null;
+  systemPrompt?: string | null;
+  strategy?: RoutingStrategy;
+  enabled?: boolean;
+  maxAttempts?: number;
+}
+
+/**
+ * C-ROUTE-CORE: the partial update payload.
+ *
+ * `publicModelId` is deliberately absent: the kernel refuses a change (it would silently
+ * break every client already pointing at the name), so the console cannot even express
+ * one. `targets`, when present, replaces the pool as a whole.
+ */
+export interface UpdateModelRoutePayload {
+  displayName?: string;
+  description?: string | null;
+  systemPrompt?: string | null;
+  strategy?: RoutingStrategy;
+  enabled?: boolean;
+  maxAttempts?: number;
+  targets?: RouteTargetInput[];
+}
+
+/** C-ADMIN-ROUTE-API: why a target of a pool cannot serve a given protocol. */
+export type RouteExclusionReason =
+  | 'target_disabled'
+  | 'provider_disabled'
+  | 'provider_missing'
+  | 'protocol_mismatch'
+  | 'no_credential';
+
+/** C-ADMIN-ROUTE-API: one target of `POST /api/admin/model-routes/[id]/preview` - selected part. */
+export interface RoutePreviewSelected {
+  targetId: string;
+  providerName: string;
+  protocol: Protocol;
+  upstreamModelId: string;
+  weight: number;
+}
+
+/** C-ADMIN-ROUTE-API: one candidate of the dry run, usable or not. */
+export interface RoutePreviewCandidate {
+  targetId: string;
+  providerId: string;
+  providerName: string;
+  protocol: Protocol;
+  upstreamModelId: string;
+  weight: number;
+  /** Stored pool position, so the console can show the failover order. */
+  position: number;
+  /** 0-based attempt index for a usable target; `null` when it cannot serve. */
+  order: number | null;
+  eligible: boolean;
+  /** Machine reason when `eligible` is false; `null` for a usable target. */
+  reason: RouteExclusionReason | null;
+  /** One sentence for `reason`; `null` for a usable target. */
+  message: string | null;
+  /** A cooling-down target is still eligible, it is merely attempted last. */
+  coolingDown: boolean;
+  consecutiveFailures: number;
+  cooldownUntil: number | null;
+}
+
+/**
+ * C-ADMIN-ROUTE-API: the dry-run answer of `POST /api/admin/model-routes/[id]/preview`.
+ *
+ * Everything here is computed by the server (`previewRoutePools` with the rotation cursor
+ * held still): the console renders `selected`/`candidates` exactly as they arrive and
+ * never re-implements a selection, so what an administrator sees cannot disagree with
+ * what the relay would do.
+ */
+export interface RoutePreviewPayload {
+  routeId: string;
+  publicModelId: string;
+  displayName: string;
+  description: string | null;
+  strategy: RoutingStrategy;
+  enabled: boolean;
+  maxAttempts: number;
+  /** The pool `selected`/`candidates` describe. */
+  protocol: Protocol;
+  /** What would be injected into the body; `null` means "leave the body alone". */
+  effectiveSystemPrompt: string | null;
+  /** The targets the relay would try, in attempt order. */
+  selected: RoutePreviewSelected[];
+  /** Every target of the pool: attempt order first, then the excluded ones. */
+  candidates: RoutePreviewCandidate[];
+}
+
+/* ---- C-ROUTE-CORE limits the console mirrors for its own validation ---- */
+
+/** Longest accepted `publicModelId` (validated once, on the server). */
+export const ROUTE_PUBLIC_MODEL_ID_MAX_LENGTH = 200;
+export const ROUTE_DISPLAY_NAME_MAX_LENGTH = 120;
+export const ROUTE_DESCRIPTION_MAX_LENGTH = 2000;
+/** Longest accepted `systemPrompt`, measured after trimming - the counter's ceiling. */
+export const ROUTE_SYSTEM_PROMPT_MAX_LENGTH = 8000;
+export const ROUTE_UPSTREAM_MODEL_ID_MAX_LENGTH = 200;
+/** A pool with no target would be a route that can never answer. */
+export const ROUTE_TARGETS_MIN = 1;
+/** Keeps one request's worst-case fan-out bounded. */
+export const ROUTE_TARGETS_MAX = 16;
+export const ROUTE_TARGET_WEIGHT_MIN = 1;
+export const ROUTE_TARGET_WEIGHT_MAX = 100;
+export const DEFAULT_ROUTE_TARGET_WEIGHT = 1;
+export const ROUTE_MAX_ATTEMPTS_MIN = 1;
+export const ROUTE_MAX_ATTEMPTS_MAX = 5;
+export const DEFAULT_ROUTE_MAX_ATTEMPTS = 2;
+
+/* -------------------------------------------------------------------------- */
+/* Provider credential pool - keys, rotation settings, probes and .txt import  */
+/* -------------------------------------------------------------------------- */
+
+/** Last observed outcome of a key (`health`); `availability` is derived from the clock. */
+export type CredentialHealth =
+  | 'unknown'
+  | 'ok'
+  | 'rate_limited'
+  | 'invalid'
+  | 'exhausted'
+  | 'error';
+
+export const CREDENTIAL_HEALTHS: readonly CredentialHealth[] = [
+  'unknown',
+  'ok',
+  'rate_limited',
+  'invalid',
+  'exhausted',
+  'error',
+];
+
+export type CredentialAvailability = 'available' | 'cooling' | 'disabled';
+
+export const CREDENTIAL_AVAILABILITIES: readonly CredentialAvailability[] = [
+  'available',
+  'cooling',
+  'disabled',
+];
+
+/** How a provider's pool picks the next key. */
+export type KeyStrategy = 'failover' | 'round-robin' | 'random';
+
+export const KEY_STRATEGIES: readonly KeyStrategy[] = ['round-robin', 'failover', 'random'];
+
+export const DEFAULT_KEY_STRATEGY: KeyStrategy = 'round-robin';
+
+/** One key of a pool as the API exposes it: a mask, never the secret. */
+export interface CredentialPublic {
+  id: string;
+  providerId: string;
+  label: string;
+  maskedKey: string;
+  enabled: boolean;
+  health: CredentialHealth;
+  availability: CredentialAvailability;
+  cooldownUntil: string | null;
+  consecutiveFailures: number;
+  lastStatus: number | null;
+  /** Already redacted and capped by the server. */
+  lastError: string | null;
+  lastCheckedAt: string | null;
+  lastCheckLatencyMs: number | null;
+  lastUsedAt: string | null;
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
+  successCount: number;
+  failureCount: number;
+  position: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+/** Pool-wide counters. `attention` (enabled and invalid/exhausted) overlaps `cooling`. */
+export interface CredentialSummary {
+  total: number;
+  enabled: number;
+  available: number;
+  cooling: number;
+  attention: number;
+  disabled: number;
+}
+
+/** Server-side filter of `GET .../credentials`. */
+export type CredentialStatusFilter =
+  | 'all'
+  | 'enabled'
+  | 'disabled'
+  | 'healthy'
+  | 'problem'
+  | 'cooling'
+  | 'attention';
+
+/** The segment shown at all times; the other filters are reached from the summary tiles. */
+export const CREDENTIAL_STATUS_FILTERS: readonly CredentialStatusFilter[] = [
+  'all',
+  'enabled',
+  'disabled',
+  'problem',
+];
+
+export interface CredentialListQuery {
+  search?: string;
+  status?: CredentialStatusFilter;
+  limit?: number;
+  cursor?: string | null;
+}
+
+export interface CredentialListPage {
+  data: CredentialPublic[];
+  nextCursor: string | null;
+  summary: CredentialSummary;
+}
+
+export interface CreateCredentialPayload {
+  apiKey: string;
+  label?: string;
+  enabled?: boolean;
+}
+
+/** Any subset; a new `apiKey` resets the key's health on the server. */
+export interface UpdateCredentialPayload {
+  label?: string;
+  apiKey?: string;
+  enabled?: boolean;
+  makePrimary?: true;
+  resetHealth?: true;
+}
+
+/** Answer of one probe (`GET {baseUrl}/v1/models` with a single key). */
+export interface CredentialProbeResult {
+  ok: boolean;
+  /** The provider offers no /v1/models: the key could not be verified either way. */
+  inconclusive: boolean;
+  health: CredentialHealth;
+  status: number | null;
+  latencyMs: number | null;
+  message: string;
+  checkedAt: string | null;
+}
+
+export interface CredentialTestOutcome {
+  credential: CredentialPublic;
+  result: CredentialProbeResult;
+}
+
+export type CredentialBulkAction = 'enable' | 'disable' | 'delete' | 'reset-health';
+
+export interface CredentialBulkResult {
+  affected: number;
+  missing: string[];
+}
+
+/** `POST .../credentials/import`: `text` or `keys`, never both. */
+export interface ImportKeysPayload {
+  text?: string;
+  keys?: string[];
+  labelPrefix?: string;
+  enabled?: boolean;
+  dryRun?: boolean;
+}
+
+export interface ImportInvalidLine {
+  line: number;
+  reason: string;
+}
+
+/** Statistics of an import (or its dry run); never contains key material. */
+export interface ImportReport {
+  dryRun: boolean;
+  totalLines: number;
+  blankLines: number;
+  commentLines: number;
+  candidates: number;
+  imported: number;
+  duplicateInFile: number;
+  alreadyInPool: number;
+  invalid: ImportInvalidLine[];
+  invalidTotal: number;
+  credentialIds: string[];
+}
+
+/* ---- Pool limits the console mirrors (single source: the gateway's validation) ---- */
+
+export const CREDENTIAL_LABEL_MAX_LENGTH = 64;
+export const CREDENTIAL_KEY_MIN_LENGTH = 8;
+export const CREDENTIAL_KEY_MAX_LENGTH = 4096;
+export const PROVIDER_CREDENTIALS_MAX = 2000;
+export const IMPORT_KEYS_MAX = 1000;
+export const IMPORT_FILE_MAX_BYTES = 2 * 1024 * 1024;
+export const IMPORT_LABEL_PREFIX_MAX_LENGTH = 32;
+export const BULK_IDS_MAX = 500;
+export const CREDENTIAL_PAGE_SIZE = 50;
+export const CREDENTIAL_PAGE_SIZE_MAX = 500;
+export const KEY_MAX_ATTEMPTS_MIN = 1;
+export const KEY_MAX_ATTEMPTS_MAX = 10;
+export const DEFAULT_KEY_MAX_ATTEMPTS = 3;

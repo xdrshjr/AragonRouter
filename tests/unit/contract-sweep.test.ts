@@ -166,7 +166,7 @@ describe('C5+C6+C9: a provider and a key created through the admin API drive a r
     expect(provider.maskedKey).toContain('…');
 
     // Acceptance: the providers row holds AES-256-GCM ciphertext (iv|tag|ciphertext).
-    const stored = queryOne<{ api_key_enc: string }>('SELECT api_key_enc FROM providers WHERE id = ?', [
+    const stored = queryOne<{ api_key_enc: string }>('SELECT key_enc AS api_key_enc FROM provider_credentials WHERE provider_id = ?', [
       provider.id,
     ]);
     const ciphertext = String(stored?.api_key_enc);

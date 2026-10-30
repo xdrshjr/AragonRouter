@@ -45,16 +45,28 @@ export const SESSION_EXPIRED_NOTICE =
 /** Guest shell mask. */
 export const GUEST_MASK_TITLE = 'Sign in to view this panel';
 export const GUEST_MASK_DESCRIPTION =
-  'The console shell is open to everyone, but panel data comes from the administrator ' +
-  'API. Sign in to load live keys, traffic and logs.';
+  'The console shell is open to everyone, but panel data is scoped to an account. ' +
+  'Sign in to load your own usage, request logs, available models and client keys; ' +
+  'an administrator additionally sees the instance-wide screens.';
 export const GUEST_MASK_ACTION = 'Sign in';
 export const GUEST_MASK_REGISTER_ACTION = 'Create an account';
 
-/** Signed-in `member` mask (every console endpoint is admin-only). */
+/**
+ * Signed-in `member` mask (shown on administrator-only pages and unknown paths).
+ *
+ * The copy has to state *why this page* is closed rather than claiming the whole
+ * console is: since C-SHELL a member really owns the overview, logs, models, settings
+ * and credentials pages, and a notice that says "every panel is admin-only" would be
+ * the wrong reason for the right refusal. It also points at the pages that do work.
+ */
 export const ADMIN_REQUIRED_TITLE = 'Administrator access required';
 export const ADMIN_REQUIRED_DESCRIPTION =
-  'This account is a member, and every console panel reads the administrator API. ' +
-  'Ask an administrator to promote the account, or sign in with an admin account.';
+  'This page manages the whole instance, so it is limited to administrators. ' +
+  'Your own credentials, usage, request logs, available models and account settings ' +
+  'are open to your account: use My credentials, Overview, Logs, Models and Settings, ' +
+  'or ask an administrator to promote this account.';
+/** Label above the list of pages a member may open from the mask. */
+export const ADMIN_REQUIRED_SELF_SERVICE_LABEL = 'Open to your account';
 
 /** Field labels and hints. */
 export const USERNAME_LABEL = 'Username';

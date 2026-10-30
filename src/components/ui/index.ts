@@ -20,7 +20,14 @@ export {
 } from '@/components/ui/Card';
 export { EmptyState, ErrorState, type EmptyStateProps, type ErrorStateProps } from '@/components/ui/EmptyState';
 export { Field, Input, Textarea, type FieldProps, type InputProps, type TextareaProps } from '@/components/ui/Input';
+export { Checkbox, type CheckboxProps } from '@/components/ui/Checkbox';
 export { Label, type LabelProps } from '@/components/ui/Label';
+export {
+  Progress,
+  progressPercent,
+  type ProgressProps,
+  type ProgressTone,
+} from '@/components/ui/Progress';
 export { ConfirmDialog, Modal, type ConfirmDialogProps, type ModalProps } from '@/components/ui/Modal';
 export { Select, toOptions, type SelectOption, type SelectProps } from '@/components/ui/Select';
 export { LoadingBlock, Spinner, type LoadingBlockProps, type SpinnerProps } from '@/components/ui/Spinner';

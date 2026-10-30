@@ -1,9 +1,26 @@
-import { EncryptionError, newId, open, seal } from '@/lib/crypto';
-import { execute, queryAll, queryOne } from '@/lib/db';
-import { getProviderTestTimeoutMs } from '@/lib/env';
-import type { Protocol, ProviderPublic } from '@/lib/types';
-import { isProtocol } from '@/lib/types';
-import { MODELS_PATH, joinUpstreamUrl, redactPreview, upstreamAuthHeaders } from '@/lib/upstream';
+import { newId } from '@/lib/crypto';
+import { execute, queryAll, queryOne, withTransaction } from '@/lib/db';
+import {
+  KEY_MAX_ATTEMPTS_MAX,
+  KEY_MAX_ATTEMPTS_MIN,
+  countCredentials,
+  createCredential,
+  emptySummary,
+  importCredentials,
+  maskKey,
+  mergeSignals,
+  primaryHints,
+  probeUpstream,
+  sendWithCredentialPool,
+  summarizeAllCredentials,
+  updateCredential,
+  type PoolOutcome,
+  type PoolProvider,
+  type ProbeTarget,
+} from '@/lib/provider-credentials';
+import type { CredentialSummary, KeyStrategy, Protocol, ProviderPublic } from '@/lib/types';
+import { isKeyStrategy, isProtocol } from '@/lib/types';
+import { MODELS_PATH, joinUpstreamUrl, upstreamAuthHeaders } from '@/lib/upstream';
 
 const NAME_MAX_LENGTH = 64;
 const BASE_URL_MAX_LENGTH = 500;
@@ -14,19 +31,21 @@ export interface ProviderRow {
   name: string;
   protocol: Protocol;
   base_url: string;
+  /** Legacy single-key column: kept for rollback, `''` for providers created after pools. */
   api_key_enc: string;
   enabled: number;
   created_at: number;
+  key_strategy: KeyStrategy;
+  key_max_attempts: number;
+  key_cursor: number;
 }
 
-/** Provider plus its decrypted credential, for relay use only. */
-export interface RelayProvider {
-  id: string;
-  name: string;
-  protocol: Protocol;
-  baseUrl: string;
-  apiKey: string;
-}
+/**
+ * A provider as the relay sees it. It carries no secret: keys live in the provider's
+ * credential pool and are decrypted only inside the rotation engine.
+ */
+export type RelayProvider = PoolProvider;
+export type { PoolProvider };
 
 export class ProviderValidationError extends Error {
   constructor(message: string) {
@@ -35,42 +54,20 @@ export class ProviderValidationError extends Error {
   }
 }
 
-/**
- * Shortest credential still identified by its first/last four characters.
- *
- * Below this length the mask hides the whole key instead: revealing eight
- * characters of a nine-character key would hand the console — and anyone reading
- * an admin response or a screenshot of it — a near-complete copy of the upstream
- * secret, which is exactly what C6's `maskedKey` exists to prevent. Real provider
- * credentials (`sk-ant-...`, `sk-proj-...`) are far longer than this.
- */
-const MASK_MIN_PARTIAL_LENGTH = 16;
+export { maskKey };
 
-/** Redact an upstream key for display: never returns the full secret. */
-export function maskKey(key: string): string {
-  if (!key) return '';
-  const trimmed = key.trim();
-  if (trimmed.length < MASK_MIN_PARTIAL_LENGTH) return '••••';
-  return `${trimmed.slice(0, 4)}…${trimmed.slice(-4)}`;
-}
-
-function toPublic(row: ProviderRow): ProviderPublic {
-  let maskedKey = '••••';
-  try {
-    maskedKey = maskKey(open(row.api_key_enc));
-  } catch (error) {
-    if (!(error instanceof EncryptionError)) throw error;
-    // Never leak ciphertext or crash a listing because one row cannot be decrypted.
-    maskedKey = '••••';
-  }
+function toPublic(row: ProviderRow, summary?: CredentialSummary, hint?: string): ProviderPublic {
   return {
     id: row.id,
     name: row.name,
     protocol: row.protocol,
     baseUrl: row.base_url,
     enabled: Number(row.enabled) === 1,
-    maskedKey,
+    maskedKey: hint ?? '',
     createdAt: new Date(Number(row.created_at)).toISOString(),
+    keyStrategy: row.key_strategy,
+    keyMaxAttempts: Number(row.key_max_attempts),
+    credentials: summary ?? emptySummary(),
   };
 }
 
@@ -156,48 +153,132 @@ export function listProviders(): ProviderPublic[] {
   const rows = queryAll<ProviderRow>(
     'SELECT * FROM providers ORDER BY created_at DESC, id DESC',
   );
-  return rows.map(toPublic);
+  const summaries = summarizeAllCredentials();
+  const hints = primaryHints();
+  return rows.map((row) => toPublic(row, summaries.get(row.id), hints.get(row.id)));
 }
 
 export function getProvider(id: string): ProviderPublic | null {
   const row = queryOne<ProviderRow>('SELECT * FROM providers WHERE id = ?', [id]);
-  return row ? toPublic(row) : null;
+  if (!row) return null;
+  return toPublic(row, summarizeAllCredentials().get(id), primaryHints().get(id));
+}
+
+function parseKeyStrategy(value: unknown): KeyStrategy {
+  if (!isKeyStrategy(value)) {
+    throw new ProviderValidationError("keyStrategy must be 'failover', 'round-robin' or 'random'");
+  }
+  return value;
+}
+
+function parseKeyMaxAttempts(value: unknown): number {
+  const valid =
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= KEY_MAX_ATTEMPTS_MIN &&
+    value <= KEY_MAX_ATTEMPTS_MAX;
+  if (!valid) {
+    throw new ProviderValidationError(
+      `keyMaxAttempts must be an integer between ${KEY_MAX_ATTEMPTS_MIN} and ${KEY_MAX_ATTEMPTS_MAX}`,
+    );
+  }
+  return value as number;
 }
 
 export interface CreateProviderInput {
   name: unknown;
   protocol: unknown;
   baseUrl: unknown;
-  apiKey: unknown;
+  /** Optional: the first credential of the pool. More can be added later. */
+  apiKey?: unknown;
+  /** Optional: further credentials, one key per entry. */
+  apiKeys?: unknown;
+  keyStrategy?: unknown;
+  keyMaxAttempts?: unknown;
   enabled?: unknown;
 }
 
-export function createProvider(input: CreateProviderInput, id: string = newId(), now: number = Date.now()): ProviderPublic {
+/** Legacy single-key input stays valid for any non-empty key (local gateways use `x`). */
+const LEGACY_KEY_OPTIONS = { minKeyLength: 1 } as const;
+const PRIMARY_KEY_LABEL = 'Primary key';
+
+function seedPool(providerId: string, input: CreateProviderInput, now: number): void {
+  const apiKey = normalizeApiKey(input.apiKey, { required: false });
+  if (apiKey !== undefined) {
+    createCredential(providerId, { apiKey, label: PRIMARY_KEY_LABEL }, now, LEGACY_KEY_OPTIONS);
+  }
+  if (input.apiKeys === undefined || input.apiKeys === null) return;
+  if (!Array.isArray(input.apiKeys)) {
+    throw new ProviderValidationError('apiKeys must be an array of strings');
+  }
+  if (input.apiKeys.length > 0) importCredentials(providerId, { keys: input.apiKeys }, now);
+}
+
+export function createProvider(
+  input: CreateProviderInput,
+  id: string = newId(),
+  now: number = Date.now(),
+): ProviderPublic {
   const name = normalizeName(input.name);
   const protocol = normalizeProtocol(input.protocol);
   const baseUrl = normalizeBaseUrl(input.baseUrl);
-  const apiKey = normalizeApiKey(input.apiKey);
   const enabled = parseEnabled(input.enabled, true);
-  execute(
-    'INSERT INTO providers (id, name, protocol, base_url, api_key_enc, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [id, name, protocol, baseUrl, seal(apiKey as string), enabled ? 1 : 0, now],
-  );
-  const row = queryOne<ProviderRow>('SELECT * FROM providers WHERE id = ?', [id]);
-  if (!row) throw new Error('failed to persist the provider');
-  return toPublic(row);
+  const strategy =
+    input.keyStrategy === undefined ? 'round-robin' : parseKeyStrategy(input.keyStrategy);
+  const maxAttempts =
+    input.keyMaxAttempts === undefined ? 3 : parseKeyMaxAttempts(input.keyMaxAttempts);
+  if (input.apiKey !== undefined && input.apiKey !== null) normalizeApiKey(input.apiKey);
+  withTransaction(() => {
+    execute(
+      `INSERT INTO providers
+         (id, name, protocol, base_url, api_key_enc, enabled, created_at,
+          key_strategy, key_max_attempts)
+       VALUES (?, ?, ?, ?, '', ?, ?, ?, ?)`,
+      [id, name, protocol, baseUrl, enabled ? 1 : 0, now, strategy, maxAttempts],
+    );
+    seedPool(id, input, now);
+  });
+  const created = getProvider(id);
+  if (!created) throw new Error('failed to persist the provider');
+  return created;
 }
 
 export interface UpdateProviderInput {
   name?: unknown;
   protocol?: unknown;
   baseUrl?: unknown;
+  /** Replaces the only key; adds the first one to an empty pool; rejected for 2+ keys. */
   apiKey?: unknown;
+  keyStrategy?: unknown;
+  keyMaxAttempts?: unknown;
   enabled?: unknown;
 }
 
+/** Apply the legacy `apiKey` field to the provider's pool. */
+function applyLegacyApiKey(id: string, rawKey: unknown): void {
+  const apiKey = normalizeApiKey(rawKey, { required: false });
+  if (apiKey === undefined) return;
+  const size = countCredentials(id);
+  if (size === 0) {
+    const input = { apiKey, label: PRIMARY_KEY_LABEL };
+    createCredential(id, input, Date.now(), LEGACY_KEY_OPTIONS);
+    return;
+  }
+  if (size > 1) {
+    throw new ProviderValidationError(
+      'this provider has several keys; add, replace or remove them on its Keys page',
+    );
+  }
+  const only = queryOne<{ id: string }>(
+    'SELECT id FROM provider_credentials WHERE provider_id = ?',
+    [id],
+  );
+  if (only) updateCredential(id, only.id, { apiKey }, Date.now(), LEGACY_KEY_OPTIONS);
+}
+
 /**
- * Patch a provider. `apiKey` is optional: when omitted the stored ciphertext is
- * kept untouched; when provided it is re-encrypted with a fresh nonce.
+ * Patch a provider. `apiKey` is optional and only kept for single-key callers: with one
+ * key in the pool it is replaced in place, with none it becomes the first key.
  */
 export function updateProvider(id: string, patch: UpdateProviderInput): ProviderPublic | null {
   const row = queryOne<ProviderRow>('SELECT * FROM providers WHERE id = ?', [id]);
@@ -205,35 +286,26 @@ export function updateProvider(id: string, patch: UpdateProviderInput): Provider
 
   const assignments: string[] = [];
   const params: (string | number | null)[] = [];
+  const assign = (column: string, value: string | number): void => {
+    assignments.push(`${column} = ?`);
+    params.push(value);
+  };
 
-  if (patch.name !== undefined) {
-    assignments.push('name = ?');
-    params.push(normalizeName(patch.name));
+  if (patch.name !== undefined) assign('name', normalizeName(patch.name));
+  if (patch.protocol !== undefined) assign('protocol', normalizeProtocol(patch.protocol));
+  if (patch.baseUrl !== undefined) assign('base_url', normalizeBaseUrl(patch.baseUrl));
+  if (patch.enabled !== undefined) assign('enabled', parseEnabled(patch.enabled, true) ? 1 : 0);
+  if (patch.keyStrategy !== undefined) assign('key_strategy', parseKeyStrategy(patch.keyStrategy));
+  if (patch.keyMaxAttempts !== undefined) {
+    assign('key_max_attempts', parseKeyMaxAttempts(patch.keyMaxAttempts));
   }
-  if (patch.protocol !== undefined) {
-    assignments.push('protocol = ?');
-    params.push(normalizeProtocol(patch.protocol));
-  }
-  if (patch.baseUrl !== undefined) {
-    assignments.push('base_url = ?');
-    params.push(normalizeBaseUrl(patch.baseUrl));
-  }
-  if (patch.apiKey !== undefined) {
-    const apiKey = normalizeApiKey(patch.apiKey, { required: false });
-    if (apiKey !== undefined) {
-      assignments.push('api_key_enc = ?');
-      params.push(seal(apiKey));
+
+  withTransaction(() => {
+    if (patch.apiKey !== undefined) applyLegacyApiKey(id, patch.apiKey);
+    if (assignments.length > 0) {
+      execute(`UPDATE providers SET ${assignments.join(', ')} WHERE id = ?`, [...params, id]);
     }
-  }
-  if (patch.enabled !== undefined) {
-    assignments.push('enabled = ?');
-    params.push(parseEnabled(patch.enabled, true) ? 1 : 0);
-  }
-
-  if (assignments.length > 0) {
-    params.push(id);
-    execute(`UPDATE providers SET ${assignments.join(', ')} WHERE id = ?`, params);
-  }
+  });
   return getProvider(id);
 }
 
@@ -242,69 +314,51 @@ export function deleteProvider(id: string): boolean {
   return result.changes > 0;
 }
 
+function toPoolProvider(row: ProviderRow): PoolProvider {
+  return { id: row.id, name: row.name, protocol: row.protocol, baseUrl: row.base_url };
+}
+
+const HAS_USABLE_KEY =
+  'EXISTS (SELECT 1 FROM provider_credentials c WHERE c.provider_id = providers.id AND c.enabled = 1)';
+
 /**
- * All enabled providers with decrypted credentials (model discovery only).
- * Rows that cannot be decrypted are skipped instead of failing the request.
+ * Every enabled provider that has at least one enabled credential (model discovery).
+ * A provider with an empty pool cannot be called, so it is simply not listed.
  */
 export function listEnabledProviders(): RelayProvider[] {
   const rows = queryAll<ProviderRow>(
-    'SELECT * FROM providers WHERE enabled = 1 ORDER BY created_at ASC, id ASC',
+    `SELECT * FROM providers WHERE enabled = 1 AND ${HAS_USABLE_KEY}
+      ORDER BY created_at ASC, id ASC`,
   );
-  const result: RelayProvider[] = [];
-  for (const row of rows) {
-    try {
-      result.push({
-        id: row.id,
-        name: row.name,
-        protocol: row.protocol,
-        baseUrl: row.base_url,
-        apiKey: open(row.api_key_enc),
-      });
-    } catch {
-      // A provider encrypted with a different ENCRYPTION_KEY is simply skipped.
-    }
-  }
-  return result;
+  return rows.map(toPoolProvider);
 }
 
 /**
- * Pick the first enabled provider for a protocol (oldest wins), returning the
- * decrypted credential for the relay.
+ * Pick the oldest enabled provider for a protocol that has an enabled credential.
+ * Credentials are chosen later, per attempt, by the rotation engine.
  */
-export function pickProvider(protocol: Protocol): RelayProvider | null {
+export function pickPoolProvider(protocol: Protocol): RelayProvider | null {
   const row = queryOne<ProviderRow>(
-    'SELECT * FROM providers WHERE protocol = ? AND enabled = 1 ORDER BY created_at ASC, id ASC LIMIT 1',
+    `SELECT * FROM providers WHERE protocol = ? AND enabled = 1 AND ${HAS_USABLE_KEY}
+      ORDER BY created_at ASC, id ASC LIMIT 1`,
     [protocol],
   );
-  if (!row) return null;
-  let apiKey: string;
-  try {
-    apiKey = open(row.api_key_enc);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : 'unknown error';
-    throw new ProviderValidationError(
-      `provider "${row.name}" cannot be used: ${reason}. Re-save its upstream key in the console.`,
-    );
-  }
-  return { id: row.id, name: row.name, protocol: row.protocol, baseUrl: row.base_url, apiKey };
+  return row ? toPoolProvider(row) : null;
 }
 
-/**
- * Fetch the current provider row and decrypt it (used by the "test" endpoint).
- */
+/** Alias kept for older imports; new code calls {@link pickPoolProvider}. */
+export const pickProvider = pickPoolProvider;
+
+/** The provider addressing data for a relay or a test; no secret, no decryption. */
 export function getRelayProvider(id: string): RelayProvider | null {
   const row = queryOne<ProviderRow>('SELECT * FROM providers WHERE id = ?', [id]);
-  if (!row) return null;
-  let apiKey: string;
-  try {
-    apiKey = open(row.api_key_enc);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : 'unknown error';
-    throw new ProviderValidationError(
-      `provider "${row.name}" cannot be used: ${reason}. Re-save its upstream key in the console.`,
-    );
-  }
-  return { id: row.id, name: row.name, protocol: row.protocol, baseUrl: row.base_url, apiKey };
+  return row ? toPoolProvider(row) : null;
+}
+
+/** Extra identity fields are tolerated so callers can pass a provider plus its key. */
+export interface LegacyProbeTarget extends ProbeTarget {
+  id?: string;
+  name?: string;
 }
 
 export interface ProviderTestResult {
@@ -313,73 +367,103 @@ export interface ProviderTestResult {
 }
 
 /**
- * Probe `{baseUrl}/v1/models` with the stored credentials and a 5 second budget.
- * Never throws and never echoes the credential: every upstream-derived string
- * (error body preview, status text, transport error) is run through
- * `redactPreview` before it is returned to the console.
+ * Probe `{baseUrl}/v1/models` with one explicit key and a 5 second budget.
+ * Never throws and never echoes the credential.
  */
 export async function testProviderConnection(
-  provider: RelayProvider,
+  target: LegacyProbeTarget,
   fetchImpl: typeof fetch = fetch,
 ): Promise<ProviderTestResult> {
+  const probe = await probeUpstream(target, fetchImpl);
+  return { ok: probe.ok, message: probe.message };
+}
+
+export interface ProviderPoolTestResult extends ProviderTestResult {
+  credentialId?: string;
+  attempts: number;
+}
+
+const POOL_TEST_BUDGET = 10;
+const POOL_TEST_TIMEOUT_MS = 5_000;
+const MODEL_DISCOVERY_BUDGET = 3;
+
+/** Send `GET /v1/models` through a provider's pool; the engine picks and rotates keys. */
+function sendModelsRequest(
+  provider: RelayProvider,
+  budget: number,
+  fetchImpl: typeof fetch,
+): Promise<PoolOutcome> {
   const url = joinUpstreamUrl(provider.baseUrl, MODELS_PATH);
-  const headers: Record<string, string> = {
-    accept: 'application/json',
-    ...upstreamAuthHeaders(provider.protocol, provider.apiKey),
-  };
-  const timeoutMs = getProviderTestTimeoutMs();
-  try {
-    const response = await fetchImpl(url, {
-      method: 'GET',
-      headers,
-      signal: AbortSignal.timeout(timeoutMs),
-      cache: 'no-store',
-    });
-    if (!response.ok) {
-      let detail = '';
-      try {
-        const text = await response.text();
-        // A hostile (or merely careless) upstream may echo the credential it
-        // received; this message is served to the console, so scrub first.
-        detail = redactPreview(text, [provider.apiKey], 200);
-      } catch {
-        detail = '';
-      }
-      const suffix = detail ? `: ${detail}` : '';
-      // Redact the composed line as well: `statusText` is upstream-controlled.
-      return {
-        ok: false,
-        message: redactPreview(
-          `upstream responded ${response.status} ${response.statusText}`.trim() + suffix,
-          [provider.apiKey],
-          400,
-        ),
-      };
-    }
-    let count: number | null = null;
-    try {
-      const payload = (await response.json()) as { data?: unknown[] };
-      if (Array.isArray(payload?.data)) count = payload.data.length;
-    } catch {
-      // A null-body status (204/205/304) has no JSON to parse, and a non-JSON body
-      // must not fail the probe either: the upstream *is* reachable. `count` stays
-      // null so the message reports the real status instead of claiming a model
-      // list that was never sent.
-      count = null;
-    }
+  return sendWithCredentialPool({
+    provider,
+    budget: { remaining: budget },
+    send: (apiKey, extra) =>
+      fetchImpl(url, {
+        method: 'GET',
+        headers: { accept: 'application/json', ...upstreamAuthHeaders(provider.protocol, apiKey) },
+        signal: mergeSignals(AbortSignal.timeout(POOL_TEST_TIMEOUT_MS), extra),
+        cache: 'no-store',
+      }),
+  });
+}
+
+/**
+ * Model discovery: the successful `/v1/models` answer of a provider, or `null`.
+ * A failed first key falls through to the next one, so a single dead key in the pool
+ * no longer hides the provider's models.
+ */
+export async function fetchModelsViaPool(
+  provider: RelayProvider,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Response | null> {
+  const outcome = await sendModelsRequest(provider, MODEL_DISCOVERY_BUDGET, fetchImpl);
+  if (outcome.served && outcome.response) return outcome.response;
+  await outcome.response?.body?.cancel().catch(() => undefined);
+  return null;
+}
+
+/**
+ * "Can the gateway reach this provider with its pool right now?" - one
+ * `GET /v1/models` sent through the rotation engine, so it walks the pool exactly as
+ * live traffic would.
+ */
+export async function testProviderPool(
+  provider: RelayProvider,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ProviderPoolTestResult> {
+  const enabled = queryOne<{ total: number }>(
+    'SELECT COUNT(*) AS total FROM provider_credentials WHERE provider_id = ? AND enabled = 1',
+    [provider.id],
+  );
+  if (!enabled || Number(enabled.total) === 0) {
     return {
-      ok: true,
-      message:
-        count === null
-          ? `upstream reachable: GET /v1/models returned ${response.status}`
-          : `upstream reachable: GET /v1/models returned ${count} model${count === 1 ? '' : 's'}`,
+      ok: false,
+      message: 'this provider has no enabled key; add one on its Keys page',
+      attempts: 0,
     };
-  } catch (error) {
-    const name = error instanceof Error ? error.name : '';
-    const message = error instanceof Error ? error.message : String(error);
-    if (name === 'TimeoutError' || /timed? ?out/i.test(message)) {
-      return { ok: false, message: `upstream did not answer within ${timeoutMs} ms` };
-    }
-    return { ok: false, message: redactPreview(`upstream unreachable: ${message}`, [provider.apiKey], 400) };
   }
+  const outcome = await sendModelsRequest(provider, POOL_TEST_BUDGET, fetchImpl);
+  const credentialId = outcome.credential?.id;
+  const attempts = outcome.upstreamCalls;
+  const answered = outcome.response?.status;
+  await outcome.response?.body?.cancel().catch(() => undefined);
+  if (outcome.served) {
+    const message = `upstream reachable: GET /v1/models returned ${answered}`;
+    return { ok: true, message, credentialId, attempts };
+  }
+  return { ok: false, message: describePoolTestFailure(outcome), credentialId, attempts };
+}
+
+/** Operator-facing wording for a failed pool test (same phrases as a single-key probe). */
+function describePoolTestFailure(outcome: PoolOutcome): string {
+  const failure = outcome.failure;
+  const status = failure?.status;
+  if (status === 404 || status === 405 || status === 501) {
+    return 'provider does not offer /v1/models; keys could not be verified';
+  }
+  if (failure?.type === 'timeout_error') {
+    return `upstream did not answer within ${POOL_TEST_TIMEOUT_MS} ms`;
+  }
+  const message = failure?.message ?? 'upstream relay failed';
+  return message.replace(/^upstream request failed: /, 'upstream unreachable: ');
 }

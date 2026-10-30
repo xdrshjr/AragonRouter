@@ -23,10 +23,13 @@ import {
   validateUsernameInput,
 } from '@/components/auth/validation';
 import type {
+  CreateCredentialPayload,
   CreateModelPayload,
   CreateProviderPayload,
+  CredentialPublic,
   CreateUserPayload,
   Protocol,
+  UpdateCredentialPayload,
   UpdateProviderPayload,
   UpdateUserPayload,
   UserPublic,
@@ -34,7 +37,17 @@ import type {
   UserStatus,
   UserTier,
 } from '@/components/console/types';
-import { PROTOCOLS, USER_ROLES, USER_STATUSES, USER_TIERS } from '@/components/console/types';
+import {
+  CREDENTIAL_KEY_MAX_LENGTH,
+  CREDENTIAL_KEY_MIN_LENGTH,
+  CREDENTIAL_LABEL_MAX_LENGTH,
+  KEY_MAX_ATTEMPTS_MAX,
+  KEY_MAX_ATTEMPTS_MIN,
+  PROTOCOLS,
+  USER_ROLES,
+  USER_STATUSES,
+  USER_TIERS,
+} from '@/components/console/types';
 
 export const NAME_MAX_LENGTH = 64;
 export const BASE_URL_MAX_LENGTH = 500;
@@ -153,10 +166,16 @@ export const EMPTY_PROVIDER_FORM: ProviderFormValues = {
   enabled: true,
 };
 
-/** Validate the whole provider form. `mode: 'edit'` makes `apiKey` optional. */
+/**
+ * Validate the whole provider form.
+ *
+ * The API key is optional in both modes: a provider is created first and its keys are
+ * added on the Keys page, and an edit only ever sends a key when the pool is empty.
+ * `mode` stays in the signature because the callers' copy still differs by it.
+ */
 export function validateProviderForm(
   values: ProviderFormValues,
-  options: { mode: 'create' | 'edit' } = { mode: 'create' },
+  _options: { mode: 'create' | 'edit' } = { mode: 'create' },
 ): ValidationErrors {
   const errors: ValidationErrors = {};
   const name = validateProviderName(values.name);
@@ -165,7 +184,7 @@ export function validateProviderForm(
   if (protocol) errors.protocol = protocol;
   const baseUrl = validateBaseUrl(values.baseUrl);
   if (baseUrl) errors.baseUrl = baseUrl;
-  const apiKey = validateApiKey(values.apiKey, { required: options.mode === 'create' });
+  const apiKey = validateApiKey(values.apiKey, { required: false });
   if (apiKey) errors.apiKey = apiKey;
   return errors;
 }
@@ -179,15 +198,20 @@ export function normalizeBaseUrlInput(value: string): string {
   return sanitizeText(value).replace(/\/+$/, '');
 }
 
-/** Build the `POST /api/admin/providers` body from validated form values. */
+/**
+ * Build the `POST /api/admin/providers` body from validated form values.
+ * A blank `apiKey` is omitted: the provider starts with an empty pool.
+ */
 export function buildCreateProviderPayload(values: ProviderFormValues): CreateProviderPayload {
-  return {
+  const payload: CreateProviderPayload = {
     name: sanitizeText(values.name),
     protocol: values.protocol as Protocol,
     baseUrl: normalizeBaseUrlInput(values.baseUrl),
-    apiKey: values.apiKey.trim(),
     enabled: values.enabled,
   };
+  const apiKey = values.apiKey.trim();
+  if (apiKey.length > 0) payload.apiKey = apiKey;
+  return payload;
 }
 
 /**
@@ -204,6 +228,99 @@ export function buildUpdateProviderPayload(values: ProviderFormValues): UpdatePr
   const apiKey = values.apiKey.trim();
   if (apiKey.length > 0) payload.apiKey = apiKey;
   return payload;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Provider credential pool - one key of the pool                              */
+/* -------------------------------------------------------------------------- */
+
+/** A key as the gateway accepts it: 8..4096 characters, no whitespace, no control characters. */
+export function validateCredentialKey(raw: unknown, options: { required: boolean }): string | null {
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  if (value.length === 0) return options.required ? 'Enter the API key.' : null;
+  if (value.length < CREDENTIAL_KEY_MIN_LENGTH) {
+    return `The key must be at least ${CREDENTIAL_KEY_MIN_LENGTH} characters.`;
+  }
+  if (value.length > CREDENTIAL_KEY_MAX_LENGTH) {
+    return `The key must be at most ${CREDENTIAL_KEY_MAX_LENGTH} characters.`;
+  }
+  if (CONTROL_CHARACTERS.test(value)) return 'The key contains characters that are not allowed.';
+  if (/\s/.test(value)) return 'The key must not contain spaces. Paste the bare key.';
+  return null;
+}
+
+/** A label is optional; the gateway numbers an unnamed key itself. */
+export function validateCredentialLabel(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  if (CONTROL_CHARACTERS.test(raw)) return 'The label contains characters that are not allowed.';
+  if (raw.trim().length > CREDENTIAL_LABEL_MAX_LENGTH) {
+    return `The label must be at most ${CREDENTIAL_LABEL_MAX_LENGTH} characters.`;
+  }
+  return null;
+}
+
+export interface CredentialFormValues {
+  label: string;
+  apiKey: string;
+  enabled: boolean;
+}
+
+export const EMPTY_CREDENTIAL_FORM: CredentialFormValues = {
+  label: '',
+  apiKey: '',
+  enabled: true,
+};
+
+/** Validate the add / edit key form. On edit a blank key means "keep the stored one". */
+export function validateCredentialForm(
+  values: CredentialFormValues,
+  options: { mode: 'create' | 'edit' },
+): ValidationErrors {
+  const errors: ValidationErrors = {};
+  const label = validateCredentialLabel(values.label);
+  if (label) errors.label = label;
+  const apiKey = validateCredentialKey(values.apiKey, { required: options.mode === 'create' });
+  if (apiKey) errors.apiKey = apiKey;
+  return errors;
+}
+
+/** Build the `POST .../credentials` body; a blank label is left to the server's numbering. */
+export function buildCreateCredentialPayload(
+  values: CredentialFormValues,
+): CreateCredentialPayload {
+  const payload: CreateCredentialPayload = {
+    apiKey: values.apiKey.trim(),
+    enabled: values.enabled,
+  };
+  const label = sanitizeText(values.label);
+  if (label.length > 0) payload.label = label;
+  return payload;
+}
+
+/**
+ * Build the `PATCH .../credentials/[id]` body from what actually changed, so saving an
+ * untouched form sends nothing and a blank key never overwrites the stored one.
+ */
+export function buildUpdateCredentialPayload(
+  values: CredentialFormValues,
+  original: Pick<CredentialPublic, 'label' | 'enabled'>,
+): UpdateCredentialPayload {
+  const patch: UpdateCredentialPayload = {};
+  const label = sanitizeText(values.label);
+  if (label.length > 0 && label !== original.label) patch.label = label;
+  if (values.enabled !== original.enabled) patch.enabled = values.enabled;
+  const apiKey = values.apiKey.trim();
+  if (apiKey.length > 0) patch.apiKey = apiKey;
+  return patch;
+}
+
+/** The rotation settings card: how many keys one request may try, bounded by the gateway. */
+export function validateKeyMaxAttempts(raw: unknown): string | null {
+  if (typeof raw !== 'number' || !Number.isInteger(raw)) return 'Enter a whole number.';
+  if (raw < KEY_MAX_ATTEMPTS_MIN || raw > KEY_MAX_ATTEMPTS_MAX) {
+    return `Choose a number between ${KEY_MAX_ATTEMPTS_MIN} and ${KEY_MAX_ATTEMPTS_MAX}.`;
+  }
+  return null;
 }
 
 /* -------------------------------------------------------------------------- */

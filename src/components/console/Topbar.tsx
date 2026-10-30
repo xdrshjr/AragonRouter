@@ -30,12 +30,19 @@ export interface TopbarProps {
  * display name, username and role plus the sign-out action. It owns no data
  * fetching - `useAuth()` is the single source, so signing in refreshes the header
  * without a second session request.
+ *
+ * The title also states the scope of the page when the route is `adminOnly` and the
+ * visitor is not an administrator: the rail can hide those entries (C-SHELL), but a
+ * member who typed the URL by hand should still read the same reason here instead of
+ * wondering why the panel area is masked.
  */
 export function Topbar({ pathname, onOpenNav }: TopbarProps): React.ReactNode {
   const item = findNavItem(pathname);
   const auth = useAuth();
   const toast = useToast();
   const [signingOut, setSigningOut] = useState(false);
+  /** True on a page this signed-in account may not use; derived from context only. */
+  const isRestricted = item.adminOnly === true && !auth.isAdmin;
 
   const handleSignOut = useCallback(() => {
     setSigningOut(true);
@@ -63,12 +70,21 @@ export function Topbar({ pathname, onOpenNav }: TopbarProps): React.ReactNode {
           <Menu size={18} aria-hidden="true" />
         </Button>
         {/* Product mark at the far left of the header. The rail repeats it on
-            desktop, but the identity has to survive the collapsed layout too. */}
+            desktop, but the identity has to survive the collapsed layout too.
+            `BrandMark` owns the per-theme plate swap (dark plate vs
+            `/brand/brand-mark-on-light.png`), so the light surface never shows a
+            near-black square here; `shrink-0` keeps the square from squashing
+            while the title truncates. */}
         <span className="flex shrink-0 items-center">
           <BrandMark size={20} />
         </span>
         <div className="min-w-0">
-          <h1 className="truncate text-sm font-semibold leading-5 text-text">{item.label}</h1>
+          <h1
+            className="flex min-w-0 items-center gap-1.5 text-sm font-semibold leading-5 text-text"
+          >
+            <span className="truncate">{item.label}</span>
+            {isRestricted ? <Badge tone="warning">Admin only</Badge> : null}
+          </h1>
           <p className="hidden truncate text-[11px] leading-4 text-muted sm:block">{item.hint}</p>
         </div>
       </div>

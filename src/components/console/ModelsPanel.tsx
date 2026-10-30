@@ -43,14 +43,18 @@ import {
 import { ModelMatrixTable } from '@/components/console/models/ModelMatrixTable';
 import { AddModelDialog } from '@/components/console/models/AddModelDialog';
 import { ModelsAccessNotice } from '@/components/console/models/ModelsAccessNotice';
+import { MeModelsPanel } from '@/components/console/me/MeModelsPanel';
 
 /**
- * `/console/models` (C-MODELS-WIRE).
+ * `/console/models`, routed by role (C-MODELS-WIRE + C-ME-API).
  *
- * Identity comes from `useAuth()` only (C-AUTH-CONTEXT). The shell already replaces the
- * panel with the administrator mask for a member, and this guard makes the page correct
- * on its own too: without it, rendering the panel anywhere else would fire an admin
- * request that can only answer 401 or 403.
+ * Identity comes from `useAuth()` only (C-AUTH-CONTEXT). Three outcomes, decided
+ * before any querying component is created:
+ *   - a guest is asked to sign in (`ModelsAccessNotice`);
+ *   - a signed-in `member` gets the read-only list of models their plan unlocks
+ *     (`GET /api/me/models`, see `MeModelsPanel`) - the administrator matrix would
+ *     answer 403 and leave the page blank;
+ *   - an `admin` gets the matrix, the sync and the "add a model" dialog.
  */
 export function ModelsPanel(): ReactNode {
   const auth = useAuth();
@@ -59,6 +63,7 @@ export function ModelsPanel(): ReactNode {
     return <LoadingBlock label="Checking your access" />;
   }
   if (!auth.isAdmin) {
+    if (auth.user !== null) return <MeModelsPanel />;
     return (
       <ModelsAccessNotice
         isGuest={auth.isGuest}

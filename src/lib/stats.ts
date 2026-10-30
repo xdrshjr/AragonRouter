@@ -1,4 +1,5 @@
 import { queryAll, queryOne, type SqliteValue } from '@/lib/db';
+import { buildApiKeyScopeFilter } from '@/lib/logs';
 import type {
   StatsByKey,
   StatsByModel,
@@ -30,6 +31,41 @@ const RANGE_CONFIG: Record<StatsRange, RangeConfig> = {
 export function normalizeStatsRange(value: unknown): StatsRange {
   if (value === '24h' || value === '7d' || value === '30d') return value;
   return DEFAULT_STATS_RANGE;
+}
+
+/** C-ME-API: optional aggregation scope. */
+export interface ComputeStatsOptions {
+  /**
+   * Only aggregate rows whose `api_key_id` is one of these ids (revoked keys
+   * included - their history still belongs to the owner).
+   *
+   * Omitted/`null` keeps the instance-wide aggregate every pre-existing caller gets,
+   * with the same SQL as before. An **empty array** is an explicit scope that matches
+   * nothing and returns an all-zero payload: it must never widen into "every row".
+   */
+  apiKeyIds?: readonly string[] | null;
+}
+
+/** A `WHERE` clause plus the values to bind after the window start. */
+interface ScopedWhere {
+  sql: string;
+  params: string[];
+}
+
+/**
+ * Build `WHERE <timeColumn> >= ?`, extended by the optional owner scope.
+ *
+ * Both column names come from this module's own source (never from a request), and
+ * the scope values are always bound as parameters.
+ */
+function buildStatsWhere(
+  timeColumn: string,
+  keyColumn: string,
+  apiKeyIds: readonly string[] | null | undefined,
+): ScopedWhere {
+  const scope = buildApiKeyScopeFilter(keyColumn, apiKeyIds);
+  if (!scope.condition) return { sql: `WHERE ${timeColumn} >= ?`, params: [] };
+  return { sql: `WHERE ${timeColumn} >= ? AND ${scope.condition}`, params: scope.params };
 }
 
 function toNumber(value: SqliteValue | undefined): number {
@@ -81,10 +117,23 @@ function buildWindow(range: StatsRange, now: number): Window {
  * it always equals the number of `request_logs` rows in the range.
  * Buckets are aligned to UTC hours (`24h`) or UTC days (`7d` / `30d`) and the
  * series is dense (empty buckets are zero-filled).
+ *
+ * C-ME-API: `options.apiKeyIds` narrows every aggregate (totals, series, byModel,
+ * byKey) to one account's keys. Every caller that omits it - `GET /api/admin/stats`,
+ * the existing tests - gets exactly the query and the payload it always got, because
+ * an absent scope adds neither a condition nor a bound value.
  */
-export function computeStats(range: StatsRange, now: number = Date.now()): StatsPayload {
+export function computeStats(
+  range: StatsRange,
+  now: number = Date.now(),
+  options: ComputeStatsOptions = {},
+): StatsPayload {
   const window = buildWindow(range, now);
   const { config, startMs, bucketStarts } = window;
+  const where = buildStatsWhere('created_at', 'api_key_id', options.apiKeyIds);
+  // The `byKey` aggregate joins `api_keys`, so its columns are qualified: an
+  // unqualified `api_key_id` would be ambiguous the moment `api_keys` grows one.
+  const keyWhere = buildStatsWhere('l.created_at', 'l.api_key_id', options.apiKeyIds);
 
   const totalsRow = queryOne<Record<string, SqliteValue>>(
     `SELECT
@@ -93,8 +142,8 @@ export function computeStats(range: StatsRange, now: number = Date.now()): Stats
         COALESCE(SUM(output_tokens), 0) AS outputTokens,
         COALESCE(SUM(CASE WHEN status >= 400 THEN 1 ELSE 0 END), 0) AS errors,
         COALESCE(AVG(latency_ms), 0) AS avgLatencyMs
-      FROM request_logs WHERE created_at >= ?`,
-    [startMs],
+      FROM request_logs ${where.sql}`,
+    [startMs, ...where.params],
   );
 
   const requests = toNumber(totalsRow?.requests);
@@ -115,9 +164,9 @@ export function computeStats(range: StatsRange, now: number = Date.now()): Stats
         COALESCE(SUM(input_tokens), 0) AS inputTokens,
         COALESCE(SUM(output_tokens), 0) AS outputTokens,
         COALESCE(SUM(CASE WHEN status >= 400 THEN 1 ELSE 0 END), 0) AS errors
-      FROM request_logs WHERE created_at >= ?
+      FROM request_logs ${where.sql}
       GROUP BY bucket ORDER BY bucket ASC`,
-    [startMs],
+    [startMs, ...where.params],
   );
 
   const byBucket = new Map<string, StatsSeriesPoint>();
@@ -153,9 +202,9 @@ export function computeStats(range: StatsRange, now: number = Date.now()): Stats
         COUNT(*) AS requests,
         COALESCE(SUM(input_tokens), 0) AS inputTokens,
         COALESCE(SUM(output_tokens), 0) AS outputTokens
-      FROM request_logs WHERE created_at >= ?
+      FROM request_logs ${where.sql}
       GROUP BY model ORDER BY requests DESC, model ASC`,
-    [startMs],
+    [startMs, ...where.params],
   ).map<StatsByModel>((row) => ({
     model: typeof row.model === 'string' && row.model.length > 0 ? row.model : 'unknown',
     requests: toNumber(row.requests),
@@ -170,9 +219,9 @@ export function computeStats(range: StatsRange, now: number = Date.now()): Stats
         COUNT(*) AS requests
       FROM request_logs l
       LEFT JOIN api_keys k ON k.id = l.api_key_id
-      WHERE l.created_at >= ?
+      ${keyWhere.sql}
       GROUP BY l.api_key_id ORDER BY requests DESC`,
-    [startMs],
+    [startMs, ...keyWhere.params],
   ).map<StatsByKey>((row) => ({
     apiKeyId: typeof row.apiKeyId === 'string' ? row.apiKeyId : null,
     name: typeof row.name === 'string' && row.name.length > 0 ? row.name : 'unknown',

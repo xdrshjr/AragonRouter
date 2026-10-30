@@ -164,7 +164,7 @@ describe('toolchain: tsconfig.json / vitest.config.ts', () => {
   });
 });
 
-describe('toolchain: API route surface (C-ROUTE-INVENTORY: 29 routes under src/app/api)', () => {
+describe('toolchain: API route surface (C-ROUTE-INVENTORY: 43 routes under src/app/api)', () => {
   /**
    * C-ROUTE-INVENTORY: every documented handler, relative to `src/app/api`, with `/`
    * separators. The list is the contract `auth-api` publishes and `admin-users-api`
@@ -172,12 +172,19 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 29 routes under src/a
    * and a stray `route.ts` is an undocumented endpoint that nobody reviews.
    *
    * C-MODELS-WIRE / C-ME-KEYS-WIRE added the seven tier routes (5 catalog + 2
-   * self-service key routes) to the original 22, which is the 29 asserted below.
+   * self-service key routes) to the original 22. C-ME-API added the five member
+   * self-service routes (usage / logs / models / own sessions) and C-ADMIN-ROUTE-API
+   * the three route-pool routes (collection, member by id, dry-run preview), which is
+   * the 37 of that release. C-CRED-POOL then added the six credential-pool routes
+   * under `admin/providers/[id]/credentials`, which is the 43 asserted below.
    */
   const EXPECTED_ROUTES = [
     'admin/keys/route.ts',
     'admin/keys/[id]/route.ts',
     'admin/logs/route.ts',
+    'admin/model-routes/route.ts',
+    'admin/model-routes/[id]/route.ts',
+    'admin/model-routes/[id]/preview/route.ts',
     'admin/models/route.ts',
     'admin/models/[id]/route.ts',
     'admin/models/[id]/grants/route.ts',
@@ -186,6 +193,12 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 29 routes under src/a
     'admin/providers/route.ts',
     'admin/providers/[id]/route.ts',
     'admin/providers/[id]/test/route.ts',
+    'admin/providers/[id]/credentials/route.ts',
+    'admin/providers/[id]/credentials/[credentialId]/route.ts',
+    'admin/providers/[id]/credentials/[credentialId]/test/route.ts',
+    'admin/providers/[id]/credentials/bulk/route.ts',
+    'admin/providers/[id]/credentials/import/route.ts',
+    'admin/providers/[id]/credentials/test/route.ts',
     'admin/session/route.ts',
     'admin/settings/route.ts',
     'admin/stats/route.ts',
@@ -201,6 +214,11 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 29 routes under src/a
     'auth/session/route.ts',
     'me/keys/route.ts',
     'me/keys/[id]/route.ts',
+    'me/logs/route.ts',
+    'me/models/route.ts',
+    'me/sessions/route.ts',
+    'me/sessions/[id]/route.ts',
+    'me/usage/route.ts',
     'v1/chat/completions/route.ts',
     'v1/messages/route.ts',
     'v1/models/route.ts',
@@ -219,17 +237,18 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 29 routes under src/a
       .sort();
   }
 
-  it('keeps exactly the 29 documented route handlers in place', () => {
+  it('keeps exactly the 43 documented route handlers in place', () => {
     const routes = discoverRoutes();
     // A deleted route (or a stray one) must fail the build, not the console.
     expect(routes).toEqual(EXPECTED_ROUTES);
-    expect(routes).toHaveLength(29);
+    expect(routes).toHaveLength(43);
   });
 
-  it('inventories the five catalog routes and the two self-service key routes', () => {
+  it('inventories the five catalog routes and the seven self-service key routes', () => {
     // C-MODELS-WIRE: the admin catalog surface (+ upstream sync) and the two-tier grant
     // matrix live under `admin/models`; C-ME-KEYS-WIRE adds exactly the two member
-    // facing key routes. Pinned as a set so neither half can drift silently.
+    // facing key routes and C-ME-API the five member self-service routes. Pinned as a
+    // set so neither half can drift silently.
     const routes = discoverRoutes();
     expect(routes.filter((route) => route.startsWith('admin/models/'))).toEqual([
       'admin/models/[id]/grants/route.ts',
@@ -241,7 +260,30 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 29 routes under src/a
     expect(routes.filter((route) => route.startsWith('me/'))).toEqual([
       'me/keys/[id]/route.ts',
       'me/keys/route.ts',
+      'me/logs/route.ts',
+      'me/models/route.ts',
+      'me/sessions/[id]/route.ts',
+      'me/sessions/route.ts',
+      'me/usage/route.ts',
     ]);
+  });
+
+  /**
+   * Regression guard for C-ADMIN-ROUTE-API: adding the route-pool surface raised the
+   * inventory from 34 to 37 handlers, and the total above is only a number - a future
+   * route that lands under `admin/model-routes/` (or a handler that is silently deleted)
+   * must fail *here*, with the offending path, instead of only as an anonymous count
+   * mismatch. `admin/model-routes` is therefore pinned as its own set.
+   */
+  it('inventories the three model-route administration routes', () => {
+    const routes = discoverRoutes();
+    expect(routes.filter((route) => route.startsWith('admin/model-routes/'))).toEqual([
+      'admin/model-routes/[id]/preview/route.ts',
+      'admin/model-routes/[id]/route.ts',
+      'admin/model-routes/route.ts',
+    ]);
+    // The prefix must not swallow the catalog surface: `admin/models` is still five.
+    expect(routes.filter((route) => route.startsWith('admin/models/'))).toHaveLength(5);
   });
 
   it('inventories the six account routes and the five admin user-management routes', () => {

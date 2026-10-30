@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import Link from 'next/link';
 import { Lock, LogIn, ShieldAlert, UserPlus } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -8,13 +9,22 @@ import { Card } from '@/components/ui/Card';
 import { cn } from '@/components/ui/cn';
 import {
   ADMIN_REQUIRED_DESCRIPTION,
+  ADMIN_REQUIRED_SELF_SERVICE_LABEL,
   ADMIN_REQUIRED_TITLE,
   GUEST_MASK_ACTION,
   GUEST_MASK_DESCRIPTION,
   GUEST_MASK_REGISTER_ACTION,
   GUEST_MASK_TITLE,
 } from '@/components/auth/messages';
+import { visibleNavItems } from '@/components/console/nav';
 import type { UserPublic } from '@/components/console/types';
+
+/**
+ * The pages a signed-in `member` may open, taken from the same marker the rail reads
+ * (C-SHELL). Deriving them keeps the mask from advertising a page the shell would mask
+ * again: the list *is* the `requiresAuth` set of {@link NAV_ITEMS}.
+ */
+const SELF_SERVICE_ITEMS = visibleNavItems({ isAdmin: false, isAuthenticated: true });
 
 /** The brand glow both masks share (same radial the /login page paints). */
 const GLOW_CLASS =
@@ -124,12 +134,13 @@ export interface AdminRequiredMaskProps {
 }
 
 /**
- * What a signed-in `member` sees where the panel content would be.
+ * What a signed-in `member` sees on an administrator-only page (or an unknown path).
  *
- * Every console endpoint is admin-only (`withAdmin` answers 403), so mounting the
- * panels for a member would render five broken screens and a pile of 403s. The
- * shell stays, the person is told what is missing, and the two ways forward
- * (sign out, or wait for a promotion and refresh) are both available.
+ * The page behind the mask manages the whole instance (`withAdmin` answers 403), so
+ * mounting it for a member would render a broken screen and a pile of refusals. The
+ * shell stays, the person is told why *this* page is closed and what is open instead,
+ * and the ways forward (the member's own pages, or a promotion and a refresh) are all
+ * available without leaving the console.
  */
 export function AdminRequiredMask({
   user,
@@ -147,6 +158,29 @@ export function AdminRequiredMask({
       <p role="alert" className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted">
         {ADMIN_REQUIRED_DESCRIPTION}
       </p>
+      {SELF_SERVICE_ITEMS.length > 0 ? (
+        <nav aria-label={ADMIN_REQUIRED_SELF_SERVICE_LABEL} className="mt-4">
+          <p className="label-caps">{ADMIN_REQUIRED_SELF_SERVICE_LABEL}</p>
+          <ul className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
+            {SELF_SERVICE_ITEMS.map((item) => (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  className={cn(
+                    'inline-flex items-center rounded-md border border-border px-2.5 py-1',
+                    'text-xs leading-5 text-text transition-colors duration-150 ease-console',
+                    'hover:border-brand/40 hover:text-brand',
+                    'focus-visible:outline focus-visible:outline-2',
+                    'focus-visible:outline-offset-2 focus-visible:outline-brand',
+                  )}
+                >
+                  {item.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      ) : null}
       {user ? (
         <p className="mt-3 flex items-center justify-center gap-2 text-xs leading-5 text-muted">
           <span className="mono">{user.username}</span>

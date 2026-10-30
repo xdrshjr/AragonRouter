@@ -8,6 +8,12 @@
  * (no blank surface, no crash, no dead link in the rail), and an administrator must get
  * the account page with the Users entry marked "Admin".
  *
+ * Since WP shell-access the shell separates the two questions that used to share one
+ * answer: *which links does the rail show* and *may the shell mount this page*. The same
+ * marking drives both, so this file also pins the member-facing side of it - the pages
+ * a member enters (`/console/settings` renders its read-only view instead of the mask)
+ * and the pages it does not (`/console/users`, `/console/keys`, `/console/providers`).
+ *
  * The second half pins the C-AUTH-CONTEXT rule the panel is not allowed to break: the
  * account surface reads identity from `useAuth()` and speaks HTTP only through
  * `api.ts`. A panel that grew its own `fetch` or its own session probe would work in
@@ -19,7 +25,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '@/components/auth/AuthProvider';
 import type { AuthSnapshot } from '@/components/auth/auth-machine';
 import {
@@ -33,8 +39,11 @@ import { CONSOLE_BASE_PATH, NAV_ITEMS, findNavItem } from '@/components/console/
 import type { UserPublic } from '@/components/console/types';
 import { ToastProvider } from '@/components/ui/Toast';
 
+/** Mutable route: the account route by default, any console route per test. */
+const route = vi.hoisted(() => ({ pathname: '/console/users' as string | null }));
+
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/console/users',
+  usePathname: () => route.pathname,
   useRouter: () => ({
     replace: () => undefined,
     refresh: () => undefined,
@@ -44,6 +53,10 @@ vi.mock('next/navigation', () => ({
 
 const SRC = fileURLToPath(new URL('../../src/', import.meta.url));
 const USERS_ROUTE = `${CONSOLE_BASE_PATH}/users`;
+const KEYS_ROUTE = `${CONSOLE_BASE_PATH}/keys`;
+const PROVIDERS_ROUTE = `${CONSOLE_BASE_PATH}/providers`;
+const MY_KEYS_ROUTE = `${CONSOLE_BASE_PATH}/my-keys`;
+const SETTINGS_ROUTE = `${CONSOLE_BASE_PATH}/settings`;
 /** Rendered as the page body: it must only appear when the shell decided to mount it. */
 const PANEL_SENTINEL = 'data-testid="account-panel-mounted"';
 
@@ -79,12 +92,19 @@ function renderShell(state: Partial<AuthSnapshot>, child: ReactElement): string 
 
 const pageChild = <div data-testid="account-panel-mounted">accounts</div>;
 
+afterEach(() => {
+  route.pathname = USERS_ROUTE;
+});
+
 describe('acceptance 1: the Users entry exists only for an administrator', () => {
   it('a guest at /console/users gets the sign-in mask and no Users link', () => {
     const html = renderShell({ status: 'guest', registrationEnabled: true }, pageChild);
     expect(html).toContain(GUEST_MASK_TITLE);
     expect(html).not.toContain(`href="${USERS_ROUTE}"`);
     expect(html).not.toContain(PANEL_SENTINEL);
+    // Every section is gated now, so a guest is offered no administrator link at all.
+    expect(html).not.toContain(`href="${KEYS_ROUTE}"`);
+    expect(html).not.toContain(`href="${PROVIDERS_ROUTE}"`);
   });
 
   it('a member at /console/users gets the administrator notice and no Users link', () => {
@@ -95,10 +115,20 @@ describe('acceptance 1: the Users entry exists only for an administrator', () =>
     expect(html).toContain(ADMIN_REQUIRED_DESCRIPTION);
     // The member is still inside the console: the rail and the top bar are there.
     expect(html).toContain('aria-label="Console sections"');
-    expect(html).toContain(`href="${CONSOLE_BASE_PATH}/keys"`);
-    // …but the administrator section is absent, and the page body never mounted.
+    // …but the administrator sections are absent, and the page body never mounted.
     expect(html).not.toContain(`href="${USERS_ROUTE}"`);
+    expect(html).not.toContain(`href="${KEYS_ROUTE}"`);
+    expect(html).not.toContain(`href="${PROVIDERS_ROUTE}"`);
     expect(html).not.toContain(PANEL_SENTINEL);
+  });
+
+  it('a member sees the pages that are scoped to the account instead', () => {
+    const html = renderShell({ status: 'authenticated', user: account() }, pageChild);
+    // C-SHELL: the five requiresAuth entries, offered by the rail *and* by the notice.
+    expect(html).toContain(`href="${MY_KEYS_ROUTE}"`);
+    expect(html).toContain(`href="${SETTINGS_ROUTE}"`);
+    expect(html).toContain(`href="${CONSOLE_BASE_PATH}/logs"`);
+    expect(html).toContain(`href="${CONSOLE_BASE_PATH}/models"`);
   });
 
   it('an administrator gets the account page and the marked Users entry', () => {
@@ -126,19 +156,22 @@ describe('acceptance 1: the Users entry exists only for an administrator', () =>
   });
 
   /**
-   * Documents the precedence the shell applies to *every* panel, not just the account
-   * list: a `member` never sees the page body. That is why the read-only registration
-   * switch `SettingsPanel` implements for a member is a defence-in-depth branch and not
-   * the shipped screen - the mask is what a member actually meets.
+   * The delivered behaviour of WP shell-access, from the *other* direction: the mask is
+   * no longer the answer for every panel. `/console/settings` is `requiresAuth`, so a
+   * member really reaches the read-only view - and that view is honest about its limits
+   * (no switch, no administrator request), which is why opening it is safe.
    */
-  it('a member at /console/settings sees the mask instead of the read-only switch', () => {
-    const html = renderShell(
-      { status: 'authenticated', user: account() },
-      <SettingsPanel />,
-    );
-    expect(html).toContain(ADMIN_REQUIRED_TITLE);
-    expect(html).not.toContain('Allow self-registration');
-    expect(html).not.toContain('read-only:');
+  it('a member at /console/settings gets the read-only page instead of the mask', () => {
+    route.pathname = SETTINGS_ROUTE;
+    const html = renderShell({ status: 'authenticated', user: account() }, <SettingsPanel />);
+    expect(html).not.toContain(ADMIN_REQUIRED_TITLE);
+    // The page is mounted and states the value it is not allowed to change.
+    expect(html).toContain('Allow self-registration');
+    expect(html).toContain('read-only:');
+    // …and it degrades to a badge: a member never gets the administrator control.
+    expect(html).not.toContain('role="switch"');
+    // The shell did not mount a page it would refuse somewhere else.
+    expect(html).toContain('aria-label="Console sections"');
   });
 });
 

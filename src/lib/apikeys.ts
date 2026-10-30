@@ -382,3 +382,34 @@ export function getApiKeyForActor(id: unknown, actor: KeyActor): ApiKeyPublic | 
   if (!isAdminActor(actor) && row.owner_user_id !== actor.userId) return null;
   return toPublic(row);
 }
+
+/**
+ * Every key id one account owns, **revoked keys included** (C-ME-API).
+ *
+ * This is the scope a self-service endpoint hands to `listRequestLogs` /
+ * `computeStats`: `request_logs.api_key_id` keeps pointing at a key after it is
+ * revoked, so history that was produced with a now-dead key still belongs to its
+ * owner. Filtering on `revoked_at IS NULL` here would silently delete that history
+ * from the member's own usage report.
+ *
+ * Unknown and blank owner ids are refused instead of answered with `[]`: an empty
+ * scope and a mistyped owner are indistinguishable downstream, and the caller (a
+ * route, always holding a resolved actor id) would never notice it had lost the
+ * scope. An account that simply owns no key legitimately gets the empty list.
+ *
+ * @throws ApiKeyValidationError when `userId` is not a non-empty string.
+ */
+export function listApiKeyIdsForOwner(userId: unknown): string[] {
+  assertUsableOwnerId(userId);
+  const rows = queryAll<{ id: string }>(
+    'SELECT id FROM api_keys WHERE owner_user_id = ? ORDER BY created_at DESC, id DESC',
+    [userId.trim()],
+  );
+  return rows.map((row) => String(row.id));
+}
+
+function assertUsableOwnerId(userId: unknown): asserts userId is string {
+  if (typeof userId !== 'string' || userId.trim().length === 0) {
+    throw new ApiKeyValidationError('owner userId is required');
+  }
+}

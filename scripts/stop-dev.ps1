@@ -28,6 +28,16 @@
 .PARAMETER Port
     额外兜底端口。省略时只使用 .dev-server.port 中记录的端口。
 
+.PARAMETER StateDir
+    从该目录读取并清理运行期产物（.dev-server.pid / .dev-server.port 与 dev 日志），而不是仓库根目录。
+    必须与启动时传给 start-dev.ps1 的 -StateDir 一致，否则找不到那份记录。
+    隔离模式下默认**跳过**仓库端口区间扫描（见 -ScanRepositoryRange）：一次隔离运行只负责自己那份
+    状态，不去碰仓库里可能正在为操作员服务的实例。
+
+.PARAMETER ScanRepositoryRange
+    隔离模式（-StateDir）下也执行仓库端口区间扫描。默认关闭，只有明确想把整个仓库的孤儿 dev server
+    一起清掉时才需要它。
+
 .PARAMETER PurgeLogs
     同时删除 .dev-logs 目录（默认保留日志，便于排查问题）。
 
@@ -54,6 +64,10 @@
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1 -PurgeLogs
 
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1 -StateDir "$env:TEMP\aragon-run-1"
+    停止一次隔离运行（记录与日志都在该目录里）；仓库根目录自己的实例不受影响。
+
 .NOTES
     退出码：0 = 已停止或本来就没有在运行（幂等）；1 = 端口无法释放、等待互斥量超时或清理失败。
 #>
@@ -61,6 +75,8 @@
 param(
     [ValidateRange(0, 65535)]
     [int]$Port = 0,
+
+    [string]$StateDir = '',
 
     [switch]$PurgeLogs,
 
@@ -73,6 +89,8 @@ param(
     [int]$ScanSpan = 50,
 
     [switch]$NoPortScan,
+
+    [switch]$ScanRepositoryRange,
 
     [ValidateRange(5, 1800)]
     [int]$LockTimeoutSeconds = 120
@@ -89,7 +107,12 @@ try {
 . (Join-Path (Join-Path $PSScriptRoot 'lib') 'dev-common.ps1')
 
 $ProjectRoot = Resolve-ProjectRoot -StartPath $PSScriptRoot
-$artifacts = Get-DevArtifacts -ProjectRoot $ProjectRoot
+$artifacts = Get-DevArtifacts -ProjectRoot $ProjectRoot -StateDir $StateDir
+
+# 隔离模式（-StateDir）一次只负责自己那份记录：默认不做仓库端口区间扫描，
+# 否则「停掉一条用例的隔离实例」会顺手杀掉操作员（或另一条用例）在仓库根目录留下的服务。
+$scanRepository = -not $NoPortScan
+if ($artifacts.IsIsolated -and -not $ScanRepositoryRange) { $scanRepository = $false }
 
 # 允许结束的开发进程名。注意这只是**必要不充分**条件：真正的安全闸门是
 # Get-ProcessOwnership 给出的“该进程属于本仓库”的证据（见下面 Stop-OwnedDevice 的使用处）。
@@ -322,7 +345,7 @@ try {
     # 记录只能描述"上一次正常收尾的运行"。并发启动留下的孤儿、记录被误删而服务仍在跑、
     # 或旧版本写坏记录时，只看记录就会打印"已停止"并退出 0，实际还有服务在占用端口与 .next。
     # 这里按端口区间反查监听者，仍然只对**有归属证据**的进程动手。
-    if (-not $NoPortScan) {
+    if ($scanRepository) {
         $scanEndPort = $ScanStartPort + $ScanSpan - 1
         if ($scanEndPort -gt 65535) { $scanEndPort = 65535 }
         $scanCandidates = @()
@@ -395,7 +418,12 @@ try {
         }
     }
     elseif (-not $Quiet) {
-        Write-Step '已指定 -NoPortScan：跳过未记录监听者的区间扫描。'
+        if ($NoPortScan) {
+            Write-Step '已指定 -NoPortScan：跳过未记录监听者的区间扫描。'
+        }
+        else {
+            Write-Step "隔离状态目录模式（-StateDir）：跳过仓库端口区间扫描，只处理本次运行自己的记录。加 -ScanRepositoryRange 可一并扫描。"
+        }
     }
 
     # ---- 3b) 收尾复查：目标端口到底释放了没有 -----------------------------

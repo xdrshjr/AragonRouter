@@ -66,8 +66,13 @@ export default async function LoginPage({
         className={GLOW_CLASS}
       />
       <div className="relative w-full max-w-sm">
-        {/* Brand mark sits above the card: same inline SVG as the favicon. */}
-        <div className="mb-6 flex items-center justify-center">
+        {/*
+          Brand lockup above the card. `BrandMark` picks the plate for the active
+          theme and pulls the matching wordmark SVG, so the light surface shows
+          dark ink on white instead of the `#121212` plate; `min-w-0 max-w-full`
+          keeps the lockup inside a 320px viewport.
+        */}
+        <div className="mb-6 flex min-w-0 max-w-full items-center justify-center overflow-hidden">
           <BrandMark size={32} withWordmark />
         </div>
 

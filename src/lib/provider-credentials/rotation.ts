@@ -1,0 +1,323 @@
+import { EncryptionError } from '@/lib/crypto';
+import { getAttemptHeadersTimeoutMs } from '@/lib/env';
+import type { Protocol } from '@/lib/types';
+import {
+  bufferErrorBody,
+  cancelUpstreamBody,
+  describeFetchError,
+  isRelayableStatus,
+  redactPreview,
+  redactSecrets,
+} from '@/lib/upstream';
+import {
+  LAST_ERROR_MAX,
+  classifyCredentialStatus,
+  needsBodySniff,
+  recordCredentialOutcome,
+  type CredentialOutcomeKind,
+  type CredentialVerdict,
+} from './health';
+import { openCredential } from './repository';
+import { readPoolSettings, selectCredentialOrder } from './selection';
+
+/** A provider as the relay sees it: addressing only, never a secret. */
+export interface PoolProvider {
+  id: string;
+  name: string;
+  protocol: Protocol;
+  baseUrl: string;
+}
+
+/** Upstream calls one client request may still make; shared by all its targets. */
+export interface AttemptBudget {
+  remaining: number;
+}
+
+export interface PoolFailure {
+  kind: CredentialOutcomeKind | 'no_credential';
+  /** Status the client receives if this failure ends the call. */
+  status: number;
+  type: string;
+  /** Already redacted with every key that was tried. */
+  message: string;
+}
+
+export interface PoolOutcome {
+  /** The served answer, or the last failing upstream answer; `null` for transport errors. */
+  response: Response | null;
+  served: boolean;
+  /** The credential that served the call, or the last one tried. */
+  credential: { id: string; label: string } | null;
+  /** Every key used for this call: all of them must be scrubbed from anything returned. */
+  attemptedKeys: string[];
+  upstreamCalls: number;
+  failure: PoolFailure | null;
+  /** Whether another route target could still answer (credential-attributable failures). */
+  targetRetryable: boolean;
+  aborted: boolean;
+}
+
+export type PoolSend = (apiKey: string, extraSignal?: AbortSignal) => Promise<Response>;
+
+export interface PoolSendInput {
+  provider: PoolProvider;
+  budget: AttemptBudget;
+  /** Targets still to be tried after this one; the engine keeps one call for each. */
+  reserve?: number;
+  send: PoolSend;
+  clientSignal?: AbortSignal;
+  now?: () => number;
+  rng?: () => number;
+}
+
+/** Combine abort signals, ignoring absent ones. */
+export function mergeSignals(
+  ...signals: Array<AbortSignal | null | undefined>
+): AbortSignal | undefined {
+  const present = signals.filter((signal): signal is AbortSignal => Boolean(signal));
+  if (present.length === 0) return undefined;
+  if (present.length === 1) return present[0];
+  return AbortSignal.any(present);
+}
+
+/**
+ * Run `send` with a deadline on the *response headers* only.
+ *
+ * An `AbortController` plus `clearTimeout` (not `AbortSignal.timeout`): the timer must
+ * disappear the moment headers arrive, or it would kill a response body that is still
+ * streaming.
+ */
+async function sendWithHeaderTimeout(
+  send: PoolSend,
+  apiKey: string,
+  headersMs: number | null,
+): Promise<Response> {
+  if (headersMs === null) return send(apiKey);
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException('response headers timed out', 'TimeoutError'));
+  }, headersMs);
+  try {
+    return await send(apiKey, controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+interface Sniffed {
+  response: Response;
+  text: string;
+}
+
+/**
+ * Read a small error body so it can be classified, then hand back an equivalent
+ * `Response`. A body that could not be read completely is replaced by an *empty* one:
+ * the relay then answers with its synthetic error instead of forwarding bytes that
+ * may have cut a key in half.
+ */
+async function sniffErrorBody(response: Response, secrets: string[]): Promise<Sniffed> {
+  if (!response.body) return { response, text: '' };
+  const buffered = await bufferErrorBody(response.body, (value) => redactSecrets(value, secrets));
+  const body = buffered.complete ? buffered.text : null;
+  const rebuilt = new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+  return { response: rebuilt, text: buffered.complete ? buffered.text : '' };
+}
+
+function describeUpstreamStatus(status: number, text: string, apiKey: string): string {
+  const fallback = `upstream responded ${status}`;
+  return text ? redactPreview(text, [apiKey], LAST_ERROR_MAX, fallback) : fallback;
+}
+
+/** Book an outcome; bookkeeping trouble must never fail the client's request. */
+function bookOutcome(
+  credentialId: string,
+  verdict: CredentialVerdict,
+  apiKey: string,
+  latencyMs: number,
+): void {
+  try {
+    recordCredentialOutcome({
+      credentialId,
+      verdict,
+      source: 'traffic',
+      latencyMs,
+      secrets: [apiKey],
+    });
+  } catch (error) {
+    console.error('[pool] unable to record the credential outcome:', error);
+  }
+}
+
+const RETRYABLE_AT_TARGET: ReadonlySet<string> = new Set([
+  'rate_limited',
+  'error',
+  'invalid',
+  'exhausted',
+  'no_credential',
+]);
+
+function emptyOutcome(): PoolOutcome {
+  return {
+    response: null,
+    served: false,
+    credential: null,
+    attemptedKeys: [],
+    upstreamCalls: 0,
+    failure: null,
+    targetRetryable: false,
+    aborted: false,
+  };
+}
+
+/** One attempt's result, before the loop decides whether to continue. */
+interface AttemptResult {
+  verdict: CredentialVerdict;
+  response: Response | null;
+  failure: PoolFailure | null;
+}
+
+async function attemptWithKey(
+  input: PoolSendInput,
+  apiKey: string,
+  headersMs: number | null,
+): Promise<AttemptResult> {
+  let response: Response;
+  try {
+    response = await sendWithHeaderTimeout(input.send, apiKey, headersMs);
+  } catch (error) {
+    if (input.clientSignal?.aborted) {
+      const verdict: CredentialVerdict = { kind: 'aborted', status: null, message: null };
+      return { verdict, response: null, failure: null };
+    }
+    const described = describeFetchError(error);
+    const message = redactSecrets(described.message, [apiKey]);
+    return {
+      verdict: { kind: 'error', status: described.status, message },
+      response: null,
+      failure: { kind: 'error', status: described.status, type: described.type, message },
+    };
+  }
+  if (!isRelayableStatus(response.status)) {
+    await cancelUpstreamBody(response.body);
+    const message = `upstream returned HTTP status ${response.status}, which cannot be relayed`;
+    return {
+      verdict: { kind: 'error', status: response.status, message },
+      response: null,
+      failure: { kind: 'error', status: 502, type: 'api_error', message },
+    };
+  }
+  let answer = response;
+  let text = '';
+  if (needsBodySniff(response.status)) {
+    ({ response: answer, text } = await sniffErrorBody(response, [apiKey]));
+  }
+  const verdict = classifyCredentialStatus({
+    status: answer.status,
+    bodyText: text,
+    retryAfter: answer.headers.get('retry-after'),
+    now: Date.now(),
+  });
+  if (verdict.kind === 'ok') return { verdict, response: answer, failure: null };
+  verdict.message = describeUpstreamStatus(answer.status, text, apiKey);
+  const failure: PoolFailure = {
+    kind: verdict.kind,
+    status: answer.status,
+    type: 'api_error',
+    message: `upstream responded ${answer.status}`,
+  };
+  return { verdict, response: answer, failure };
+}
+
+/** Number of upstream calls this target may spend (keeps one for each later target). */
+function attemptAllowance(
+  input: PoolSendInput,
+  keyMaxAttempts: number,
+  candidates: number,
+): number {
+  const reserved = Math.max(0, input.reserve ?? 0);
+  const available = Math.max(1, input.budget.remaining - reserved);
+  return Math.min(keyMaxAttempts, candidates, available);
+}
+
+function openOrSkip(id: string, outcome: PoolOutcome): ReturnType<typeof openCredential> {
+  try {
+    return openCredential(id);
+  } catch (error) {
+    if (!(error instanceof EncryptionError)) throw error;
+    bookOutcome(
+      id,
+      { kind: 'error', status: null, message: 'stored key cannot be decrypted; re-save it' },
+      '',
+      0,
+    );
+    outcome.failure = {
+      kind: 'error',
+      status: 503,
+      type: 'api_error',
+      message: 'a stored key cannot be decrypted',
+    };
+    return null;
+  }
+}
+
+/**
+ * Send one request through a provider's credential pool.
+ *
+ * Tries credentials in selection order until one answers with a relayable success, a
+ * response that blames the request (not the key) arrives, the per-target allowance is
+ * spent, or the client goes away. Only the time *before response headers* is retried:
+ * once a body starts streaming back, that credential owns the response.
+ */
+export async function sendWithCredentialPool(input: PoolSendInput): Promise<PoolOutcome> {
+  const now = input.now ?? Date.now;
+  const outcome = emptyOutcome();
+  const order = selectCredentialOrder(input.provider.id, now(), input.rng);
+  const settings = readPoolSettings(input.provider.id);
+  const limit = attemptAllowance(input, settings?.keyMaxAttempts ?? 1, order.length);
+  const headersMs = getAttemptHeadersTimeoutMs();
+  let tried = 0;
+
+  for (let index = 0; index < order.length; index += 1) {
+    if (tried >= limit || input.budget.remaining <= 0) break;
+    const opened = openOrSkip((order[index] as { id: string }).id, outcome);
+    if (!opened) continue;
+    const isLast = tried === limit - 1 || input.budget.remaining === 1;
+    tried += 1;
+    input.budget.remaining -= 1;
+    outcome.upstreamCalls += 1;
+    outcome.attemptedKeys.push(opened.apiKey);
+    outcome.credential = { id: opened.id, label: opened.label };
+    const startedAt = now();
+    const result = await attemptWithKey(input, opened.apiKey, isLast ? null : headersMs);
+    const kind = result.verdict.kind;
+    if (kind === 'aborted') return { ...outcome, aborted: true };
+    if (kind !== 'request') {
+      bookOutcome(opened.id, result.verdict, opened.apiKey, now() - startedAt);
+    }
+    if (kind === 'ok') {
+      return { ...outcome, response: result.response, served: true, failure: null };
+    }
+    if (kind === 'request') {
+      return { ...outcome, response: result.response, failure: result.failure };
+    }
+    await cancelUpstreamBody(outcome.response?.body ?? null);
+    outcome.response = result.response;
+    outcome.failure = result.failure;
+  }
+
+  if (outcome.upstreamCalls === 0 && !outcome.failure) {
+    outcome.failure = {
+      kind: 'no_credential',
+      status: 503,
+      type: 'api_error',
+      message: `provider "${input.provider.name}" has no usable credential`,
+    };
+  }
+  const kind = outcome.failure?.kind ?? 'no_credential';
+  outcome.targetRetryable = RETRYABLE_AT_TARGET.has(kind);
+  return outcome;
+}

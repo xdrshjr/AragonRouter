@@ -23,8 +23,11 @@ const srcDir = fileURLToPath(new URL('../../src', import.meta.url));
  *                                    `.env.example` and `README.md` against the
  *                                    acceptance criteria and the shared contracts.
  *
- * The environment is plain Node: no jsdom, no network egress (127.0.0.1 only),
- * `DATABASE_PATH=:memory:` so no database file is ever written.
+ * The environment is plain Node: no jsdom and no network egress (127.0.0.1 only). No database
+ * file is ever created by the runner itself: a suite that touches SQLite points `DATABASE_PATH`
+ * at a throw-away file under `os.tmpdir()`, and a suite that drives a real dev server passes
+ * `scripts/start-dev.ps1 -DatabasePath <temp file>` so the developer's `data/aragon.db` is
+ * neither read nor written (C-TEST-ISOLATION).
  */
 export default defineConfig({
   resolve: {
@@ -49,6 +52,12 @@ export default defineConfig({
     // other file's live server; that is how the -AbortAfterStep case failed once with the finally's
     // "收尾停机完成" line missing (a sibling had rewritten the records in the meantime). Sequential
     // execution costs a few minutes and makes the suite deterministic.
+    //
+    // C-TEST-ISOLATION: the `scripts-*` suites additionally give every case its own runtime state
+    // (`start-dev.ps1 -StateDir`, `-Port`, `-DatabasePath`) so a dev server left behind by an
+    // earlier run — or by the operator on port 3000 — can neither short-circuit a case nor skew
+    // its assertions. Sequential execution stays: the shared named mutex, `.next/` and the
+    // 3000-3049 orphan scan are still repository-wide resources.
     fileParallelism: false,
   },
 });

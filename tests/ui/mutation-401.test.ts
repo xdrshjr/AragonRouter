@@ -24,6 +24,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readConsoleClientSource } from './support/console-client-source';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -258,7 +259,7 @@ describe('panel wiring (static evidence: effects cannot run without a DOM)', () 
   });
 
   it('the transport layer raises the signal for every 401 except the sign-in probe', () => {
-    const api = read('components/console/api.ts');
+    const api = readConsoleClientSource();
     expect(api).toContain('notifySessionExpired()');
     // Guarded so a wrong password on /login does not navigate to /login.
     expect(api).toMatch(/path === '\/session' && method === 'POST'/);

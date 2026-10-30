@@ -8,9 +8,11 @@ import { Card, CardTitle } from '@/components/ui/Card';
 import { EmptyState, ErrorState } from '@/components/ui/EmptyState';
 import { LoadingBlock } from '@/components/ui/Spinner';
 import { Tabs } from '@/components/ui/Tabs';
+import { useAuth } from '@/components/auth/auth-context';
 import { LogTable } from '@/components/console/LogTable';
 import { StatCard, StatCardSkeleton } from '@/components/console/StatCard';
 import { UsageChart } from '@/components/console/UsageChart';
+import { MeUsagePanel } from '@/components/console/me/MeUsagePanel';
 import { useAdminQuery } from '@/components/console/use-admin-query';
 import { useSessionExpiryRedirect } from '@/components/console/AuthGuard';
 import { getStats, listLogs, isUnauthorized } from '@/components/console/api';
@@ -23,13 +25,31 @@ const RECENT_LIMIT = 6;
 const RANGE_ITEMS = STATS_RANGES.map((range) => ({ value: range, label: range }));
 
 /**
- * `/console` overview (C7 + C8).
+ * `/console`, routed by role.
+ *
+ * A signed-in `member` gets their own dashboard (`GET /api/me/usage`, see
+ * `MeUsagePanel`): the administrator statistics endpoint would answer 403 to them, so
+ * the member branch must never reach it.
+ *
+ * A guest keeps the administrator skeleton. That is not a permission hole - the shell
+ * refuses to mount any panel for a guest (`AuthGuard` answers with `GuestMask`) - and
+ * it is what the standalone render of this component asserts, so "no identity yet"
+ * stays a skeleton instead of a sign-in card inside a page.
+ */
+export function OverviewPanel(): ReactNode {
+  const auth = useAuth();
+  if (auth.user !== null && !auth.isAdmin) return <MeUsagePanel />;
+  return <OperatorOverviewPanel />;
+}
+
+/**
+ * The administrator (and not-yet-identified) overview (C7 + C8).
  *
  * Four KPI cards, the inline-SVG usage chart and the latest requests. The range
  * selector drives `/api/admin/stats`; the recent list always shows the newest
  * rows because that is what an operator checks first.
  */
-export function OverviewPanel(): ReactNode {
+function OperatorOverviewPanel(): ReactNode {
   const [range, setRange] = useState<StatsRange>('7d');
 
   const statsLoader = useCallback(

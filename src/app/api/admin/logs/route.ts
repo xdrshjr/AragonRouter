@@ -24,6 +24,7 @@ export async function GET(request: Request): Promise<Response> {
       protocol: url.searchParams.get('protocol'),
       path: url.searchParams.get('path'),
       apiKeyId: url.searchParams.get('apiKeyId'),
+      includeCredentials: true,
     });
     return okList(result.data, result.nextCursor);
   });

@@ -35,6 +35,16 @@
 .PARAMETER Port
     指定端口。省略时自动从 3000 开始挑选空闲端口；指定但被占用则直接报错退出。
 
+.PARAMETER StateDir
+    把运行期产物（.dev-server.pid / .dev-server.port 与 .dev-logs）写进该目录，而不是仓库根目录。
+    用于集成测试与并行验证：每条用例自带一份状态，互不覆盖，也不会读取或清理仓库根目录上那份
+    记录（那可能是操作员正在用的服务）。.env.local 与 node_modules 仍属于工程本身，不随本参数移动。
+
+.PARAMETER DatabasePath
+    覆盖 .env.local 里的 DATABASE_PATH（写成 dev server 进程的环境变量；dotenv 不会覆盖已存在的
+    进程变量，因此它优先）。集成测试用它指向 os 临时目录下的全新 SQLite 文件，让用量统计断言
+    不受历史日志影响。省略时完全沿用 .env.local 的取值。
+
 .PARAMETER SkipInstall
     依赖缺失时不自动执行 npm install，而是报错退出（适合 CI 或离线环境）。
 
@@ -56,6 +66,11 @@
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts\start-dev.ps1 -Port 3100 -SkipInstall
 
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\start-dev.ps1 -StateDir "$env:TEMP\aragon-run-1" -DatabasePath "$env:TEMP\aragon-run-1\aragon.db"
+    隔离运行：运行期记录与日志写进 -StateDir，数据库用一份全新文件，仓库根目录的 .dev-server.*
+    与 data\ 完全不被触碰（集成测试用的正是这种方式）。停机要带同一个 -StateDir。
+
 .NOTES
     退出码：
       0 = 已就绪（或本来就有一个可复用的实例）；
@@ -65,6 +80,10 @@
 param(
     [ValidateRange(0, 65535)]
     [int]$Port = 0,
+
+    [string]$StateDir = '',
+
+    [string]$DatabasePath = '',
 
     [switch]$SkipInstall,
 
@@ -88,7 +107,7 @@ try {
 . (Join-Path (Join-Path $PSScriptRoot 'lib') 'dev-common.ps1')
 
 $ProjectRoot = Resolve-ProjectRoot -StartPath $PSScriptRoot
-$artifacts = Get-DevArtifacts -ProjectRoot $ProjectRoot
+$artifacts = Get-DevArtifacts -ProjectRoot $ProjectRoot -StateDir $StateDir
 $MinimumNodeVersion = [version]'22.5.0'
 
 # 孤儿 dev server 兜底扫描区间。这里只是"起点 + 跨度"，不是把某个端口当成开发端口：
@@ -592,6 +611,12 @@ try {
     Write-Host ''
     Write-Host 'AragonRouter 开发服务器启动器' -ForegroundColor Cyan
     Write-Info "项目根目录：$ProjectRoot"
+    if ($artifacts.IsIsolated) {
+        Write-Info "运行期状态目录：$($artifacts.StateRoot)（-StateDir：不读也不写仓库根目录的 .dev-server.* 记录）"
+    }
+    # 隔离运行期的记录不在仓库根目录，停机时也必须带同一个 -StateDir，否则 stop-dev.ps1 找不到它们。
+    $stopHint = 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1'
+    if ($artifacts.IsIsolated) { $stopHint = $stopHint + ' -StateDir "' + $artifacts.StateRoot + '"' }
 
     Write-Info '检查 Node.js 运行时...'
     $node = Assert-NodeRuntime
@@ -627,10 +652,28 @@ try {
     }
     $env:NEXT_TELEMETRY_DISABLED = '1'
 
+    # -DatabasePath 必须写在 Reset-DevEnvironment 之后：那一步会清掉继承来的 DATABASE_PATH，
+    # 之后再显式设置的值才会被 dev server 继承；dotenv 不覆盖已存在的进程变量，所以它优先于
+    # .env.local。集成测试用它把一次运行钉在一份全新的 SQLite 文件上。
+    if (-not [string]::IsNullOrWhiteSpace($DatabasePath)) {
+        $resolvedDatabase = $DatabasePath
+        if (-not [System.IO.Path]::IsPathRooted($resolvedDatabase)) {
+            $resolvedDatabase = Join-Path $ProjectRoot $resolvedDatabase
+        }
+        $resolvedDatabase = [System.IO.Path]::GetFullPath($resolvedDatabase)
+        $env:DATABASE_PATH = $resolvedDatabase
+        Write-Info "数据库   DATABASE_PATH  : $resolvedDatabase（-DatabasePath 覆盖 .env.local）"
+    }
+
     # 已有实例在运行时直接复用，保证脚本幂等。
     $running = Get-RunningDevServer -Artifacts $artifacts
     if ($null -ne $running) {
         Write-Ok "开发服务器已在运行，无需重复启动。"
+        if ($Port -gt 0 -and $Port -ne $running.Port) {
+            # 显式 -Port 被忽略必须说出来：操作员以为服务换到了 $Port，实际拿到的却是旧端口。
+            Write-Warn "  注意：-Port $Port 未被采用 —— 本仓库已有一个实例在跑（端口 $($running.Port)），一次只保留一个实例。"
+            Write-Warn "        要用 $Port 就先停掉现有实例，或者用 -StateDir 起一份隔离的状态目录。"
+        }
         Write-Info "  URL      : $($running.Url)"
         Write-Info "  PID      : $($running.ProcessId)（$($running.ProcessName)）"
         Write-Info "  端口文件 : $($artifacts.PortFile)（$($running.Port)）"
@@ -651,7 +694,7 @@ try {
             }
         }
 
-        Write-Info '  停止     : powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1'
+        Write-Info "  停止     : $stopHint"
         Exit-DevLock -Lock $devLock | Out-Null
         $devLock = $null
         exit 0
@@ -761,7 +804,7 @@ try {
                 Write-Info "  端口     : $targetPort （已写入 $($artifacts.PortFile)）"
                 if ($ownership.Owned) { Write-Info "  归属确认 : $($ownership.Evidence)" }
                 Write-Info "  日志     : $($artifacts.LogFile)"
-                Write-Info '  停止     : 本窗口按 Ctrl+C，或在另一个窗口运行 scripts\stop-dev.ps1'
+                Write-Info "  停止     : 本窗口按 Ctrl+C，或在另一个窗口运行 $stopHint"
             }
             else {
                 Write-Warn "等待超过 $TimeoutSeconds 秒仍未就绪，继续输出日志（Ctrl+C 停止）。"
@@ -882,9 +925,14 @@ try {
     Write-Info "  归属确认 : $($ownership.Evidence)"
     Write-Info "  日志     : $($artifacts.LogFile)"
     Write-Info "  stderr   : $($artifacts.ErrLogFile)"
-    Write-Info "  数据库   : $ProjectRoot\data"
+    if (-not [string]::IsNullOrWhiteSpace($DatabasePath)) {
+        Write-Info "  数据库   : $($env:DATABASE_PATH)（-DatabasePath 指定）"
+    }
+    else {
+        Write-Info "  数据库   : $ProjectRoot\data"
+    }
     Write-Info ''
-    Write-Info '  停止服务 : powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1'
+    Write-Info "  停止服务 : $stopHint"
     Write-Info '  端到端验证: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-api.ps1'
     Write-Host ''
     $exitCode = 0

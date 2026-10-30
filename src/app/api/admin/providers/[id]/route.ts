@@ -30,6 +30,8 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Re
         protocol: parsed.body.protocol,
         baseUrl: parsed.body.baseUrl,
         apiKey: parsed.body.apiKey,
+        keyStrategy: parsed.body.keyStrategy,
+        keyMaxAttempts: parsed.body.keyMaxAttempts,
         enabled: parsed.body.enabled,
       });
       if (!provider) return fail('provider not found', 404);

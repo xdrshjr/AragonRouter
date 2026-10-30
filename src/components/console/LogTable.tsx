@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableMessage, TableRow } from '@/components/ui/Table';
 import { formatDateTimeShort, formatLatency, formatTokens, statusTone, truncateEnd } from '@/components/console/format';
+import { describeLogCredential } from '@/components/console/credential-view';
 import type { RequestLogPublic } from '@/components/console/types';
 
 export interface LogTableProps {
@@ -115,9 +116,42 @@ export function LogTable({
   );
 }
 
+/** Which pool key served the request, as one detail value. */
+function CredentialValue({ row }: { row: RequestLogPublic }): ReactNode {
+  const credential = describeLogCredential(row);
+  if (credential.kind === 'none') return credential.label;
+  if (credential.kind === 'named') return credential.label;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <Badge tone="neutral">{credential.label}</Badge>
+      <span className="mono text-[11px] text-muted">{credential.shortId}</span>
+    </span>
+  );
+}
+
+type DetailEntry = readonly [string, ReactNode];
+
+/** The two extra rows of the administrator view. */
+function credentialEntries(row: RequestLogPublic): DetailEntry[] {
+  const attempts = row.credentialAttempts;
+  return [
+    ['Upstream key', <CredentialValue key="credential" row={row} />],
+    ['Keys tried', typeof attempts === 'number' ? String(attempts) : '—'],
+  ];
+}
+
+export interface LogDetailListProps {
+  row: RequestLogPublic;
+  /**
+   * Administrator view only: adds the pool key that served the request and how many keys
+   * were tried. A member's log never carries these fields, so their panel leaves it off.
+   */
+  showCredential?: boolean;
+}
+
 /** Detail block shown inside the log details dialog. */
-export function LogDetailList({ row }: { row: RequestLogPublic }): ReactNode {
-  const entries: readonly [string, ReactNode][] = [
+export function LogDetailList({ row, showCredential = false }: LogDetailListProps): ReactNode {
+  const entries: readonly DetailEntry[] = [
     ['Request id', <span key="id" className="mono text-xs">{row.id}</span>],
     ['Received', formatDateTimeShort(row.createdAt)],
     ['Protocol', row.protocol],
@@ -130,6 +164,7 @@ export function LogDetailList({ row }: { row: RequestLogPublic }): ReactNode {
     ['Output tokens', row.outputTokens === null ? '—' : String(row.outputTokens)],
     ['Streamed', row.stream ? 'Yes (SSE)' : 'No'],
     ['API key', row.apiKeyId ?? '—'],
+    ...(showCredential ? credentialEntries(row) : []),
     ['Error', row.error ?? '—'],
   ];
 

@@ -275,7 +275,7 @@ describe('provider test message never carries the credential', () => {
     );
     expect(provider).not.toBeNull();
 
-    const result = await testProviderConnection(provider!, async () =>
+    const result = await testProviderConnection({ ...provider!, apiKey: REFLECTED_KEY }, async () =>
       new Response(`{"error":{"message":"invalid x-api-key: ${REFLECTED_KEY}"}}`, {
         status: 401,
         statusText: 'Unauthorized',
@@ -295,7 +295,7 @@ describe('provider test message never carries the credential', () => {
       queryOne<{ id: string }>('SELECT id FROM providers LIMIT 1')?.id as string,
     );
 
-    const result = await testProviderConnection(provider!, async () => {
+    const result = await testProviderConnection({ ...provider!, apiKey: REFLECTED_KEY }, async () => {
       throw new TypeError(`request to https://api.anthropic.com/v1/models failed: key ${REFLECTED_KEY}`);
     });
 
@@ -310,7 +310,7 @@ describe('provider test message never carries the credential', () => {
     );
 
     const result = await testProviderConnection(
-      provider!,
+      { ...provider!, apiKey: REFLECTED_KEY },
       async () => new Response('', { status: 403, statusText: `denied for ${REFLECTED_KEY}` }),
     );
 

@@ -24,6 +24,7 @@ import {
   updateSettings,
 } from '@/components/console/api';
 import type { ApiKeyPublic, ProviderPublic, RegistrationSetting } from '@/components/console/types';
+import { MeAccountPanel } from '@/components/console/me/MeAccountPanel';
 
 /** Session lifetime documented by C3 (seven days). */
 const SESSION_TTL_DAYS = 7;
@@ -126,7 +127,7 @@ const ADMIN_ENDPOINTS: readonly { method: string; path: string; description: str
 ];
 
 /**
- * `/console/settings` - the deployment's configuration surface.
+ * `/console/settings` - the deployment's configuration surface, plus the account.
  *
  * Almost everything here is read-only by design: the gateway is configured through
  * environment variables and the console must never be able to read or change them.
@@ -135,22 +136,29 @@ const ADMIN_ENDPOINTS: readonly { method: string; path: string; description: str
  * (variable names, endpoint list, cookie properties), never a secret value.
  *
  * The single exception is the registration switch (C-SETTINGS-WIRE): it is a product
- * setting, not a deployment secret, so an administrator may flip it here. A `member`
- * sees the same value read-only - the write is administrator-only on the server too.
+ * setting, not a deployment secret, so an administrator may flip it here.
+ *
+ * A signed-in `member` gets their own account settings on top of this page
+ * (`MeAccountPanel`: password, device sessions, theme). The deployment half stays
+ * read-only for them - it reports the registration switch as a badge instead of a
+ * control and requests no administrator summary at all (`summarizeDeployment(false)`),
+ * so opening this page as a member issues no `/api/admin/**` request.
  */
 export function SettingsPanel(): ReactNode {
   const auth = useAuth();
   const toast = useToast();
   /**
-   * Defence in depth, not the primary gate: `AuthGuard`'s body replaces this page with
-   * the "administrator access required" mask for a non-admin, so a `member` cannot
-   * reach the read-only branch through the shell today. It is kept for two reasons:
-   * mounting this panel elsewhere must never fire an administrator request on behalf
-   * of somebody who cannot use it (`summarizeDeployment` returns an empty summary
-   * instead), and the registration switch must degrade to an honest read-only value
-   * rather than a control that answers 403.
+   * Defence in depth, not the primary gate: `/console/settings` is marked `requiresAuth`
+   * (C-SHELL), so a signed-in `member` really reaches this page and gets their own
+   * account sections. Two rules follow from that and are enforced below:
+   * mounting this panel must never fire an administrator request on behalf of somebody
+   * who cannot use it (`summarizeDeployment(false)` returns an empty summary and the
+   * settings read is skipped), and the registration switch must degrade to an honest
+   * read-only value rather than a control that answers 403.
    */
   const canManageAccounts = auth.isAdmin;
+  /** The signed-in account whose password, devices and theme this page also owns. */
+  const ownAccount = auth.user !== null && !canManageAccounts;
   const summaryLoaders = useMemo(
     () => summarizeDeployment(canManageAccounts),
     [canManageAccounts],
@@ -242,17 +250,24 @@ export function SettingsPanel(): ReactNode {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="label-caps">Settings</p>
-          <h2 className="mt-1 text-xl font-semibold leading-7 text-text">Configuration</h2>
-          <p className="mt-1 text-xs leading-5 text-muted">
-            Read-only for the deployment: the gateway is configured through the environment and this
-            console never displays or edits secrets. The registration switch below is the only
-            setting it can change.
+          <h2 className="mt-1 text-xl font-semibold leading-7 text-text">
+            {ownAccount ? 'Account & configuration' : 'Configuration'}
+          </h2>
+          <p className="mt-1 max-w-3xl text-xs leading-5 text-muted">
+            Read-only for the deployment: the gateway is configured through the environment and
+            this console never displays or edits secrets.{' '}
+            {ownAccount
+              ? 'Your account settings come first; only an administrator can change the ' +
+                'registration switch or the deployment described below.'
+              : 'The registration switch below is the only setting it can change.'}
           </p>
         </div>
         <Button variant="secondary" size="sm" onClick={reload} loading={loading} loadingLabel="Refreshing">
           Refresh
         </Button>
       </div>
+
+      {ownAccount ? <MeAccountPanel /> : null}
 
       {failure && !isUnauthorized(failure) ? (
         <ErrorState

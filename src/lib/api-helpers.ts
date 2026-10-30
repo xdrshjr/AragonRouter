@@ -9,6 +9,11 @@ import { EncryptionError } from '@/lib/crypto';
 import { ConfigurationError, getMaxRequestBodyBytes } from '@/lib/env';
 import { insertRequestLog } from '@/lib/logs';
 import { assertModelAllowedFor, resolveKeyAccess } from '@/lib/model-catalog';
+import {
+  CredentialConflictError,
+  CredentialNotFoundError,
+  CredentialValidationError,
+} from '@/lib/provider-credentials/validation';
 import { ProviderValidationError } from '@/lib/providers';
 import { authenticateRequest } from '@/lib/sessions';
 import { RegistrationClosedError } from '@/lib/settings';
@@ -517,8 +522,18 @@ function decideModelAccess(
  * be honoured as made), `UserNotFoundError` (404), `RegistrationClosedError` (403).
  */
 export function mapDomainError(error: unknown): Response | null {
-  if (error instanceof ApiKeyValidationError || error instanceof ProviderValidationError) {
+  if (
+    error instanceof ApiKeyValidationError ||
+    error instanceof ProviderValidationError ||
+    error instanceof CredentialValidationError
+  ) {
     return fail(error.message, 400);
+  }
+  if (error instanceof CredentialNotFoundError) {
+    return notFound(error.message);
+  }
+  if (error instanceof CredentialConflictError) {
+    return fail(error.message, 409);
   }
   if (error instanceof UserValidationError || error instanceof UserRuleError) {
     return fail(error.message, 400);

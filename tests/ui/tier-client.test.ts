@@ -35,6 +35,7 @@ import {
 import { describeModelFailure } from '@/components/console/models/model-copy';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { readConsoleClientSource } from './support/console-client-source';
 import * as modelRowRoute from '@/app/api/admin/models/[id]/route';
 import * as modelGrantsRoute from '@/app/api/admin/models/[id]/grants/route';
 import * as grantsIndexRoute from '@/app/api/admin/models/grants/route';
@@ -405,10 +406,7 @@ function modelListResponse(ids: readonly string[]): Response {
 }
 
 describe('C-CLIENT-API: one HTTP client, one envelope pipeline', () => {
-  const client = readFileSync(
-    fileURLToPath(new URL('../../src/components/console/api.ts', import.meta.url)),
-    'utf8',
-  );
+  const client = readConsoleClientSource();
 
   it('keeps exactly one fetch call, inside the shared request helper', () => {
     const fetches = client.match(/\bfetch\(/g) ?? [];

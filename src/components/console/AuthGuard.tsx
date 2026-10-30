@@ -33,12 +33,16 @@ const RAIL_CLASS = 'fixed inset-y-0 left-0 z-20 hidden w-56 border-r border-bord
  *
  *  - `loading`  - skeleton while `GET /api/auth/session` is in flight;
  *  - `guest`    - shell + sign-in mask, and **`children` are not mounted**, so no
- *                 panel ever issues an admin request;
- *  - `authenticated` - `admin` gets the panels; a `member` gets the
- *                 "administrator access required" mask on every panel that reads the
- *                 administrator API (all of them answer 403 for that role), except on
- *                 the self-service surface the account owns (`/console/my-keys`),
- *                 which `resolveShellAccess` opens for it.
+ *                 panel ever issues a request;
+ *  - `authenticated` - `admin` gets every panel; a `member` gets the panels the shell
+ *                 opens for the role (`requiresAuth`: overview, logs, models, settings,
+ *                 own credentials, C-SHELL) and the "administrator access required" mask
+ *                 on the pages that manage the whole instance (`adminOnly`) or on a path
+ *                 this shell does not register. `resolveShellAccess` is the single rule.
+ *
+ * The shell itself reads no data beyond the auth context: mounting a page is what makes
+ * that page request anything, which is why the guest and masked branches never render
+ * `children`.
  *
  * Expiry is still detected at the transport layer (`api.ts` raises the signal on
  * any `/api/admin/**` 401). Instead of navigating, the shell returns to the guest
@@ -90,8 +94,8 @@ export function AuthGuard({ children }: AuthGuardProps): ReactNode {
   /**
    * A guest clicking any navigation entry is asking for panel data, so the shell
    * answers with the dialog instead of a navigation that would land on the same
-   * mask. Keyboard activation fires a click too, so this covers both. The sidebar
-   * itself belongs to another work package and stays untouched.
+   * mask. Keyboard activation fires a click too, so this covers both. The rail keeps
+   * owning which entries exist (C-SHELL); this only changes what a click does.
    */
   const guardNavigation = useCallback(
     (event: MouseEvent<HTMLDivElement>) => {
@@ -229,10 +233,10 @@ interface ConsoleBodyProps {
  * Kept as its own component so the shell above stays a layout description and the
  * rule "a guest never mounts the panels" is visible in one place.
  *
- * A member is no longer masked unconditionally: `resolveShellAccess` answers
- * `open` for the self-service surface the account owns (`/console/my-keys`) and
- * `admin-required` for every other panel, which is what those pages would get from the
- * API anyway.
+ * A member is masked only where the shell says so: `resolveShellAccess` answers `open`
+ * for every registered non-administrator page (C-SHELL) and `admin-required` for an
+ * `adminOnly` page or an unregistered path. The branch renders `children` in the open
+ * case and nothing in the masked case, so a refused page cannot issue a request.
  */
 function ConsoleBody({
   status,

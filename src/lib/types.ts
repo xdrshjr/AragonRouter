@@ -37,8 +37,98 @@ export interface ProviderPublic {
   protocol: Protocol;
   baseUrl: string;
   enabled: boolean;
+  /** Mask of the primary credential in the pool; `''` when the pool is empty. */
   maskedKey: string;
   createdAt: string;
+  /** How the gateway rotates through this provider's credential pool. */
+  keyStrategy: KeyStrategy;
+  /** Most pool credentials one client request may try (1-10). */
+  keyMaxAttempts: number;
+  /** Pool counters; see {@link CredentialSummary}. */
+  credentials: CredentialSummary;
+}
+
+export type KeyStrategy = 'failover' | 'round-robin' | 'random';
+
+export const KEY_STRATEGIES: readonly KeyStrategy[] = ['failover', 'round-robin', 'random'];
+
+export function isKeyStrategy(value: unknown): value is KeyStrategy {
+  return typeof value === 'string' && (KEY_STRATEGIES as readonly string[]).includes(value);
+}
+
+/** Last observed result for one pool credential (not the live availability). */
+export type CredentialHealth =
+  | 'unknown'
+  | 'ok'
+  | 'rate_limited'
+  | 'invalid'
+  | 'exhausted'
+  | 'error';
+
+/** Derived at read time from `enabled` and the cooldown clock; never stored. */
+export type CredentialAvailability = 'available' | 'cooling' | 'disabled';
+
+/** One credential in a provider's pool. Never contains the plaintext key. */
+export interface CredentialPublic {
+  id: string;
+  providerId: string;
+  label: string;
+  maskedKey: string;
+  enabled: boolean;
+  health: CredentialHealth;
+  availability: CredentialAvailability;
+  cooldownUntil: string | null;
+  consecutiveFailures: number;
+  lastStatus: number | null;
+  /** Already redacted and clipped to 300 characters. */
+  lastError: string | null;
+  lastCheckedAt: string | null;
+  lastCheckLatencyMs: number | null;
+  lastUsedAt: string | null;
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
+  successCount: number;
+  failureCount: number;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** `attention` (enabled and invalid/exhausted) may overlap with `cooling`. */
+export interface CredentialSummary {
+  total: number;
+  enabled: number;
+  available: number;
+  cooling: number;
+  attention: number;
+  disabled: number;
+}
+
+/** Outcome of probing one credential against `GET {baseUrl}/v1/models`. */
+export interface CredentialProbeResult {
+  ok: boolean;
+  /** The upstream does not offer the probe endpoint: the key could not be verified. */
+  inconclusive: boolean;
+  health: CredentialHealth;
+  status: number | null;
+  latencyMs: number;
+  message: string;
+  checkedAt: string;
+}
+
+/** Report of a `.txt` / list import; carries line numbers, never key content. */
+export interface CredentialImportReport {
+  dryRun: boolean;
+  totalLines: number;
+  blankLines: number;
+  commentLines: number;
+  candidates: number;
+  imported: number;
+  duplicateInFile: number;
+  alreadyInPool: number;
+  invalid: Array<{ line: number; reason: string }>;
+  invalidTotal: number;
+  credentialIds: string[];
 }
 
 /** C8: one proxied request. */
@@ -148,6 +238,141 @@ export interface ModelPublic {
   createdAt: string;
   /** Always has all three keys; a tier without a row is `true` (default open). */
   grants: Record<UserTier, boolean>;
+}
+
+/**
+ * C-ME-API: one model of the caller's own console, as `GET /api/me/models` returns it.
+ *
+ * Deliberately narrower than {@link ModelPublic}: a member needs the name and the
+ * human-facing labels to pick a model, not the grant matrix or the catalog row id.
+ * There is no field for an upstream credential or a `base_url` either - those live in
+ * the `providers` table, which the member projection never reads - so this DTO cannot
+ * grow into a credential leak by accident.
+ */
+export interface MyModelPublic {
+  /** Upstream identifier a client sends as `model`, e.g. `claude-3-5-sonnet`. */
+  modelId: string;
+  /**
+   * Human-facing alias. `null` until an operator sets one: the catalog has no
+   * display-name column yet, so the console falls back to {@link modelId}.
+   */
+  displayName: string | null;
+  provider: string | null;
+  note: string | null;
+  /**
+   * C-ME-MODELS: `route` for a virtual model this gateway serves from its own pool,
+   * `upstream` for a plain catalog entry (the meaning of an absent field, so every
+   * pre-routing producer keeps writing the same four keys).
+   */
+  kind?: 'route' | 'upstream';
+}
+
+/* ------------------------------------------------------------------ *
+ * C-ROUTE-CORE: "virtual models" (routes) and the upstream pool behind them.
+ *
+ * A route is what a client sees as *one* model name; the pool behind it holds
+ * several upstream targets. These DTOs cross the server/console boundary, so they
+ * live here and `src/lib/model-routes/` re-exports them: both documented import
+ * paths resolve to this single definition.
+ * ------------------------------------------------------------------ */
+
+/** C-ROUTE-CORE: how a route spreads a request over its usable targets. */
+export type RoutingStrategy = 'failover' | 'round-robin' | 'weighted';
+
+/**
+ * C-ROUTE-CORE: every strategy, in the order the console offers them.
+ *
+ * The single source of truth behind the runtime guard, the DDL CHECK constraint and
+ * the console picker, so a new strategy cannot appear in one place only.
+ */
+export const ROUTING_STRATEGIES: readonly RoutingStrategy[] = [
+  'failover',
+  'round-robin',
+  'weighted',
+] as const;
+
+/** C-ROUTE-CORE: the strategy a route starts with (priority primary/standby). */
+export const DEFAULT_ROUTING_STRATEGY: RoutingStrategy = 'failover';
+
+/** C-ROUTE-CORE: runtime guard; also rejects non-strings and unknown names. */
+export function isRoutingStrategy(value: unknown): value is RoutingStrategy {
+  return typeof value === 'string' && (ROUTING_STRATEGIES as readonly string[]).includes(value);
+}
+
+/**
+ * C-ROUTE-CORE: one upstream member of a pool, as the console and the relay see it.
+ *
+ * `providerName` and `protocol` are resolved from the `providers` row at read time,
+ * so the relay never has to join again: an inbound request only needs `providerId`
+ * (`base_url` + credential come from `providers`) and `upstreamModelId`.
+ */
+export interface RouteTargetPublic {
+  id: string;
+  providerId: string;
+  /** Human-facing provider label; never a credential or a base URL. */
+  providerName: string;
+  /** Protocol of the provider, i.e. the protocol this target can serve. */
+  protocol: Protocol;
+  /** Real upstream model identifier forwarded to the provider. */
+  upstreamModelId: string;
+  /** Relative traffic share for `weighted`, 1..100. */
+  weight: number;
+  enabled: boolean;
+  /** Ascending priority inside the pool (0-based), the `failover` order. */
+  position: number;
+}
+
+/** C-ROUTE-CORE: a full route, including its pool in `position` order. */
+export interface ModelRoutePublic {
+  id: string;
+  /**
+   * The name clients send as `model`. Unique (case-insensitively) and **immutable**
+   * after creation: changing it would silently break every client that already
+   * points at it.
+   */
+  publicModelId: string;
+  /** Console / model-list label; freely editable, defaults to `publicModelId`. */
+  displayName: string;
+  description: string | null;
+  /** Injected into every forwarded request; `null` means "do not touch the body". */
+  systemPrompt: string | null;
+  strategy: RoutingStrategy;
+  enabled: boolean;
+  /** Failure budget per request, 1..5. */
+  maxAttempts: number;
+  /** At least one target, at most {@link ROUTE_TARGETS_MAX}, ordered by `position`. */
+  targets: RouteTargetPublic[];
+  /** Epoch milliseconds (the route tables store integers, not ISO strings). */
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** C-ROUTE-CORE: one target as accepted by `createRoute` / `updateRoute`. */
+export interface RouteTargetInput {
+  providerId: string;
+  upstreamModelId: string;
+  /** Defaults to 1; must be an integer within 1..100. */
+  weight?: number;
+  /** Defaults to true. */
+  enabled?: boolean;
+}
+
+/**
+ * C-ROUTE-CORE: create/update payload of a route.
+ *
+ * Every field is optional so the same type serves `PATCH`-style partial updates;
+ * `createRoute` requires `publicModelId` and `targets`, and `publicModelId` may only
+ * be repeated on update when it equals the stored value (it is immutable).
+ */
+export interface ModelRouteInput {
+  publicModelId?: string;
+  displayName?: string;
+  description?: string | null;
+  systemPrompt?: string | null;
+  strategy?: RoutingStrategy;
+  enabled?: boolean;
+  maxAttempts?: number;
+  targets?: RouteTargetInput[];
 }
 
 /** C-SCHEMA: `settings.registration_enabled`, a missing row means "open". */

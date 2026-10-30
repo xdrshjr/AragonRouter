@@ -237,11 +237,16 @@ describe('C6 providers: CRUD, masked credential and connectivity probe', () => {
     const rows = await listProviders();
     expect(rows).toHaveLength(1);
     expect(JSON.stringify(rows)).not.toContain(UPSTREAM_SECRET);
+    // The provider row now also carries its key pool: rotation settings and counters
+    // (spec 6.2). Counters and settings only - never a key.
     expect(Object.keys(rows[0] ?? {}).sort()).toEqual([
       'baseUrl',
       'createdAt',
+      'credentials',
       'enabled',
       'id',
+      'keyMaxAttempts',
+      'keyStrategy',
       'maskedKey',
       'name',
       'protocol',

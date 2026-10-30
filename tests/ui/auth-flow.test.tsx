@@ -22,6 +22,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readConsoleClientSource } from './support/console-client-source';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -149,10 +150,14 @@ describe('guest-first shell', () => {
   it('renders sidebar, top bar and the sign-in mask for a guest and mounts no panel', () => {
     const markup = renderShell({ status: 'guest', registrationEnabled: true });
 
-    // Sidebar navigation and the account area are there.
+    // Sidebar shell and the account area are there.
     expect(markup).toContain('Console sections');
-    expect(markup).toContain('API keys');
-    expect(markup).toContain('Providers');
+    // C-SHELL: every section link is gated, so a guest gets the sign-in prompt where the
+    // links would be instead of a set of dead ends. Signed-in accounts get the five
+    // `requiresAuth` entries (see tests/ui/member-shell.test.tsx).
+    expect(markup).toContain('Sign in to open your pages');
+    expect(markup).not.toContain('href="/console/keys"');
+    expect(markup).not.toContain('href="/console/my-keys"');
     // The mask replaces only the panel area.
     expect(markup).toContain(GUEST_MASK_TITLE);
     // The protected content is *not* mounted, so no panel can request data.
@@ -675,7 +680,7 @@ describe('expired session handling', () => {
     expect(guard).toContain('export function useSessionExpiryRedirect');
 
     // The transport still raises the signal only for the admin surface.
-    const api = read('components/console/api.ts');
+    const api = readConsoleClientSource();
     expect(api).toContain("if (scope === 'auth') return new ApiError(");
     expect(api).toContain("readErrorMessage(body, 401), 401, 'http'");
   });

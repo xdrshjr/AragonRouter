@@ -121,11 +121,17 @@ describe('validateProviderForm', () => {
 
   it('reports every invalid field at once', () => {
     const errors = validateProviderForm(
-      { name: '', protocol: 'nope', baseUrl: 'not-a-url', apiKey: '', enabled: true },
+      { name: '', protocol: 'nope', baseUrl: 'not-a-url', apiKey: 'sk-bad', enabled: true },
       { mode: 'create' },
     );
     expect(Object.keys(errors).sort()).toEqual(['apiKey', 'baseUrl', 'name', 'protocol']);
     expect(hasErrors(errors)).toBe(true);
+  });
+
+  it('does not require a key on create: the pool is filled on the Keys page', () => {
+    const errors = validateProviderForm({ ...VALID_FORM, apiKey: '' }, { mode: 'create' });
+    expect(errors.apiKey).toBeUndefined();
+    expect(hasErrors(errors)).toBe(false);
   });
 
   it('does not require the key in edit mode', () => {

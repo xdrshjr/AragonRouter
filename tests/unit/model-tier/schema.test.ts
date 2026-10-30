@@ -216,11 +216,22 @@ describe('model-tier schema: legacy database upgrade (idempotent ALTER)', () => 
     }
   });
 
-  it('declares both additive columns once, with a definition per column', () => {
-    expect(ADDITIVE_COLUMNS.map((entry) => `${entry.table}.${entry.column}`).sort()).toEqual([
-      'api_keys.owner_user_id',
-      'users.tier',
-    ]);
+  it('declares every additive column once, with a definition per column', () => {
+    const declared = ADDITIVE_COLUMNS.map((entry) => `${entry.table}.${entry.column}`);
+    // The list is shared by every feature that adds a column, so the invariant under test
+    // is "declared exactly once, each with a usable definition" - not the member count.
+    // C-ROUTE-CORE appended the four route columns of `request_logs` to it.
+    expect(new Set(declared).size).toBe(declared.length);
+    expect(declared).toEqual(
+      expect.arrayContaining([
+        'api_keys.owner_user_id',
+        'users.tier',
+        'request_logs.route_id',
+        'request_logs.route_model',
+        'request_logs.upstream_model',
+        'request_logs.attempts',
+      ]),
+    );
     for (const entry of ADDITIVE_COLUMNS) {
       expect(entry.definition).toContain(entry.column);
     }

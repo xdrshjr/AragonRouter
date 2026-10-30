@@ -1,0 +1,124 @@
+/**
+ * Thin, strictly typed client for the console HTTP contracts.
+ *
+ * Every console request goes through this directory: the UI never talks to SQLite, never
+ * imports `src/lib` and never sees anything but the published envelopes. `./credentials`
+ * is the provider key pool's client (it shares the administrator scope). Three scopes
+ * share one transport (`./transport`): `/api/auth/**` (C-AUTH-WIRE / C-CAPTCHA, guests may
+ * call it), `/api/admin/**` (C3-C8, C-MODELS-WIRE, C-USERS-WIRE, C-SETTINGS-WIRE, C-ADMIN-
+ * ROUTE-API, administrators) and `/api/me/**` (C-ME-KEYS-WIRE / C-ME-API, any signed-in
+ * account, always scoped to itself).
+ *
+ * The module used to be one 1365-line file, over the project's `MAX_FILE_LINES`; it is now
+ * split by scope so one screen's endpoints fit on a screen:
+ *
+ *  - `./transport` - base paths, `ApiError`, envelopes, the 401 policy and the only `fetch`;
+ *  - `./shapes`    - the response-shape readers more than one scope needs;
+ *  - `./admin`     - C3 / C5-C8 / models / users / settings;
+ *  - `./routes`    - C-ADMIN-ROUTE-API (model routes = "virtual models");
+ *  - `./auth`      - C-AUTH-WIRE / C-CAPTCHA (guest reachable);
+ *  - `./me`        - C-ME-KEYS-WIRE / C-ME-API (self-service).
+ *
+ * This barrel only re-exports: it carries no logic, so the module graph stays a DAG and
+ * `@/components/console/api` remains the single import site, with every name and
+ * signature unchanged.
+ */
+
+export {
+  ADMIN_API_BASE,
+  AUTH_API_BASE,
+  ME_API_BASE,
+  SESSION_COOKIE_NAME,
+  SESSION_EXPIRED_MESSAGE,
+  ADMIN_REQUIRED_MESSAGE,
+  ApiError,
+  isUnauthorized,
+  isForbidden,
+  describeApiFailure,
+  isAbortError,
+  readErrorMessage,
+  parseJsonBody,
+  unwrapData,
+  unwrapList,
+} from './transport';
+
+export type { ApiErrorKind, ParsedBody, AdminRequestOptions } from './transport';
+
+export {
+  getSession,
+  signIn,
+  signOut,
+  listKeys,
+  createKey,
+  revokeKey,
+  listProviders,
+  createProvider,
+  updateProvider,
+  deleteProvider,
+  testProvider,
+  getStats,
+  listLogs,
+  listModels,
+  createModel,
+  updateModel,
+  setModelGrant,
+  syncModels,
+  getModelGrants,
+  buildUsersQuery,
+  listUsers,
+  createUser,
+  getUser,
+  updateUser,
+  deleteUser,
+  resetUserPassword,
+  revokeUserSession,
+  getSettings,
+  updateSettings,
+} from './admin';
+
+export {
+  listModelRoutes,
+  getModelRoute,
+  createModelRoute,
+  updateModelRoute,
+  deleteModelRoute,
+  previewModelRoute,
+} from './routes';
+
+export {
+  buildCredentialsQuery,
+  listCredentials,
+  getCredential,
+  createCredential,
+  updateCredential,
+  deleteCredential,
+  testCredential,
+  bulkCredentials,
+  importCredentials,
+} from './credentials';
+
+export {
+  fetchAuthState,
+  fetchCaptcha,
+  login,
+  register,
+  logout,
+  changePassword,
+} from './auth';
+
+export {
+  listMyKeys,
+  createMyKey,
+  revokeMyKey,
+  getMyUsage,
+  getMyLogs,
+  getMyModels,
+  listMySessions,
+  revokeMySession,
+} from './me';
+
+/**
+ * C-ME-API: the logs query type lives in `types.ts` (a DTO mirror like every other wire
+ * shape) and is re-exported here: the member panels import functions *and* types from here.
+ */
+export type { MyLogsQuery } from '@/components/console/types';

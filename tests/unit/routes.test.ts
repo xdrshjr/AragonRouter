@@ -321,7 +321,7 @@ describe('admin routes: C6 providers', () => {
     expect(JSON.stringify(provider)).not.toContain(plaintext);
     expect((provider as unknown as { apiKey?: string }).apiKey).toBeUndefined();
 
-    const row = queryOne<{ api_key_enc: string }>('SELECT * FROM providers WHERE id = ?', [provider.id]);
+    const row = queryOne<{ api_key_enc: string }>('SELECT key_enc AS api_key_enc FROM provider_credentials WHERE provider_id = ?', [provider.id]);
     expect(row?.api_key_enc).toBeTruthy();
     expect(row?.api_key_enc).not.toContain(plaintext);
     expect(row?.api_key_enc).toMatch(/^[A-Za-z0-9+/]+=*$/);
@@ -365,13 +365,17 @@ describe('admin routes: C6 providers', () => {
         body: { name: 'x', protocol: 'openai', baseUrl: 'https://a.example.com' },
       }),
     );
-    expect(missingKey.status).toBe(400);
+    // The key is optional since credential pools: the provider starts with an empty pool.
+    expect(missingKey.status).toBe(200);
+    const empty = (await readJson<{ data: ProviderPublic }>(missingKey)).data;
+    expect(empty.credentials.total).toBe(0);
+    expect(empty.maskedKey).toBe('');
   });
 
   it('patches enabled state without touching the credential and deletes the row', async () => {
     const created = await createProviderFixture('primary');
     const provider = (await bodyOf<{ data: ProviderPublic }>(created)).data;
-    const before = queryOne<{ api_key_enc: string }>('SELECT api_key_enc FROM providers WHERE id = ?', [provider.id]);
+    const before = queryOne<{ api_key_enc: string }>('SELECT key_enc AS api_key_enc FROM provider_credentials WHERE provider_id = ?', [provider.id]);
 
     const patched = await providersIdRoute.PATCH(
       adminRequest(`/api/admin/providers/${provider.id}`, { method: 'PATCH', body: { enabled: false } }),
@@ -379,7 +383,7 @@ describe('admin routes: C6 providers', () => {
     );
     expect(patched.status).toBe(200);
     expect((await bodyOf<{ data: ProviderPublic }>(patched)).data.enabled).toBe(false);
-    const after = queryOne<{ api_key_enc: string }>('SELECT api_key_enc FROM providers WHERE id = ?', [provider.id]);
+    const after = queryOne<{ api_key_enc: string }>('SELECT key_enc AS api_key_enc FROM provider_credentials WHERE provider_id = ?', [provider.id]);
     expect(after?.api_key_enc).toBe(before?.api_key_enc);
 
     const removed = await providersIdRoute.DELETE(

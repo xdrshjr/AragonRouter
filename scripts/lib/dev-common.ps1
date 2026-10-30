@@ -49,18 +49,33 @@ function Get-DevArtifacts {
     <#
     .SYNOPSIS
         返回脚本运行期产物（C11）的绝对路径集合。
+    .DESCRIPTION
+        运行期记录（.dev-server.pid / .dev-server.port）与 dev 日志默认落在仓库根目录，这是操作员
+        熟悉的布局。测试与并行验证需要「每条用例自带状态」时传入 -StateDir：记录与日志改到该目录，
+        仓库根目录那份记录因此不会被读取、覆盖或删除（见 C-TEST-ISOLATION）。
+
+        只有**运行期产物**会搬家：.env.local、.env.example、scripts/、node_modules/、桩上游脚本
+        永远属于工程本身（Next.js 只从工程目录读 .env.local），不随 -StateDir 移动。
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)]
-        [string]$ProjectRoot
+        [string]$ProjectRoot,
+
+        [string]$StateDir = ''
     )
 
-    $logDir = Join-Path $ProjectRoot '.dev-logs'
+    $isIsolated = -not [string]::IsNullOrWhiteSpace($StateDir)
+    $stateRoot = $ProjectRoot
+    if ($isIsolated) { $stateRoot = Resolve-StateDirectory -StateDir $StateDir }
+
+    $logDir = Join-Path $stateRoot '.dev-logs'
     return [pscustomobject]@{
         Root            = $ProjectRoot
-        PidFile         = Join-Path $ProjectRoot '.dev-server.pid'
-        PortFile        = Join-Path $ProjectRoot '.dev-server.port'
+        StateRoot       = $stateRoot
+        IsIsolated      = $isIsolated
+        PidFile         = Join-Path $stateRoot '.dev-server.pid'
+        PortFile        = Join-Path $stateRoot '.dev-server.port'
         LogDir          = $logDir
         LogFile         = Join-Path $logDir 'dev.log'
         ErrLogFile      = Join-Path $logDir 'dev.err.log'
@@ -75,6 +90,29 @@ function Get-DevArtifacts {
         NodeModulesDir  = Join-Path $ProjectRoot 'node_modules'
         NextPackageFile = Join-Path (Join-Path (Join-Path $ProjectRoot 'node_modules') 'next') 'package.json'
     }
+}
+
+function Resolve-StateDirectory {
+    <#
+    .SYNOPSIS
+        把 -StateDir 解析成绝对路径并确保目录存在（隔离运行期的记录与日志都写在里面）。
+    .DESCRIPTION
+        端口归属判定与孤儿扫描都要读回绝对路径，相对路径会让同一次运行里出现两份"记录"，
+        所以入口处统一规范化。空字符串直接返回空字符串，表示使用仓库根目录。
+    #>
+    [CmdletBinding()]
+    param([string]$StateDir = '')
+
+    if ([string]::IsNullOrWhiteSpace($StateDir)) { return '' }
+    $resolved = $StateDir
+    if (-not [System.IO.Path]::IsPathRooted($resolved)) {
+        $resolved = Join-Path (Get-Location).Path $resolved
+    }
+    $resolved = [System.IO.Path]::GetFullPath($resolved)
+    if (-not (Test-Path -LiteralPath $resolved)) {
+        New-Item -ItemType Directory -Path $resolved -Force | Out-Null
+    }
+    return $resolved
 }
 
 function Read-TextFileShared {

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getDatabasePath } from '@/lib/env';
+import { migrateLegacyProviderKeys } from '@/lib/provider-credentials/legacy-migration';
 
 /**
  * Minimal structural types for `node:sqlite`.
@@ -57,6 +58,11 @@ export const NODE_SQLITE_HINT =
  * and re-running a bare `ALTER TABLE` would abort the whole boot with
  * "duplicate column name". The columns are listed here as well so that a *fresh*
  * database is created complete in one pass.
+ *
+ * C-ROUTE-CORE (same reasoning) adds the four route tables below plus four additive
+ * `request_logs` columns. The route tables declare real foreign keys (`ON DELETE
+ * CASCADE`) because `PRAGMA foreign_keys = ON`, so deleting a provider or a route can
+ * never leave a target row pointing at nothing.
  */
 export const SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS api_keys (
@@ -77,8 +83,44 @@ CREATE TABLE IF NOT EXISTS providers (
   base_url TEXT NOT NULL,
   api_key_enc TEXT NOT NULL,
   enabled INTEGER NOT NULL DEFAULT 1,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  key_strategy TEXT NOT NULL DEFAULT 'round-robin'
+    CHECK (key_strategy IN ('failover', 'round-robin', 'random')),
+  key_max_attempts INTEGER NOT NULL DEFAULT 3 CHECK (key_max_attempts BETWEEN 1 AND 10),
+  key_cursor INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS provider_credentials (
+  id TEXT PRIMARY KEY,
+  provider_id TEXT NOT NULL REFERENCES providers (id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  key_enc TEXT NOT NULL,
+  key_hint TEXT NOT NULL,
+  key_fingerprint TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  position INTEGER NOT NULL DEFAULT 0,
+  health TEXT NOT NULL DEFAULT 'unknown'
+    CHECK (health IN ('unknown', 'ok', 'rate_limited', 'invalid', 'exhausted', 'error')),
+  consecutive_failures INTEGER NOT NULL DEFAULT 0,
+  cooldown_until INTEGER,
+  last_status INTEGER,
+  last_error TEXT,
+  last_checked_at INTEGER,
+  last_check_latency_ms INTEGER,
+  last_used_at INTEGER,
+  last_success_at INTEGER,
+  last_failure_at INTEGER,
+  success_count INTEGER NOT NULL DEFAULT 0,
+  failure_count INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE (provider_id, key_fingerprint)
+);
+
+CREATE INDEX IF NOT EXISTS idx_provider_credentials_pool
+  ON provider_credentials (provider_id, enabled, position, id);
+CREATE INDEX IF NOT EXISTS idx_provider_credentials_cooldown
+  ON provider_credentials (provider_id, cooldown_until);
 
 CREATE TABLE IF NOT EXISTS request_logs (
   id TEXT PRIMARY KEY,
@@ -93,7 +135,13 @@ CREATE TABLE IF NOT EXISTS request_logs (
   output_tokens INTEGER,
   api_key_id TEXT,
   error TEXT,
-  stream INTEGER NOT NULL DEFAULT 0
+  stream INTEGER NOT NULL DEFAULT 0,
+  route_id TEXT,
+  route_model TEXT,
+  upstream_model TEXT,
+  attempts INTEGER,
+  credential_id TEXT,
+  credential_attempts INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_request_logs_created_at ON request_logs (created_at DESC);
@@ -142,6 +190,59 @@ CREATE TABLE IF NOT EXISTS model_tier_grants (
 );
 
 CREATE INDEX IF NOT EXISTS idx_model_tier_grants_tier ON model_tier_grants (tier, allowed);
+
+CREATE TABLE IF NOT EXISTS model_routes (
+  id TEXT PRIMARY KEY,
+  public_model_id TEXT NOT NULL,
+  public_model_id_lower TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL,
+  description TEXT,
+  system_prompt TEXT,
+  strategy TEXT NOT NULL DEFAULT 'failover'
+    CHECK (strategy IN ('failover', 'round-robin', 'weighted')),
+  enabled INTEGER NOT NULL DEFAULT 1,
+  max_attempts INTEGER NOT NULL DEFAULT 2 CHECK (max_attempts BETWEEN 1 AND 5),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_model_routes_created_at ON model_routes (created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_model_routes_enabled ON model_routes (enabled);
+
+CREATE TABLE IF NOT EXISTS model_route_targets (
+  id TEXT PRIMARY KEY,
+  route_id TEXT NOT NULL REFERENCES model_routes (id) ON DELETE CASCADE,
+  provider_id TEXT NOT NULL REFERENCES providers (id) ON DELETE CASCADE,
+  upstream_model_id TEXT NOT NULL,
+  weight INTEGER NOT NULL DEFAULT 1 CHECK (weight BETWEEN 1 AND 100),
+  enabled INTEGER NOT NULL DEFAULT 1,
+  position INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_model_route_targets_route
+  ON model_route_targets (route_id, position);
+CREATE INDEX IF NOT EXISTS idx_model_route_targets_provider
+  ON model_route_targets (provider_id);
+
+CREATE TABLE IF NOT EXISTS model_route_state (
+  route_id TEXT NOT NULL REFERENCES model_routes (id) ON DELETE CASCADE,
+  target_id TEXT NOT NULL REFERENCES model_route_targets (id) ON DELETE CASCADE,
+  consecutive_failures INTEGER NOT NULL DEFAULT 0,
+  cooldown_until INTEGER,
+  last_failure_at INTEGER,
+  last_success_at INTEGER,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (route_id, target_id)
+);
+
+CREATE TABLE IF NOT EXISTS model_route_cursor (
+  route_id TEXT NOT NULL REFERENCES model_routes (id) ON DELETE CASCADE,
+  protocol TEXT NOT NULL CHECK (protocol IN ('anthropic', 'openai')),
+  cursor INTEGER NOT NULL DEFAULT 0,
+  state TEXT,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (route_id, protocol)
+);
 
 CREATE TABLE IF NOT EXISTS user_sessions (
   id TEXT PRIMARY KEY,
@@ -203,18 +304,73 @@ export const ADDITIVE_COLUMNS: readonly AdditiveColumn[] = [
     column: 'owner_user_id',
     definition: 'owner_user_id TEXT',
   },
+  // C-ROUTE-CORE: the relay records which route (and which upstream model) served a
+  // request, plus how many attempts it burned. All four are nullable on purpose: every
+  // row written before routes existed has no route and no retry budget, and `NULL` says
+  // exactly that instead of inventing a value.
+  { table: 'request_logs', column: 'route_id', definition: 'route_id TEXT' },
+  { table: 'request_logs', column: 'route_model', definition: 'route_model TEXT' },
+  { table: 'request_logs', column: 'upstream_model', definition: 'upstream_model TEXT' },
+  { table: 'request_logs', column: 'attempts', definition: 'attempts INTEGER' },
+  // C-CRED-POOL: a provider now owns a pool of credentials (`provider_credentials`).
+  {
+    table: 'providers',
+    column: 'key_strategy',
+    definition:
+      "key_strategy TEXT NOT NULL DEFAULT 'round-robin' " +
+      "CHECK (key_strategy IN ('failover', 'round-robin', 'random'))",
+  },
+  {
+    table: 'providers',
+    column: 'key_max_attempts',
+    definition: 'key_max_attempts INTEGER NOT NULL DEFAULT 3 CHECK (key_max_attempts BETWEEN 1 AND 10)',
+  },
+  { table: 'providers', column: 'key_cursor', definition: 'key_cursor INTEGER NOT NULL DEFAULT 0' },
+  // Which pool credential served (or last tried) a request, and how many upstream
+  // calls it took; NULL on rows written before pools existed.
+  { table: 'request_logs', column: 'credential_id', definition: 'credential_id TEXT' },
+  {
+    table: 'request_logs',
+    column: 'credential_attempts',
+    definition: 'credential_attempts INTEGER',
+  },
 ];
 
 /**
- * Indexes that reference an additive column.
+ * Indexes that reference an {@link AdditiveColumn}.
  *
  * They cannot live in {@link SCHEMA_DDL}: on a legacy database that string runs
  * *before* the `ALTER TABLE`, and `CREATE INDEX ... ON users (tier)` would fail with
- * "no such column" and abort the boot.
+ * "no such column" and abort the boot. Each entry names the table it depends on, so a
+ * partially created database can skip it instead of failing on "no such table".
  */
-const ADDITIVE_COLUMN_INDEX_DDL = `
-CREATE INDEX IF NOT EXISTS idx_users_tier ON users (tier);
-`.trim();
+const ADDITIVE_COLUMN_INDEXES: readonly { table: string; sql: string }[] = [
+  {
+    table: 'users',
+    sql: 'CREATE INDEX IF NOT EXISTS idx_users_tier ON users (tier)',
+  },
+  {
+    table: 'request_logs',
+    sql:
+      'CREATE INDEX IF NOT EXISTS idx_request_logs_route_id ' +
+      'ON request_logs (route_id, created_at DESC)',
+  },
+];
+
+/**
+ * True when `table` exists in this database.
+ *
+ * {@link SCHEMA_DDL} creates every table on the boot path, but the migration is also
+ * applied to partial fixtures and to databases a previous release left half-created.
+ * Probing first keeps such a caller from aborting on "no such table" before it reaches
+ * the columns that *can* be added.
+ */
+function tableExists(table: string, db: SqliteDatabase): boolean {
+  const row = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .get(table);
+  return row !== undefined;
+}
 
 /**
  * True when `table` already has a `column`.
@@ -233,19 +389,26 @@ export function columnExists(table: string, column: string, db: SqliteDatabase =
  * ADDITIVE_COLUMNS} that are still missing.
  *
  * Idempotent: a second run probes, finds every column and applies nothing. Safe to
- * call on every boot; never drops or rewrites existing rows.
+ * call on every boot; never drops or rewrites existing rows. A table that does not
+ * exist yet is skipped instead of raising "no such table": {@link SCHEMA_DDL} runs
+ * first on the boot path, so that case only means a partial database, and the next
+ * boot finishes the job.
  *
  * @returns the `table.column` pairs that were actually added (empty on a warm boot).
  */
 export function applyAdditiveColumnMigrations(db: SqliteDatabase): string[] {
   const applied: string[] = [];
   for (const entry of ADDITIVE_COLUMNS) {
+    if (!tableExists(entry.table, db)) continue;
     if (columnExists(entry.table, entry.column, db)) continue;
     db.exec(`ALTER TABLE ${entry.table} ADD COLUMN ${entry.definition}`);
     applied.push(`${entry.table}.${entry.column}`);
   }
-  // Runs after the ALTERs either way, so the index only needs the column to exist.
-  db.exec(ADDITIVE_COLUMN_INDEX_DDL);
+  // Runs after the ALTERs either way, so an index only needs its column to exist.
+  for (const index of ADDITIVE_COLUMN_INDEXES) {
+    if (!tableExists(index.table, db)) continue;
+    db.exec(index.sql);
+  }
   return applied;
 }
 
@@ -320,6 +483,8 @@ function migrate(db: SqliteDatabase): void {
   // Must run after the DDL: on a legacy database the tables already exist (so the
   // CREATE TABLE statements are no-ops) and only the new columns are missing.
   applyAdditiveColumnMigrations(db);
+  // Needs `provider_credentials` and the new `providers` columns, hence after both.
+  migrateLegacyProviderKeys(db);
 }
 
 /**
@@ -416,4 +581,42 @@ export function execute(
 /** Guard for writing `undefined` into a nullable column. */
 export function nullable<T>(value: T | undefined | null): T | null {
   return value === undefined ? null : value;
+}
+
+/** Depth of {@link withTransaction} per open handle, so nesting does not re-BEGIN. */
+const transactionDepth = new WeakMap<SqliteDatabase, number>();
+
+/**
+ * Run `work` inside one database transaction.
+ *
+ * Needed wherever several statements must land together - creating a route writes the
+ * route row, replaces its whole target pool and syncs the `models` catalog row, and a
+ * half-applied version of that is a route pointing at a pool that is not there yet.
+ *
+ * `node:sqlite` is synchronous and this gateway is a single process, so no other
+ * statement can interleave between `BEGIN` and `COMMIT`; the only thing left to handle
+ * is nesting, which reuses the outer transaction instead of opening a second one
+ * (SQLite has no nested `BEGIN`).
+ *
+ * @throws whatever `work` throws, after rolling the transaction back.
+ */
+export function withTransaction<T>(work: () => T, db: SqliteDatabase = getDb()): T {
+  const depth = transactionDepth.get(db) ?? 0;
+  if (depth > 0) return work();
+  db.exec('BEGIN IMMEDIATE');
+  transactionDepth.set(db, 1);
+  try {
+    const result = work();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // ignore: a failed ROLLBACK must not mask the error that caused it
+    }
+    throw error;
+  } finally {
+    transactionDepth.set(db, 0);
+  }
 }

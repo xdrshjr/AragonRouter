@@ -638,7 +638,7 @@ describe('boundary: secrets never leave the admin API', () => {
       expect(body).not.toContain(plaintext);
     }
 
-    const row = queryOne<{ api_key_enc: string }>('SELECT api_key_enc FROM providers WHERE id = ?', [provider.id]);
+    const row = queryOne<{ api_key_enc: string }>('SELECT key_enc AS api_key_enc FROM provider_credentials WHERE provider_id = ?', [provider.id]);
     expect(row?.api_key_enc).toBeTruthy();
     expect(row?.api_key_enc).not.toBe(plaintext);
     expect(row?.api_key_enc).not.toContain(plaintext);
@@ -653,7 +653,7 @@ describe('boundary: secrets never leave the admin API', () => {
       }),
     );
     const provider = (await readJson<{ data: ProviderPublic }>(created)).data;
-    const before = queryOne<{ api_key_enc: string }>('SELECT api_key_enc FROM providers WHERE id = ?', [provider.id]);
+    const before = queryOne<{ api_key_enc: string }>('SELECT key_enc AS api_key_enc FROM provider_credentials WHERE provider_id = ?', [provider.id]);
 
     const patched = await providersIdRoute.PATCH(
       adminRequest(`/api/admin/providers/${provider.id}`, {
@@ -667,7 +667,7 @@ describe('boundary: secrets never leave the admin API', () => {
     expect(patchedBody).not.toContain('sk-new-key-value');
     expect(patchedBody).not.toContain('sk-old-key-value');
 
-    const after = queryOne<{ api_key_enc: string }>('SELECT api_key_enc FROM providers WHERE id = ?', [provider.id]);
+    const after = queryOne<{ api_key_enc: string }>('SELECT key_enc AS api_key_enc FROM provider_credentials WHERE provider_id = ?', [provider.id]);
     expect(after?.api_key_enc).not.toBe(before?.api_key_enc);
     expect(open(after!.api_key_enc)).toBe('sk-new-key-value');
 

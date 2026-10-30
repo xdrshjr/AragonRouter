@@ -1,11 +1,13 @@
 /**
- * C-NAV + the DOM-free decisions of the tier UI (acceptance: the rail is filtered by
- * role *and* by sign-in state, the shell opens `/console/my-keys` for a member, and the
+ * C-SHELL + the DOM-free decisions of the tier UI (acceptance: the rail and the shell
+ * gate agree on one marking table, a member really enters the five pages that are
+ * scoped to their own account, an `adminOnly` page stays masked, and the
  * catalog/account forms mirror the server rules).
  *
  * Nothing here renders: `nav.ts`, `validation.ts` and `models/model-copy.ts` hold every
  * decision worth asserting, so a failure points at the rule that broke rather than at a
- * snapshot of markup.
+ * snapshot of markup. The rendered shell has its own file
+ * (`tests/ui/member-shell.test.tsx`).
  */
 
 import { describe, expect, it } from 'vitest';
@@ -17,6 +19,7 @@ import {
   isNavItemVisible,
   resolveShellAccess,
   visibleNavItems,
+  type NavItem,
 } from '@/components/console/nav';
 import type { ModelPublic } from '@/components/console/types';
 import {
@@ -55,8 +58,32 @@ import {
 } from '@/components/console/models/model-copy';
 
 const MODELS_HREF = `${CONSOLE_BASE_PATH}/models`;
+const ROUTES_HREF = `${CONSOLE_BASE_PATH}/routes`;
 const USERS_HREF = `${CONSOLE_BASE_PATH}/users`;
 const MY_KEYS_HREF = `${CONSOLE_BASE_PATH}/my-keys`;
+const KEYS_HREF = `${CONSOLE_BASE_PATH}/keys`;
+const PROVIDERS_HREF = `${CONSOLE_BASE_PATH}/providers`;
+const LOGS_HREF = `${CONSOLE_BASE_PATH}/logs`;
+const SETTINGS_HREF = `${CONSOLE_BASE_PATH}/settings`;
+
+/** C-SHELL: the five `requiresAuth` pages any signed-in account may enter. */
+const MEMBER_HREFS = [
+  CONSOLE_BASE_PATH,
+  MODELS_HREF,
+  LOGS_HREF,
+  MY_KEYS_HREF,
+  SETTINGS_HREF,
+];
+
+/** C-SHELL: the four `adminOnly` pages that manage the whole instance. */
+const ADMIN_ONLY_HREFS = [KEYS_HREF, PROVIDERS_HREF, ROUTES_HREF, USERS_HREF];
+
+/** The nav entry for `href`, or a loud failure (a missing entry is the bug). */
+function navItem(href: string): NavItem {
+  const item = NAV_ITEMS.find((candidate) => candidate.href === href);
+  if (!item) throw new Error(`nav item ${href} is missing`);
+  return item;
+}
 
 const GUEST = { isAdmin: false, isAuthenticated: false };
 const MEMBER = { isAdmin: false, isAuthenticated: true };
@@ -75,19 +102,35 @@ function model(overrides: Partial<ModelPublic> = {}): ModelPublic {
   };
 }
 
-describe('C-NAV: the two new sections and who may see them', () => {
-  it('registers Models as administrator-only and My credentials as sign-in only', () => {
-    const models = NAV_ITEMS.find((item) => item.href === MODELS_HREF);
-    expect(models?.label).toBe('Models');
-    expect(models?.adminOnly).toBe(true);
-    expect(models?.requiresAuth).toBeUndefined();
-    expect(models?.exact).toBe(false);
+describe('C-SHELL: the marking table decides who may see and enter a page', () => {
+  it('marks the five member surfaces as requiresAuth', () => {
+    for (const href of MEMBER_HREFS) {
+      const item = navItem(href);
+      expect(item.requiresAuth, href).toBe(true);
+      expect(item.adminOnly, href).toBeUndefined();
+      // `/console` is the only exact-match entry (it must not stay active on children).
+      expect(item.exact, href).toBe(href === CONSOLE_BASE_PATH);
+    }
+  });
 
-    const myKeys = NAV_ITEMS.find((item) => item.href === MY_KEYS_HREF);
-    expect(myKeys?.label).toBe('My credentials');
-    expect(myKeys?.requiresAuth).toBe(true);
-    expect(myKeys?.adminOnly).toBeUndefined();
-    expect(myKeys?.exact).toBe(false);
+  it('marks the three instance-wide surfaces as adminOnly', () => {
+    for (const href of ADMIN_ONLY_HREFS) {
+      const item = navItem(href);
+      expect(item.adminOnly, href).toBe(true);
+      expect(item.requiresAuth, href).toBeUndefined();
+      expect(item.exact, href).toBe(false);
+    }
+  });
+
+  it('leaves no entry ungated and none gated twice', () => {
+    expect(NAV_ITEMS).toHaveLength(9);
+    for (const item of NAV_ITEMS) {
+      const markers = [item.adminOnly === true, item.requiresAuth === true];
+      expect(markers.filter(Boolean), item.href).toHaveLength(1);
+    }
+    expect([...MEMBER_HREFS, ...ADMIN_ONLY_HREFS].sort()).toEqual(
+      NAV_ITEMS.map((item) => item.href).sort(),
+    );
   });
 
   it('filters the rail by role and by sign-in state', () => {
@@ -96,59 +139,108 @@ describe('C-NAV: the two new sections and who may see them', () => {
     const admin = visibleNavItems(ADMIN).map((item) => item.href);
 
     expect(admin).toEqual(NAV_ITEMS.map((item) => item.href));
-    expect(admin).toContain(MODELS_HREF);
-    expect(member).not.toContain(MODELS_HREF);
-    expect(guest).not.toContain(MODELS_HREF);
-    expect(member).not.toContain(USERS_HREF);
-    // The self-service page is the one entry a member sees and a guest does not.
+    // A member owns exactly the five requiresAuth pages ...
+    expect(member).toEqual(MEMBER_HREFS);
+    expect(member).toContain(CONSOLE_BASE_PATH);
+    expect(member).toContain(LOGS_HREF);
+    expect(member).toContain(MODELS_HREF);
+    expect(member).toContain(SETTINGS_HREF);
     expect(member).toContain(MY_KEYS_HREF);
-    expect(guest).not.toContain(MY_KEYS_HREF);
-    expect(guest).toContain(`${CONSOLE_BASE_PATH}/keys`);
+    // ... and none of the instance-wide ones.
+    expect(member).not.toContain(KEYS_HREF);
+    expect(member).not.toContain(PROVIDERS_HREF);
+    expect(member).not.toContain(USERS_HREF);
+    // Every entry carries a marker, so a guest sees no links at all; the shell answers a
+    // guest with the sign-in mask instead of a rail whose links could only be refused.
+    expect(guest).toEqual([]);
   });
 
   it('describes visibility item by item, so one marker cannot mask the other', () => {
-    const models = NAV_ITEMS.find((item) => item.href === MODELS_HREF);
-    const myKeys = NAV_ITEMS.find((item) => item.href === MY_KEYS_HREF);
-    const overview = NAV_ITEMS.find((item) => item.href === CONSOLE_BASE_PATH);
-    if (!models || !myKeys || !overview) throw new Error('nav items are missing');
+    const models = navItem(MODELS_HREF);
+    const myKeys = navItem(MY_KEYS_HREF);
+    const overview = navItem(CONSOLE_BASE_PATH);
+    const users = navItem(USERS_HREF);
+    const keys = navItem(KEYS_HREF);
 
-    expect(isNavItemVisible(models, ADMIN)).toBe(true);
-    expect(isNavItemVisible(models, MEMBER)).toBe(false);
+    // requiresAuth: the account itself, so a member is a legitimate visitor.
+    expect(isNavItemVisible(overview, MEMBER)).toBe(true);
+    expect(isNavItemVisible(models, MEMBER)).toBe(true);
     expect(isNavItemVisible(myKeys, MEMBER)).toBe(true);
+    // adminOnly: the whole instance, so the role is required.
+    expect(isNavItemVisible(users, MEMBER)).toBe(false);
+    expect(isNavItemVisible(keys, MEMBER)).toBe(false);
+    expect(isNavItemVisible(models, ADMIN)).toBe(true);
+    expect(isNavItemVisible(users, ADMIN)).toBe(true);
+    // A guest never satisfies either marker.
     expect(isNavItemVisible(myKeys, GUEST)).toBe(false);
-    expect(isNavItemVisible(overview, GUEST)).toBe(true);
+    expect(isNavItemVisible(overview, GUEST)).toBe(false);
+    expect(isNavItemVisible(keys, GUEST)).toBe(false);
   });
 
-  it('resolves the topbar title for both new routes', () => {
+  it('resolves the topbar title for every member and admin route', () => {
     expect(findNavItem(MODELS_HREF).label).toBe('Models');
     expect(findNavItem(`${MY_KEYS_HREF}/new`).label).toBe('My credentials');
+    expect(findNavItem(LOGS_HREF).label).toBe('Logs');
+    expect(findNavItem(SETTINGS_HREF).label).toBe('Settings');
+    expect(findNavItem(USERS_HREF).label).toBe('Users');
   });
 });
 
-describe('C-NAV: what the shell mounts for a member', () => {
+describe('C-SHELL: what the shell mounts for each role', () => {
   it('asks a guest to sign in on every console route', () => {
-    for (const path of [CONSOLE_BASE_PATH, MODELS_HREF, USERS_HREF, MY_KEYS_HREF]) {
-      expect(resolveShellAccess(path, GUEST)).toBe('sign-in');
+    const paths = [
+      CONSOLE_BASE_PATH,
+      MODELS_HREF,
+      USERS_HREF,
+      KEYS_HREF,
+      MY_KEYS_HREF,
+      `${CONSOLE_BASE_PATH}/not-a-page`,
+      null,
+    ];
+    for (const path of paths) {
+      expect(resolveShellAccess(path, GUEST), String(path)).toBe('sign-in');
     }
   });
 
-  it('opens the self-service page for a member and masks the administrator panels', () => {
-    expect(resolveShellAccess(MY_KEYS_HREF, MEMBER)).toBe('open');
-    // A child route of the self-service page belongs to it as well.
+  it('opens the five member pages for a member', () => {
+    for (const path of MEMBER_HREFS) {
+      expect(resolveShellAccess(path, MEMBER), path).toBe('open');
+    }
+  });
+
+  it('opens a child route as the page it belongs to', () => {
+    // A child of a member page is that page: same marker, same answer.
     expect(resolveShellAccess(`${MY_KEYS_HREF}/abc`, MEMBER)).toBe('open');
-    for (const path of [CONSOLE_BASE_PATH, `${CONSOLE_BASE_PATH}/keys`, MODELS_HREF, USERS_HREF]) {
-      expect(resolveShellAccess(path, MEMBER)).toBe('admin-required');
-    }
+    expect(resolveShellAccess(`${LOGS_HREF}/2025-01-02`, MEMBER)).toBe('open');
+    expect(resolveShellAccess(`${CONSOLE_BASE_PATH}/`, MEMBER)).toBe('open');
+    // ... and a child of an administrator page stays closed.
+    expect(resolveShellAccess(`${USERS_HREF}/new`, MEMBER)).toBe('admin-required');
+    expect(resolveShellAccess(`${KEYS_HREF}/ar-1`, MEMBER)).toBe('admin-required');
   });
 
-  it('treats an unregistered path as an administrator surface, never as self-service', () => {
+  it('masks the instance-wide pages and unregistered paths for a member', () => {
+    for (const path of ADMIN_ONLY_HREFS) {
+      expect(resolveShellAccess(path, MEMBER), path).toBe('admin-required');
+    }
     expect(resolveShellAccess(`${CONSOLE_BASE_PATH}/not-a-page`, MEMBER)).toBe('admin-required');
     expect(resolveShellAccess(null, MEMBER)).toBe('admin-required');
+    expect(resolveShellAccess(undefined, MEMBER)).toBe('admin-required');
   });
 
   it('opens everything for an administrator', () => {
-    expect(resolveShellAccess(MODELS_HREF, ADMIN)).toBe('open');
+    for (const path of NAV_ITEMS.map((item) => item.href)) {
+      expect(resolveShellAccess(path, ADMIN), path).toBe('open');
+    }
     expect(resolveShellAccess(`${CONSOLE_BASE_PATH}/not-a-page`, ADMIN)).toBe('open');
+    expect(resolveShellAccess(null, ADMIN)).toBe('open');
+  });
+
+  it('gives the rail and the shell gate the same answer for a member', () => {
+    const rail = visibleNavItems(MEMBER).map((item) => item.href);
+    for (const item of NAV_ITEMS) {
+      const mounted = resolveShellAccess(item.href, MEMBER) === 'open';
+      expect(mounted, item.href).toBe(rail.includes(item.href));
+    }
   });
 });
 

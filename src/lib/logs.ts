@@ -6,6 +6,8 @@ const MODEL_MAX_LENGTH = 200;
 const PATH_MAX_LENGTH = 300;
 const ERROR_MAX_LENGTH = 1000;
 const UPSTREAM_MAX_LENGTH = 200;
+/** `model_routes.id` is a 32 hex id; the cap keeps a caller from storing a novel. */
+const ROUTE_ID_MAX_LENGTH = 64;
 export const DEFAULT_LOG_LIMIT = 50;
 export const MAX_LOG_LIMIT = 200;
 
@@ -23,6 +25,25 @@ export interface RequestLogInput {
   stream?: boolean;
   createdAt?: number;
   id?: string;
+  /**
+   * C-RELAY-LOG: the route this request was routed through, if any.
+   *
+   * All four routing fields are optional and additive, so every pre-routing caller keeps
+   * writing exactly the row it wrote before and every pre-routing row reads back as
+   * unrouted. A caller that does not report them leaves the columns NULL; the relay
+   * always reports all four (see `draftFor`).
+   */
+  routeId?: string | null;
+  /** The public model name the client asked for (`route.publicModelId`). */
+  routeModel?: string | null;
+  /** The real upstream model the winning target was called with. */
+  upstreamModel?: string | null;
+  /** How many upstream targets were tried; the relay always passes it (1 or more). */
+  attempts?: number;
+  /** Pool credential that served (or last tried) the request; `null` before pools. */
+  credentialId?: string | null;
+  /** Upstream calls the pool made for this request (key rotations included). */
+  credentialAttempts?: number | null;
 }
 
 export interface RequestLogRow {
@@ -39,6 +60,14 @@ export interface RequestLogRow {
   api_key_id: string | null;
   error: string | null;
   stream: number;
+  /** C-RELAY-LOG columns; `null` for rows written before routing existed. */
+  route_id: string | null;
+  route_model: string | null;
+  upstream_model: string | null;
+  attempts: number | null;
+  /** Pool columns; `null` for rows written before credential pools existed. */
+  credential_id?: string | null;
+  credential_attempts?: number | null;
 }
 
 function clip(value: string, max: number): string {
@@ -58,14 +87,29 @@ function optionalTokenCount(value: unknown): number | null {
   return null;
 }
 
+/**
+ * C-RELAY-LOG: how many upstream targets one request burned.
+ *
+ * Stored exactly as the caller reports it: the writer never invents a routing value, so
+ * a row that was not written by the relay reads back as "no routing information" instead
+ * of claiming a single attempt. The relay itself always passes an explicit count
+ * (`draftFor` seeds 1, the routed path passes the real number), so every relay-written
+ * row carries one.
+ */
+function attemptsOrNull(value: unknown): number | null {
+  return optionalTokenCount(value);
+}
+
 /** Persist one proxied request. Returns the row id. */
 export function insertRequestLog(input: RequestLogInput): string {
   const id = input.id ?? newId();
   const createdAt = input.createdAt ?? Date.now();
   execute(
     `INSERT INTO request_logs
-      (id, created_at, protocol, path, model, upstream, status, latency_ms, input_tokens, output_tokens, api_key_id, error, stream)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, created_at, protocol, path, model, upstream, status, latency_ms, input_tokens,
+       output_tokens, api_key_id, error, stream, route_id, route_model, upstream_model, attempts,
+       credential_id, credential_attempts)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       Math.trunc(createdAt),
@@ -80,13 +124,51 @@ export function insertRequestLog(input: RequestLogInput): string {
       input.apiKeyId ?? null,
       optionalText(input.error, ERROR_MAX_LENGTH),
       input.stream ? 1 : 0,
+      optionalText(input.routeId, ROUTE_ID_MAX_LENGTH),
+      optionalText(input.routeModel, MODEL_MAX_LENGTH),
+      optionalText(input.upstreamModel, UPSTREAM_MAX_LENGTH),
+      attemptsOrNull(input.attempts),
+      optionalText(input.credentialId, ROUTE_ID_MAX_LENGTH),
+      attemptsOrNull(input.credentialAttempts),
     ],
   );
   return id;
 }
 
-function toPublic(row: RequestLogRow): RequestLogPublic {
-  return {
+/**
+ * C-RELAY-LOG: the routing columns a routed log row adds to the DTO.
+ *
+ * Optional on purpose, in both directions. A row written before routing existed - or by
+ * anything that is not the relay - has no routing information, and its DTO keeps exactly
+ * the fields it always had (`routeId` and friends are then absent rather than `null`), so
+ * no pre-existing consumer sees a new key it does not understand. A routed row carries
+ * all four, `attempts` included, so the console can render the pool member behind it.
+ */
+export interface RequestLogRouteFields {
+  routeId?: string | null;
+  routeModel?: string | null;
+  upstreamModel?: string | null;
+  attempts?: number | null;
+}
+
+/**
+ * Pool columns, admin console only: which stored key served the call. Never part of the
+ * member DTO - a member has no business knowing which upstream account was used.
+ */
+export interface RequestLogCredentialFields {
+  credentialId?: string | null;
+  /** Label of the key; `null` when it was deleted after serving the request. */
+  credentialLabel?: string | null;
+  credentialAttempts?: number | null;
+}
+
+/** A log row as the admin/member log endpoints return it, routing columns included. */
+export type RequestLogDetail = RequestLogPublic &
+  RequestLogRouteFields &
+  RequestLogCredentialFields;
+
+function toPublic(row: RequestLogRow): RequestLogDetail {
+  const entry: RequestLogDetail = {
     id: row.id,
     createdAt: new Date(Number(row.created_at)).toISOString(),
     protocol: row.protocol,
@@ -101,6 +183,13 @@ function toPublic(row: RequestLogRow): RequestLogPublic {
     error: row.error,
     stream: Number(row.stream) === 1,
   };
+  if (row.route_id === null || row.route_id === undefined) return entry;
+  entry.routeId = row.route_id;
+  entry.routeModel = row.route_model ?? null;
+  entry.upstreamModel = row.upstream_model ?? null;
+  entry.attempts =
+    row.attempts === null || row.attempts === undefined ? null : Number(row.attempts);
+  return entry;
 }
 
 export interface ListLogsOptions {
@@ -108,13 +197,83 @@ export interface ListLogsOptions {
   cursor?: string | null;
   status?: number | string | null;
   model?: string | null;
+  /** Opt-in prefix match for `model` (C-ME-API); `model` alone stays exact. */
+  modelPrefix?: string | null;
+  /** Opt-in substring match for `model` (C-ME-API); `model` alone stays exact. */
+  modelContains?: string | null;
+  /** Admin only: attach the pool credential columns (and the key label) to each row. */
+  includeCredentials?: boolean;
   protocol?: string | null;
   path?: string | null;
   apiKeyId?: string | null;
+  /**
+   * C-ME-API owner scope: only rows whose `api_key_id` is one of these ids.
+   *
+   * `undefined`/`null` means "no scope" and leaves the generated SQL exactly as it was
+   * before this option existed, which is what every pre-C-ME-API caller passes. An
+   * **empty array** is a real scope that matches nothing: it must never degrade into
+   * an unconstrained query (leak) or into `IN ()` (syntax error).
+   */
+  apiKeyIds?: readonly string[] | null;
+}
+
+/** Longest accepted `model` filter; mirrors the budget `insertRequestLog` stores. */
+export const MAX_MODEL_FILTER_LENGTH = MODEL_MAX_LENGTH;
+
+/** Identifier interpolated into SQL by {@link buildApiKeyScopeFilter}. */
+const SQL_IDENTIFIER_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$/;
+
+/** The SQL fragment and bound values one owner scope contributes to a `WHERE`. */
+export interface ApiKeyScopeFilter {
+  /** `null` = no scope was requested; `'1 = 0'` = a scope that matches nothing. */
+  condition: string | null;
+  params: string[];
+}
+
+/**
+ * C-ME-API: turn an owner key-id set into a parameterised `api_key_id IN (...)` filter.
+ *
+ * Two properties matter and are the reason this is a shared helper instead of an
+ * inline string per query:
+ *  - **no scope requested** (`undefined`/`null`) yields `condition: null`, so callers
+ *    can keep their pre-scope SQL untouched;
+ *  - **empty scope** yields `1 = 0`, which matches nothing on purpose: `IN ()` is a
+ *    syntax error and dropping the clause altogether would return every account's
+ *    rows to a member that owns no key.
+ *
+ * @param column the identifier to compare (`api_key_id`, or `l.api_key_id` when the
+ *   query joins `api_keys`). Never request input: it comes from the caller's source.
+ * @throws Error when `column` is not a plain (optionally qualified) SQL identifier -
+ *   the interpolation guard that keeps this helper from becoming an injection point.
+ */
+export function buildApiKeyScopeFilter(
+  column: string,
+  apiKeyIds: readonly string[] | null | undefined,
+): ApiKeyScopeFilter {
+  if (apiKeyIds === undefined || apiKeyIds === null) return { condition: null, params: [] };
+  if (!SQL_IDENTIFIER_PATTERN.test(column)) {
+    throw new Error(`buildApiKeyScopeFilter: unusable column identifier "${column}"`);
+  }
+  const ids = Array.from(
+    new Set(apiKeyIds.filter((id): id is string => typeof id === 'string' && id.length > 0)),
+  );
+  if (ids.length === 0) return { condition: '1 = 0', params: [] };
+  const placeholders = ids.map(() => '?').join(', ');
+  return { condition: `${column} IN (${placeholders})`, params: ids };
+}
+
+/**
+ * Escape the LIKE wildcards of a search term so it is matched literally.
+ *
+ * Without this a `model` filter of `100%` would match every model name and `_` would
+ * match any single character, turning a filter into a wildcard query.
+ */
+export function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
 }
 
 export interface ListLogsResult {
-  data: RequestLogPublic[];
+  data: RequestLogDetail[];
   nextCursor: string | null;
 }
 
@@ -140,6 +299,15 @@ export function parseCursor(cursor: string | null | undefined): { createdAt: num
 
 /**
  * Keyset paginated log listing (C8). `nextCursor` is `<created_at>|<id>`.
+ *
+ * C-ME-API added the optional `apiKeyIds` / `modelPrefix` / `modelContains` filters.
+ * All three default to "absent", and an absent filter contributes neither a condition
+ * nor a bound value, so a pre-C-ME-API call produces the same SQL and the same page it
+ * always did.
+ *
+ * `model` alone stays an **exact** match (the behaviour every existing caller relies
+ * on); `modelPrefix` / `modelContains` are the opt-in loose modes and are matched with
+ * escaped `LIKE` patterns, never with string concatenation.
  */
 export function listRequestLogs(options: ListLogsOptions = {}): ListLogsResult {
   const limit = parseLogLimit(options.limit);
@@ -165,6 +333,16 @@ export function listRequestLogs(options: ListLogsOptions = {}): ListLogsResult {
     params.push(options.model);
   }
 
+  if (options.modelPrefix) {
+    conditions.push("model LIKE ? ESCAPE '\\'");
+    params.push(`${escapeLikePattern(options.modelPrefix)}%`);
+  }
+
+  if (options.modelContains) {
+    conditions.push("model LIKE ? ESCAPE '\\'");
+    params.push(`%${escapeLikePattern(options.modelContains)}%`);
+  }
+
   if (options.protocol) {
     conditions.push('protocol = ?');
     params.push(options.protocol);
@@ -180,6 +358,12 @@ export function listRequestLogs(options: ListLogsOptions = {}): ListLogsResult {
     params.push(options.apiKeyId);
   }
 
+  const scope = buildApiKeyScopeFilter('api_key_id', options.apiKeyIds);
+  if (scope.condition) {
+    conditions.push(scope.condition);
+    params.push(...scope.params);
+  }
+
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   const rows = queryAll<RequestLogRow>(
     `SELECT * FROM request_logs ${where} ORDER BY created_at DESC, id DESC LIMIT ?`,
@@ -189,10 +373,38 @@ export function listRequestLogs(options: ListLogsOptions = {}): ListLogsResult {
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
   const last = page[page.length - 1];
+  const data = page.map(toPublic);
+  if (options.includeCredentials) attachCredentialFields(page, data);
   return {
-    data: page.map(toPublic),
+    data,
     nextCursor: hasMore && last ? encodeCursor(last) : null,
   };
+}
+
+/** Add `credentialId` / `credentialLabel` / `credentialAttempts` to admin log rows. */
+function attachCredentialFields(rows: RequestLogRow[], details: RequestLogDetail[]): void {
+  const ids = Array.from(
+    new Set(rows.map((row) => row.credential_id).filter((id): id is string => Boolean(id))),
+  );
+  const labels = new Map<string, string>();
+  if (ids.length > 0) {
+    const marks = ids.map(() => '?').join(', ');
+    const found = queryAll<{ id: string; label: string }>(
+      `SELECT id, label FROM provider_credentials WHERE id IN (${marks})`,
+      ids,
+    );
+    for (const entry of found) labels.set(entry.id, entry.label);
+  }
+  rows.forEach((row, index) => {
+    const detail = details[index];
+    if (!detail || !row.credential_id) return;
+    detail.credentialId = row.credential_id;
+    detail.credentialLabel = labels.get(row.credential_id) ?? null;
+    detail.credentialAttempts =
+      row.credential_attempts === null || row.credential_attempts === undefined
+        ? null
+        : Number(row.credential_attempts);
+  });
 }
 
 /** Number of logged requests since a timestamp - the authoritative `totals.requests`. */
@@ -202,4 +414,100 @@ export function countRequestLogsSince(sinceMs: number): number {
     [sinceMs],
   );
   return row ? Number(row.requests) : 0;
+}
+
+/* ------------------------------------------------------------------ *
+ * The relay's log draft.
+ *
+ * `relay()` mutates one of these while the bytes flow (latency, tokens and the
+ * error are only known at flush) and hands it to `persistLog` exactly once, so the
+ * row shape and the writer live together here.
+ * ------------------------------------------------------------------ */
+
+/**
+ * C-RELAY-LOG: the log row the relay fills in while a request is in flight.
+ *
+ * Declared here rather than next to the relay because it *is* a `request_logs` row:
+ * the plain path fills the routing fields with nothing, the routed path fills all four.
+ */
+export interface RelayLogDraft {
+  protocol: Protocol;
+  path: string;
+  model: string | null;
+  upstream: string | null;
+  status: number;
+  latencyMs: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  apiKeyId: string | null;
+  error: string | null;
+  stream: boolean;
+  /** C-RELAY-LOG: route id, public model name, real upstream model, attempts burned. */
+  routeId?: string | null;
+  routeModel?: string | null;
+  upstreamModel?: string | null;
+  attempts?: number;
+  /** Pool credential that served (or last tried) the call, and the calls it took. */
+  credentialId?: string | null;
+  credentialAttempts?: number | null;
+}
+
+
+/** The per-request part of a log row; `draftFor` supplies the rest. */
+export interface RelayLogBase {
+  protocol: Protocol;
+  path: string;
+  model: string | null;
+  apiKeyId: string | null;
+  stream: boolean;
+  credentialId?: string | null;
+  credentialAttempts?: number | null;
+}
+
+/**
+ * A log draft with every field the call does not override filled in.
+ *
+ * `attempts` starts at 1 - the number of upstream calls the plain path makes - so a
+ * relay-written row always states how many targets were burned instead of leaving the
+ * column empty.
+ */
+export function draftFor(base: RelayLogBase, patch: Partial<RelayLogDraft>): RelayLogDraft {
+  return {
+    upstream: null,
+    status: 0,
+    latencyMs: 0,
+    inputTokens: null,
+    outputTokens: null,
+    error: null,
+    attempts: 1,
+    ...base,
+    ...patch,
+  };
+}
+
+export function persistLog(draft: RelayLogDraft): void {
+  try {
+    insertRequestLog({
+      protocol: draft.protocol,
+      path: draft.path,
+      model: draft.model,
+      upstream: draft.upstream,
+      status: draft.status,
+      latencyMs: draft.latencyMs,
+      inputTokens: draft.inputTokens,
+      outputTokens: draft.outputTokens,
+      apiKeyId: draft.apiKeyId,
+      error: draft.error,
+      stream: draft.stream,
+      routeId: draft.routeId,
+      routeModel: draft.routeModel,
+      upstreamModel: draft.upstreamModel,
+      attempts: draft.attempts,
+      credentialId: draft.credentialId,
+      credentialAttempts: draft.credentialAttempts,
+    });
+  } catch (error) {
+    // Logging must never corrupt or delay the proxied response.
+    console.error('[relay] unable to persist request log:', error);
+  }
 }

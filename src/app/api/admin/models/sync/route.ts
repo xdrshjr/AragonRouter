@@ -1,13 +1,11 @@
 import { ok, withAdmin } from '@/lib/api-helpers';
-import { getProviderTestTimeoutMs } from '@/lib/env';
 import {
   ModelValidationError,
   findModelByModelId,
   normalizeModelId,
   upsertModel,
 } from '@/lib/model-catalog';
-import { listEnabledProviders, type RelayProvider } from '@/lib/providers';
-import { MODELS_PATH, joinUpstreamUrl, upstreamAuthHeaders } from '@/lib/upstream';
+import { fetchModelsViaPool, listEnabledProviders, type RelayProvider } from '@/lib/providers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -48,16 +46,8 @@ interface SyncOutcome {
  *   is ever logged.
  */
 async function fetchProviderModelIds(provider: RelayProvider): Promise<string[]> {
-  const response = await fetch(joinUpstreamUrl(provider.baseUrl, MODELS_PATH), {
-    method: 'GET',
-    headers: {
-      accept: 'application/json',
-      ...upstreamAuthHeaders(provider.protocol, provider.apiKey),
-    },
-    signal: AbortSignal.timeout(getProviderTestTimeoutMs()),
-    cache: 'no-store',
-  });
-  if (!response.ok) throw new Error(`upstream responded ${response.status}`);
+  const response = await fetchModelsViaPool(provider);
+  if (!response) throw new Error('no key in the pool could list the upstream models');
   const payload = (await response.json()) as ProviderModelList;
   if (!Array.isArray(payload?.data)) throw new Error('upstream returned an unexpected model list');
 

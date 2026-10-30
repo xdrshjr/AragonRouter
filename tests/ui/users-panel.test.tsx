@@ -90,10 +90,24 @@ const ADMIN_ROW = userRow({
 
 const MEMBER_ROW = userRow();
 
-/** C-NAV: the entries only an administrator may see. */
-const ADMIN_ONLY_HREFS = [`${CONSOLE_BASE_PATH}/models`, `${CONSOLE_BASE_PATH}/users`];
+/** C-SHELL: the entries only an administrator may see (they manage the whole instance). */
+const ADMIN_ONLY_HREFS = [
+  `${CONSOLE_BASE_PATH}/keys`,
+  `${CONSOLE_BASE_PATH}/providers`,
+  `${CONSOLE_BASE_PATH}/routes`,
+  `${CONSOLE_BASE_PATH}/users`,
+];
 
-/** C-NAV: the self-service entry that needs an account but not an administrator role. */
+/** C-SHELL: the entries a signed-in account may see, `member` included. */
+const MEMBER_HREFS = [
+  CONSOLE_BASE_PATH,
+  `${CONSOLE_BASE_PATH}/models`,
+  `${CONSOLE_BASE_PATH}/logs`,
+  `${CONSOLE_BASE_PATH}/my-keys`,
+  `${CONSOLE_BASE_PATH}/settings`,
+];
+
+/** C-SHELL: the self-service entry that needs an account but not an administrator role. */
 const MY_KEYS_HREF = `${CONSOLE_BASE_PATH}/my-keys`;
 
 function valuesWith(overrides: Partial<UserFormValues>): UserFormValues {
@@ -136,13 +150,16 @@ describe('sidebar entry is administrator-only (C-AUTH-CONTEXT)', () => {
     expect(adminHrefs).toContain(`${CONSOLE_BASE_PATH}/users`);
     expect(memberHrefs).not.toContain(`${CONSOLE_BASE_PATH}/users`);
     expect(guestHrefs).not.toContain(`${CONSOLE_BASE_PATH}/users`);
-    // Everything else stays visible: the rail is not "admin only".
-    expect(guestHrefs).toContain(`${CONSOLE_BASE_PATH}/keys`);
-    expect(guestHrefs).toContain(`${CONSOLE_BASE_PATH}/settings`);
-    // C-NAV: the two administrator sections are the only role-gated entries, and the
-    // self-service credentials page is the only entry a member sees but a guest does not.
+    // C-SHELL: every entry carries one marker, so these three sets are exact.
     expect(memberHrefs).toEqual(adminHrefs.filter((href) => !ADMIN_ONLY_HREFS.includes(href)));
-    expect(guestHrefs).toEqual(memberHrefs.filter((href) => href !== MY_KEYS_HREF));
+    expect(memberHrefs).toEqual(MEMBER_HREFS);
+    // A guest satisfies neither marker: the rail explains the empty list (and the shell
+    // answers with the sign-in mask) instead of offering links that would be refused.
+    expect(guestHrefs).toEqual([]);
+    expect(guestHrefs).not.toContain(`${CONSOLE_BASE_PATH}/keys`);
+    expect(guestHrefs).not.toContain(`${CONSOLE_BASE_PATH}/settings`);
+    // The self-service page is still the entry a member sees and a guest does not.
+    expect(memberHrefs).toContain(MY_KEYS_HREF);
   });
 
   it('hides the link from a guest and from a member, and shows it to an admin', () => {

@@ -294,7 +294,7 @@ describe('concurrency: admin mutations', () => {
       }),
     );
     const ciphertexts = created.map(
-      (provider) => String(queryOne<{ api_key_enc: string }>('SELECT api_key_enc FROM providers WHERE id = ?', [provider.id])?.api_key_enc),
+      (provider) => String(queryOne<{ api_key_enc: string }>('SELECT key_enc AS api_key_enc FROM provider_credentials WHERE provider_id = ?', [provider.id])?.api_key_enc),
     );
     expect(new Set(ciphertexts).size).toBe(3);
     for (const ciphertext of ciphertexts) {
@@ -318,7 +318,9 @@ describe('concurrency: admin mutations', () => {
     );
     for (const response of responses) expect(response.status).toBe(200);
     const rows = queryAll<{ name: string; api_key_enc: string }>(
-      'SELECT name, api_key_enc FROM providers WHERE id = ?',
+      `SELECT p.name AS name, c.key_enc AS api_key_enc
+         FROM providers p JOIN provider_credentials c ON c.provider_id = p.id
+        WHERE p.id = ?`,
       [created.id],
     );
     expect(rows).toHaveLength(1);

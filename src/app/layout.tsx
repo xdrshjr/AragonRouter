@@ -23,6 +23,12 @@ import './globals.css';
  *    (SVG is not in `STATIC_METADATA_IMAGES.apple`, so both entries are PNG.)
  * Both PNGs are derived from the AI-generated master by `design/build-brand-assets.py`,
  * which projects the art onto the C10 duotone pair before downsampling.
+ *
+ * The Open Graph block below is the only place the brand is referenced from
+ * metadata: it reuses the same 512px master the in-app `BrandMark` anchors to
+ * (`/brand-mark.png`), so a shared link and the login card cannot show two
+ * different logos. It deliberately stays out of `metadata.icons` - see above for
+ * why the file convention must remain the single source of the favicon links.
  */
 export const metadata: Metadata = {
   title: {
@@ -43,13 +49,43 @@ export const metadata: Metadata = {
     title: 'AragonRouter',
     statusBarStyle: 'black-translucent',
   },
+  /**
+   * Link previews reuse the shipped master instead of a second generated card, so
+   * there is exactly one brand bitmap to regenerate. 512x512 is the square this
+   * project actually has; scrapers that want 1.91:1 will centre-crop it.
+   */
+  openGraph: {
+    type: 'website',
+    siteName: 'AragonRouter',
+    title: 'AragonRouter console',
+    description:
+      'Self-hosted Anthropic and OpenAI compatible relay: API keys, upstream providers, '
+      + 'request logs and usage.',
+    images: [
+      {
+        url: '/brand-mark.png',
+        width: 512,
+        height: 512,
+        alt: 'AragonRouter',
+      },
+    ],
+  },
   robots: { index: false, follow: false },
 };
 
+/**
+ * Browser chrome follows the active palette: the console ships a light theme, and
+ * a `#121212` address bar above a white page is the same "near-black square on a
+ * white surface" defect the brand art has to avoid. Next emits one `theme-color`
+ * meta per entry with its `media` query, so the OS picks the right one.
+ */
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#121212',
+  themeColor: [
+    { media: '(prefers-color-scheme: dark)', color: '#121212' },
+    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
+  ],
   colorScheme: 'dark light',
 };
 
