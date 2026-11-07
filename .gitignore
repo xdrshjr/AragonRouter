@@ -21,6 +21,12 @@ coverage/
 .env.*
 !.env.example
 
+# per-host deployment env files (they carry the administrator password and the master
+# key); the repository ships the template and the script that writes the database row,
+# never a working credential.
+deploy/*.env
+!deploy/*.example.env
+
 # sqlite database + WAL side files
 data/
 *.db

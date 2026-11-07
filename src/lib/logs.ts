@@ -44,6 +44,13 @@ export interface RequestLogInput {
   credentialId?: string | null;
   /** Upstream calls the pool made for this request (key rotations included). */
   credentialAttempts?: number | null;
+  /** C-EGRESS: airport and node that carried the call; `null` on a direct call. */
+  egressAirportId?: string | null;
+  egressNodeId?: string | null;
+  /** Node *name* only - the node's address never reaches a log row on purpose. */
+  egressNodeName?: string | null;
+  /** Node attempts this request spent (1 or more when a node carried it). */
+  egressAttempts?: number | null;
 }
 
 export interface RequestLogRow {
@@ -68,6 +75,11 @@ export interface RequestLogRow {
   /** Pool columns; `null` for rows written before credential pools existed. */
   credential_id?: string | null;
   credential_attempts?: number | null;
+  /** C-EGRESS columns; `null` for rows written before the feature or by a direct call. */
+  egress_airport_id?: string | null;
+  egress_node_id?: string | null;
+  egress_node_name?: string | null;
+  egress_attempts?: number | null;
 }
 
 function clip(value: string, max: number): string {
@@ -108,8 +120,9 @@ export function insertRequestLog(input: RequestLogInput): string {
     `INSERT INTO request_logs
       (id, created_at, protocol, path, model, upstream, status, latency_ms, input_tokens,
        output_tokens, api_key_id, error, stream, route_id, route_model, upstream_model, attempts,
-       credential_id, credential_attempts)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       credential_id, credential_attempts,
+       egress_airport_id, egress_node_id, egress_node_name, egress_attempts)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       Math.trunc(createdAt),
@@ -130,6 +143,10 @@ export function insertRequestLog(input: RequestLogInput): string {
       attemptsOrNull(input.attempts),
       optionalText(input.credentialId, ROUTE_ID_MAX_LENGTH),
       attemptsOrNull(input.credentialAttempts),
+      optionalText(input.egressAirportId, ROUTE_ID_MAX_LENGTH),
+      optionalText(input.egressNodeId, ROUTE_ID_MAX_LENGTH),
+      optionalText(input.egressNodeName, MODEL_MAX_LENGTH),
+      attemptsOrNull(input.egressAttempts),
     ],
   );
   return id;
@@ -163,9 +180,22 @@ export interface RequestLogCredentialFields {
 }
 
 /** A log row as the admin/member log endpoints return it, routing columns included. */
+/**
+ * Egress columns, admin console only.
+ *
+ * The node's address is never stored or returned - only which airport and which node
+ * carried the call - because a log row must not become a map of the egress topology.
+ */
+export interface RequestLogEgressFields {
+  egressAirportId?: string | null;
+  egressNodeId?: string | null;
+  egressNodeName?: string | null;
+  egressAttempts?: number | null;
+}
+
 export type RequestLogDetail = RequestLogPublic &
   RequestLogRouteFields &
-  RequestLogCredentialFields;
+  RequestLogCredentialFields & RequestLogEgressFields;
 
 function toPublic(row: RequestLogRow): RequestLogDetail {
   const entry: RequestLogDetail = {
@@ -201,8 +231,12 @@ export interface ListLogsOptions {
   modelPrefix?: string | null;
   /** Opt-in substring match for `model` (C-ME-API); `model` alone stays exact. */
   modelContains?: string | null;
-  /** Admin only: attach the pool credential columns (and the key label) to each row. */
+  /** Admin only: attach the pool credential and egress columns to each row. */
   includeCredentials?: boolean;
+  /** Admin only: only rows that left through this airport. */
+  egressAirportId?: string | null;
+  /** Admin only: only rows that left through this node. */
+  egressNodeId?: string | null;
   protocol?: string | null;
   path?: string | null;
   apiKeyId?: string | null;
@@ -358,6 +392,16 @@ export function listRequestLogs(options: ListLogsOptions = {}): ListLogsResult {
     params.push(options.apiKeyId);
   }
 
+  if (options.egressAirportId) {
+    conditions.push('egress_airport_id = ?');
+    params.push(options.egressAirportId);
+  }
+
+  if (options.egressNodeId) {
+    conditions.push('egress_node_id = ?');
+    params.push(options.egressNodeId);
+  }
+
   const scope = buildApiKeyScopeFilter('api_key_id', options.apiKeyIds);
   if (scope.condition) {
     conditions.push(scope.condition);
@@ -374,7 +418,10 @@ export function listRequestLogs(options: ListLogsOptions = {}): ListLogsResult {
   const page = hasMore ? rows.slice(0, limit) : rows;
   const last = page[page.length - 1];
   const data = page.map(toPublic);
-  if (options.includeCredentials) attachCredentialFields(page, data);
+  if (options.includeCredentials) {
+    attachCredentialFields(page, data);
+    attachEgressFields(page, data);
+  }
   return {
     data,
     nextCursor: hasMore && last ? encodeCursor(last) : null,
@@ -404,6 +451,21 @@ function attachCredentialFields(rows: RequestLogRow[], details: RequestLogDetail
       row.credential_attempts === null || row.credential_attempts === undefined
         ? null
         : Number(row.credential_attempts);
+  });
+}
+
+/** Add the egress columns to admin log rows; a member DTO never learns the topology. */
+function attachEgressFields(rows: RequestLogRow[], details: RequestLogDetail[]): void {
+  rows.forEach((row, index) => {
+    const detail = details[index];
+    if (!detail) return;
+    detail.egressAirportId = row.egress_airport_id ?? null;
+    detail.egressNodeId = row.egress_node_id ?? null;
+    detail.egressNodeName = row.egress_node_name ?? null;
+    detail.egressAttempts =
+      row.egress_attempts === null || row.egress_attempts === undefined
+        ? null
+        : Number(row.egress_attempts);
   });
 }
 
@@ -450,6 +512,11 @@ export interface RelayLogDraft {
   /** Pool credential that served (or last tried) the call, and the calls it took. */
   credentialId?: string | null;
   credentialAttempts?: number | null;
+  /** C-EGRESS: which airport/node carried the call; all `null` on a direct call. */
+  egressAirportId?: string | null;
+  egressNodeId?: string | null;
+  egressNodeName?: string | null;
+  egressAttempts?: number | null;
 }
 
 
@@ -462,6 +529,10 @@ export interface RelayLogBase {
   stream: boolean;
   credentialId?: string | null;
   credentialAttempts?: number | null;
+  egressAirportId?: string | null;
+  egressNodeId?: string | null;
+  egressNodeName?: string | null;
+  egressAttempts?: number | null;
 }
 
 /**
@@ -505,6 +576,10 @@ export function persistLog(draft: RelayLogDraft): void {
       attempts: draft.attempts,
       credentialId: draft.credentialId,
       credentialAttempts: draft.credentialAttempts,
+      egressAirportId: draft.egressAirportId,
+      egressNodeId: draft.egressNodeId,
+      egressNodeName: draft.egressNodeName,
+      egressAttempts: draft.egressAttempts,
     });
   } catch (error) {
     // Logging must never corrupt or delay the proxied response.

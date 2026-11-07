@@ -1,4 +1,5 @@
 import { EncryptionError } from '@/lib/crypto';
+import { EgressError } from '@/lib/egress/types';
 import { getAttemptHeadersTimeoutMs } from '@/lib/env';
 import type { Protocol } from '@/lib/types';
 import {
@@ -32,6 +33,24 @@ export interface PoolProvider {
 /** Upstream calls one client request may still make; shared by all its targets. */
 export interface AttemptBudget {
   remaining: number;
+  /**
+   * How many upstream calls this request has already made, across every target.
+   *
+   * C-EGRESS needs it to pick the egress node: `outcome.upstreamCalls` resets per target, so
+   * using it would make the second route target start again at node 0.
+   */
+  calls?: number;
+}
+
+/**
+ * What one upstream call needs besides its key.
+ *
+ * `callIndex` is the index of the egress attempt (key x node rotation); `extraSignal` is the
+ * per-attempt header deadline the pool adds.
+ */
+export interface PoolSendContext {
+  callIndex: number;
+  extraSignal?: AbortSignal;
 }
 
 export interface PoolFailure {
@@ -58,7 +77,7 @@ export interface PoolOutcome {
   aborted: boolean;
 }
 
-export type PoolSend = (apiKey: string, extraSignal?: AbortSignal) => Promise<Response>;
+export type PoolSend = (apiKey: string, context: PoolSendContext) => Promise<Response>;
 
 export interface PoolSendInput {
   provider: PoolProvider;
@@ -91,15 +110,16 @@ export function mergeSignals(
 async function sendWithHeaderTimeout(
   send: PoolSend,
   apiKey: string,
+  context: PoolSendContext,
   headersMs: number | null,
 ): Promise<Response> {
-  if (headersMs === null) return send(apiKey);
+  if (headersMs === null) return send(apiKey, context);
   const controller = new AbortController();
   const timer = setTimeout(() => {
     controller.abort(new DOMException('response headers timed out', 'TimeoutError'));
   }, headersMs);
   try {
-    return await send(apiKey, controller.signal);
+    return await send(apiKey, { ...context, extraSignal: controller.signal });
   } finally {
     clearTimeout(timer);
   }
@@ -180,20 +200,49 @@ interface AttemptResult {
   verdict: CredentialVerdict;
   response: Response | null;
   failure: PoolFailure | null;
+  /**
+   * False when the failure was not the key's: an egress tunnel that could not be built
+   * (`EgressError`). Booking it would blame a perfectly good credential for a dead node.
+   */
+  bookKey?: boolean;
+}
+
+/**
+ * The client-visible text of an egress failure: fixed wording plus the provider id, which the
+ * caller already knows. No node address, no host name - nothing that maps the egress topology.
+ */
+function describeEgressFailure(provider: PoolProvider): string {
+  return `no healthy egress node for provider "${provider.id}"`;
 }
 
 async function attemptWithKey(
   input: PoolSendInput,
   apiKey: string,
+  context: PoolSendContext,
   headersMs: number | null,
 ): Promise<AttemptResult> {
   let response: Response;
   try {
-    response = await sendWithHeaderTimeout(input.send, apiKey, headersMs);
+    response = await sendWithHeaderTimeout(input.send, apiKey, context, headersMs);
   } catch (error) {
     if (input.clientSignal?.aborted) {
       const verdict: CredentialVerdict = { kind: 'aborted', status: null, message: null };
       return { verdict, response: null, failure: null };
+    }
+    if (error instanceof EgressError) {
+      // The tunnel failed, not the key: report an unavailable egress and book nothing, so
+      // `provider_credentials.consecutive_failures` stays untouched (AC-7).
+      //
+      // The client gets a stable sentence, never `error.message`: a socket error reads
+      // `connect ECONNREFUSED <node ip>:<port>`, and the answer leaves this gateway to
+      // whoever holds the `ar-` Key. `nodes/state.ts` already stored the detail on the row.
+      const message = redactSecrets(describeEgressFailure(input.provider), [apiKey]);
+      return {
+        verdict: { kind: 'error', status: 503, message },
+        response: null,
+        failure: { kind: 'error', status: 503, type: 'api_error', message },
+        bookKey: false,
+      };
     }
     const described = describeFetchError(error);
     const message = redactSecrets(described.message, [apiKey]);
@@ -295,13 +344,22 @@ export async function sendWithCredentialPool(input: PoolSendInput): Promise<Pool
     outcome.upstreamCalls += 1;
     outcome.attemptedKeys.push(opened.apiKey);
     outcome.credential = { id: opened.id, label: opened.label };
+    // The call index advances for every real upstream call, whatever key and target make
+    // it, so the next attempt leaves from the next egress node.
+    const callIndex = input.budget.calls ?? 0;
+    input.budget.calls = callIndex + 1;
     const startedAt = now();
-    const result = await attemptWithKey(input, opened.apiKey, isLast ? null : headersMs);
+    const result = await attemptWithKey(
+      input,
+      opened.apiKey,
+      { callIndex },
+      isLast ? null : headersMs,
+    );
     const kind = result.verdict.kind;
     if (kind === 'aborted') return { ...outcome, aborted: true };
     // `request` blames the call, `model_denied` blames the key x model pairing: neither
     // is evidence about the key itself, so neither is booked.
-    if (kind !== 'request' && kind !== 'model_denied') {
+    if (kind !== 'request' && kind !== 'model_denied' && result.bookKey !== false) {
       bookOutcome(opened.id, result.verdict, opened.apiKey, now() - startedAt);
     }
     if (kind === 'ok') {

@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Pencil, Plug, Plus, Server, Trash2 } from 'lucide-react';
+import { Globe2, Pencil, Plug, Plus, Server, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardTitle } from '@/components/ui/Card';
@@ -29,6 +29,7 @@ import { useSessionExpiryRedirect } from '@/components/console/AuthGuard';
 import {
   createProvider,
   deleteProvider,
+  getProviderEgress,
   isUnauthorized,
   listProviders,
   testProvider,
@@ -43,6 +44,8 @@ import {
 } from '@/components/console/credential-view';
 import { KeysLink, ProviderPoolCell } from '@/components/console/providers/ProviderPoolCell';
 import { ProviderFormDialog } from '@/components/console/providers/ProviderFormDialog';
+import { ProviderEgressDialog } from '@/components/console/airports/ProviderEgressDialog';
+import { describeEgressSummary } from '@/components/console/airports/airport-copy';
 import {
   EMPTY_PROVIDER_FORM,
   buildCreateProviderPayload,
@@ -52,7 +55,11 @@ import {
   type ProviderFormValues,
   type ValidationErrors,
 } from '@/components/console/validation';
-import type { ProviderPublic, ProviderTestResult } from '@/components/console/types';
+import type {
+  ProviderEgressPublic,
+  ProviderPublic,
+  ProviderTestResult,
+} from '@/components/console/types';
 
 type AsyncAction = ReturnType<typeof useAsyncAction>;
 
@@ -66,6 +73,10 @@ export interface ProviderRowProps {
   onTest: (provider: ProviderPublic) => void;
   onEdit: (provider: ProviderPublic) => void;
   onDelete: (provider: ProviderPublic) => void;
+  /** C-EGRESS: how this provider leaves the building; `null` while it is unknown. */
+  egress?: ProviderEgressPublic | null;
+  /** C-EGRESS: opens the binding dialog. */
+  onEgress?: (provider: ProviderPublic) => void;
 }
 
 function ProviderIdentityCells({ provider }: { provider: ProviderPublic }): ReactNode {
@@ -111,6 +122,18 @@ function ProviderActionsCell(props: ProviderRowProps): ReactNode {
           variant="secondary"
           size="sm"
           onClick={() => {
+            props.onEgress?.(provider);
+          }}
+          aria-label={`Set the egress binding of ${provider.name}`}
+          title={describeEgressSummary(props.egress ?? null).title}
+          leftIcon={<Globe2 size={13} aria-hidden="true" />}
+        >
+          Egress…
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => {
             props.onTest(provider);
           }}
           loading={props.testing}
@@ -146,6 +169,16 @@ function ProviderActionsCell(props: ProviderRowProps): ReactNode {
   );
 }
 
+/** C-EGRESS: the Egress column - `Direct`, or `Airport: <name> +N`. */
+function EgressCell({ binding }: { binding: ProviderEgressPublic | null }): ReactNode {
+  const summary = describeEgressSummary(binding);
+  return (
+    <Badge tone={summary.tone} title={summary.title}>
+      {summary.label}
+    </Badge>
+  );
+}
+
 export function ProviderRow(props: ProviderRowProps): ReactNode {
   const { provider, result, toggling, busy } = props;
   return (
@@ -171,6 +204,9 @@ export function ProviderRow(props: ProviderRowProps): ReactNode {
         ) : (
           <span className="text-[11px] text-muted">untested</span>
         )}
+      </TableCell>
+      <TableCell>
+        <EgressCell binding={props.egress ?? null} />
       </TableCell>
       <ProviderActionsCell {...props} />
     </TableRow>
@@ -436,14 +472,46 @@ function useRowActions(action: AsyncAction, refresh: () => void): RowActions {
   };
 }
 
+/**
+ * C-EGRESS: the egress binding of every provider, fetched once per list.
+ *
+ * The column would otherwise be one request per row, so the whole map is loaded in a
+ * single pass; a provider whose binding cannot be read renders as unknown rather than
+ * failing the page - the Egress column is an annotation, not the provider list itself.
+ */
+function useEgressBindings(rows: readonly ProviderPublic[]) {
+  const loader = useCallback(async (signal: AbortSignal) => {
+    const bindings: Record<string, ProviderEgressPublic> = {};
+    const answers = await Promise.all(
+      rows.map((row) => getProviderEgress(row.id, signal).catch(() => null)),
+    );
+    rows.forEach((row, index) => {
+      const answer = answers[index];
+      if (answer !== null && answer !== undefined) bindings[row.id] = answer;
+    });
+    return bindings;
+  }, [rows]);
+  return useAdminQuery(loader, [rows]);
+}
+
 interface ProviderTableProps {
   rows: readonly ProviderPublic[];
   rowActions: RowActions;
   dialog: ProviderDialog;
   busy: boolean;
+  /** C-EGRESS: binding per provider id; a missing entry renders as unknown. */
+  bindings: Record<string, ProviderEgressPublic>;
+  onEgress: (provider: ProviderPublic) => void;
 }
 
-function ProviderTable({ rows, rowActions, dialog, busy }: ProviderTableProps): ReactNode {
+function ProviderTable({
+  rows,
+  rowActions,
+  dialog,
+  busy,
+  bindings,
+  onEgress,
+}: ProviderTableProps): ReactNode {
   return (
     <Table minWidth={1040} caption="Configured upstream providers">
       <TableHeader>
@@ -454,12 +522,13 @@ function ProviderTable({ rows, rowActions, dialog, busy }: ProviderTableProps): 
           <TableHead>Key pool</TableHead>
           <TableHead>Enabled</TableHead>
           <TableHead>Health</TableHead>
+          <TableHead>Egress</TableHead>
           <TableHead align="right">Actions</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {rows.length === 0 ? (
-          <TableMessage colSpan={7}>
+          <TableMessage colSpan={8}>
             <EmptyState
               compact
               icon={<Server size={18} aria-hidden="true" />}
@@ -478,6 +547,8 @@ function ProviderTable({ rows, rowActions, dialog, busy }: ProviderTableProps): 
               toggling={rowActions.toggling === provider.id}
               testing={rowActions.testing === provider.id}
               busy={busy}
+              egress={bindings[provider.id] ?? null}
+              onEgress={onEgress}
               onToggle={rowActions.toggle}
               onTest={rowActions.test}
               onEdit={dialog.openEdit}
@@ -566,6 +637,8 @@ function ProvidersHeader({ onAdd }: { onAdd: () => void }): ReactNode {
 
 interface ProvidersListCardProps {
   providers: AdminQueryState<ProviderPublic[]>;
+  bindings: Record<string, ProviderEgressPublic>;
+  onEgress: (provider: ProviderPublic) => void;
   rowActions: RowActions;
   dialog: ProviderDialog;
   busy: boolean;
@@ -574,6 +647,8 @@ interface ProvidersListCardProps {
 /** The provider table inside its card, with the loading and error states. */
 function ProvidersListCard({
   providers,
+  bindings,
+  onEgress,
   rowActions,
   dialog,
   busy,
@@ -623,7 +698,14 @@ function ProvidersListCard({
           />
         </div>
       ) : (
-        <ProviderTable rows={rows} rowActions={rowActions} dialog={dialog} busy={busy} />
+        <ProviderTable
+          rows={rows}
+          rowActions={rowActions}
+          dialog={dialog}
+          busy={busy}
+          bindings={bindings}
+          onEgress={onEgress}
+        />
       )}
     </Card>
   );
@@ -638,6 +720,9 @@ function ProvidersListCard({
  */
 export function ProvidersPanel(): ReactNode {
   const providers = useAdminQuery(listProviders, []);
+  // C-EGRESS: one pass for the whole Egress column (see `useEgressBindings`).
+  const bindings = useEgressBindings(providers.data ?? []);
+  useSessionExpiryRedirect(bindings.error);
   useSessionExpiryRedirect(providers.error);
   const action = useAsyncAction();
   // Mutations (create/update/delete/toggle/test) report through `action`, not
@@ -652,6 +737,8 @@ export function ProvidersPanel(): ReactNode {
   // here is what made 'Test', the `enabled` toggle and the dialog submit look
   // inert, so the filter is gone on purpose.
   const inlineError = action.error?.message ?? null;
+  const toast = useToast();
+  const [egressTarget, setEgressTarget] = useState<ProviderPublic | null>(null);
 
   return (
     <div className="space-y-4">
@@ -663,6 +750,8 @@ export function ProvidersPanel(): ReactNode {
 
       <ProvidersListCard
         providers={providers}
+        bindings={bindings.data ?? {}}
+        onEgress={setEgressTarget}
         rowActions={rowActions}
         dialog={dialog}
         busy={action.pending}
@@ -679,6 +768,25 @@ export function ProvidersPanel(): ReactNode {
         onSubmit={dialog.submit}
         onClose={dialog.close}
       />
+
+      {egressTarget === null ? null : (
+        <ProviderEgressDialog
+          provider={egressTarget}
+          onClose={() => {
+            setEgressTarget(null);
+          }}
+          onSaved={(binding) => {
+            setEgressTarget(null);
+            bindings.refresh();
+            const summary = describeEgressSummary(binding);
+            toast.push({
+              title: `Egress saved: ${summary.label}`,
+              description: egressTarget.name,
+              tone: 'success',
+            });
+          }}
+        />
+      )}
 
       <DeleteProviderDialog
         target={deleteTarget}

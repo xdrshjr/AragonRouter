@@ -3,6 +3,8 @@ import type { PatrolSummary } from '@/lib/types';
 import { redactSecrets } from '@/lib/upstream';
 import { SYSTEM_ACTORS, appendCredentialEvent } from './events';
 import { parsePatrolSummary } from './patrol-state';
+import { resolveEgressPlan } from '@/lib/egress/binding';
+import { EgressError, type EgressAttempt } from '@/lib/egress/types';
 import { isProbeRunning, probeCredential, type ProbeOptions } from './probe';
 import { getCredentialRow } from './repository';
 import {
@@ -160,10 +162,20 @@ function disableIfStreakReached(round: Round, credentialId: string, now: number)
 async function probeTarget(round: Round, credentialId: string, options: PatrolOptions) {
   const now = options.now ?? Date.now();
   if (!stillProbeable(round.providerId, credentialId, now)) return;
+  let egress: EgressAttempt;
+  try {
+    // A patrol leaves where the traffic leaves, so "healthy" means healthy on that path.
+    egress = resolveEgressPlan(round.providerId).attemptAt(0);
+  } catch (error) {
+    // An empty pool with fallback off: skip the round rather than blame every key for it.
+    if (error instanceof EgressError) return;
+    throw error;
+  }
   try {
     const result = await probeCredential(round.providerId, credentialId, {
       fetchImpl: options.fetchImpl,
       actor: SYSTEM_ACTORS.patrol,
+      egress,
     });
     round.summary.checked += 1;
     if (result.inconclusive) round.summary.inconclusive += 1;

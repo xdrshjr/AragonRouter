@@ -416,6 +416,10 @@ describe('C7/C8 payload shapes match the console types field for field', () => {
     expect(Object.keys(row).sort()).toEqual([
       'apiKeyId',
       'createdAt',
+      'egressAirportId',
+      'egressAttempts',
+      'egressNodeId',
+      'egressNodeName',
       'error',
       'id',
       'inputTokens',

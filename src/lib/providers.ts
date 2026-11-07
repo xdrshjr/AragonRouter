@@ -1,5 +1,9 @@
 import { newId } from '@/lib/crypto';
 import { execute, queryAll, queryOne, withTransaction } from '@/lib/db';
+import { sendThroughPlan } from '@/lib/egress/attempts';
+import { resolveEgressPlan } from '@/lib/egress/binding';
+import { upstreamFetch } from '@/lib/egress/dispatch';
+import { DIRECT_ATTEMPT, type EgressAttempt } from '@/lib/egress/types';
 import {
   AUTO_DISABLE_MAX,
   KEY_MAX_ATTEMPTS_MAX,
@@ -467,18 +471,31 @@ function sendModelsRequest(
   provider: RelayProvider,
   budget: number,
   fetchImpl: typeof fetch,
+  egress: EgressAttempt = DIRECT_ATTEMPT,
 ): Promise<PoolOutcome> {
   const url = joinUpstreamUrl(provider.baseUrl, MODELS_PATH);
+  const plan =
+    egress.kind === 'node' ? null : resolveEgressPlan(provider.id);
   return sendWithCredentialPool({
     provider,
-    budget: { remaining: budget },
-    send: (apiKey, extra) =>
-      fetchImpl(url, {
+    budget: { remaining: budget, calls: 0 },
+    send: (apiKey, ctx) => {
+      const signal = mergeSignals(AbortSignal.timeout(POOL_TEST_TIMEOUT_MS), ctx.extraSignal);
+      const init = {
         method: 'GET',
         headers: { accept: 'application/json', ...upstreamAuthHeaders(provider.protocol, apiKey) },
-        signal: mergeSignals(AbortSignal.timeout(POOL_TEST_TIMEOUT_MS), extra),
-        cache: 'no-store',
-      }),
+        signal,
+        cache: 'no-store' as const,
+      };
+      if (!plan) return upstreamFetch(url, init, { fetchImpl, egress, signal });
+      // Model discovery walks the provider's egress plan like live traffic does, so a
+      // provider bound to an airport is probed from that airport, never from the server IP.
+      return sendThroughPlan({
+        plan,
+        callIndex: ctx.callIndex,
+        sendOnce: (attempt) => upstreamFetch(url, init, { fetchImpl, egress: attempt, signal }),
+      }).then((sent) => sent.response);
+    },
   });
 }
 
@@ -490,8 +507,9 @@ function sendModelsRequest(
 export async function fetchModelsViaPool(
   provider: RelayProvider,
   fetchImpl: typeof fetch = fetch,
+  egress: EgressAttempt = DIRECT_ATTEMPT,
 ): Promise<Response | null> {
-  const outcome = await sendModelsRequest(provider, MODEL_DISCOVERY_BUDGET, fetchImpl);
+  const outcome = await sendModelsRequest(provider, MODEL_DISCOVERY_BUDGET, fetchImpl, egress);
   if (outcome.served && outcome.response) return outcome.response;
   await outcome.response?.body?.cancel().catch(() => undefined);
   return null;
@@ -505,6 +523,7 @@ export async function fetchModelsViaPool(
 export async function testProviderPool(
   provider: RelayProvider,
   fetchImpl: typeof fetch = fetch,
+  egress: EgressAttempt = DIRECT_ATTEMPT,
 ): Promise<ProviderPoolTestResult> {
   const enabled = queryOne<{ total: number }>(
     'SELECT COUNT(*) AS total FROM provider_credentials WHERE provider_id = ? AND enabled = 1',
@@ -517,7 +536,7 @@ export async function testProviderPool(
       attempts: 0,
     };
   }
-  const outcome = await sendModelsRequest(provider, POOL_TEST_BUDGET, fetchImpl);
+  const outcome = await sendModelsRequest(provider, POOL_TEST_BUDGET, fetchImpl, egress);
   const credentialId = outcome.credential?.id;
   const attempts = outcome.upstreamCalls;
   const answered = outcome.response?.status;

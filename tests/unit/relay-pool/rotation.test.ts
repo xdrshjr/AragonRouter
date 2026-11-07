@@ -30,7 +30,7 @@ function scripted(answers: Array<Response | Error | (() => Response)>): PoolSend
     if (next === undefined) throw new Error('unexpected extra upstream call');
     if (next instanceof Error) throw next;
     return typeof next === 'function' ? next() : next;
-  }) as PoolSend & { keys: string[] };
+  }) as unknown as PoolSend & { keys: string[] };
   send.keys = keys;
   return send;
 }
@@ -259,10 +259,12 @@ describe('sendWithCredentialPool: waiting for response headers', () => {
   it('moves on from a key that never answers, but lets the last attempt wait', async () => {
     process.env.RELAY_ATTEMPT_HEADERS_TIMEOUT_MS = '30';
     const pool = makePool({ keyCount: 2, maxAttempts: 2 });
-    const send: PoolSend = (apiKey, signal) => {
+    const send: PoolSend = (apiKey, context) => {
       if (apiKey === pool.keys[0]) {
         return new Promise<Response>((_, reject) => {
-          signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+          context.extraSignal?.addEventListener('abort', () => reject(context.extraSignal?.reason), {
+            once: true,
+          });
         });
       }
       return new Promise<Response>((resolve) => setTimeout(() => resolve(ok()), 80));

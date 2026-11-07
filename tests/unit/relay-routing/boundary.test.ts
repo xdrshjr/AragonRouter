@@ -375,6 +375,11 @@ describe('request_logs x its consumers', () => {
       'credentialAttempts',
       'credentialId',
       'credentialLabel',
+      // C-EGRESS: the egress columns are admin-only and always present (null = direct).
+      'egressAirportId',
+      'egressAttempts',
+      'egressNodeId',
+      'egressNodeName',
       'error',
       'id',
       'inputTokens',

@@ -398,6 +398,42 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 > 确保 dotenv 看到的就是脚本生成的值 —— 否则登录会以 `400 password is required` /
 > `401 invalid password` 这种看不出根因的方式失败。
 
+### 4.1 测试环境的固定管理员口令
+
+测试机 `inkclaw-test` 的口令是一个**固定的运维值**，配置在每台机器自己的
+`deploy/test-env.env` 里（只有 `ADMIN_PASSWORD` 一个变量；该文件含真实口令，被 `.gitignore`
+忽略，**不进版本库**；**不要**把它 `cp` 成 `.env.local`，那会丢掉 `ENCRYPTION_KEY`，已加密的
+上游凭证将无法解密）。
+
+改口令要用脚本，不要只改 `.env.local`：
+
+```bash
+node scripts/set-admin-password.mjs --config deploy/test-env.env --db data/aragon.db --dry-run
+node scripts/set-admin-password.mjs --config deploy/test-env.env --db data/aragon.db --apply
+```
+
+原因是**两处凭据面**：`users` 表里的 admin 行一旦存在就是唯一判据，`ADMIN_PASSWORD` 只在
+首次建号时被读取（§13 也记了这条）。所以「每次部署都是这个口令」必须由脚本写库来实现，
+只改环境变量只对新装环境生效。脚本是幂等的（已一致时输出 `already set` 且不写库），
+写入时会顺带撤销该账号的既有会话，与 `setUserPassword` 的语义一致。
+
+⚠️ **`#` 必须加引号。** `@next/env` 把裸 `#` 当注释起点：
+
+| 配置文件里的写法 | 加载器读到的值 |
+| --- | --- |
+| `ADMIN_PASSWORD=sample#pw` | `sample` |
+| `ADMIN_PASSWORD="sample#pw"` | `sample#pw` |
+
+不加引号时，加载器只读到 `#` 之前的那半截，新装环境会拿这个残值去建号，被口令策略判太短，
+表现为引导失败，而报错完全看不出是引号问题。`deploy/test-env.env` 与上文示例都带双引号。
+
+`.env.example` 里没有这一项，也**不要**把真口令写进任何入库文件：口令的权威位置是 `users`
+表的 admin 行，`deploy/test-env.env` 只是那台机器的输入。
+
+> `scripts/start-dev.ps1` 的两条判据（≥ 12 字符、禁止 `#`）会**替换**这个 8 位且含 `#` 的
+> 口令，因此由该脚本生成/修补的 `.env.local` 拿不到它；`set-admin-password.mjs` 不受影响
+> （它按 §4 的强度规则校验：8 位 + 含字母 + 含数字即可）。
+
 ---
 
 ## 5. 一键启停
@@ -867,7 +903,7 @@ UTF-8（含 BOM）、UTF-16LE（记事本“Unicode”）、CRLF / LF 混合都�
 
 ### 6.12 Rotating `ENCRYPTION_KEY`（主密钥轮换）
 
-`ENCRYPTION_KEY` 同时加密上游凭证（`providers.api_key_enc`、`provider_credentials.key_enc`、Webhook 签名密钥 `settings.alerts.webhook.secret_enc`），
+`ENCRYPTION_KEY` 同时加密上游凭证（`providers.api_key_enc`、`provider_credentials.key_enc`、Webhook 签名密钥 `settings.alerts.webhook.secret_enc`、机场订阅 URL `airports.subscription_url_enc` 与节点凭据 `airport_nodes.credential_enc`），
 并且是去重指纹 `key_fingerprint = HMAC-SHA256(ENCRYPTION_KEY 这个 64 位十六进制字符串, "credential:" + Key)` 的密钥。怀疑泄漏或迁移机器时
 **不必重录所有 Key**，用离线脚本轮换：它在一个事务里重加密所有敏感列**并重算指纹**（只重加密不重算指纹，之后的去重与导入会全部失灵），
 提交前用新密钥把每一行读回校验，任何不一致整体回滚。
@@ -891,7 +927,7 @@ node scripts/rotate-encryption-key.mjs --db data/aragon.db --new-key-file new.ke
 - **备份**：写入前先 `VACUUM INTO` 到 `<db>.pre-rotate-<UTC 时间戳>.bak`（已被 `.gitignore` 忽略）。它含旧密钥加密的数据，确认无误后请自行安全销毁。
 - **不可解的行**（密文被改动、来自别的密钥，或旧版迁移遗留）：干跑与 `--apply` 都会列出并以退出码 3 中止，不做部分轮换；
   `--skip-unreadable` 可显式跳过（这些行保持原样，之后仍不可用，需要重录）。
-- **输出只有计数**（`providers: N, credentials: N, fingerprints repaired: N`）与备份路径，永远没有明文 Key、新旧密钥或密文。
+- **输出只有计数**（`providers: N, credentials: N, settings: N` / `airports: N, nodes: N` / `fingerprints repaired: N`）与备份路径，永远没有明文 Key、订阅 URL、节点凭据、新旧密钥或密文。
 - **退出码**：0 成功 / 干跑通过；2 参数错误（含缺 `--confirm-gateway-stopped`、新密钥非小写十六进制、使用了 `--new-key` 明文参数）；
   3 存在不可解行；4 数据库被占用或网关端口可连；5 校验失败（已回滚）。
 - **回滚**：停止网关 → 用备份文件覆盖 `DATABASE_PATH` → 把 `ENCRYPTION_KEY` 换回旧值 → 启动。
@@ -995,7 +1031,7 @@ IPv4 映射 IPv6 都被拒绝，且只要解析结果里有一个被拒地址就
 | 角色 | 怎么来的 | 能做什么 | 不能做什么 |
 | --- | --- | --- | --- |
 | 游客（无会话） | 默认状态，没有登录 | 打开 `/console/**` 的外壳（侧边栏、顶栏、页脚），看到「登录后查看」遮罩；点任意受保护操作会弹出登录弹窗 | 读不到任何面板数据；所有 `/api/admin/**` 一律 `401` |
-| `member` | 自助注册（`POST /api/auth/register`）或被管理员创建 | 登录、看控制台外壳、改自己的口令（`POST /api/auth/password`）、在 `/console/my-keys` 管理**自己**的客户端 key；五个页面读的都是 `/api/me/**`（作用域恒为本人）：`/console`（自己的用量）、`/console/logs`（自己的请求）、`/console/models`（**我能用的模型**，含 `Route / aggregate` 徽标）、`/console/my-keys`、`/console/settings`（只读）；默认 `basic` 档，能调的模型与对外模型名都由档位决定 | 调不动 `/api/admin/**`（`403`）；侧边栏看不到 API keys、Providers、Routes 与 Users 入口，直接访问 `/console/keys`、`/console/providers`、`/console/routes`、`/console/users` 会显示「需要管理员权限」遮罩 |
+| `member` | 自助注册（`POST /api/auth/register`）或被管理员创建 | 登录、看控制台外壳、改自己的口令（`POST /api/auth/password`）、在 `/console/my-keys` 管理**自己**的客户端 key；五个页面读的都是 `/api/me/**`（作用域恒为本人）：`/console`（自己的用量）、`/console/logs`（自己的请求）、`/console/models`（**我能用的模型**，含 `Route / aggregate` 徽标）、`/console/my-keys`、`/console/settings`（只读）；默认 `basic` 档，能调的模型与对外模型名都由档位决定 | 调不动 `/api/admin/**`（`403`）；侧边栏看不到 API keys、Providers、Routes 与 Users 入口，直接访问 `/console/keys`、`/console/providers`、`/console/routes`、`/console/airports`、`/console/users` 会显示「需要管理员权限」遮罩 |
 | `admin` | 首次启动用 `ADMIN_PASSWORD` 建出的 `admin` 账号，或被另一个管理员提权 | 全部管理动作：账号与注册开关、模型目录与档位矩阵、**模型路由（虚拟模型）与目标池**、上游与 Key；不受档位限制 | 不能停用/降级/删除自己；不能让实例失去最后一个可用管理员（服务端一律 `400`） |
 
 字段规则（服务端是唯一权威，前端只是提前拦一遍）：
@@ -1077,7 +1113,7 @@ IPv4 映射 IPv6 都被拒绝，且只要解析结果里有一个被拒地址就
   账号去发 `/api/admin/settings`、`/api/admin/keys`、`/api/admin/providers` 任何一条请求
   （`summarizeDeployment(false)` 直接返回空摘要）。
 - **仍然被遮罩的是真正管理整个实例的页面**：`/console/keys`、`/console/providers`、
-  `/console/routes`、`/console/users`，以及任何未登记的 `/console/**` 路径 —— `AuthGuard` 把主区换成
+  `/console/routes`、`/console/airports`、`/console/users`，以及任何未登记的 `/console/**` 路径 —— `AuthGuard` 把主区换成
   「需要管理员权限」遮罩（`Administrator access required`），并在遮罩里列出 `member` 自己
   可用的页面（概览、日志、可用模型、我的凭据、设置），所以成员不会撞上一块只讲原因的空白。
   遮罩清单与 `nav.ts` 的 `adminOnly` 标记是同一份真相：`/console/models` 对 `member` 是
@@ -1713,3 +1749,271 @@ python design/build-brand-assets.py --channel geometric   # 跳过母版，直�
 - **单机单进程**：数据层是 `node:sqlite` 本地单文件（WAL），启停互斥量是按仓库路径派生的 Windows 命名 Mutex，因此不支持多机/多实例共享同一份数据，也不适合水平扩展；
 - **无 Mock 模式**：没有可用 provider 时转发直接返回结构化错误 JSON，不会伪造成功响应；
 - **启停脚本仅 Windows PowerShell**：`scripts/*.ps1` 依赖 Windows 的进程/端口内核对象，Linux/macOS 上请自行 `npm run dev -- -p <port> -H 127.0.0.1` 并用 `curl` 等工具验证。
+- **出网只回答"从哪个节点出去"**：不做规则分流 / DNS 拦截 / 广告屏蔽，也不做多机场带宽叠加（一个请求只走一个节点）；不在网关里实现代理协议，订阅永不转发给客户端。完整清单见 [14. 机场节点池与出网 Egress](#14-机场节点池与出网-egress)。
+
+---
+
+## 14. 机场节点池与出网 Egress
+
+出网（egress）回答的是「这次上游调用从**哪个网络位置**出去」。凭证池（§6.9）决定用哪把 Key，
+模型路由（§9）决定用哪个上游模型，两者都没有回答出口在哪 —— 而对国内/受限网络下的上游
+（Anthropic、OpenAI 及各类中转）来说，这恰恰是可用性的第一瓶颈：同一把 Key 从机房 IP 调用会被
+风控或直接超时，从机场节点调用则一切正常。
+
+本节引入 **Airport Egress Pool（机场节点池）**：管理员粘贴一条机场订阅链接，网关抓取、解析、
+去重并落库成一棵「机场 → 节点」的树；节点带健康、延迟、冷却与最近检查时间，可手动或定期体检；
+转发时**每次上游调用**从健康节点里取一个出口，与密钥轮动正交 —— 于是一个客户端请求的第一次调用
+从香港 01 出去、第二次调用从日本 02 出去是默认行为，而不是把所有请求都压在服务器 IP 上。
+
+### 14.1 做什么、不做什么
+
+做：
+
+- **订阅导入**：整段 base64 / 换行分享链接 / Clash YAML 三种正文形态；`vless`（含 `security=reality`
+  + `flow=xtls-rprx-vision`）、`vmess`、`trojan`、`ss`、`hysteria2`、`tuic` 六种分享链接，外加手工
+  添加的 `socks5` / `http` 节点；
+- **去重与清洗**：按端点指纹（协议 + `server:port` + 凭据段 + 传输参数，不含名字）去重，同一台机器
+  不会变成两个节点；「剩余流量：364.71 GB」「套餐到期：…」这类信息型伪节点直接跳过并计入 `skipped`；
+- **节点健康**：`ok` / `degraded` / `failing` / `unsupported` / `unknown` 五档，冷却阶梯、延迟、
+  最后检查时间；单节点测试、整机场测速（带时间预算）、定期巡检；
+- **按 provider 绑定出网**：`direct`（服务器 IP，默认）或 `airport`（从机场池里选），策略
+  `failover` / `round-robin` / `random`，可 `pinnedNodeId` 钉住一个节点，可显式允许「池子全空时回落
+  直连」；
+- **观测**：一次客户端请求的每次上游调用用了哪个节点，落在 `request_logs` 的 `egress_airport_id` /
+  `egress_node_id` / `egress_node_name` / `egress_attempts` 四列（**仅 admin DTO 携带**，`/api/me/logs`
+  不返回）；日志页多一列 "Egress"，可按机场过滤；机场列表每一行自带健康汇总
+  （`summary.healthy / degraded / failing / unsupported / cooling`），`healthy = 0` 且 `nodes > 0`
+  的机场在表里直接显示为「没有可用节点」，出网引擎卡则说明缺的是哪个引擎。**不做**独立
+  `egressAlerts` 横幅（原计划的 §3.10 项，见 §14.9）——同一份信息在机场行里已经可读，再加一条
+  横幅只会重复。
+
+不做（完整清单见 §14.9 与 §13）：
+
+- 不做规则分流 / DNS 拦截 / 广告屏蔽 —— 网关只需要「这一请求从哪个节点出去」；
+- 不做多机场带宽叠加或链路聚合 —— 一个请求只走一个节点；
+- 不在网关里实现代理协议（见下面的两个引擎）；
+- **不把订阅转发给客户端** —— 网关是服务端，`ar-` Key 持有者永远不知道出口 IP；
+- 不做订阅的自动续订/商业化动作，只做只读同步；
+- **不做**独立的 `egressAlerts` 横幅（原设计 §3.10 的可选观察项）：机场行的健康汇总已经表达同一件事。
+
+### 14.2 两个出网引擎（先读这段，它是本功能最重要的一次取舍）
+
+Node.js 无法手写 `vless-reality` 或 `hysteria2`（前者要完整 TLS + REALITY + XTLS，后者是 QUIC），
+而本仓库的原则是「不为一个可选能力新增运行时依赖」（`package.json` 只有 6 个运行时依赖，连 HTTP
+客户端都是 `node:https` 手写）。因此出网拆成两个引擎，共享同一张节点表、同一套健康/冷却/轮动脉络，
+对上层转发代码、日志列与控制台界面完全透明（协议→内核字段的映射由
+`tests/unit/egress-core/config.test.ts` 逐协议断言；**真机拨号未在本环境验收**，见 §14.9）：
+
+| 引擎 | 覆盖协议 | 怎么实现 | 依赖 |
+| --- | --- | --- | --- |
+| `builtin`（内置拨号器） | `socks5`、`http`（`https` 目标走 `CONNECT`） | `node:net` + `node:tls` + 自建 `Agent.createConnection` + `node:http(s).request` | **零新增依赖** |
+| `core`（外部内核） | 订阅里的**全部**协议：`vless`(reality)、`hysteria2`、`vmess`、`trojan`、`ss`、`tuic` | 网关生成 mihomo（Clash.Meta）配置、监督子进程、用 Clash RESTful API 选节点，再经内核的本地 SOCKS 入站拨号 | 需要运维自备 `mihomo` 可执行文件；**可选能力** |
+
+`builtin` 的默认可用性就是它的价值：只要有一条自建 `socks5` / `http` 节点，装好就能用，不需要任何
+外部二进制。
+
+> ⚠️ **诚实边界（`core` 可以整项后置）**：`core` 是工作包 WP-7，按设计文档 §11 的砍序**可以整项延后**。
+> 内核未启用（`AIRPORT_CORE=none`，默认）或未运行时，网关只能服务 `socks5` / `http` 节点；`vless` /
+> `vmess` / `trojan` / `ss` / `hysteria2` / `tuic` 节点一律是 **`unsupported`** —— 面板会写
+> `needs the core engine`，它们**不会被标成 `failing`**（节点没坏，是引擎没跑），也**不会**被选进
+> 轮动顺序。示例机场 100% 是 vless-reality/hysteria2，所以在那种订阅上做端到端验收**必须先装 core**。
+> 没有 core 时，本节其余部分（导入、去重、健康、绑定、观测）照常工作，只是可选节点集合变小。
+
+### 14.3 环境变量（18 条）
+
+全部可选。一条都不设时，出网是「直连」，行为与没有本功能时逐字节一致。源码是唯一真相：
+`src/lib/env.ts` 末尾的 `C-EGRESS` 段；模板见 `.env.example`。
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `AIRPORT_SYNC_ENABLED` | `on` | 订阅定期同步总开关。`off` 时只剩手动「Sync now」 |
+| `AIRPORT_PATROL` | `on` | 节点定期体检总开关。`off` 时只跳过 egress 这一段，**凭证巡检与池告警照常运行**（`shouldStartPatrol()` 是「任一开启即启动」，不是「与」） |
+| `AIRPORT_PATROL_BATCH` | `12` | 每拍最多体检几个节点（1–50） |
+| `AIRPORT_PATROL_CONCURRENCY` | `4` | 体检并发（1–16） |
+| `AIRPORT_PATROL_BUDGET_MS` | `25000` | 一拍体检的墙钟预算（1000–120000），必须明显小于 60 秒心跳；没做完的留给下一拍 |
+| `AIRPORT_PROBE_URL` | `https://www.gstatic.com/generate_204` | 体检目标。只接受 `http`/`https`（它会进一次请求，`file:`/`data:` 会让体检变成读本地文件）；core 的 `delay` 探测用同一个 |
+| `AIRPORT_PROBE_TIMEOUT_MS` | `8000` | 单次体检超时（500–60000） |
+| `AIRPORT_SLOW_MS` | `1500` | 成功但慢于此值的节点标 `degraded`（100–60000） |
+| `AIRPORT_SYNC_TIMEOUT_MS` | `15000` | 订阅抓取超时（1000–300000） |
+| `AIRPORT_SUBSCRIPTION_MAX_BYTES` | `2097152` | 订阅响应体硬上限（1024–64 MiB）。增量读取，无限流也涨不爆内存 |
+| `AIRPORT_ALLOW_PRIVATE` | `0` | `1`/`true` 时允许订阅与节点指向私网/回环（自建面板场景）。`169.254/16`（含云元数据）与 `fe80::/10` 永远拒绝 |
+| `AIRPORT_MAX_NODE_ATTEMPTS` | `2` | 一次上游调用内最多换几个节点（1–4）。它与 `RELAY_MAX_UPSTREAM_ATTEMPTS` 相乘，是「一次请求最多打几次上游」的放大器 |
+| `AIRPORT_CORE` | `none` | `none` / `mihomo`：是否启用外部内核 |
+| `AIRPORT_CORE_BIN` | 空 | mihomo 可执行文件绝对路径；空则从 `PATH` 探测 |
+| `AIRPORT_CORE_WORK_DIR` | `<数据库同级>/egress`（默认部署即 `data/egress`） | 内核工作目录（生成的配置、缓存）。相对路径按项目根目录解析，与 `DATABASE_PATH` 同口径 |
+| `AIRPORT_CORE_API_PORT` | `19090` | Clash API 端口（1024–65000），只绑 `127.0.0.1` 并带随机 secret；lane 端口跟在它后面：`+1 … +AIRPORT_CORE_LANES` |
+| `AIRPORT_CORE_LANES` | `4` | 内核并发出口数（1–8）。一个 lane = 一个 `select` 组 + 一个 `mixed` listener，所以它**同时是「同时走不同节点」的上限** |
+| `AIRPORT_PRUNE_MISSING` | `mark` | 订阅里消失的节点：`mark`（保留行、`enabled=0` + `missing_since`）或 `delete`（硬删） |
+
+`node:sqlite` 的旧库启动时会自动补 6 张表（`airports`、`airport_nodes`、`airport_sync_runs`、
+`airport_cursor`、`provider_egress`、`provider_egress_airports`）与 `request_logs` 的 4 列，无需手工迁移；
+`airports` 表含加密的订阅 URL，换 `ENCRYPTION_KEY` 必须走 §6.12 的轮换脚本（两个新加密列已登记在
+`SEALED_COLUMNS`）。
+
+### 14.4 端点表
+
+全部走 `withAdmin`：游客 `401 unauthorized`、`member` `403 forbidden`，且守卫在任何路由代码之前执行 ——
+两种拒绝都**不含任何节点字段**（不泄露存在性，也不泄露出口拓扑）。响应里永远没有订阅 URL 明文与节点
+凭据明文（只有掩码 `subscriptionUrlHint` / `credentialHint`）。统一信封 `{data}` / `{data, nextCursor}` /
+`{error:{message}}`；时间戳是 ISO 字符串；列表 `limit` 默认 50、上限 200，游标是 `"<created_at>|<id>"`。
+
+**机场 `airports`（控制台 `/console/airports`）**
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/admin/airports` | `?search=&enabled=&limit=&cursor=` → 每项带 `summary:{nodes,healthy,degraded,failing,unsupported,cooling}` |
+| `POST` | `/api/admin/airports` | `{name, subscriptionUrl, autoSync?, syncIntervalMin?, enabled?, syncNow?}` → `201 {data:{airport, sync?}}`；`syncNow` 时附带首次同步报告 |
+| `GET` | `/api/admin/airports/[id]` | 单个机场（含流量与到期快照） |
+| `PATCH` | `/api/admin/airports/[id]` | 任意子集 `{name, subscriptionUrl, enabled, autoSync, syncIntervalMin}`；**省略 `subscriptionUrl` 即保留原值**（与 provider 的 `apiKey` 同款约定）；`syncIntervalMin` 范围 15–10080（默认 360） |
+| `DELETE` | `/api/admin/airports/[id]` | `204`：节点级联删除，provider 上的绑定同时清理 |
+| `POST` | `/api/admin/airports/[id]/sync` | `{dryRun?}` → `SyncReport`；`dryRun` 不写节点但留一条 run 记录 |
+| `GET` | `/api/admin/airports/[id]/runs` | `?limit=` → 同步历史（新到旧，只有计数） |
+| `GET` | `/api/admin/airports/[id]/nodes` | `?search=&health=&protocol=&enabled=&limit=&cursor=` |
+| `POST` | `/api/admin/airports/[id]/nodes` | 手工加一条节点（`source='manual'`），同步时**不动**它 |
+| `POST` | `/api/admin/airports/[id]/test` | 整机场测速：`{limit?, onlyEnabled?, onlyUnhealthy?, budgetMs?}`（`budgetMs` 默认 20000、上限 30000）；到点即返回 `truncated:true` + 剩余条数 `pending`，不抛错 |
+| `GET` | `/api/admin/airports/[id]/egress-preview?providerId=` | 这一秒会按什么顺序试哪些节点、被排除的按原因计数（`ordered` / `excluded` / `allowDirectFallback`），**零副作用** |
+
+**节点 `nodes`**
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/admin/nodes/[nodeId]` | 单个节点（含 `engine`、`health`、`lastError`） |
+| `PATCH` | `/api/admin/nodes/[nodeId]` | `{name?, enabled?, note?, position?}`；改 `enabled`/删节点会精确失效该节点的代理连接并重载 core 配置 |
+| `DELETE` | `/api/admin/nodes/[nodeId]` | `204` |
+| `POST` | `/api/admin/nodes/[nodeId]/test` | 单节点测速 → `{ok, latencyMs, health, message, checkedAt}`；同一节点在途再测 `409` |
+| `POST` | `/api/admin/nodes/bulk` | `{action:'enable'\|'disable'\|'delete', ids}`（≤ 500，超限 `400`） |
+| `GET` | `/api/admin/nodes/ids` | 与节点列表同款筛选，返回 `{ids, total, truncated}`（给「选中全部匹配项」用） |
+
+**出网引擎与绑定 `egress`**
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/admin/egress/status` | `{engine, core:{enabled,running,version,binPath,pid,startedAt,restarts,lastError,lanes[]}, builtin:{protocols}, probe:{url,timeoutMs}, nodes:{total,supported,unsupported}}` |
+| `POST` | `/api/admin/egress/restart` | `{reason?}` → 重启内核并返回同一份状态；未启用 core 时 `409 egress core is not enabled` |
+| `GET` | `/api/admin/providers/[id]/egress` | 这个 provider 的出网配置：`{mode, strategy, airports[], pinnedNodeId, allowDirectFallback}` |
+| `PUT` | `/api/admin/providers/[id]/egress` | `{mode, strategy?, airportIds?, pinnedNodeId?, allowDirectFallback?}`；`mode='airport'` 时 `airportIds` 必须非空且全部存在，否则 `400` |
+
+失败语义（与既有接口一致的部分不重复）：订阅抓取失败 `502 subscription fetch failed: <已脱敏原因>`
+（上游问题，不是网关 bug）；格式无法识别 `400 unrecognized subscription format`；机场重名
+`400 an airport with that name already exists`（唯一性**不区分大小写**）；同一机场已有同步在跑
+`409 a sync for this airport is already running`；协议当前引擎不支持时创建/导入**成功**（标
+`unsupported`），不报错 —— 订阅里混着协议是常态。
+
+> 与 `/api/v1` 的关系：**完全不变**。客户端协议、鉴权、模型列表、错误信封、SSE 分帧全都不动；出网只
+> 影响「上游请求从哪个 socket 出去」，对客户端不可观测（除了延迟与可用性变好）。
+
+### 14.5 手工验收（PowerShell，对应设计文档 §9.3）
+
+先按 §5 起服务、按 §6.1 拿到管理员会话。下面的 `$jar` 就是那份 Cookie。
+
+```powershell
+# 1) 准备：管理员登录（口令见启动横幅）
+$base = "http://127.0.0.1:3000"
+$jar = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+Invoke-RestMethod -Method POST "$base/api/admin/session" -WebSession $jar `
+  -ContentType 'application/json' -Body '{"username":"admin","password":"<ADMIN_PASSWORD>"}'
+
+# 2) 建机场并立刻同步（真订阅；syncIntervalMin 默认 360 分钟）
+$body = @{ name='demo'; subscriptionUrl='https://<机场域名>/<路径>?token=<token>'; syncNow=$true } |
+        ConvertTo-Json
+$airport = (Invoke-RestMethod -Method POST "$base/api/admin/airports" -WebSession $jar `
+            -ContentType 'application/json' -Body $body).data.airport
+$airport.id
+
+# 3) 节点与健康：数量、徽标、协议分布
+(Invoke-RestMethod "$base/api/admin/airports/$($airport.id)/nodes" -WebSession $jar).data |
+  Group-Object protocol | Select-Object Name, Count
+
+# 4) 整机场测速（需要 core；limit 只是为了让输出短一点）
+Invoke-RestMethod -Method POST "$base/api/admin/airports/$($airport.id)/test" -WebSession $jar `
+  -ContentType 'application/json' -Body '{"limit":8}'
+
+# 5) 绑定到 provider：从这一刻起它的上游调用走机场，不回落直连
+Invoke-RestMethod -Method PUT "$base/api/admin/providers/<providerId>/egress" -WebSession $jar `
+  -ContentType 'application/json' `
+  -Body (@{ mode='airport'; strategy='round-robin'; airportIds=@($airport.id) } | ConvertTo-Json)
+
+# 6) 发一次真实转发，再读日志里的出口列
+Invoke-RestMethod -Method POST "$base/api/v1/messages" -Headers @{ 'x-api-key'='ar-…' } `
+  -ContentType 'application/json' `
+  -Body '{"model":"claude-3-5-sonnet","max_tokens":8,"messages":[{"role":"user","content":"hi"}]}'
+(Invoke-RestMethod "$base/api/admin/logs?limit=1" -WebSession $jar).data[0] |
+  Select-Object egressNodeName, egressAirportId, egressAttempts
+```
+
+在 cmd 里用 `curl` 等价：
+
+```cmd
+curl -s -X PUT http://127.0.0.1:3000/api/admin/providers/<providerId>/egress ^
+  -b cookies.txt -H "content-type: application/json" ^
+  -d "{\"mode\":\"airport\",\"strategy\":\"round-robin\",\"airportIds\":[\"<airportId>\"]}"
+
+curl -s http://127.0.0.1:3000/api/admin/logs?limit=1 -b cookies.txt
+```
+
+判定标准（对应设计文档 AC）：`egressNodeName` 非空且是**节点名**（不是服务器 IP）；连续发几次请求、
+或让凭证池换 Key 时，同一时间窗内应出现**不同**的 `egressNodeName`；全部节点失联且没开
+`allowDirectFallback` 时，客户端拿到 `503 no healthy egress node for provider "<id>"`（`code: no_egress_node`），
+且日志的 `egress_attempts` 大于 0。
+
+### 14.6 怎么确认出口不是服务器 IP
+
+「返回 200」不等于「走的是节点」—— 服务器 IP 直连也能返回 200。唯一可信的验证是**看出口 IP**：
+
+1. 在节点表里挑一个 `health=ok` 的节点，用 `/api/admin/airports/<id>/egress-preview?providerId=<id>`
+   确认它排在计划里（或直接用 `pinnedNodeId` 钉住它）；
+2. 新建一个只用于核验的 provider，`baseUrl` 指向会回显来源 IP 的服务（例如 `https://api.ipify.org`
+   之类的 echo-IP 端点），把它绑到同一个机场；
+3. 通过网关向它发一次请求，记下回显 IP；与 `curl https://api.ipify.org`（直连，即服务器 IP）比对 ——
+   **两者必须不同**；
+4. 再把这个「核验 provider」删掉或改回 `mode='direct'`，避免它留在池子里被客户端调用。
+
+如果两者相同（或回显的是机场自己的地址），说明出网没生效：检查 provider 的 `mode` 是否真是
+`airport`、`allowDirectFallback` 是否把请求落回了直连、以及该节点的 `engine` 是不是 `unsupported`。
+
+### 14.7 巡检与间隔（每次体检都是一次真实连接）
+
+- 体检会**消耗机场流量**，也会被机场风控看见：每拍默认只查 12 个节点、并发 4、墙钟预算 25 秒，
+  并且优先查「最久没查过」和「`failing` 且冷却已过」两类；没查完的留给下一拍，不会无限膨胀。
+- **建议把每台机场的同步间隔设在 ≥ 5 分钟**（`syncIntervalMin` 下限 15，默认 360 = 6 小时），
+  体检频率由 60 秒心跳与本节的 `AIRPORT_PATROL_*` 共同决定 —— 节点多的机场请调小
+  `AIRPORT_PATROL_BATCH` 或直接 `AIRPORT_PATROL=off`（手动「Test」仍然可用）。
+- 同步与体检共用 60 秒心跳，但**与凭证巡检、池告警互不占用**：`AIRPORT_PATROL=off` 只跳过 egress
+  这一段，`CREDENTIAL_PATROL=off` 也不会影响节点体检。
+- 同一机场并发同步返回 `409`（不排队、不合并）；同步明细（哪些节点新增/更新/跳过）**只在当次响应里**
+  提供，`airport_sync_runs` 只落计数 —— 需要留痕请在页面上把报告存下来。
+
+### 14.8 Troubleshooting
+
+| 你看到的 | 通常是 | 怎么处理 |
+| --- | --- | --- |
+| 引擎卡片 `running: false`，`lastError` 有值 | core 没起来：`AIRPORT_CORE_BIN` 路径错 / 不可执行 / 架构不符，或 `AIRPORT_CORE` 还是 `none` | 先看 `GET /api/admin/egress/status` 的 `binPath` 与 `lastError`；手工跑 `mihomo -t -f <workDir>/config.yaml` 校验生成的配置；确认 `AIRPORT_CORE=mihomo` 后 `POST /api/admin/egress/restart`。连续崩溃 6 次后内核进入 `running:false`，core 节点转为 `unsupported`（不是 `failing`） |
+| 启动失败并提示端口被占用 | `AIRPORT_CORE_API_PORT`（默认 **19090**）以及紧随其后的 `AIRPORT_CORE_LANES` 个端口（默认 **19091–19094**）必须全部空闲 | 换一个 `AIRPORT_CORE_API_PORT`，或把 `AIRPORT_CORE_LANES` 调小（1–8）。这些端口只绑 `127.0.0.1`，占用多半来自上一次没清理干净的 mihomo 或另一个代理客户端 |
+| 节点显示 `unsupported` | 当前引擎不支持该协议：`AIRPORT_CORE=none` 时的 `vless`/`hysteria2`/`vmess`/`trojan`/`ss`/`tuic`，或 core 没在跑 | 装 core 并重启（§14.2）。**不要**当成故障：`unsupported` 不是 `failing`，它不进轮动、不带冷却，启用 core 后一次成功探测就会回到 `ok` |
+| 节点显示 `failing` | 真的拨不通：节点过期、机场换了端口、凭据错、网络被拦 | 单节点 `POST /api/admin/nodes/{id}/test` 看 `message`；`lastError` 会写明是 DNS、握手还是 SOCKS5 应答码。冷却阶梯是 60 秒 → 5 分钟 → 15 分钟封顶，一次成功即清零 |
+| 客户端 `503 no healthy egress node for provider "<id>"` | 池子里没有可拨号的节点，且**没有**允许回落直连（默认就不允许） | 这是刻意行为：静默回落会破坏「不要用服务器 IP」的诉求。用 `GET /api/admin/airports/<id>/egress-preview?providerId=<id>` 看 `excluded` 里每条原因（`node_disabled` / `airport_disabled` / `protocol_unsupported` / `core_unavailable` / `no_nodes` / `pinned_node_missing`），修好节点、或临时把 `allowDirectFallback` 打开 |
+| 台账里 `egressAttempts > 1` 但都失败 | `AIRPORT_MAX_NODE_ATTEMPTS` 允许换节点，两次都不通 | 这是设计行为（保证「整池冷却时仍能试」）；节点坏了就修/停用，别靠调大重试数掩盖 |
+| 升级 Node 后代理路径异常（`ECONNREFUSED`、TLS 握手失败、请求看起来没走代理） | 内置拨号器依赖 `https.Agent.createConnection` 覆写 —— Node 的**未文档化但稳定**约定（风险 R-2） | 先用单个节点测试确认是不是**所有**节点都坏：全部坏才是这条；Node 已要求 ≥ 22.5，回退到 22.x LTS 验证一次。已知失效时的兜底方案是「自建 socket + 手写 HTTP/1.1 请求头」，实现在 `http-connect.ts` 里已有同款逻辑 |
+| 回滚到旧版本后机器上还挂着一个 mihomo | 旧的网关二进制不认识 `airports` 表，也不会去管这个子进程（风险 R-9） | 停网关前先确认没有 core 在跑；回滚后检查 `data/egress/` 下的 pid 文件与进程列表，残留就 `taskkill /PID <pid> /T /F`。旧版本不认识新表/新列，但**不会删除它们**，数据不会丢 |
+
+### 14.9 已知限制
+
+诚实划界：下面是本功能**明确不做**或**覆盖不到**的部分。
+
+- **不做规则分流 / DNS 拦截 / 广告屏蔽**：那是 Clash 客户端的事。网关只回答「这一请求从哪个节点
+  出去」，没有 `rules:`、没有 DNS 策略、没有广告列表；
+- **不做带宽叠加 / 链路聚合**：一个请求只走一个节点，多个节点的吞吐不会被相加；
+- **不在网关里实现代理协议**：`vless-reality`、`hysteria2`、`vmess`、`trojan`、`ss`、`tuic` 全部由
+  外部 `mihomo` 承担；不装 core 就是 `unsupported`，不会「顺手实现一下」；
+- **订阅永不转发给客户端**：`ar-` Key 持有者拿不到订阅内容、节点列表或出口 IP，也不该拿到
+  （日志只记节点名与机场 id，**不记节点 IP**）；
+- **只用 HTTP/1.1**：内置拨号器经隧道发的是 HTTP/1.1（`CONNECT` + 手写请求），不协商 HTTP/2；
+  上游若强制 h2 会失败，需走 core 引擎；
+- **同步报告只在响应里**：`airport_sync_runs` 只落计数（新增/更新/删除/跳过），逐节点的明细不落库；
+  需要留痕请把当次响应保存下来；
+- **不支持多实例共享同一份 SQLite**：与既有架构一致（`node:sqlite` 单文件 + 进程内单例）。同步锁与
+  巡检认领都是**进程内**锁，真要多实例得换成数据库级租约；
+- **core 的并发出口数 = `AIRPORT_CORE_LANES`**：一个 lane 同一时刻只服务一个节点选择，想让 8 个
+  请求同时走 8 个不同节点就得有 8 个 lane（上限 8）；
+- **体检是真实连接**：每轮都会消耗机场流量并可能触发风控，间隔与批量见 §14.7。
+

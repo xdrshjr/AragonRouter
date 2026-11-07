@@ -610,3 +610,218 @@ export interface AlertWebhookConfig {
   events: AlertWebhookEvent[];
   lastDelivery: WebhookDelivery | null;
 }
+
+/* ------------------------------------------------------------------ *
+ * C-EGRESS: the Airport Egress Pool.
+ *
+ * The domain unions live in `src/lib/egress/types.ts` (a dependency-free module) and are
+ * re-exported here, so the server kernel and the wire DTOs cannot disagree about which
+ * health values or engines exist. No DTO below ever carries a subscription URL, a
+ * credential or a node address: the console only needs names, counters and health.
+ * ------------------------------------------------------------------ */
+
+import type {
+  AirportProtocol,
+  EgressEngine,
+  EgressExclusionReason,
+  EgressMode,
+  NodeHealth,
+  NodeStrategy,
+} from '@/lib/egress/types';
+
+export type {
+  AirportProtocol,
+  EgressEngine,
+  EgressExclusionReason,
+  EgressMode,
+  NodeHealth,
+  NodeStrategy,
+};
+
+/** Traffic counters a subscription advertises in `subscription-userinfo`. */
+export interface AirportTrafficSnapshot {
+  uploadBytes: number | null;
+  downloadBytes: number | null;
+  totalBytes: number | null;
+}
+
+/** Node counters of one airport, computed in one query (never stale, never accumulated). */
+export interface AirportHealthSummary {
+  nodes: number;
+  healthy: number;
+  degraded: number;
+  failing: number;
+  unsupported: number;
+  cooling: number;
+}
+
+/** One airport (a subscription) as the console lists it. */
+export interface AirportPublic {
+  id: string;
+  name: string;
+  enabled: boolean;
+  autoSync: boolean;
+  syncIntervalMin: number;
+  /** `https://host/path?token=[redacted]` - the plaintext URL never leaves the server. */
+  subscriptionUrlHint: string;
+  lastSyncAt: string | null;
+  lastSyncStatus: AirportSyncStatus | null;
+  lastSyncError: string | null;
+  traffic: AirportTrafficSnapshot | null;
+  expiresAt: string | null;
+  nodeCount: number;
+  summary: AirportHealthSummary;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AirportSyncStatus = 'ok' | 'failed' | 'partial';
+
+/** One dialable node; the credential appears only as a mask. */
+export interface AirportNodePublic {
+  id: string;
+  airportId: string;
+  airportName: string;
+  name: string;
+  groupName: string | null;
+  protocol: string;
+  server: string;
+  port: number;
+  transport: string | null;
+  security: string | null;
+  sni: string | null;
+  /** Masked tail of the credential (`••••abcd`), never the value. */
+  credentialHint: string | null;
+  /** Whitelisted transport parameters; never contains a credential. */
+  params: Record<string, string> | null;
+  /** Name inside the mihomo configuration, for core nodes only. */
+  coreName: string | null;
+  engine: EgressEngine | 'unsupported';
+  source: 'subscription' | 'manual';
+  enabled: boolean;
+  position: number;
+  health: NodeHealth;
+  consecutiveFailures: number;
+  cooldownUntil: string | null;
+  lastLatencyMs: number | null;
+  lastCheckedAt: string | null;
+  lastOkAt: string | null;
+  lastError: string | null;
+  missingSince: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** One subscription sync run (a dry run leaves a row too, that is the point). */
+export interface AirportSyncRun {
+  id: string;
+  airportId: string;
+  startedAt: string;
+  finishedAt: string | null;
+  status: 'running' | AirportSyncStatus;
+  mode: 'dry-run' | 'apply';
+  added: number;
+  updated: number;
+  removed: number;
+  unchanged: number;
+  skipped: number;
+  error: string | null;
+  actor: string;
+}
+
+/** What one sync did to one node; the report is the only place this detail exists. */
+export interface AirportSyncReportNode {
+  fingerprint: string;
+  name: string;
+  action: 'add' | 'update' | 'remove' | 'keep' | 'skip';
+  reason?: string;
+}
+
+export interface AirportSyncReport {
+  runId: string;
+  status: AirportSyncStatus;
+  /** True when nothing was written to the node table (the API ran a preview). */
+  dryRun: boolean;
+  added: number;
+  updated: number;
+  removed: number;
+  unchanged: number;
+  skipped: number;
+  nodes: AirportSyncReportNode[];
+  userinfo: AirportTrafficSnapshot & { expiresAt: string | null } | null;
+  format: string | null;
+  error: string | null;
+  durationMs: number;
+}
+
+/** Outcome of a (manual or scheduled) node test. */
+export interface AirportNodeTestResult {
+  nodeId: string;
+  name: string;
+  ok: boolean;
+  latencyMs: number;
+  health: NodeHealth;
+  message: string;
+  checkedAt: string;
+}
+
+export interface AirportTestSummary {
+  tested: number;
+  ok: number;
+  failed: number;
+  skipped: number;
+  truncated: boolean;
+  pending: number;
+  durationMs: number;
+  results: AirportNodeTestResult[];
+}
+
+/** One airport of a provider's pool, as the binding dialog lists it. */
+export interface ProviderEgressAirportSummary {
+  id: string;
+  name: string;
+  /** `provider_egress_airports.position`: the failover order of the pool. */
+  position: number;
+  nodeCount: number;
+  healthy: number;
+}
+
+/** How one provider leaves the building. */
+export interface ProviderEgressPublic {
+  providerId: string;
+  mode: EgressMode;
+  strategy: NodeStrategy;
+  airports: ProviderEgressAirportSummary[];
+  pinnedNodeId: string | null;
+  pinnedNodeName: string | null;
+  allowDirectFallback: boolean;
+  updatedAt: string;
+}
+
+/** State of the egress engines, as the `/console/airports` header card shows it. */
+export interface EgressStatusPayload {
+  engine: EgressEngine;
+  core: {
+    enabled: boolean;
+    running: boolean;
+    version: string | null;
+    binPath: string | null;
+    pid: number | null;
+    startedAt: string | null;
+    restarts: number;
+    lastError: string | null;
+    lanes: Array<{ index: number; port: number; group: string; nodeId: string | null }>;
+  };
+  builtin: { protocols: string[] };
+  probe: { url: string; timeoutMs: number };
+  nodes: { total: number; supported: number; unsupported: number };
+}
+
+/** An airport whose every node is unhealthy; rendered next to the pool alerts. */
+export interface EgressAlert {
+  airportId: string;
+  name: string;
+  level: 'depleted';
+  nodes: number;
+  healthy: number;
+}

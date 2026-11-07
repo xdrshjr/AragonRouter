@@ -1,6 +1,9 @@
 import { EncryptionError } from '@/lib/crypto';
 import { queryOne } from '@/lib/db';
 import { getProviderTestTimeoutMs } from '@/lib/env';
+import { upstreamFetch } from '@/lib/egress/dispatch';
+import { EgressError } from '@/lib/egress/types';
+import { DIRECT_ATTEMPT, type EgressAttempt } from '@/lib/egress/types';
 import type { CredentialHealth, CredentialProbeResult, Protocol } from '@/lib/types';
 import { MODELS_PATH, joinUpstreamUrl, redactPreview, upstreamAuthHeaders } from '@/lib/upstream';
 import {
@@ -45,6 +48,19 @@ export interface UpstreamProbe {
 
 const INCONCLUSIVE_STATUSES: ReadonlySet<number> = new Set([404, 405, 501]);
 const PREVIEW_LIMIT = 200;
+
+/** The tunnel, not the upstream, failed: the key was never exercised. */
+function egressInconclusive(started: number): UpstreamProbe {
+  return {
+    ok: false,
+    inconclusive: true,
+    kind: 'error',
+    status: 503,
+    latencyMs: Math.max(0, Date.now() - started),
+    message: 'the egress node could not be dialed, so the key was not tested',
+    verdict: { kind: 'error', status: 503, message: null },
+  };
+}
 
 function failedProbe(
   kind: CredentialOutcomeKind,
@@ -132,6 +148,7 @@ function classifyFailure(response: Response, preview: string, started: number, a
 export async function probeUpstream(
   target: ProbeTarget,
   fetchImpl: typeof fetch = fetch,
+  egress: EgressAttempt = DIRECT_ATTEMPT,
 ): Promise<UpstreamProbe> {
   const started = Date.now();
   const timeoutMs = getProviderTestTimeoutMs();
@@ -140,12 +157,16 @@ export async function probeUpstream(
     ...upstreamAuthHeaders(target.protocol, target.apiKey),
   };
   try {
-    const response = await fetchImpl(joinUpstreamUrl(target.baseUrl, MODELS_PATH), {
-      method: 'GET',
-      headers,
-      signal: AbortSignal.timeout(timeoutMs),
-      cache: 'no-store',
-    });
+    const response = await upstreamFetch(
+      joinUpstreamUrl(target.baseUrl, MODELS_PATH),
+      {
+        method: 'GET',
+        headers,
+        signal: AbortSignal.timeout(timeoutMs),
+        cache: 'no-store',
+      },
+      { fetchImpl, egress },
+    );
     if (response.ok || response.status === 304) {
       const count = await readModelCount(response);
       const status = response.status;
@@ -162,6 +183,9 @@ export async function probeUpstream(
     const preview = await readPreview(response, target.apiKey);
     return classifyFailure(response, preview, started, target.apiKey);
   } catch (error) {
+    // A node that cannot be dialed says nothing about the key: answering "inconclusive"
+    // keeps `probeCredential` from booking a failure against a healthy credential.
+    if (error instanceof EgressError) return egressInconclusive(started);
     const name = error instanceof Error ? error.name : '';
     const text = error instanceof Error ? error.message : String(error);
     if (name === 'TimeoutError' || /timed? ?out/i.test(text)) {
@@ -196,6 +220,13 @@ export interface ProbeOptions {
   fetchImpl?: typeof fetch;
   /** Timeline actor for a health change this probe causes; defaults to `system:probe`. */
   actor?: string;
+  /**
+   * Where the probe leaves from; absent means the server's own IP.
+   *
+   * Without this, "test key" would succeed from the server IP while every real request is
+   * expected to leave through an airport node - a very convincing false positive.
+   */
+  egress?: EgressAttempt;
 }
 
 export interface ProbedCredential {
@@ -278,7 +309,11 @@ export async function probeCredential(
       return undecryptable(credentialId, Date.now());
     }
     if (!opened) throw new CredentialNotFoundError();
-    const probe = await probeUpstream({ ...target, apiKey: opened.apiKey }, options.fetchImpl);
+    const probe = await probeUpstream(
+      { ...target, apiKey: opened.apiKey },
+      options.fetchImpl,
+      options.egress,
+    );
     const checkedAt = Date.now();
     recordCredentialOutcome({
       credentialId,

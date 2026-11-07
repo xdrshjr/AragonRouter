@@ -173,7 +173,13 @@ CREATE TABLE IF NOT EXISTS request_logs (
   upstream_model TEXT,
   attempts INTEGER,
   credential_id TEXT,
-  credential_attempts INTEGER
+  credential_attempts INTEGER,
+  -- C-EGRESS: which egress node carried the request. Nullable without a default on
+  -- purpose: NULL means "direct / no such concept", never a sentinel string.
+  egress_airport_id TEXT,
+  egress_node_id TEXT,
+  egress_node_name TEXT,
+  egress_attempts INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_request_logs_created_at ON request_logs (created_at DESC);
@@ -301,6 +307,135 @@ CREATE TABLE IF NOT EXISTS captcha_challenges (
 );
 
 CREATE INDEX IF NOT EXISTS idx_captcha_challenges_expires_at ON captcha_challenges (expires_at);
+
+-- C-EGRESS: airports (one subscription each) and the nodes they carry.
+CREATE TABLE IF NOT EXISTS airports (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  subscription_url_enc TEXT NOT NULL,
+  subscription_url_hint TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  auto_sync INTEGER NOT NULL DEFAULT 1,
+  sync_interval_min INTEGER NOT NULL DEFAULT 360
+    CHECK (sync_interval_min BETWEEN 15 AND 10080),
+  last_sync_at INTEGER,
+  last_sync_status TEXT
+    CHECK (last_sync_status IN ('ok', 'failed', 'partial') OR last_sync_status IS NULL),
+  last_sync_error TEXT,
+  last_sync_run_id TEXT,
+  node_count INTEGER NOT NULL DEFAULT 0,
+  traffic_upload_bytes INTEGER,
+  traffic_download_bytes INTEGER,
+  traffic_total_bytes INTEGER,
+  subscription_expires_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+-- Case-insensitive uniqueness is the one and only rule (C-EGRESS P0-1): no derived
+-- name_lower column. SQLite folds ASCII only, which is all an airport name needs; a
+-- later "tidy up" to LOWER(name) would let two rows that differ by case coexist.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_airports_name ON airports (name COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_airports_sync_due ON airports (enabled, auto_sync, last_sync_at);
+
+CREATE TABLE IF NOT EXISTS airport_nodes (
+  id TEXT PRIMARY KEY,
+  airport_id TEXT NOT NULL REFERENCES airports (id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  group_name TEXT,
+  protocol TEXT NOT NULL,
+  server TEXT NOT NULL,
+  port INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535),
+  transport TEXT,
+  security TEXT,
+  sni TEXT,
+  credential_enc TEXT,
+  credential_hint TEXT,
+  params_json TEXT,
+  core_name TEXT,
+  fingerprint TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'subscription'
+    CHECK (source IN ('subscription', 'manual')),
+  note TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  position INTEGER NOT NULL DEFAULT 0,
+  health TEXT NOT NULL DEFAULT 'unknown'
+    CHECK (health IN ('unknown', 'ok', 'degraded', 'failing', 'unsupported')),
+  consecutive_failures INTEGER NOT NULL DEFAULT 0,
+  cooldown_until INTEGER,
+  last_latency_ms INTEGER,
+  last_checked_at INTEGER,
+  last_ok_at INTEGER,
+  last_error TEXT,
+  last_probe_source TEXT
+    CHECK (last_probe_source IN ('builtin', 'core', 'manual', 'traffic', 'patrol')
+           OR last_probe_source IS NULL),
+  success_count INTEGER NOT NULL DEFAULT 0,
+  failure_count INTEGER NOT NULL DEFAULT 0,
+  missing_since INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE (airport_id, fingerprint)
+);
+
+CREATE INDEX IF NOT EXISTS idx_airport_nodes_pool
+  ON airport_nodes (airport_id, enabled, position, id);
+CREATE INDEX IF NOT EXISTS idx_airport_nodes_health
+  ON airport_nodes (airport_id, health, cooldown_until);
+CREATE INDEX IF NOT EXISTS idx_airport_nodes_patrol
+  ON airport_nodes (enabled, last_checked_at);
+-- mihomo refuses a whole configuration when two proxies share a name, so a collision
+-- here would take every core node down at once: the database is the last gate.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_airport_nodes_core_name
+  ON airport_nodes (core_name) WHERE core_name IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS airport_sync_runs (
+  id TEXT PRIMARY KEY,
+  airport_id TEXT NOT NULL REFERENCES airports (id) ON DELETE CASCADE,
+  started_at INTEGER NOT NULL,
+  finished_at INTEGER,
+  status TEXT NOT NULL CHECK (status IN ('running', 'ok', 'failed', 'partial')),
+  mode TEXT NOT NULL CHECK (mode IN ('dry-run', 'apply')),
+  added INTEGER NOT NULL DEFAULT 0,
+  updated INTEGER NOT NULL DEFAULT 0,
+  removed INTEGER NOT NULL DEFAULT 0,
+  unchanged INTEGER NOT NULL DEFAULT 0,
+  skipped INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  actor TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_airport_sync_runs_airport
+  ON airport_sync_runs (airport_id, started_at DESC);
+
+CREATE TABLE IF NOT EXISTS airport_cursor (
+  airport_id TEXT NOT NULL REFERENCES airports (id) ON DELETE CASCADE,
+  scope TEXT NOT NULL,
+  cursor INTEGER NOT NULL DEFAULT 0,
+  state TEXT,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (airport_id, scope)
+);
+
+CREATE TABLE IF NOT EXISTS provider_egress (
+  provider_id TEXT PRIMARY KEY REFERENCES providers (id) ON DELETE CASCADE,
+  mode TEXT NOT NULL DEFAULT 'direct' CHECK (mode IN ('direct', 'airport')),
+  strategy TEXT NOT NULL DEFAULT 'round-robin'
+    CHECK (strategy IN ('failover', 'round-robin', 'random')),
+  pinned_node_id TEXT REFERENCES airport_nodes (id) ON DELETE SET NULL,
+  allow_direct_fallback INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS provider_egress_airports (
+  provider_id TEXT NOT NULL REFERENCES providers (id) ON DELETE CASCADE,
+  airport_id TEXT NOT NULL REFERENCES airports (id) ON DELETE CASCADE,
+  position INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (provider_id, airport_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_provider_egress_airports_airport
+  ON provider_egress_airports (airport_id);
 `.trim();
 
 /** One column that must exist on an already-deployed table. */
@@ -414,6 +549,13 @@ export const ADDITIVE_COLUMNS: readonly AdditiveColumn[] = [
     column: 'alert_failures',
     definition: 'alert_failures INTEGER NOT NULL DEFAULT 0',
   },
+  // C-EGRESS: which egress node carried a request, and how many node attempts it took.
+  // All four are nullable on purpose: `NULL` says "direct / no such concept" instead of
+  // inventing a sentinel, exactly like the four route columns above.
+  { table: 'request_logs', column: 'egress_airport_id', definition: 'egress_airport_id TEXT' },
+  { table: 'request_logs', column: 'egress_node_id', definition: 'egress_node_id TEXT' },
+  { table: 'request_logs', column: 'egress_node_name', definition: 'egress_node_name TEXT' },
+  { table: 'request_logs', column: 'egress_attempts', definition: 'egress_attempts INTEGER' },
 ];
 
 /**
@@ -447,6 +589,13 @@ const ADDITIVE_COLUMN_INDEXES: readonly { table: string; sql: string }[] = [
     sql:
       'CREATE INDEX IF NOT EXISTS idx_provider_credentials_expires ' +
       'ON provider_credentials (provider_id, expires_at)',
+  },
+  {
+    // The log console filters by egress airport once the feature is in use.
+    table: 'request_logs',
+    sql:
+      'CREATE INDEX IF NOT EXISTS idx_request_logs_egress_airport ' +
+      'ON request_logs (egress_airport_id, created_at DESC)',
   },
 ];
 

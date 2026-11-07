@@ -13,5 +13,11 @@ export async function register(): Promise<void> {
       '@/lib/provider-credentials/patrol-scheduler'
     );
     startPatrolFromEnvironment();
+    // C-EGRESS: bring the optional egress core up (a no-op without `AIRPORT_CORE=mihomo`).
+    // A failure only warns: a missing mihomo binary must never take the gateway down.
+    const { bootstrapEgressCore } = await import('@/lib/egress/engine');
+    await bootstrapEgressCore().catch((error: unknown) => {
+      console.warn('[egress] core bootstrap failed:', error);
+    });
   }
 }

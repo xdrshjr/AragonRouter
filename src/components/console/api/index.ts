@@ -92,6 +92,39 @@ export {
   previewModelRoute,
 } from './routes';
 
+/**
+ * C-EGRESS: the airport egress scope. Airports, their nodes, the engine status card and the
+ * per-provider binding all live in one scope file; the transport is still the one in
+ * `./transport`, so the 401 policy and the single `fetch` call site are unchanged.
+ */
+export {
+  buildAirportsQuery,
+  buildNodesQuery,
+  listAirports,
+  getAirport,
+  createAirport,
+  updateAirport,
+  deleteAirport,
+  syncAirport,
+  listSyncRuns,
+  listAirportNodes,
+  listAirportNodeIds,
+  getAirportNode,
+  createAirportNode,
+  updateAirportNode,
+  deleteAirportNode,
+  testAirportNode,
+  testAirport,
+  bulkAirportNodes,
+  getEgressStatus,
+  restartEgressCore,
+  getProviderEgress,
+  putProviderEgress,
+  previewEgress,
+} from './airports';
+export type { AirportNodeProbe, AirportTestOptions } from './airports';
+
+
 export {
   buildCredentialsQuery,
   listCredentials,

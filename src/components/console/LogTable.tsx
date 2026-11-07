@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableMessage, TableRow } from '@/components/ui/Table';
 import { formatDateTimeShort, formatLatency, formatTokens, statusTone, truncateEnd } from '@/components/console/format';
 import { describeLogCredential } from '@/components/console/credential-view';
+import { describeLogEgress, hasEgressFields } from '@/components/console/airports/airport-copy';
 import type { RequestLogPublic } from '@/components/console/types';
 
 export interface LogTableProps {
@@ -17,6 +18,12 @@ export interface LogTableProps {
   renderActions?: (row: RequestLogPublic) => ReactNode;
   /** Highlight rows that failed. */
   emphasisErrors?: boolean;
+  /**
+   * C-EGRESS: force the Egress column on or off. Left `undefined` it appears exactly when a
+   * row carries the four optional egress fields - the member view never does, so the column
+   * stays out of it without the panel having to say so.
+   */
+  showEgress?: boolean;
 }
 
 /**
@@ -24,6 +31,10 @@ export interface LogTableProps {
  *
  * A failed row shows its `error` as the cell tooltip and gets a danger-tinted
  * status badge, so an operator can scan for problems without opening anything.
+ *
+ * The Egress column is additive (C-EGRESS): the four fields are optional on the row, so a
+ * server that predates the pool, a member's own log and the compact overview render exactly
+ * as they did before the column existed.
  */
 export function LogTable({
   rows,
@@ -31,9 +42,11 @@ export function LogTable({
   emptyMessage = 'No requests match the current filters.',
   renderActions,
   emphasisErrors = true,
+  showEgress,
 }: LogTableProps): ReactNode {
   const compact = variant === 'compact';
-  const columnCount = (compact ? 6 : 8) + (renderActions ? 1 : 0);
+  const egressColumn = showEgress ?? rows.some(hasEgressFields);
+  const columnCount = (compact ? 6 : 8) + (egressColumn ? 1 : 0) + (renderActions ? 1 : 0);
 
   return (
     <Table minWidth={compact ? 640 : 960} caption="Request log">
@@ -47,6 +60,7 @@ export function LogTable({
           <TableHead align="right">Latency</TableHead>
           <TableHead align="right">Tokens</TableHead>
           <TableHead>Key</TableHead>
+          {egressColumn ? <TableHead>Egress</TableHead> : null}
           {renderActions ? <TableHead align="right">Details</TableHead> : null}
         </TableRow>
       </TableHeader>
@@ -56,6 +70,7 @@ export function LogTable({
         ) : (
           rows.map((row) => {
             const failed = row.status >= 400 || row.error !== null;
+            const egress = describeLogEgress(row);
             return (
               <TableRow key={row.id} hover>
                 <TableCell className="whitespace-nowrap text-muted" title={row.createdAt}>
@@ -106,6 +121,13 @@ export function LogTable({
                     {row.apiKeyId ? truncateEnd(row.apiKeyId, 12) : '—'}
                   </span>
                 </TableCell>
+                {egressColumn ? (
+                  <TableCell className="max-w-[12rem] whitespace-nowrap">
+                    <span className="block truncate text-xs text-text" title={egress.title}>
+                      {egress.label}
+                    </span>
+                  </TableCell>
+                ) : null}
                 {renderActions ? <TableCell align="right">{renderActions(row)}</TableCell> : null}
               </TableRow>
             );
@@ -140,6 +162,31 @@ function credentialEntries(row: RequestLogPublic): DetailEntry[] {
   ];
 }
 
+/**
+ * C-EGRESS: the four egress rows of the administrator view.
+ *
+ * Rendered only when the row carries the fields at all (`hasEgressFields`), because a
+ * member's log never does - and printing "Direct" for a field the server never sent would be
+ * an invention, not a fact.
+ */
+function egressEntries(row: RequestLogPublic): DetailEntry[] {
+  if (!hasEgressFields(row)) return [];
+  const egress = describeLogEgress(row);
+  return [
+    [
+      'Egress node',
+      <span key="egress-node" className="flex flex-wrap items-center gap-1.5">
+        <span className="text-text">{egress.label}</span>
+        {row.egressNodeId === null || row.egressNodeId === undefined ? null : (
+          <span className="mono text-[11px] text-muted">{row.egressNodeId}</span>
+        )}
+      </span>,
+    ],
+    ['Egress airport', row.egressAirportId ?? '—'],
+    ['Egress attempts', egress.attempts ?? '—'],
+  ];
+}
+
 export interface LogDetailListProps {
   row: RequestLogPublic;
   /**
@@ -147,10 +194,20 @@ export interface LogDetailListProps {
    * were tried. A member's log never carries these fields, so their panel leaves it off.
    */
   showCredential?: boolean;
+  /**
+   * C-EGRESS: adds the egress node, its airport and the node attempts. Left `undefined` the
+   * rows appear exactly when the row carries the optional egress fields.
+   */
+  showEgress?: boolean;
 }
 
 /** Detail block shown inside the log details dialog. */
-export function LogDetailList({ row, showCredential = false }: LogDetailListProps): ReactNode {
+export function LogDetailList({
+  row,
+  showCredential = false,
+  showEgress,
+}: LogDetailListProps): ReactNode {
+  const egressRows = (showEgress ?? true) ? egressEntries(row) : [];
   const entries: readonly DetailEntry[] = [
     ['Request id', <span key="id" className="mono text-xs">{row.id}</span>],
     ['Received', formatDateTimeShort(row.createdAt)],
@@ -165,6 +222,7 @@ export function LogDetailList({ row, showCredential = false }: LogDetailListProp
     ['Streamed', row.stream ? 'Yes (SSE)' : 'No'],
     ['API key', row.apiKeyId ?? '—'],
     ...(showCredential ? credentialEntries(row) : []),
+    ...egressRows,
     ['Error', row.error ?? '—'],
   ];
 

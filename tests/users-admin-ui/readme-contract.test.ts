@@ -58,7 +58,7 @@ const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const README = readFileSync(fileURLToPath(new URL('../../README.md', import.meta.url)), 'utf8');
 /** The two index documents phase docs-sync owns; every block below reads this one copy. */
 const INDEX = readFileSync(join(REPO_ROOT, '.claude-index/index.md'), 'utf8');
-/** `request_logs` columns the migration adds: routing first, then the credential pool. */
+/** `request_logs` columns the migration adds (routing + credential pool; §14 adds egress). */
 const LOG_COLUMNS = [
   'route_id', 'route_model', 'upstream_model', 'attempts', 'credential_id', 'credential_attempts',
 ];
@@ -416,7 +416,8 @@ describe('§9 documents model routing as the code implements it (acceptance 4)',
       );
       expect(routing, `§9 does not document ${table}`).toContain(`\`${table}\``);
     }
-    const logColumns = ADDITIVE_COLUMNS.filter((column) => column.table === 'request_logs');
+    const logColumns = ADDITIVE_COLUMNS.filter((c) => c.table === 'request_logs')
+      .filter((c) => !c.column.startsWith('egress_')); // §14 documents those
     expect(logColumns.map((column) => column.column)).toEqual(LOG_COLUMNS);
     for (const column of logColumns) {
       expect(routing, `§9 does not document request_logs.${column.column}`).toContain(
@@ -648,9 +649,8 @@ describe('the project index describes the repository it lives in (acceptance 6)'
   });
 
   it('names the additive request_logs columns the migration adds', () => {
-    const columns = ADDITIVE_COLUMNS.filter((column) => column.table === 'request_logs').map(
-      (column) => column.column,
-    );
+    const all = ADDITIVE_COLUMNS.filter((c) => c.table === 'request_logs');
+    const columns = all.filter((c) => !c.column.startsWith('egress')).map((c) => c.column);
     expect(columns).toEqual(LOG_COLUMNS);
     for (const column of columns) {
       expect(INDEX, `the data model does not document request_logs.${column}`).toContain(

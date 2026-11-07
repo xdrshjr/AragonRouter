@@ -77,11 +77,24 @@ describe('patrol scheduler', () => {
   it('honours CREDENTIAL_PATROL=off and starts from the environment otherwise', () => {
     vi.stubEnv('NEXT_RUNTIME', 'nodejs');
     vi.stubEnv('NEXT_PHASE', '');
-    // The heartbeat also drives the pool alerts, so it only stays off when both are off.
+    // The heartbeat also drives the pool alerts and the airport patrol, so it only stays
+    // off when all three are off.
     vi.stubEnv('CREDENTIAL_PATROL', 'off');
     vi.stubEnv('POOL_ALERTS', 'off');
+    vi.stubEnv('AIRPORT_PATROL', 'off');
     expect(startPatrolFromEnvironment()).toBe(false);
     expect(isPatrolSchedulerRunning()).toBe(false);
+    // AC-16: silencing the airport patrol alone must NOT stop the credential patrol.
+    vi.stubEnv('CREDENTIAL_PATROL', 'on');
+    expect(
+      shouldStartPatrol({
+        NEXT_RUNTIME: 'nodejs',
+        CREDENTIAL_PATROL: 'on',
+        AIRPORT_PATROL: 'off',
+      } as unknown as NodeJS.ProcessEnv),
+    ).toBe(true);
+    expect(shouldStartPatrol()).toBe(true);
+    vi.stubEnv('CREDENTIAL_PATROL', 'off');
     vi.stubEnv('POOL_ALERTS', '');
     expect(shouldStartPatrol()).toBe(true);
     vi.stubEnv('CREDENTIAL_PATROL', '');

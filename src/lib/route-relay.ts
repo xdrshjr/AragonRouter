@@ -9,7 +9,11 @@ import {
   type RouteSelection,
   type RouteTargetPublic,
 } from '@/lib/model-routes';
+import { resolveEgressPlan } from '@/lib/egress/binding';
+import { upstreamFetch } from '@/lib/egress/dispatch';
+import { isNodeAttempt, type EgressAttempt } from '@/lib/egress/types';
 import { getRelayProvider, type RelayProvider } from '@/lib/providers';
+import { sendThroughPlan } from '@/lib/egress/attempts';
 import {
   mergeSignals,
   sendWithCredentialPool,
@@ -75,6 +79,13 @@ interface RouteCredentialTrace {
   credentialId: string | null;
   /** Calls made so far by this request, across every target tried. */
   credentialCalls: number;
+  /** C-EGRESS: which airport/node carried the call; all `null` on a direct call. */
+  egressAirportId: string | null;
+  egressNodeId: string | null;
+  egressNodeName: string | null;
+  /** Node attempts burned by the calls of this target. */
+  /** Node attempts of the call that answered; NULL for a direct one. */
+  egressAttempts: number | null;
 }
 
 /** A target that answered with a relayable success. */
@@ -129,10 +140,14 @@ function routeLogDraft(
   };
 }
 
-/** Stamp the pool credential columns of a routed request onto its log row. */
+/** Stamp the pool credential and egress columns of a routed request onto its log row. */
 function applyCredentialTrace(draft: RelayLogDraft, trace: RouteCredentialTrace): void {
   draft.credentialId = trace.credentialId;
   draft.credentialAttempts = trace.credentialCalls;
+  draft.egressAirportId = trace.egressAirportId;
+  draft.egressNodeId = trace.egressNodeId;
+  draft.egressNodeName = trace.egressNodeName;
+  draft.egressAttempts = trace.egressAttempts;
 }
 
 /** Record one attempt's outcome; a storage problem is logged, never thrown. */
@@ -167,6 +182,26 @@ function routeUnavailable(
   return { response: clientError(message, status, 'api_error'), log: draft, provider: null };
 }
 
+/** The target's airport pool has nothing dialable and fallback is off: 503, no upstream call. */
+function egressUnavailableTarget(target: RouteTargetPublic): RouteFailure {
+  return {
+    kind: 'failed',
+    retryable: true,
+    status: 503,
+    type: 'api_error',
+    message: `no healthy egress node for provider "${target.providerId}"`,
+    upstream: null,
+    providerName: target.providerName,
+    secrets: [],
+    credentialId: null,
+    credentialCalls: 0,
+    egressAirportId: null,
+    egressNodeId: null,
+    egressNodeName: null,
+    egressAttempts: null,
+  };
+}
+
 /** Failure shared by every "this target could not even be tried" case. */
 function unusableTarget(target: RouteTargetPublic, message: string): RouteFailure {
   return {
@@ -180,6 +215,10 @@ function unusableTarget(target: RouteTargetPublic, message: string): RouteFailur
     secrets: [],
     credentialId: null,
     credentialCalls: 0,
+    egressAirportId: null,
+    egressNodeId: null,
+    egressNodeName: null,
+    egressAttempts: null,
   };
 }
 
@@ -219,41 +258,75 @@ async function attemptRouteTarget(
     }),
   );
   const url = joinUpstreamUrl(provider.baseUrl, context.path);
+  // Each target is a different provider, hence its own plan (and its own airports).
+  const plan = resolveEgressPlan(provider.id);
+  if (plan.mode === 'airport' && plan.summary.nodes === 0 && !plan.allowDirectFallback) {
+    return egressUnavailableTarget(target);
+  }
   let pooled: PoolOutcome;
+  let lastAttempt: EgressAttempt | null = null;
+  let nodeAttempts = 0;
   try {
     pooled = await sendWithCredentialPool({
       provider,
       budget: input.budget,
       reserve: input.reserve,
       clientSignal: context.request.signal,
-      send: (apiKey, extra) =>
-        context.fetchImpl(url, {
-          method: 'POST',
-          headers: buildUpstreamHeaders(
-            context.protocol,
-            apiKey,
-            context.request.headers,
-            context.stream,
-          ),
-          body: payload,
-          signal: mergeSignals(buildSignal(context.request), extra) ?? null,
-          cache: 'no-store',
-        }),
+      send: async (apiKey, ctx) => {
+        const signal = mergeSignals(buildSignal(context.request), ctx.extraSignal) ?? null;
+        const sent = await sendThroughPlan({
+          plan,
+          callIndex: ctx.callIndex,
+          sendOnce: (attempt) =>
+            upstreamFetch(
+              url,
+              {
+                method: 'POST',
+                headers: buildUpstreamHeaders(
+                  context.protocol,
+                  apiKey,
+                  context.request.headers,
+                  context.stream,
+                ),
+                body: payload,
+                signal,
+                cache: 'no-store',
+              },
+              { fetchImpl: context.fetchImpl, egress: attempt, signal },
+            ),
+        });
+        lastAttempt = sent.attempt;
+        nodeAttempts += sent.nodeAttempts;
+        return sent.response;
+      },
     });
   } catch (error) {
     // A missing ENCRYPTION_KEY makes this member unusable, not the route.
     const reason = error instanceof Error ? error.message : 'the provider cannot be used';
     return unusableTarget(target, reason);
   }
-  return attemptFromOutcome(provider, pooled);
+  return attemptFromOutcome(provider, pooled, { lastAttempt, nodeAttempts });
 }
 
 /** Translate the pool's answer into the route loop's vocabulary. */
-function attemptFromOutcome(provider: RelayProvider, pooled: PoolOutcome): RouteAttempt {
+function attemptFromOutcome(
+  provider: RelayProvider,
+  pooled: PoolOutcome,
+  egress: { lastAttempt: EgressAttempt | null; nodeAttempts: number },
+): RouteAttempt {
   const secrets = pooled.attemptedKeys;
+  const node = egress.lastAttempt && isNodeAttempt(egress.lastAttempt)
+    ? egress.lastAttempt.node
+    : null;
   const trace = {
     credentialId: pooled.credential?.id ?? null,
     credentialCalls: pooled.upstreamCalls,
+    egressAirportId: node ? node.airportId : null,
+    egressNodeId: node ? node.id : null,
+    egressNodeName: node ? node.name : null,
+    // A direct call has no attempt count to report: NULL keeps the column meaning
+    // "no egress concept", exactly like `route_id` on a non-routed row.
+    egressAttempts: node === null ? null : egress.nodeAttempts,
   };
   if (pooled.served && pooled.response) {
     return { kind: 'served', upstream: pooled.response, provider, secrets, ...trace };

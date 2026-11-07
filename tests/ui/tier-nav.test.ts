@@ -63,6 +63,7 @@ const USERS_HREF = `${CONSOLE_BASE_PATH}/users`;
 const MY_KEYS_HREF = `${CONSOLE_BASE_PATH}/my-keys`;
 const KEYS_HREF = `${CONSOLE_BASE_PATH}/keys`;
 const PROVIDERS_HREF = `${CONSOLE_BASE_PATH}/providers`;
+const AIRPORTS_HREF = `${CONSOLE_BASE_PATH}/airports`;
 const LOGS_HREF = `${CONSOLE_BASE_PATH}/logs`;
 const SETTINGS_HREF = `${CONSOLE_BASE_PATH}/settings`;
 
@@ -76,7 +77,7 @@ const MEMBER_HREFS = [
 ];
 
 /** C-SHELL: the four `adminOnly` pages that manage the whole instance. */
-const ADMIN_ONLY_HREFS = [KEYS_HREF, PROVIDERS_HREF, ROUTES_HREF, USERS_HREF];
+const ADMIN_ONLY_HREFS = [KEYS_HREF, PROVIDERS_HREF, AIRPORTS_HREF, ROUTES_HREF, USERS_HREF];
 
 /** The nav entry for `href`, or a loud failure (a missing entry is the bug). */
 function navItem(href: string): NavItem {
@@ -123,7 +124,7 @@ describe('C-SHELL: the marking table decides who may see and enter a page', () =
   });
 
   it('leaves no entry ungated and none gated twice', () => {
-    expect(NAV_ITEMS).toHaveLength(9);
+    expect(NAV_ITEMS).toHaveLength(10);
     for (const item of NAV_ITEMS) {
       const markers = [item.adminOnly === true, item.requiresAuth === true];
       expect(markers.filter(Boolean), item.href).toHaveLength(1);

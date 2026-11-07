@@ -193,7 +193,11 @@ describe('model-tier schema: legacy database upgrade (idempotent ALTER)', () => 
     const db = openScratchDb();
     try {
       db.exec(legacyDdl());
-      expect(applyAdditiveColumnMigrations(db).length).toBe(2);
+      // Every later feature adds more additive columns; the assertion is that the two
+      // legacy ones are applied here, not that no feature ever added another.
+      expect(applyAdditiveColumnMigrations(db)).toEqual(
+        expect.arrayContaining(['users.tier', 'api_keys.owner_user_id']),
+      );
       expect(applyAdditiveColumnMigrations(db)).toEqual([]);
       expect(applyAdditiveColumnMigrations(db)).toEqual([]);
       expect(columnExists('users', 'tier', db)).toBe(true);

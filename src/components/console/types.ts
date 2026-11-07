@@ -105,6 +105,15 @@ export interface RequestLogPublic {
   credentialId?: string | null;
   credentialLabel?: string | null;
   credentialAttempts?: number | null;
+  /**
+   * C-EGRESS columns of the administrator log only. Optional on purpose: a server that
+   * predates the airport pool never sends them and the member view never carries them, so
+   * the Egress column and its detail rows appear exactly when the fields do.
+   */
+  egressNodeName?: string | null;
+  egressAirportId?: string | null;
+  egressNodeId?: string | null;
+  egressAttempts?: number | null;
 }
 
 /** C7: supported dashboard windows. */
@@ -690,3 +699,11 @@ export const DEFAULT_ROUTE_TARGET_WEIGHT = 1;
 export const ROUTE_MAX_ATTEMPTS_MIN = 1;
 export const ROUTE_MAX_ATTEMPTS_MAX = 5;
 export const DEFAULT_ROUTE_MAX_ATTEMPTS = 2;
+
+/* -------------------------------------------------------------------------- */
+/* C-EGRESS lives in its own module to stay inside the file-size budget;      */
+/* re-exported here so every existing `@/components/console/types` import      */
+/* keeps working unchanged.                                                    */
+/* -------------------------------------------------------------------------- */
+
+export * from './airport-types';

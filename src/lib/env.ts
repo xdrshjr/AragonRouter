@@ -173,3 +173,208 @@ export function getAttemptHeadersTimeoutMs(): number {
   const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_ATTEMPT_HEADERS_TIMEOUT_MS;
 }
+
+/* ------------------------------------------------------------------ *
+ * C-EGRESS: the airport node pool.
+ *
+ * One accessor per documented variable (README §14 / `.env.example`), so the three
+ * places cannot drift: a typo in `.env.local` is clamped here instead of producing an
+ * unbounded patrol budget or an impossible lane count.
+ * ------------------------------------------------------------------ */
+
+/** A finite integer inside `[min, max]`, else `fallback`. */
+function readBoundedInteger(name: string, fallback: number, min: number, max: number): number {
+  const raw = readRaw(name);
+  const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
+
+function readToggle(name: string, fallback: 'on' | 'off'): 'on' | 'off' {
+  const raw = readRaw(name)?.toLowerCase();
+  if (raw === 'off') return 'off';
+  if (raw === 'on') return 'on';
+  return fallback;
+}
+
+/** `node:path`, loaded lazily so this module stays importable from the Edge bundle. */
+function nodePath(): typeof import('node:path') {
+  const runtime = process as NodeJS.Process & {
+    getBuiltinModule?: (id: string) => unknown;
+  };
+  const loaded = runtime.getBuiltinModule?.('node:path');
+  if (!loaded) {
+    throw new ConfigurationError(
+      'node:path is unavailable in this runtime, so AIRPORT_CORE_WORK_DIR cannot be resolved.',
+    );
+  }
+  return loaded as typeof import('node:path');
+}
+
+/** `AIRPORT_SYNC_ENABLED=off` keeps the periodic subscription sync from running. */
+export function getAirportSyncMode(): 'on' | 'off' {
+  return readToggle('AIRPORT_SYNC_ENABLED', 'on');
+}
+
+/**
+ * `AIRPORT_PATROL=off` skips the node health pass only.
+ *
+ * It is deliberately *not* part of `shouldStartPatrol()`'s conjunction: an operator who
+ * silences the node patrol must keep the credential patrol and the pool alerts running.
+ */
+export function getAirportPatrolMode(): 'on' | 'off' {
+  return readToggle('AIRPORT_PATROL', 'on');
+}
+
+export const DEFAULT_AIRPORT_PATROL_BATCH = 12;
+
+/** Nodes one heartbeat may probe (1-50); the default keeps the traffic harmless. */
+export function getAirportPatrolBatch(): number {
+  return readBoundedInteger('AIRPORT_PATROL_BATCH', DEFAULT_AIRPORT_PATROL_BATCH, 1, 50);
+}
+
+export const DEFAULT_AIRPORT_PATROL_CONCURRENCY = 4;
+
+/** Probes in flight at once (1-16). */
+export function getAirportPatrolConcurrency(): number {
+  return readBoundedInteger(
+    'AIRPORT_PATROL_CONCURRENCY',
+    DEFAULT_AIRPORT_PATROL_CONCURRENCY,
+    1,
+    16,
+  );
+}
+
+export const DEFAULT_AIRPORT_PATROL_BUDGET_MS = 25_000;
+
+/** Wall-clock budget of one health pass; must stay well inside the 60 s heartbeat. */
+export function getAirportPatrolBudgetMs(): number {
+  return readBoundedInteger(
+    'AIRPORT_PATROL_BUDGET_MS',
+    DEFAULT_AIRPORT_PATROL_BUDGET_MS,
+    1_000,
+    120_000,
+  );
+}
+
+/** Reachable with no body from most networks; also the target of the core's `delay` probe. */
+export const DEFAULT_AIRPORT_PROBE_URL = 'https://www.gstatic.com/generate_204';
+
+/**
+ * URL one probe requests. Only `http(s)` is accepted: the value ends up in a request, and a
+ * `file:`/`data:` value would turn the health check into a local file reader.
+ */
+export function getAirportProbeUrl(): string {
+  const raw = readRaw('AIRPORT_PROBE_URL') ?? DEFAULT_AIRPORT_PROBE_URL;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new ConfigurationError(
+      `AIRPORT_PROBE_URL must be an absolute http(s) URL (got ${JSON.stringify(raw)}).`,
+    );
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new ConfigurationError(
+      `AIRPORT_PROBE_URL must use http or https (got ${parsed.protocol}).`,
+    );
+  }
+  return parsed.toString();
+}
+
+export const DEFAULT_AIRPORT_PROBE_TIMEOUT_MS = 8_000;
+
+/** One probe's deadline (500 ms - 60 s). */
+export function getAirportProbeTimeoutMs(): number {
+  return readBoundedInteger(
+    'AIRPORT_PROBE_TIMEOUT_MS',
+    DEFAULT_AIRPORT_PROBE_TIMEOUT_MS,
+    500,
+    60_000,
+  );
+}
+
+export const DEFAULT_AIRPORT_SLOW_MS = 1_500;
+
+/** A successful probe slower than this marks the node `degraded` instead of `ok`. */
+export function getAirportSlowMs(): number {
+  return readBoundedInteger('AIRPORT_SLOW_MS', DEFAULT_AIRPORT_SLOW_MS, 100, 60_000);
+}
+
+export const DEFAULT_AIRPORT_SYNC_TIMEOUT_MS = 15_000;
+
+/** Deadline of one subscription fetch (1 s - 5 min). */
+export function getAirportSyncTimeoutMs(): number {
+  return readBoundedInteger('AIRPORT_SYNC_TIMEOUT_MS', DEFAULT_AIRPORT_SYNC_TIMEOUT_MS, 1_000, 300_000);
+}
+
+export const DEFAULT_AIRPORT_SUBSCRIPTION_MAX_BYTES = 2 * 1024 * 1024;
+
+/** Hard cap on a subscription body; read incrementally, so an endless feed cannot grow. */
+export function getAirportSubscriptionMaxBytes(): number {
+  return readBoundedInteger(
+    'AIRPORT_SUBSCRIPTION_MAX_BYTES',
+    DEFAULT_AIRPORT_SUBSCRIPTION_MAX_BYTES,
+    1_024,
+    64 * 1024 * 1024,
+  );
+}
+
+/** `AIRPORT_ALLOW_PRIVATE=1` lets subscriptions and nodes point inside your own network. */
+export function isAirportPrivateAllowed(): boolean {
+  const raw = readRaw('AIRPORT_ALLOW_PRIVATE')?.toLowerCase();
+  return raw === '1' || raw === 'true';
+}
+
+export const DEFAULT_AIRPORT_MAX_NODE_ATTEMPTS = 2;
+
+/** Nodes one logical upstream call may try (1-4); it multiplies the attempt budget. */
+export function getAirportMaxNodeAttempts(): number {
+  return readBoundedInteger('AIRPORT_MAX_NODE_ATTEMPTS', DEFAULT_AIRPORT_MAX_NODE_ATTEMPTS, 1, 4);
+}
+
+/** `AIRPORT_CORE=none` (default) means only the built-in dialer is available. */
+export function getEgressCoreMode(): 'none' | 'mihomo' {
+  return readRaw('AIRPORT_CORE')?.toLowerCase() === 'mihomo' ? 'mihomo' : 'none';
+}
+
+/** Explicit mihomo executable; an empty value means "look it up on PATH". */
+export function getEgressCoreBin(): string {
+  return readRaw('AIRPORT_CORE_BIN') ?? '';
+}
+
+export const DEFAULT_AIRPORT_CORE_DIR_NAME = 'egress';
+
+/**
+ * Working directory of the core (config, cache). A relative value is resolved against the
+ * process cwd, the same way `resolveDatabaseFile` treats `DATABASE_PATH`.
+ */
+export function getEgressCoreWorkDir(): string {
+  const paths = nodePath();
+  const raw = readRaw('AIRPORT_CORE_WORK_DIR');
+  if (raw) return paths.isAbsolute(raw) ? raw : paths.resolve(process.cwd(), raw);
+  const database = getDatabasePath();
+  const inMemory = database === ':memory:' || database.startsWith('file:');
+  const base = inMemory ? process.cwd() : database;
+  const besideDatabase = paths.dirname(paths.resolve(process.cwd(), base));
+  return paths.join(besideDatabase, DEFAULT_AIRPORT_CORE_DIR_NAME);
+}
+
+export const DEFAULT_AIRPORT_CORE_API_PORT = 19_090;
+
+/** Clash API port, bound to 127.0.0.1; the lane listeners follow it (port+1 .. port+lanes). */
+export function getEgressCoreApiPort(): number {
+  return readBoundedInteger('AIRPORT_CORE_API_PORT', DEFAULT_AIRPORT_CORE_API_PORT, 1_024, 65_000);
+}
+
+export const DEFAULT_AIRPORT_CORE_LANES = 4;
+
+/** Concurrent egress lanes of the core (1-8): also the concurrency limit of distinct nodes. */
+export function getEgressCoreLanes(): number {
+  return readBoundedInteger('AIRPORT_CORE_LANES', DEFAULT_AIRPORT_CORE_LANES, 1, 8);
+}
+
+/** `mark` keeps a vanished node disabled with `missing_since`; `delete` removes the row. */
+export function getAirportPruneMode(): 'mark' | 'delete' {
+  return readRaw('AIRPORT_PRUNE_MISSING')?.toLowerCase() === 'delete' ? 'delete' : 'mark';
+}

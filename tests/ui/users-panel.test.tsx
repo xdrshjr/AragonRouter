@@ -94,6 +94,7 @@ const MEMBER_ROW = userRow();
 const ADMIN_ONLY_HREFS = [
   `${CONSOLE_BASE_PATH}/keys`,
   `${CONSOLE_BASE_PATH}/providers`,
+  `${CONSOLE_BASE_PATH}/airports`,
   `${CONSOLE_BASE_PATH}/routes`,
   `${CONSOLE_BASE_PATH}/users`,
 ];

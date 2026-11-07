@@ -1,5 +1,6 @@
 import { evaluateAlerts } from '@/lib/alerts/evaluator';
-import { getCredentialPatrolMode, getPoolAlertsMode } from '@/lib/env';
+import { getAirportPatrolMode, getCredentialPatrolMode, getPoolAlertsMode } from '@/lib/env';
+import { runEgressPatrolTick } from '@/lib/egress/patrol';
 import { redactSecrets } from '@/lib/upstream';
 import { runPatrolTick } from './patrol';
 
@@ -18,6 +19,8 @@ export interface SchedulerOptions {
   tick?: () => Promise<unknown>;
   /** Replaces the alert pass (tests). It is started after the round and never awaited. */
   alerts?: () => Promise<unknown>;
+  /** Replaces the airport/subscription pass (tests). */
+  egressTick?: () => Promise<unknown>;
 }
 
 /** One state per process, on `globalThis`: hot reloads and duplicated bundles share it. */
@@ -52,7 +55,7 @@ export function stopPatrolScheduler(): void {
 export function startPatrolScheduler(options: SchedulerOptions = {}): void {
   stopPatrolScheduler();
   const state = schedulerState();
-  const tick = options.tick ?? defaultTick;
+  const tick = options.tick ?? (() => defaultTick(options.egressTick));
   const alerts = options.alerts ?? (() => evaluateAlerts());
   const beat = async (): Promise<void> => {
     if (state.running) return;
@@ -74,9 +77,17 @@ export function startPatrolScheduler(options: SchedulerOptions = {}): void {
   state.timer.unref?.();
 }
 
-/** The patrol round, or nothing when `CREDENTIAL_PATROL=off` (the alerts may still run). */
-function defaultTick(): Promise<unknown> {
-  return getCredentialPatrolMode() === 'on' ? runPatrolTick() : Promise.resolve();
+/**
+ * One heartbeat, two serial rounds: the key patrol and the airport patrol.
+ *
+ * They share the heartbeat (and its `running` guard) on purpose - two timers would let a
+ * slow subscription fetch collide with a key round and double the outbound traffic. The
+ * airport round runs *after* the key round and is bounded, so it cannot starve it.
+ */
+async function defaultTick(egressTick?: () => Promise<unknown>): Promise<void> {
+  if (getCredentialPatrolMode() === 'on') await runPatrolTick();
+  if (getAirportPatrolMode() !== 'on') return;
+  await (egressTick ?? (() => runEgressPatrolTick()))();
 }
 
 /**
@@ -86,7 +97,14 @@ function defaultTick(): Promise<unknown> {
 export function shouldStartPatrol(env: NodeJS.ProcessEnv = process.env): boolean {
   if (env.NEXT_RUNTIME !== 'nodejs') return false;
   if (env.NEXT_PHASE === 'phase-production-build') return false;
-  return getCredentialPatrolMode() === 'on' || getPoolAlertsMode() === 'on';
+  // A disjunction, never a conjunction: `AIRPORT_PATROL=off` must not take the credential
+  // patrol and the pool alerts down with it (that would be a silent regression of an
+  // existing capability, and one that only shows on the machine that set the variable).
+  return (
+    getCredentialPatrolMode() === 'on' ||
+    getPoolAlertsMode() === 'on' ||
+    getAirportPatrolMode() === 'on'
+  );
 }
 
 /** Entry point for `instrumentation.ts`. */

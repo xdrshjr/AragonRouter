@@ -24,6 +24,8 @@ const OLD_KEY = TEST_ENCRYPTION_KEY.toLowerCase();
 const NEW_KEY = 'b'.repeat(32) + 'c'.repeat(32);
 const LEGACY_KEY = 'sk-legacy-provider-level-key';
 const SECRET = 'sk-webhook-signing-secret-do-not-leak';
+const SUBSCRIPTION = 'https://airport.test/sub?token=subscription-token-do-not-leak';
+const NODE_SECRET = 'ss-node-password-do-not-leak';
 
 let dir = '';
 let dbPath = '';
@@ -145,6 +147,44 @@ describe('rotation round trip', () => {
     const legacy = queryAll<{ api_key_enc: string }>("SELECT api_key_enc FROM providers WHERE name = 'rotate-0'");
     expect(script.open(legacy[0]?.api_key_enc, NEW_KEY)).toBe(LEGACY_KEY);
     expect(script.open(secret[0]?.value, OLD_KEY)).toBeNull();
+  });
+
+  it('re-encrypts airport subscriptions and skips a node without a credential', async () => {
+    getDb(dbPath);
+    execute(
+      'INSERT INTO airports (id, name, subscription_url_enc, subscription_url_hint, created_at, updated_at) '
+        + 'VALUES (?, ?, ?, ?, ?, ?)',
+      ['ap-1', 'rotate-airport', seal(SUBSCRIPTION, OLD_KEY), 'https://airport.test/s?token=[redacted]', 1, 1],
+    );
+    execute(
+      'INSERT INTO airport_nodes (id, airport_id, name, protocol, server, port, credential_enc, '
+        + 'credential_hint, fingerprint, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ['nd-1', 'ap-1', 'node-with-secret', 'ss', 'n.example.test', 8388, seal(NODE_SECRET, OLD_KEY), '…cret', 'fp-1', 1, 1],
+    );
+    // A no-auth socks5 node carries NULL in `credential_enc`: nothing to re-encrypt, and it
+    // must not be reported as an unreadable row (that would abort the whole rotation).
+    execute(
+      'INSERT INTO airport_nodes (id, airport_id, name, protocol, server, port, fingerprint, '
+        + 'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ['nd-2', 'ap-1', 'no-auth-socks', 'socks5', 'n.example.test', 1080, 'fp-2', 1, 1],
+    );
+    closeDb();
+    const run = await runScript(APPLY);
+    expect(run.code).toBe(0);
+    expect(run.output).toContain('airports: 1, nodes: 1');
+
+    getDb(dbPath);
+    const airport = queryAll<{ subscription_url_enc: string }>(
+      'SELECT subscription_url_enc FROM airports WHERE id = ?',
+      ['ap-1'],
+    )[0];
+    expect(script.open(airport?.subscription_url_enc, NEW_KEY)).toBe(SUBSCRIPTION);
+    expect(script.open(airport?.subscription_url_enc, OLD_KEY)).toBeNull();
+    const node = queryAll<{ credential_enc: string }>(
+      'SELECT credential_enc FROM airport_nodes WHERE id = ?',
+      ['nd-1'],
+    )[0];
+    expect(script.open(node?.credential_enc, NEW_KEY)).toBe(NODE_SECRET);
   });
 
   it('writes a backup that the old key still opens', async () => {
@@ -342,6 +382,14 @@ describe('cross-checks with the application code', () => {
     }
     expect(found.length).toBeGreaterThan(0);
     for (const entry of found) expect(declared.has(entry)).toBe(true);
+    // Pinned explicitly: a new sealed column must be registered here, and the list must not
+    // keep an entry for a column that no longer exists in SCHEMA_DDL.
+    expect([...declared].sort()).toEqual([
+      'airport_nodes.credential_enc',
+      'airports.subscription_url_enc',
+      'provider_credentials.key_enc',
+      'providers.api_key_enc',
+    ]);
     expect(script.SEALED_SETTINGS).toContain('alerts.webhook.secret_enc');
   });
 });

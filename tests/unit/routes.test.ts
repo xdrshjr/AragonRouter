@@ -607,6 +607,11 @@ describe('admin routes: C8 logs', () => {
       [
         'apiKeyId',
         'createdAt',
+        // C-EGRESS: the admin log reader now also reports the egress columns.
+        'egressAirportId',
+        'egressAttempts',
+        'egressNodeId',
+        'egressNodeName',
         'error',
         'id',
         'inputTokens',

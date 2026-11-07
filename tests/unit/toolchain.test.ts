@@ -164,7 +164,7 @@ describe('toolchain: tsconfig.json / vitest.config.ts', () => {
   });
 });
 
-describe('toolchain: API route surface (C-ROUTE-INVENTORY: 52 routes under src/app/api)', () => {
+describe('toolchain: API route surface (C-ROUTE-INVENTORY: 66 routes under src/app/api)', () => {
   /**
    * C-ROUTE-INVENTORY: every documented handler, relative to `src/app/api`, with `/`
    * separators. The list is the contract `auth-api` publishes and `admin-users-api`
@@ -180,9 +180,21 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 52 routes under src/a
    * C-CRED-OPS added six more: the pool and per-key timelines, usage, CSV export, the
    * id-scope lookup and "run patrol now", which is the 49 of that release. C-CRED-TRUST
    * then added three: the pool event CSV export and the alert webhook (config + test
-   * send), which is the 52 asserted below.
+   * send), which is the 52 of that release. C-EGRESS added fourteen more - the airport
+   * collection/item/sync/nodes/test/runs plus the egress preview, the node item/test/bulk/ids
+   * handlers, the engine status/restart pair and the per-provider egress binding - which is
+   * the 66 asserted below.
    */
   const EXPECTED_ROUTES = [
+    'admin/airports/route.ts',
+    'admin/airports/[id]/route.ts',
+    'admin/airports/[id]/egress-preview/route.ts',
+    'admin/airports/[id]/nodes/route.ts',
+    'admin/airports/[id]/runs/route.ts',
+    'admin/airports/[id]/sync/route.ts',
+    'admin/airports/[id]/test/route.ts',
+    'admin/egress/restart/route.ts',
+    'admin/egress/status/route.ts',
     'admin/alerts/webhook/route.ts',
     'admin/alerts/webhook/test/route.ts',
     'admin/keys/route.ts',
@@ -196,6 +208,10 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 52 routes under src/a
     'admin/models/[id]/grants/route.ts',
     'admin/models/grants/route.ts',
     'admin/models/sync/route.ts',
+    'admin/nodes/[nodeId]/route.ts',
+    'admin/nodes/[nodeId]/test/route.ts',
+    'admin/nodes/bulk/route.ts',
+    'admin/nodes/ids/route.ts',
     'admin/providers/route.ts',
     'admin/providers/[id]/route.ts',
     'admin/providers/[id]/test/route.ts',
@@ -211,6 +227,7 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 52 routes under src/a
     'admin/providers/[id]/credentials/import/route.ts',
     'admin/providers/[id]/credentials/test/route.ts',
     'admin/providers/[id]/credentials/usage/route.ts',
+    'admin/providers/[id]/egress/route.ts',
     'admin/providers/[id]/patrol/run/route.ts',
     'admin/session/route.ts',
     'admin/settings/route.ts',
@@ -250,11 +267,11 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 52 routes under src/a
       .sort();
   }
 
-  it('keeps exactly the 52 documented route handlers in place', () => {
+  it('keeps exactly the 66 documented route handlers in place', () => {
     const routes = discoverRoutes();
     // A deleted route (or a stray one) must fail the build, not the console.
     expect(routes).toEqual(EXPECTED_ROUTES);
-    expect(routes).toHaveLength(52);
+    expect(routes).toHaveLength(66);
   });
 
   it('inventories the five catalog routes and the seven self-service key routes', () => {

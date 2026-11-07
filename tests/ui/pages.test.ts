@@ -706,6 +706,30 @@ const CONSOLE_API_ADDED_LATER = [
   'getWebhook',
   'putWebhook',
   'testWebhook',
+  // Airport egress (src/components/console/api/airports.ts, C-EGRESS).
+  'buildAirportsQuery',
+  'buildNodesQuery',
+  'listAirports',
+  'getAirport',
+  'createAirport',
+  'updateAirport',
+  'deleteAirport',
+  'syncAirport',
+  'listSyncRuns',
+  'listAirportNodes',
+  'listAirportNodeIds',
+  'getAirportNode',
+  'createAirportNode',
+  'updateAirportNode',
+  'deleteAirportNode',
+  'testAirportNode',
+  'testAirport',
+  'bulkAirportNodes',
+  'getEgressStatus',
+  'restartEgressCore',
+  'getProviderEgress',
+  'putProviderEgress',
+  'previewEgress',
 ] as const;
 
 /** The types the contract promises from `@/components/console/api`. */
@@ -1179,6 +1203,7 @@ const CONSOLE_API_BLOCK_LOADERS: ReadonlyArray<readonly [string, () => Promise<u
   ['alerts', () => import('@/components/console/api/alerts')],
   ['auth', () => import('@/components/console/api/auth')],
   ['me', () => import('@/components/console/api/me')],
+  ['airports', () => import('@/components/console/api/airports')],
 ];
 
 /** A module namespace seen as a plain map of its runtime bindings. */

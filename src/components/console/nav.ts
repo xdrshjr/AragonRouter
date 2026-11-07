@@ -1,5 +1,6 @@
 import {
   Boxes,
+  Globe2,
   KeyRound,
   KeySquare,
   LayoutDashboard,
@@ -81,6 +82,20 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: 'Providers',
     hint: 'Upstream credentials and health',
     icon: Server,
+    exact: false,
+    adminOnly: true,
+  },
+  {
+    /**
+     * C-EGRESS: the exit side of the same question the entry above answers. It sits next to
+     * `Providers` because "which upstream" and "which socket does the call leave from" are
+     * read together, and it is `adminOnly` for the same reason: the page manages the whole
+     * instance through `/api/admin/airports/**`.
+     */
+    href: `${CONSOLE_BASE_PATH}/airports`,
+    label: 'Airports',
+    hint: 'Subscriptions, egress nodes and their health',
+    icon: Globe2,
     exact: false,
     adminOnly: true,
   },

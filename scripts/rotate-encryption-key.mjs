@@ -42,6 +42,8 @@ export const SEALED_COLUMNS = [
     labelColumn: 'label',
     fingerprint: { column: 'key_fingerprint', prefix: 'credential:' },
   },
+  { table: 'airports', column: 'subscription_url_enc', labelColumn: 'name', fingerprint: null },
+  { table: 'airport_nodes', column: 'credential_enc', labelColumn: 'name', fingerprint: null },
 ];
 /** `settings` rows (key -> sealed value) that are encrypted with ENCRYPTION_KEY too. */
 export const SEALED_SETTINGS = ['alerts.webhook.secret_enc'];
@@ -186,7 +188,10 @@ export function planRotation(db, oldKey) {
     const fpColumn = spec.fingerprint ? `, ${spec.fingerprint.column} AS stored_fp` : '';
     const sql = `SELECT id, ${spec.labelColumn}, ${spec.column} AS sealed${fpColumn} FROM ${spec.table}`;
     for (const row of db.prepare(sql).all()) {
-      if (spec.table === 'providers' && row.sealed === '') continue;
+      // An empty or NULL sealed value means "nothing to re-encrypt", not an unreadable row:
+      // providers created through the key pool carry '', and a node without credentials
+      // (`airport_nodes.credential_enc`, e.g. a no-auth socks5 proxy) carries NULL.
+      if (row.sealed === '' || row.sealed === null || row.sealed === undefined) continue;
       const plaintext = open(row.sealed, oldKey);
       if (plaintext === null) {
         unreadable.push(rowRef(spec, row));
@@ -340,6 +345,7 @@ function summarize(plan, apply) {
   const lines = [
     `providers: ${count('providers')}, credentials: ${count('provider_credentials')}, ` +
       `settings: ${plan.settings.length}`,
+    `airports: ${count('airports')}, nodes: ${count('airport_nodes')}`,
     `fingerprints repaired: ${plan.repaired}`,
     `unreadable rows skipped: ${plan.skipped ?? 0}`,
   ];
