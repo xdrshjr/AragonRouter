@@ -7,10 +7,15 @@
  * sentence, and each descriptor is pinned by its rendered text rather than by a class name.
  */
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { formatDateTimeShort } from '@/components/console/format';
 import { ADMIN_REQUIRED_MESSAGE, ApiError } from '@/components/console/api';
 import {
   AIRPORTS_EMPTY_TITLE, AIRPORTS_FAILURE_MESSAGE, AIRPORTS_INTRO, BULK_ACTION_LABELS,
+  CORE_DISABLED_NOTE,
   DIRECT_EGRESS_LABEL, EGRESS_EXCLUSION_LABELS, HEALTH_HINTS, HEALTH_LABELS, HEALTH_TONES,
   NODES_CORE_REQUIRED_TITLE, NODES_FILTER_EMPTY_TITLE, NODES_EMPTY_TITLE, PROTOCOL_LABELS,
   SYNC_PREVIEW_TITLE, SYNC_REPORT_ROW_LIMIT, applyEnabledOverride, countSyncChanges,
@@ -30,6 +35,26 @@ import {
 } from '@/components/console/types';
 
 const NOW = Date.UTC(2026, 0, 2, 3, 4, 5);
+const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
+
+/** Every `AIRPORT_*` name a text mentions; `DEFAULT_AIRPORT_*` constants are not variables. */
+function airportVariableNames(text: string): string[] {
+  const names = text.match(/AIRPORT_[A-Z0-9_]+/g) ?? [];
+  return [...new Set(names)].filter((name) => !name.startsWith('DEFAULT_')).sort();
+}
+
+/**
+ * Every `AIRPORT_*` name that appears inside a *string literal* of a source file.
+ *
+ * Only the copy the operator reads counts: the identifiers of the module itself
+ * (`AIRPORT_LIST_TITLE`) and constants mirrored from the server (`AIRPORT_NAME_MAX`) are not
+ * configuration, and treating them as such would make the rule vacuous.
+ */
+function airportNamesInCopy(text: string): string[] {
+  const literals = text.match(/'(?:[^'\\\n]|\\.)*'/g) ?? [];
+  const names = literals.flatMap((literal) => literal.match(/AIRPORT_[A-Z0-9_]+/g) ?? []);
+  return [...new Set(names)].filter((name) => !name.startsWith('DEFAULT_')).sort();
+}
 
 function airport(overrides: Partial<AirportPublic> = {}): AirportPublic {
   return {
@@ -203,6 +228,44 @@ describe('the airport row', () => {
     expect(needsCore({ nodes: 12, healthy: 1, degraded: 0, failing: 0, unsupported: 11, cooling: 0 })).toBe(false);
     expect(needsCore({ nodes: 0, healthy: 0, degraded: 0, failing: 0, unsupported: 0, cooling: 0 })).toBe(false);
   });
+
+  /**
+   * C-4: the install hint is the only guidance an operator gets when the engine will not
+   * start, so every `AIRPORT_*` name in the copy has to be a real variable. The panel used to
+   * tell people to set `AIRPORT_CORE_ENABLED`, which no accessor, no `.env.example` line and
+   * no README row defines - following the instruction changed nothing, silently.
+   */
+  it('names only environment variables the server actually reads', () => {
+
+    const copy = readFileSync(
+      join(REPO_ROOT, 'src/components/console/airports/airport-copy.ts'),
+      'utf8',
+    );
+    const env = readFileSync(join(REPO_ROOT, 'src/lib/env.ts'), 'utf8');
+    const defined = new Set(airportVariableNames(env));
+    const mentioned = airportNamesInCopy(copy);
+
+    expect(mentioned.length).toBeGreaterThan(0);
+    expect(mentioned.filter((name) => !defined.has(name))).toEqual([]);
+    expect(CORE_DISABLED_NOTE).toContain('AIRPORT_CORE=mihomo');
+    expect(CORE_DISABLED_NOTE).toContain('AIRPORT_CORE_BIN');
+  });
+
+  /**
+   * D-1 / C-1: after a core-only subscription is imported the server reports
+   * `{nodes:40, healthy:0, unsupported:40}`, and the row has to say so. The regression it
+   * pins is the "40/40 healthy" cell that used to sit next to an egress plan with zero nodes.
+   */
+  it('never renders a pool with nothing dialable as healthy', () => {
+
+    const coreless = airport({
+      nodeCount: 40,
+      summary: { nodes: 40, healthy: 0, degraded: 0, failing: 0, unsupported: 40, cooling: 0 },
+    });
+    expect(describeAirportSummary(coreless)).toBe('0/40 healthy');
+    expect(describeAirportHealthDetail(coreless)).toBe('40 unsupported');
+    expect(needsCore(coreless.summary)).toBe(true);
+  });
 });
 
 describe('the node row', () => {
@@ -280,6 +343,20 @@ describe('sync report wording', () => {
       .toEqual({ action: 'Skipped', name: 'fp', detail: 'type 7' });
     expect(describeSyncSnapshot(report())).toEqual([
       { label: 'Traffic', value: '3 KB / 500 GB' },
+    ]);
+    // P1-8: the wire carries epoch ms, and the snapshot has to render it. The expiry used to
+    // be dropped because the reader expected a string while the kernel produced a number, so
+    // one of the three facts of an airport card was always missing.
+    const expiresAt = Date.UTC(2026, 10, 23);
+    expect(
+      describeSyncSnapshot(
+        report({
+          userinfo: { uploadBytes: 1, downloadBytes: 2, totalBytes: 3, expiresAt },
+        }),
+      ),
+    ).toEqual([
+      { label: 'Traffic', value: '3 B / 3 B' },
+      { label: 'Expiry', value: formatDateTimeShort(new Date(expiresAt).toISOString()) },
     ]);
     expect(describeSyncApplied(report({ dryRun: false }))).toMatchObject({ tone: 'success' });
   });

@@ -1,7 +1,7 @@
 import { newId, open, seal } from '@/lib/crypto';
 import { execute, queryAll, queryOne, withTransaction } from '@/lib/db';
 import { getAirportPruneMode } from '@/lib/env';
-import { reloadCoreConfig } from '@/lib/egress/core/process';
+import { reloadCoreConfigAfterChange } from '@/lib/egress/core/process';
 import { nodeFingerprint } from '@/lib/egress/subscribe/fingerprint';
 import {
   fetchSubscription,
@@ -60,6 +60,8 @@ export interface SyncReport {
   removed: number;
   unchanged: number;
   skipped: number;
+  /** Entries a cleaner name replaced; they never reach `skipped`, so they are counted here. */
+  replaced?: number;
   nodes: SyncReportNode[];
   userinfo: (SubscriptionUserInfo & { expiresAt: number | null }) | null;
   format: string | null;
@@ -99,11 +101,14 @@ function release(airportId: string): void {
 
 /** Keep one node per fingerprint, preferring the clean name over a plan banner. */
 function dedupeParsed(nodes: readonly ParsedNode[]): {
-  kept: Array<{ node: ParsedNode; fingerprint: string }>;
+  kept: KeptNode[];
   skipped: Array<{ fingerprint: string; name: string; reason: string }>;
+  /** Entries a cleaner name pushed out: imported, just not under the banner's name (D-2). */
+  replaced: number;
 } {
   const byFingerprint = new Map<string, ParsedNode>();
   const skipped: Array<{ fingerprint: string; name: string; reason: string }> = [];
+  let replaced = 0;
   for (const node of nodes) {
     const fingerprint = nodeFingerprint(node);
     const existing = byFingerprint.get(fingerprint);
@@ -112,10 +117,12 @@ function dedupeParsed(nodes: readonly ParsedNode[]): {
       continue;
     }
     // Same endpoint twice: the informational one never wins, whatever its order.
-    if (existing.informational && !node.informational) byFingerprint.set(fingerprint, node);
-    else skipped.push({ fingerprint, name: node.name, reason: 'duplicate endpoint' });
+    if (existing.informational && !node.informational) {
+      byFingerprint.set(fingerprint, node);
+      replaced += 1;
+    } else skipped.push({ fingerprint, name: node.name, reason: 'duplicate endpoint' });
   }
-  const kept: Array<{ node: ParsedNode; fingerprint: string }> = [];
+  const kept: KeptNode[] = [];
   for (const [fingerprint, node] of byFingerprint) {
     if (node.informational) {
       skipped.push({ fingerprint, name: node.name, reason: 'informational entry' });
@@ -123,12 +130,18 @@ function dedupeParsed(nodes: readonly ParsedNode[]): {
     }
     kept.push({ node, fingerprint });
   }
-  return { kept, skipped };
+  return { kept, skipped, replaced };
+}
+
+/** One parsed node plus the fingerprint that identifies its endpoint. */
+interface KeptNode {
+  node: ParsedNode;
+  fingerprint: string;
 }
 
 interface ApplyInput {
   airport: AirportRow;
-  kept: Array<{ node: ParsedNode; fingerprint: string }>;
+  kept: KeptNode[];
   now: number;
   /** Flow/expiry snapshot of the same response; written with the nodes, not after them. */
   userinfo: SubscriptionUserInfo | null;
@@ -162,7 +175,7 @@ function paramsJson(node: ParsedNode): string | null {
 
 interface InsertInput {
   airport: AirportRow;
-  entry: { node: ParsedNode; fingerprint: string };
+  entry: KeptNode;
   position: number;
   now: number;
 }
@@ -266,6 +279,96 @@ function recomputeNodeCount(airportId: string): number {
   return total;
 }
 
+interface NodeDiff {
+  added: Array<{ entry: KeptNode; position: number }>;
+  updated: Array<{ row: AirportNodeRow; entry: KeptNode }>;
+  removed: AirportNodeRow[];
+  unchanged: number;
+  /** The fingerprints the subscription advertises; every other subscription row disappears. */
+  present: Set<string>;
+  report: SyncReportNode[];
+}
+
+/**
+ * What a sync would change, computed without writing a single row.
+ *
+ * Split out of {@link applyNodes} so that a dry run answers with the numbers it would apply.
+ * "Preview, then Apply" is the only protection against a sync that rewrites and marks nodes
+ * gone, and a preview that always answered `0 added / 0 removed` with an empty table
+ * protected nothing (D-6 / C-2).
+ *
+ * @param existing every stored row of the airport, subscription and manual alike.
+ * @param kept the nodes the subscription advertises, already deduplicated.
+ * @param startPosition `position` of the first added node; only additions consume it.
+ */
+function diffNodes(
+  existing: readonly AirportNodeRow[],
+  kept: readonly KeptNode[],
+  startPosition: number,
+): NodeDiff {
+  const byFingerprint = new Map(existing.map((row) => [row.fingerprint, row]));
+  const diff: NodeDiff = {
+    added: [],
+    updated: [],
+    removed: [],
+    unchanged: 0,
+    present: new Set(),
+    report: [],
+  };
+  let position = startPosition;
+  for (const entry of kept) {
+    diff.present.add(entry.fingerprint);
+    const row = byFingerprint.get(entry.fingerprint);
+    if (!row) {
+      diff.added.push({ entry, position });
+      position += 1;
+      diff.report.push({ fingerprint: entry.fingerprint, name: entry.node.name, action: 'add' });
+      continue;
+    }
+    const changed =
+      row.name !== entry.node.name ||
+      row.params_json !== paramsJson(entry.node) ||
+      row.missing_since !== null;
+    if (!changed) {
+      diff.unchanged += 1;
+      if (diff.report.length < MAX_REPORT_NODES) {
+        diff.report.push({ fingerprint: entry.fingerprint, name: entry.node.name, action: 'keep' });
+      }
+      continue;
+    }
+    diff.updated.push({ row, entry });
+    diff.report.push({ fingerprint: entry.fingerprint, name: entry.node.name, action: 'update' });
+  }
+  for (const row of existing) {
+    // Manual nodes are never pruned: they exist nowhere in the subscription to come back.
+    if (row.source !== 'subscription' || diff.present.has(row.fingerprint)) continue;
+    diff.removed.push(row);
+    if (diff.report.length < MAX_REPORT_NODES) {
+      diff.report.push({ fingerprint: row.fingerprint, name: row.name, action: 'remove' });
+    }
+  }
+  return diff;
+}
+
+/** The diff of a dry run: the same numbers `applyNodes()` would report, nothing written. */
+function previewNodes(
+  airportId: string,
+  kept: readonly KeptNode[],
+): Omit<ApplyResult, 'removedIds'> {
+  const existing = queryAll<AirportNodeRow>(
+    'SELECT * FROM airport_nodes WHERE airport_id = ?',
+    [airportId],
+  );
+  const diff = diffNodes(existing, kept, nextNodePosition(airportId));
+  return {
+    added: diff.added.length,
+    updated: diff.updated.length,
+    removed: diff.removed.length,
+    unchanged: diff.unchanged,
+    report: diff.report,
+  };
+}
+
 function applyNodes(input: ApplyInput): ApplyResult {
   return withTransaction(() => {
     const removedIds: string[] = [];
@@ -273,56 +376,35 @@ function applyNodes(input: ApplyInput): ApplyResult {
       'SELECT * FROM airport_nodes WHERE airport_id = ?',
       [input.airport.id],
     );
-    const byFingerprint = new Map(existing.map((row) => [row.fingerprint, row]));
-    const present = new Set<string>();
-    const report: SyncReportNode[] = [];
-    let added = 0;
-    let updated = 0;
-    let unchanged = 0;
-    let position = nextNodePosition(input.airport.id);
-    for (const entry of input.kept) {
-      present.add(entry.fingerprint);
-      const row = byFingerprint.get(entry.fingerprint);
-      if (!row) {
-        insertNode({ airport: input.airport, entry, position, now: input.now });
-        position += 1;
-        added += 1;
-        report.push({ fingerprint: entry.fingerprint, name: entry.node.name, action: 'add' });
-        continue;
-      }
-      const changed =
-        row.name !== entry.node.name ||
-        row.params_json !== paramsJson(entry.node) ||
-        row.missing_since !== null;
-      if (!changed) {
-        unchanged += 1;
-        if (report.length < MAX_REPORT_NODES) {
-          report.push({ fingerprint: entry.fingerprint, name: entry.node.name, action: 'keep' });
-        }
-        continue;
-      }
-      updateNode(row, entry.node, input.now);
-      updated += 1;
-      report.push({ fingerprint: entry.fingerprint, name: entry.node.name, action: 'update' });
+    const diff = diffNodes(existing, input.kept, nextNodePosition(input.airport.id));
+    for (const item of diff.added) {
+      insertNode({
+        airport: input.airport,
+        entry: item.entry,
+        position: item.position,
+        now: input.now,
+      });
     }
+    for (const item of diff.updated) updateNode(item.row, item.entry.node, input.now);
     const removed = pruneMissing({
       airport: input.airport,
       existing,
-      presentFingerprints: present,
+      presentFingerprints: diff.present,
       now: input.now,
       removedIds,
     });
-    for (const row of existing) {
-      if (row.source !== 'subscription' || present.has(row.fingerprint)) continue;
-      if (report.length < MAX_REPORT_NODES) {
-        report.push({ fingerprint: row.fingerprint, name: row.name, action: 'remove' });
-      }
-    }
     recomputeNodeCount(input.airport.id);
     // The flow/expiry snapshot is subscription data, so it commits with the nodes: writing it
     // afterwards could leave a rewritten node table behind on a failure (all-or-nothing).
     writeTraffic(input.airport.id, input.userinfo, input.now);
-    return { added, updated, removed, unchanged, report, removedIds };
+    return {
+      added: diff.added.length,
+      updated: diff.updated.length,
+      removed,
+      unchanged: diff.unchanged,
+      report: diff.report,
+      removedIds,
+    };
   });
 }
 
@@ -418,6 +500,7 @@ function emptyReport(runId: string, dryRun: boolean): SyncReport {
     removed: 0,
     unchanged: 0,
     skipped: 0,
+    replaced: 0,
     nodes: [],
     userinfo: null,
     format: null,
@@ -453,10 +536,12 @@ export async function syncAirport(options: SyncOptions): Promise<SyncReport> {
       report.userinfo = fetched.userinfo
         ? { ...fetched.userinfo, expiresAt: fetched.userinfo.expiresAt }
         : null;
-      const { kept, skipped } = dedupeParsed(parsed.nodes);
+      const { kept, skipped, replaced } = dedupeParsed(parsed.nodes);
       report.skipped = parsed.skipped.length + skipped.length;
+      report.replaced = replaced;
+      // A dry run reports the diff it *would* apply; only the write is skipped (C-2).
       const applied = options.dryRun
-        ? { added: 0, updated: 0, removed: 0, unchanged: kept.length, report: [], removedIds: [] }
+        ? { ...previewNodes(airport.id, kept), removedIds: [] as string[] }
         : applyNodes({ airport, kept, now, userinfo: fetched.userinfo, runId });
       removedIds = applied.removedIds;
       Object.assign(report, {
@@ -476,7 +561,9 @@ export async function syncAirport(options: SyncOptions): Promise<SyncReport> {
     finishRun({ runId, airportId: airport.id, report, mode, now });
     if (!options.dryRun && report.added + report.updated + report.removed > 0) {
       invalidateAirportAgents(airport.id, removedIds);
-      await reloadCoreConfig().catch(() => false);
+      await reloadCoreConfigAfterChange('a subscription sync changed the nodes').catch(
+        () => false,
+      );
     }
     return report;
   } finally {

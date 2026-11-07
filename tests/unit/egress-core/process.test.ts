@@ -1,4 +1,6 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryOne } from '@/lib/db';
@@ -7,6 +9,8 @@ import {
   CORE_MAX_CONSECUTIVE_CRASHES,
   coreApiTarget,
   readCoreStatus,
+  reloadCoreConfig,
+  reloadCoreConfigAfterChange,
   restartCore,
   startCore,
   stopCore,
@@ -201,6 +205,83 @@ describe('core process supervision', () => {
     expect(restarted.running).toBe(true);
     expect(restarted.pid).not.toBe(first.pid);
     expect(children).toHaveLength(2);
+  });
+
+  /**
+   * P1-6 / C-6: a refused hot reload used to leave the file it had just written on disk, so the
+   * restart that follows read the same configuration again. The previous file is now kept as
+   * `config.yaml.prev` and put back before the restart, and the refusal lands in `lastError`,
+   * which is what the console's engine card shows.
+   */
+  it('keeps the configuration the core accepted when a hot reload is refused', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const workDir = mkdtempSync(join(tmpdir(), 'aragon-core-hot-'));
+    process.env.AIRPORT_CORE_WORK_DIR = workDir;
+    try {
+      await startCore({ spawnImpl, now: 1, backoffMs: [1] });
+      const configPath = join(workDir, 'config.yaml');
+      const accepted = readFileSync(configPath, 'utf8');
+
+      // The Clash API rejects every call in this suite, so the hot reload cannot be applied.
+      const reloaded = await reloadCoreConfig();
+
+      expect(warn.mock.calls.map((call) => String(call[0])).join('\n')).toContain(
+        'hot reload failed',
+      );
+      // The restart that follows a refusal succeeds, and a running core clears `lastError`
+      // again - the visible trace of the refusal is the warning above, and the engine card
+      // tells the operator about a core that is *down* (next test).
+      expect(readCoreStatus().running).toBe(true);
+      // The accepted configuration is still on disk as the fallback, and the fresh one was
+      // written after it.
+      expect(existsSync(`${configPath}.prev`)).toBe(true);
+      expect(readFileSync(`${configPath}.prev`, 'utf8')).toBe(accepted);
+      // The refused reload falls back to a restart rather than leaving the core down.
+      expect(reloaded).toBe(true);
+      expect(readCoreStatus().running).toBe(true);
+    } finally {
+      info.mockRestore();
+      warn.mockRestore();
+      delete process.env.AIRPORT_CORE_WORK_DIR;
+      rmSync(workDir, { recursive: true, force: true });
+    }
+  });
+
+  it('never lets a node change skip the core silently', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      // Configured, but nothing is running: the old `void reloadCoreConfig()` returned false
+      // and said nothing, so "I added a node and rotation never picks it" had no explanation.
+      expect(await reloadCoreConfigAfterChange('the node table changed')).toBe(false);
+      expect(readCoreStatus().lastError).toContain('the core is not running');
+      expect(warn).toHaveBeenCalled();
+
+      // Creating a node goes through exactly that helper.
+      const airport = createAirport({
+        name: 'Alpha',
+        subscriptionUrl: 'https://sub.example.invalid/link?token=fake',
+      });
+      createNode({
+        airportId: airport.id,
+        raw: {
+          name: 'HK-1',
+          protocol: 'socks5',
+          server: 'hk.example.invalid',
+          port: 1080,
+          credential: 'user:pass',
+        },
+      });
+      expect(readCoreStatus().lastError).toContain('the node table changed');
+
+      // With AIRPORT_CORE=none there is nothing to reload and nothing to warn about.
+      await startCore({ spawnImpl, now: 1, backoffMs: [1] });
+      await stopCore({ now: 2 });
+      process.env.AIRPORT_CORE = 'none';
+      expect(await reloadCoreConfigAfterChange('no core configured')).toBe(false);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('exposes the Clash API target only while the core holds a secret', async () => {

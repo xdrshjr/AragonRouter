@@ -196,12 +196,15 @@ function retire(agent: AnyAgent): void {
   destroyWhenIdle();
 }
 
-function buildAgent(input: {
+interface BuildAgentInput {
   keepAlive: boolean;
+  /** The agent's own protocol must match the request's, or Node refuses to use it. */
+  secure: boolean;
   dial: (options: CreateConnectionOptions, callback: CreateConnectionCallback) => void;
-}): Https.Agent {
-  const https = nodeBuiltin<typeof Https>('node:https');
-  const agent = new https.Agent({
+}
+
+function buildAgent(input: BuildAgentInput): AnyAgent {
+  const options = {
     keepAlive: input.keepAlive,
     // A non-reusing agent gets an unbounded pool on purpose: `keepAlive: false` already gives
     // one socket per request, so a `maxSockets` cap would only queue a concurrent request
@@ -209,7 +212,15 @@ function buildAgent(input: {
     // starts once a socket is assigned.
     maxSockets: input.keepAlive ? 8 : Infinity,
     keepAliveMsecs: input.keepAlive ? 10_000 : 0,
-  });
+  };
+  // `http.request` rejects an agent whose protocol is `https:` ("Protocol "http:" not
+  // supported. Expected "https:""), so a plain-`http:` upstream - a local gateway, an
+  // internal relay - needs an `http.Agent` even though the tunnel itself is the same. The
+  // dialed connection is a plain socket in both cases; only the record layer differs, and
+  // that is applied by `startTls()` below.
+  const agent: AnyAgent = input.secure
+    ? new (nodeBuiltin<typeof Https>('node:https').Agent)(options)
+    : new (nodeBuiltin<typeof Http>('node:http').Agent)(options);
   (agent as unknown as { createConnection: unknown }).createConnection = createConnection(input.dial);
   return agent;
 }
@@ -240,6 +251,7 @@ export function getNodeAgent(
     // A plain-http tunnel cannot be reused safely across nodes either, but the node key
     // already pins the socket to one node, so keep-alive stays correct.
     keepAlive: true,
+    secure,
     dial: (options, callback) => {
       dialThroughProxy(proxy, targetOf(options), {
         secure,
@@ -280,6 +292,7 @@ export function getLaneAgent(lanePort: number, generation: number, secure: boole
   const proxy: DialProxy = { protocol: 'socks5', host: '127.0.0.1', port: lanePort };
   const agent = buildAgent({
     keepAlive: false,
+    secure,
     dial: (options, callback) => {
       dialThroughProxy(proxy, targetOf(options), {
         secure,

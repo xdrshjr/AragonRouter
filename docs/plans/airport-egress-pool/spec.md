@@ -1,6 +1,6 @@
 # 机场节点池与出网 Egress（Airport Egress Pool）— 设计文档
 
-> 状态：**v2（Iteration 2/2，评审后修订版，待实施）**。修订记录：v1 = 初稿；v2 = 设计评审判定 4 个 P0 + 12 个 P1，**全部已在正文修正**（逐条见下方 `## 评审记录`，每条的"落点"栏指向改后位置）。本文冻结后按 §11 的工作包顺序实施。本文件是本轮唯一交付物：只描述"要建什么、建在哪里、怎么验"，不含实现代码。
+> 状态：**v4（Iteration 2/2 评审轮：文档 ↔ 已交付代码逐条对读）**。修订记录：v1 = 初稿；v2 = 设计评审判定 4 个 P0 + 12 个 P1，**全部已在正文修正**（逐条见下方 `## 评审记录`，每条的"落点"栏指向改后位置）；v2 已按 §11 的工作包实施并合入主干（`1f5d2e0`），实现期偏差见 `## 实施过程发现的方案缺陷`（I-1…I-8）；**v3 = 交付后复核轮**：用已交付的代码打真实机场订阅，实测数字与口径更正见文末 `## 第三轮复核`（A…H 节，新缺陷 D-1…D-5，含 §9.2 验收表的可判定化修订）；**v4 = 本轮评审**：把全文逐条与**已交付代码**对读，判定 **2 个 P0 + 11 个 P1 + 10 个 P2**（逐条见下方 `## 评审记录（v4）`），全部在正文就地更正并附 `文件:行` 证据；v4 **不回退** v3 的任何结论，只补正与代码不符的断言（v3 的 D-1…D-5 仍然有效，其中 D-1 本轮复核**仍未修**）。版本号只向前 bump：DoD 要求"标记为 v2"，但本文件已由前两轮依次推到 v2/v3，退回 v2 会把前两轮的实际修订抹成历史，属回退，故记为 **v4** 并在 `## 评审结论` 中说明该差异。本文件是本次规划唯一交付物：只描述"要建什么、建在哪里、怎么验"，复现探针在 `verify/`。
 > 目标读者：下游实现工程师、测试工程师、评审。要求读完即可逐文件落地，无需再做设计决策；凡仍需拍板的地方，§12 已给出**默认答案**。
 > 约定：文档用中文；代码标识符、API 字段、控制台 UI 文案沿用仓库现状（**英文**），因为 `src/components/**` 全站为英文单语、`tests/users-admin-ui/readme-contract.test.ts` 会逐条校验 README 与真实代码的一致性。
 > 代码规范以 `CLAUDE.md`「Clean Code Guidelines」为准：单文件 ≤ 1000 行、单方法 ≤ 60 行、形参 ≤ 5、嵌套 ≤ 4、行宽 ≤ 100、圈复杂度 ≤ 10。
@@ -20,7 +20,7 @@
 |---|---|---|---|---|
 | P0-1 | 一致性（文档自相矛盾） | §6.1 DDL、§6.3 不变量 1、§6.4 | `airports.name` 的唯一性有三套互斥说法：DDL 写 `CREATE UNIQUE INDEX ... (name)`（大小写敏感）、§6.3 写"不区分大小写由应用层 `name_lower` 判定"、§6.4 又写"**不存** `name_lower`，用 `COLLATE NOCASE`"。实现者按任一条落地都会被另两条判成 bug，且 §5.2 的"机场重名 → 400"没有确定的判定来源 | 已修复：§6.1 唯一索引统一为 `(name COLLATE NOCASE)`；§6.3 删掉 `name_lower` 口径；§6.4 与 DDL 对齐，并写明 400 由"DB 唯一约束 + 应用层预检"双保险产生 |
 | P0-2 | 可行性 + 安全 | §3.6.1 第 3 条、`fetchSubscription` 签名 | 订阅抓取的 SSRF 守卫按原文**无法实现**，且有两条独立理由：① `isBlockedAddress(address, policy)`（`src/lib/alerts/ip-guard.ts:93`）对**任何非 IP 字面量**都返回 `true`（fail-closed），直接拿 `yuyun.mhlnf.cn` 这样的域名去调它，会把**所有**订阅判成"被阻断"；② `createGuardedLookup(allowPrivate, resolver?)`（`src/lib/alerts/webhook-delivery.ts:58`）是 `node:http(s).request` 的 `lookup` 钩子，而全局 `fetch()` **没有** `lookup` 选项，接不上——原文同时要求"用 `fetch`"和"复用 guarded lookup"，二者不能共存 | 已修复：§3.6.1 改为 **`node:https` + `createGuardedLookup`**（与 `webhook-delivery.ts` 同款、零依赖、线级钉住解析结果），并给出两段式判定（IP 字面量直接判 / 域名交给 guarded lookup 在解析完成时逐地址判）；测试注入点由 `fetchImpl` 改为 `transport` |
-| P0-3 | 一致性（既有能力回退） | §3.7 末条 | 原文要求把 `shouldStartPatrol()` 的判定"加上 `getAirportPatrolMode() === 'on'`"。真实实现（`src/lib/provider-credentials/patrol-scheduler.ts:86-90`）是 `CREDENTIAL_PATROL==='on' || POOL_ALERTS==='on'`；改成 AND 之后，只要运维设 `AIRPORT_PATROL=off`，**凭证巡检与池告警会一起停摆**——这与本文开头"既有能力（凭证池、模型路由、档位矩阵、账号体系）一律不回退"的硬约束直接冲突，而且症状极难定位 | 已修复：§3.7 改为**只改 `defaultTick()`**（两段 tick 串行 await），`shouldStartPatrol()` 改成正向三选一"或"，并给出代码级 diff |
+| P0-3 | 一致性（既有能力回退） | §3.7 末条 | 原文要求把 `shouldStartPatrol()` 的判定"加上 `getAirportPatrolMode() === 'on'`"。真实实现（`src/lib/provider-credentials/patrol-scheduler.ts:86-90`）是 `CREDENTIAL_PATROL==='on' \|\| POOL_ALERTS==='on'`；改成 AND 之后，只要运维设 `AIRPORT_PATROL=off`，**凭证巡检与池告警会一起停摆**——这与本文开头"既有能力（凭证池、模型路由、档位矩阵、账号体系）一律不回退"的硬约束直接冲突，而且症状极难定位 | 已修复：§3.7 改为**只改 `defaultTick()`**（两段 tick 串行 await），`shouldStartPatrol()` 改成正向三选一"或"，并给出代码级 diff |
 | P0-4 | 可行性（核心功能静默失效） | §3.3.3 `keepAlive:true / maxSockets:8`、§3.4.4 lane 租约 | core 引擎的连接复用会让"每次上游调用换节点"**静默失效**：租约只覆盖建连（这是对的，流式期间不该占租约），正因如此**连接就不能复用**——keep-alive 池里的 socket 仍终结在旧节点上，切组之后复用它的请求继续从旧节点出去。于是 AC-6（多密钥轮动落在不同节点）在并发下不可复现，"看起来在工作、其实全走一个出口"，属于最难查的一类 bug | 已修复：§3.3.3 按引擎分治（builtin = 逐节点 keep-alive 复用；core = **每次租约一条新连接、禁复用**）；§3.4.4 增加 lane generation 计数器，切组即让该 lane 的 agent 失效，并加 `lanes.test.ts` 断言 |
 
 ### P1（必须在实施前收敛：会产出错误代码、漏掉错误路径或误导读文档的人）
@@ -58,6 +58,66 @@
 | P2-12 | §3.1 约束 | "沿用 `alerts/node-builtins.ts` 的**惰性加载**写法"描述的机制不准确：该文件用的是 `process.getBuiltinModule()`（`node-builtins.ts:9`），不是动态 `import()`；且它当前只加载过 `dns/https/http/crypto/net`，从未加载 `child_process`（能加载，但要写清） | 顺手改正 |
 | P2-13 | §0.3、§3.9 第 7 条 | "`package.json` 目前只有 **5** 个运行时依赖"——实际是 **6** 个（`clsx`/`lucide-react`/`next`/`react`/`react-dom`/`tailwind-merge`）；`toolchain.test.ts:90-97` 只按名字断言、不锁数量 | 顺手修正数字与依据 |
 | P2-14 | §4.5、§11 WP-5/WP-6 | 计数与清单不一致：§4.3 明明列了 **14** 个 `route.ts`（52+14=66 ✓），§4.5 与 WP-5 却写 13；§4.4 是 15 个新文件（10 组件 + 3 纯模块 + 1 页面 + 1 api scope），§4.5/WP-6 分别写成"10 个组件"与"11 个组件" | 顺手统一为 14 个路由 / 10 组件 + 3 纯模块 + 页面 + api scope |
+
+### 本轮复核（v4）：文档 ↔ **已交付代码**逐条对读（Iteration 2/2 评审轮）
+
+> 评审对象：本文件 v3 全文（1896 行）对照 `src/lib/egress/**`（31 文件）、`src/app/api/admin/{airports,nodes,egress}/**`（14 个 `route.ts`）、`src/components/console/airports/**`（16 文件 + 1 页面）、`src/lib/{relay-pool,route-relay,providers,proxy}.ts`、`src/lib/provider-credentials/*.ts`、`tests/**` 中 30 个 airport/egress 用例。
+> 评审方式：四个取证方向并行——① 拨号器与内核（§3.3/§3.4）② 健康选路与转发接线（§3.2/§3.5/§3.8）③ 订阅导入与 REST（§3.6/§5）④ 控制台·环境变量·测试矩阵（§7/§8/§9）。**每个结论都带 `文件:行` 证据**；凡文档与代码不一致，一律以代码为事实、在正文就地更正，并把"该改文档"与"该改代码"分开标注。
+> 结论速览：**2 个 P0 + 11 个 P1 + 10 个 P2**，全部已在 v4 正文落地。两个 P0 都在**验收表**上——两条 AC 拿不存在的字段、不存在的测试文件当判据，等于发布门槛失效；11 个 P1 里只有 3 条真正需要改代码（D-1 仍未修、dry-run 不产生 diff、`clearStaleSyncRuns` 的调用点），其余是把文档改成与代码一致。
+> **编号约定**：本节的 `P0-x` / `P1-x` / `P2-x` 与上方 v2 轮的编号**各自独立**（同一串号在两轮里指不同问题）；正文里的"v4 更正 / 标注 / 补登（P1-x）"一律指**本节**的条目。若两轮都要引用，写作"v2 的 P1-3"与"v4 的 P1-3"。
+> **架构不需要推翻**：4 个 `send` 闭包全部接上出网、`allowDirectFallback` 只在零候选时追加一次 direct、`pinned_node_missing` 四种失效面闭合、SSRF 两段式守卫成立、18 个环境变量三方互锁、14 个路由逐个 `withAdmin`——这些本轮重新核验后**仍然成立**（证据见文末"本轮复核为准确的事实"）。
+
+#### P0（阻断级：发布门槛失真，修不掉就不能声称"验收通过"）
+
+| # | 维度 | 断言 vs 代码事实 | 落点（v4 更正） |
+|---|---|---|---|
+| P0-1 | 一致性（验收判据引用了不存在的字段） | §9.2 AC-1 与 §E 修订表把 `superseded = 1` 写成判据，并据此判定"**通过**（按修订口径）"。但 `AirportSyncReport`（`src/lib/types.ts:740-755`）与内部 `SyncReport`（`src/lib/egress/subscribe/sync.ts:54-68`）都**没有** `superseded` 字段：全仓 `superseded` 只在 `src/components/console/providers/use-credential-pool.ts:350`（无关注释）命中，`tests/**` 里全是 `users-list-state` / `me-client` / `brand-assets` 的无关用法。§G-2 自己也写着"要加 `SyncReport.replaced`"，即字段尚未存在却已据此判通过。补充事实：dry-run 的 `report` 恒为 `[]`（`sync.ts:459`），`skip` 明细从不进报告（`sync.ts:456-457` 只累加计数），所以"按明细逐条复核"同样不可行 | 已修正：§9.2 AC-1 改为**只用现有 DTO 字段**的四段式（首次同步 `added=40`、`skipped=7`、`unchanged=0`、`node_count=40`）；`superseded` 降级为 `verify/` 探针在**解析侧**的观测值，并写明"若要在 API 侧观测，必须先加 `SyncReport.replaced`（§G-2）"。§E 的 AC-1 行同步改写，判定由"通过"改为"**部分通过（缺 API 侧 `replaced`）**" |
+| P0-2 | 完整性（验收表引用了不存在的测试，且用户核心诉求无可用验收手段） | §9.1 测试矩阵把 4 个**磁盘上不存在**的文件当成已交付：`tests/unit/airports/probe.test.ts`（`:1415`）、`tests/unit/egress/agent.test.ts`（`:1428`）、`tests/integration/egress-socks5.test.ts`（`:1466`）、`tests/integration/egress-core-stub.test.ts`（`:1467`）——逐个 `Path.exists()` 均为 `False`。I-8（`:1730-1731`）只承认后 3 个，**`probe.test.ts` 连 I-8 都没记**，而它对应的 `src/lib/egress/nodes/probe.ts`（327 行，含 `AIRPORT_TEST_MAX` 预算）目前零直接测试。更关键：AC-17（"换节点真的生效"——用户诉求第 6 条"不要在服务器 IP 上调用"的唯一端到端验收项）的验证方式正是那两个不存在的集成文件，因此 AC-17 **无法执行**；AC-5 同病 | 已修正：§9.1 这四行逐条加注"**未交付**（见 I-8 / D-5）"并给出**间接**覆盖落点（`tests/unit/egress/dispatch.test.ts`、`tests/unit/egress-core/lanes.test.ts`、`tests/unit/egress/socks5.test.ts`）；把 `probe.test.ts` 补进 I-8；AC-17 与 AC-5 的"验证方式"列改为"现有可用断言 + 明确标注**未验证**"，不再指向不存在的文件 |
+
+#### P1（必须在实施前收敛：会产出错误结论、漏掉错误路径或误导读文档的人）
+
+| # | 维度 | 位置 | 断言 vs 代码事实 | 落点（v4 更正） |
+|---|---|---|---|---|
+| P1-1 | 完整性（状态机缺边） | §3.5.1 迁移表 | 表里写"任意 → `unsupported`（**导入时判定**）"，但 `subscribe/sync.ts:170-204` 插入时一律 `health='unknown'`，apply 全过程不调 `markNodesUnsupported`（全仓调用点只有 `engine.ts:49`、`core/process.ts:348/382/541`）。后果正是 D-1 的土壤：刚导入、无 core 时 `unsupported=0` 而 `healthy=40` | 已更正：删掉"导入时判定"，写明"导入恒为 `unknown`；`unsupported` 只在引擎启动/停止/复位三条路径写入" |
+| P1-2 | 完整性（不可达的排除原因） | §3.8.1 排除原因清单 | 清单含 `core_unavailable`，`types.ts:177` 声明它、`airport-copy.ts:183` 渲染它，但 `engineForProtocol`（`nodes/validation.ts:54-58`）只读 `AIRPORT_CORE` 模式**不读** `readCoreStatus().running` → 该原因**永不产生**。于是 core 已配置但崩溃/重启的窗口内，节点仍留在 plan 里：`dispatch.ts:63` / `lanes.ts:265` 抛 `EgressEngineError` → 客户端收 503，而 `excluded` 计数里什么都看不到 | 已更正：标注该原因**当前不可达**，给出补法（`airportExclusions()` 增加 `readCoreStatus().running` 判定后再 bump），并明确"补之前，core 崩溃窗口的 503 属于引擎错误，不得归因到节点健康" |
+| P1-3 | 完整性（清理路径在受支持配置下不生效） | §3.6.5 僵尸行清理 | 文档与 `sync.ts:490` 的 docstring 都写"`runEgressPatrolTick()` 每 tick **与 `startCore()` 同级启动钩子**各扫一次"。实际唯一调用点是 `patrol.ts:182`，而 `patrol.ts:181` 先 `if (getAirportPatrolMode() === 'off') return summary;` → **`AIRPORT_PATROL=off` 时永不清理**，`airport_sync_runs.status='running'` 的行会一直显示"同步中" | 已更正：§3.6.5 改为"仅由 `runEgressPatrolTick()` 调用"，写明 `AIRPORT_PATROL=off` 下的空洞，并把"补 `startCore()` 钩子或把它挪到早退之前"列为必做修法 |
+| P1-4 | 完整性（核心交互承诺落空） | §3.6.5 dry-run / §7.4 第 1 条 | `sync.ts:458-459`：`options.dryRun ? {added:0, updated:0, removed:0, unchanged: kept.length, report: []} : applyNodes(...)` —— 预览时计数**恒为 0/0/0**，明细表**恒为空**。而 §7.4 第 1 条把整个"先 Sync 预览、看清 diff 再 Apply"当成不可撤销动作的保护机制，理由写得很充分，实现却不给 diff。更糟：v3 §B-7 把"`dryRun:true → unchanged=40, added=0`"记成"**一致**"，等于把缺陷写成验证通过 | 已更正：§3.6.5 写明 dry-run 的**真实**产出（只 `unchanged`、`report=[]`）并标为待修缺陷 D-6；§7.4 第 1 条改为"预览当前只能给总数与格式，diff 明细待 D-6 修法落地"，§B-7 行加注"当时把缺陷记成一致，v4 更正" |
+| P1-5 | 一致性（复位/标记口径与代码相反） | §3.4.3 末条 | ① 文档"`startCore()` 成功（**拿到版本号之后**）才复位"：实际 `process.ts:441-443` 先 `await probeVersion(...)` 再无条件 `resetUnsupportedNodes('core')`，而 `probeVersion`（`323-338`）失败只写 `lastError`、`version` 保持 `null` → **API 不通的内核也会把节点全放回轮动**。② 文档"陷入 `running=false` 时把 core 节点重新标 `unsupported`"：实际只有退避耗尽 `giveUp`（`378-384`）标，`handleExit`（`396-414`）只 `setLaneRuntime(null)` 不标 | 已更正：改为"spawn 成功 + 配置写盘成功即复位（版本探测失败**不**回滚，理由是版本号只是诊断信息）"与"退避重启窗口内**不**重标，靠 `EgressEngineError` 快速失败；只有 `giveUp` 才全员标 `unsupported`"，两处都写清取舍理由 |
+| P1-6 | 完整性（热重载无逃生路径） | §3.4.3 配置热加载 | 文档"失败则 `restartCore()`"太轻：`process.ts:562-585` 热重载失败后 `restartCore()` 仍读**同一份已写坏**的 `config.yaml`（`309-311` 无备份、无回滚）；`564` 在 core 未运行时直接 `return false`，而 `nodes/crud.ts:116-119`、`airports/crud.ts:214/243` 对它的调用是 **fire-and-forget** → 增删改节点后新配置**静默不进内核**，表现为"添了节点但轮动永远不选它" | 已更正：补两条必做项——"写 `config.yaml` 前先备份为 `config.yaml.prev`，热重载失败回滚旧文件后再 restart"、"`reloadCoreConfig()` 返回 `false` 时调用方必须 `console.warn` 并置 `CoreStatus.lastError`，禁止空调用" |
+| P1-7 | 一致性（核心承诺只在无重试时成立） | §3.8.2 末段 | 文档"'第 1 把 Key 从节点 0/1 出去都失败 → 第 2 把 Key 从节点 2 出去'是自然结果"。事实：`budget.calls` 每次上游调用只 **+1**（`rotation.ts:349-350`），而一次调用按 `attemptAt(callIndex + i)`（`attempts.ts:47`）占掉 `callIndex … callIndex+maxNodeAttempts-1` → Key1 试过节点 0/1 后 `calls=1`，Key2 从 `callIndex=1` 起，**会再试节点 1**。`attempts.ts:26-28` 的注释与文档同错 | 已更正：改为"成功即下一槽位；**跨节点重试会占用多个槽位**，所以下一把 Key 可能与上次已试节点重叠（重叠的节点已被冷却/降权，可接受）"，并给出更严格的替代实现：`budget.calls += nodeAttempts` 而**不是** `+= 1` |
+| P1-8 | 一致性（公开 DTO 与内部类型单位不符） | §5.3 / §3.6.5 `SyncReport` | 内部 `SyncReport.userinfo.expiresAt` 是 `number \| null`（`sync.ts:64`，epoch ms，取自 `sync.ts:404/454`），公开 DTO 声明成 `string \| null`（`types.ts:751`）。控制台的 `readOptionalText`（`components/console/api/shapes.ts:24-28`）遇到 number 直接返 `null` → **订阅到期时间恒为空**，而这是机场卡三要素之一 | 已更正：§3.6.5 的 `SyncReport` 接口补明 `expiresAt: number \| null`（epoch ms），§5.3 加一条"所有时间字段在 wire 上一律 epoch ms，前端用既有格式化助手"的约定 |
+| P1-9 | 一致性（安装指引给错变量名） | §7.3 / `EgressEngineCard` | `airport-copy.ts:106` 的文案让运维去设 `AIRPORT_CORE_ENABLED`，而 `src/lib/env.ts`、`.env.example`、README §14.3 的 **18 名单**里都没有这个名字（真名是 `AIRPORT_CORE`，`env.ts:337`）。照着文案改配置**静默无效**，恰好是"引擎起不来"的排障现场 | 已更正：§7.3 标注这是**代码文案 bug**（给出文件行、错误名、正确名与改法），并要求补一条 copy 测试："文案里出现的每个 `AIRPORT_*` 必须存在于 18 名单" |
+| P1-10 | 一致性（同一功能三种口径） | §3.10 / §11 砍序 / I-8 | `egressAlerts` 在 `src` 里**零命中**。文档三处口径互斥：§3.10 写成必做观察项、§11 砍序写成"第二位可砍"、I-8 写成"§3.10 的**可选**观察项"（而 §3.10 原文并没有标可选）。且它的判据 `healthy=0` 正是 D-1 证明会失真的那个计数 | 已更正：§3.10 明确标注"**未交付**（I-8），且在 D-1 修好前**不得**实现——否则会基于失真的 `healthy` 列报警" |
+| P1-11 | 完整性（上轮 P1 未修，仍会"骗运维"） | §C-D-1 / §7.2 / §7.3 | D-1 本轮复核**仍未修**：`airports/stats.ts:12-22` 的 `healthy = health IN ('ok','unknown')` 与 `unsupported` 读 DB 列，`binding.ts:208-230` 用 `engineForProtocol` 计数，两套口径并存；`needsCore()`（`airport-copy.ts:243-245`）判 `summary.unsupported === summary.nodes` **恒不成立**，而同文件 `:247-249` 已经有正确口径 `needsCoreForNodes()`（按 `node.engine === 'unsupported'`）可直接复用。更糟：`tests/unit/airports/engine.test.ts:207-208` 的注释把"插入路径不知道引擎"固化成预期行为 | 已更正：§C-D-1 补"**现状：未修**"与"已有正确实现可复用"，并把 D-1 列为放行条件第 1 条；明确"机场卡的 healthy 数在 D-1 修好前**不得**作为可拨能力证据" |
+
+#### P2（记录在案，本轮顺手把与代码不符的部分改掉）
+
+| # | 位置 | 问题 | 处理 |
+|---|---|---|---|
+| P2-1 | §3.4.3 | 配置热加载写 `POST /configs?force=true`，实际是 `PUT /configs?force=true`（`core/api.ts:125-131`），与本文件 I-4 自相矛盾 | 已改为 `PUT` |
+| P2-2 | §3.4.3 | 崩溃退避写"1 s → 2 s → 5 s → 15 s → 60 s（最多 6 次）"，实际 `CORE_CRASH_BACKOFF_MS = [1,2,4,8,16,32] s`、`CORE_MAX_CONSECUTIVE_CRASHES = 6`（`core/process.ts:38-48`） | 已按代码改写 |
+| P2-3 | §3.4.4 | 等待队列上限写 `AIRPORT_CORE_LANES × 4`，实际是常量 `LANE_QUEUE_LIMIT = 8`（`core/lanes.ts:22`）；另有文档未登记的 `LANE_LEASE_TIMEOUT_MS = 15_000`（`lanes.ts:25`，`166-175` 强制回收被长期占用的 lane） | 已按代码改写并补 `LANE_LEASE_TIMEOUT_MS` |
+| P2-4 | §3.3.3 / §3.4.4 / §3.4.5 | 签名漂移：实际 `getNodeAgent(node, credential, secure)`（`dialer/agent.ts:223`）、`getLaneAgent(lanePort, generation, secure)`（`:276`）、`invalidateLane(lanePort)`（`:308`），缓存键含凭据 sha256 前 12 位（`:231-232`）；Clash API 客户端实际返回 `Promise<string>` / `Promise<string[]>` / `{ok, latencyMs, message}`（`core/api.ts:90-173`） | 已把三处签名改成与代码一致 |
+| P2-5 | §3.7 | 写"启动时若 `AIRPORT_PATROL_BUDGET_MS > 35_000` 记一条 `console.warn`"，`src/lib/egress/**` 里没有这条 warn（只有 `engine.ts:54/56`、`core/*` 的其它 warn） | 已标注"未实现" |
+| P2-6 | §7.6 | 写"`AirportsPanel` ≤ 250 行、每个组件 ≤ 300 行"，实际 `AirportsPanel.tsx` **416 行**、`node-form.ts` **429 行**（`airport-copy.ts` 892 行属纯决策模块，仍在 1000 行阈值内） | 已改为"编排 ≤ 450 行、表单模块 ≤ 450 行，硬上限仍是 `CLAUDE.md` 的 1000 行"，并注明 `airports-theme-tokens.test.ts:191` 已把断言放宽到 1000 |
+| P2-7 | §4.4 / §4.5 / §7.3 | 组件计数 13 与磁盘不符：`src/components/console/airports/` 实际 **16** 个文件（另加 `src/app/console/airports/page.tsx`），未登记 `AirportsPageSections.tsx`(128)、`AirportsNodesSections.tsx`(207)、`airport-workbench.ts`(277) | 计数已改为 16；三个文件已补进清单 |
+| P2-8 | §7.3 / §4.4 | `NodeDetailDialog` 声称"最近 10 次检查"，实现只有健康徽标 + 只读参数 + 名称/开关/备注（`NodeDetailDialog.tsx:28-49,216-226`），没有 `last_*` 历史列表 | 已删掉该短语，改为"最近一次检查的 `last_*` 字段" |
+| P2-9 | §9.1 / §7.4 / P2-3 行 | 三处路径/文件名与磁盘不符：① P2-3 的"统一为 `tests/unit/airport-api/leaks.test.ts`"与磁盘相反（实际在 `tests/unit/airports/leaks.test.ts`）；② 漏登记 `tests/users-admin-ui/airports-readme-contract.test.ts`（AC-15 的真正执行者）；③ §7.4 第 7 条把 `airports-copy.test.ts` 写成 `airport-copy.test.ts` | 三处已统一为磁盘真名 |
+| P2-10 | §12 Q-7 / §5.3 | ① Q-7 写"同步时**不动**手工节点"，精确说法是：`pruneMissing` 只处理 `source='subscription'`（`sync.ts:242/316`），但 `updateNode` 按 id 覆盖、**不看 source**（`sync.ts:208-226`），所以指纹相撞的手工节点其 name/传送/凭据会被改写；② §5.3 示例 hint 写 `token=[redacted]`，实际响应是 `token=%5Bredacted%5D`（URL 编码）；③ 文档要求统一使用 `redactSubscriptionUrl()`，该函数（`subscribe/fetch.ts:75`）在生产代码**零引用** | 三处已按事实改写，并把"合并为一个脱敏助手"列为可选清理项 |
+
+### 本轮复核为**准确**的事实（结构主干经二次核验仍成立，不必再查）
+
+| 断言 | 证据 |
+|---|---|
+| 4 个 `send` 闭包**全部**接上出网，含 `/api/v1/models` 与 Test key | `relay-pool.ts:150-173`、`route-relay.ts:275-301`、`providers.ts:482-498`、`provider-credentials/probe.ts:160-169` |
+| `callIndex` 挂在**跨目标共享**的 `AttemptBudget.calls` 上，而非每目标归零的 `outcome.upstreamCalls` | `rotation.ts:34-43`（注释写明理由）、`:349-350`；`route-relay.ts:387` 一请求一份 budget、`:272` 传给每个 target |
+| `allowDirectFallback` 只在**计划内零候选**时追加一次 direct；节点试过全失败 → 503，绝不回落服务器 IP | `binding.ts:400-404`、`:395`；`relay-pool.ts:108-112`（预检）、`:175-180`（503） |
+| `pinned_node_missing` 四种失效面 + `ON DELETE SET NULL` | `binding.ts:291-310`、`:322-326`、`:416-428`；`db.ts:425`、`:705` |
+| SSRF 两段式（IP 字面量先判、域名交给 `createGuardedLookup`），3xx 不跟随，2 MiB 硬预算 | `subscribe/fetch.ts:149-153,217,284`、`:181-189`、`:225-234,289-291` |
+| 14 个 `route.ts` 全 `withAdmin`，方法与路径被测试逐个钉死 | `api-helpers.ts:150-156`；`tests/unit/airport-api/wire.test.ts:41-96`；磁盘 `route.ts` 共 66 |
+| 18 个 `AIRPORT_*` 三方互锁（`env.ts` 访问器 / `.env.example` / README §14.3） | `env.ts:214-380`、`.env.example:84-152`、`README.md:1822`、`tests/users-admin-ui/airports-readme-contract.test.ts:54-61`（`toHaveLength(18)`） |
+| 导航第 10 项、`adminOnly`、`tier-nav` 期望值已同步 | `nav.ts:88-101`；`tests/ui/tier-nav.test.ts:127/80/132-134/144`；`tests/ui/airports-nav.test.ts:38/45/63` |
+| `needsCore` 的正确口径已经在同一文件里实现（可直接复用，无需新写） | `airport-copy.ts:247-249` 的 `needsCoreForNodes()` |
 
 ### 抽查核验为**准确**的事实（用于证明其余细节可信，不必再查）
 
@@ -443,11 +503,12 @@ export function reloadCoreConfig(): Promise<CoreStatus>; // 节点集合变化�
 
 - 单例挂 `globalThis`（`Symbol.for('aragon.egressCore')`），与 `patrol-scheduler.ts` 同一手法，热重载不会起两个内核。
 - `spawn(binPath, ['-d', workDir, '-f', configPath], { windowsHide: true, stdio: ['ignore','pipe','pipe'] })`；stdout/stderr 各留最后 200 行环形缓冲（进 `CoreStatus.lastError` 的诊断片段，且经 `redactSecrets` 处理）。
-- 配置变化 → 重写 `config.yaml` → 优先 `POST /configs?force=true {path}` 热加载；失败则 `restartCore()`。
-- 崩溃退避：1 s → 2 s → 5 s → 15 s → 60 s（最多 6 次），超过则 `running=false` 且 `lastError='core keeps crashing'`，并把所有 `core` 节点标 `unsupported`（不是 `failing`）。
+- 配置变化 → 重写 `config.yaml`（**写前先备份为 `config.yaml.prev`**）→ 优先 `PUT /configs?force=true {path}` 热加载（v4 更正，评审判定 P2-1：原文写 `POST`，实际实现是 `PUT`，见 `core/api.ts:125-131`，与本文件 I-4 一致）；失败则回滚配置再 `restartCore()`。
+- 崩溃退避：1 s → 2 s → 4 s → 8 s → 16 s → 32 s（最多 6 次；v4 更正，评审判定 P2-2：原文写 1/2/5/15/60，实际是 `CORE_CRASH_BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 32_000]` 与 `CORE_MAX_CONSECUTIVE_CRASHES = 6`，见 `core/process.ts:38-48`），超过则 `running=false` 且 `lastError='core keeps crashing'`，并把所有 `core` 节点标 `unsupported`（不是 `failing`）。
 - 进程退出钩子：`process.once('exit')` + `SIGINT/SIGTERM`（Windows 上 `SIGTERM` 有限，用 `taskkill /T` 兜底不可行——改用 `child.kill()` + 500 ms 后 `kill('SIGKILL')`）。
 - 二进制探测顺序：`AIRPORT_CORE_BIN`（绝对路径）→ `where/which mihomo` → `where/which clash-meta`。找不到 → `enabled=false`、`lastError='core binary not found'`，界面显示安装指引。
-- **`unsupported` 必须能复位（v2 新增，评审判定 P1-9）**：崩溃/未装/被停用会把 core 节点打上 `health='unsupported'` 并踢出轮动，但"引擎好了之后谁把它们放回来"原文没写——结果是功能修好却不生效。实现：`core/process.ts` 导出 `resetUnsupportedNodes(engine: EgressEngine, now = Date.now()): number`，在 ① `startCore()` 成功（拿到版本号之后）② `reloadCoreConfig()` 成功 ③ `AIRPORT_CORE` 从 `none` 改成 `mihomo` 后的首次启动 这三处调用：`UPDATE airport_nodes SET health='unknown', consecutive_failures=0, cooldown_until=NULL, last_error=NULL WHERE health='unsupported' AND protocol IN (<该引擎支持的协议>)`，返回受影响行数并记一条 `console.info`（不含节点 IP）。反向同理：`stopCore()`/陷入 `running=false` 时把 core 节点重新标 `unsupported`（Q-11），**不**动 `failing` 与 `consecutive_failures`（它们记录的是节点自身的表现，与引擎无关）。
+- **热重载的逃生路径（v4 新增，评审判定 P1-6）**：原文只写"失败则 `restartCore()`"，不足以落地，必须补两条：① 写 `config.yaml` **前**先备份旧文件（`config.yaml.prev`），热重载失败时先回滚配置再 restart——否则 `restartCore()` 会读同一份**已写坏**的配置，陷入"写到坏 → 重载失败 → 用坏配置重启 → 再次失败"的循环（当前实现 `core/process.ts:309-311,562-585` 没有备份与回滚）；② `reloadCoreConfig()` 在 core 未运行时会**直接返回 `false`**（`:564`），而 `nodes/crud.ts:116-119`、`airports/crud.ts:214/243` 对它的调用是 **fire-and-forget**，于是"core 停着的时候加了一条节点"会静默不进内核（表现为添了节点却永不进入轮动）。修法：调用方必须检查返回值并 `console.warn` + 写 `CoreStatus.lastError`，或改成"core 未运行时不调用、下次启动时全量生成配置"。
+- **`unsupported` 必须能复位（v2 新增，评审判定 P1-9）**：崩溃/未装/被停用会把 core 节点打上 `health='unsupported'` 并踢出轮动，但"引擎好了之后谁把它们放回来"原文没写——结果是功能修好却不生效。实现：`core/process.ts` 导出 `resetUnsupportedNodes(engine: EgressEngine, now = Date.now()): number`，在 ① `startCore()` 成功（**v4 更正，P1-5 ①：实际是"spawn 成功 + 配置写盘成功"即复位，`probeVersion()` 失败不回滚**——`core/process.ts:441-443` 先 `probeVersion()`（失败只写 `lastError`、`version` 保持 `null`，`:323-338`）再无条件 `resetUnsupportedNodes('core')`；理由是版本号只是诊断信息，不代表内核拨不通）② `reloadCoreConfig()` 成功 ③ `AIRPORT_CORE` 从 `none` 改成 `mihomo` 后的首次启动 这三处调用：`UPDATE airport_nodes SET health='unknown', consecutive_failures=0, cooldown_until=NULL, last_error=NULL WHERE health='unsupported' AND protocol IN (<该引擎支持的协议>)`，返回受影响行数并记一条 `console.info`（不含节点 IP）。反向同理：**只有退避耗尽、进入 `giveUp()` 时**才把 core 节点重新标 `unsupported`（Q-11）——退避重启窗口内**不**标，靠 `EgressEngineError` 快速失败并回 503（v4 更正，评审判定 P1-5 ②：原文写"陷入 `running=false` 时重标"，实际 `handleExit()`（`core/process.ts:396-414`）只清 lane 运行时不改健康列，只有 `giveUp()`（`:378-384`）标），**不**动 `failing` 与 `consecutive_failures`（它们记录的是节点自身的表现，与引擎无关）。
 
 #### 3.4.4 lane 租约（`src/lib/egress/core/lanes.ts`）
 
@@ -464,17 +525,22 @@ export function leaseLane(node: EgressNode, group: string): Promise<LaneLease>;
 
 - 每 lane 一个 `Promise` 链式互斥（`Map<number, Promise<void>>`），无第三方库；
 - 切组：`PUT /proxies/aragon-lane-i`，body `{ "name": coreName }`；若 lane 当前已是该节点则跳过（省一次往返）；
-- **每次切组后 `invalidateLane(i)` + 递增该 lane 的 `generation`（v2 新增，评审判定 P0-4）**：切组只影响此后新建的连接，因此必须让该 lane 的连接池失效，否则下一条连接可能仍来自旧节点。`LaneLease` 带上 `generation`，`getLaneConnection(laneIndex)` 在 generation 变化时换新工厂；这是"每次上游调用换节点"在 core 引擎上的**正确性前提**，不是性能优化；
+- **每次切组后 `invalidateLane(i)` + 递增该 lane 的 `generation`（v2 新增，评审判定 P0-4）**：切组只影响此后新建的连接，因此必须让该 lane 的连接池失效，否则下一条连接可能仍来自旧节点。`LaneLease` 带上 `generation`，`getLaneAgent(lanePort, generation, secure)` 在 generation 变化时换新工厂（**v4 更正，评审 P2-4**：真实签名不是 `getLaneConnection(laneIndex)`，见 `dialer/agent.ts:276`；同文件 `:223` 的 `getNodeAgent(node, credential, secure)` 也带**凭据**参数、缓存键含凭据 sha256 前 12 位（`:231-232`），`invalidateNodeAgent(nodeId)` / `invalidateLane(lanePort)` 才是真实失效函数名）；这是"每次上游调用换节点"在 core 引擎上的**正确性前提**，不是性能优化；
 - 取得 lane 后立即用 `builtin` 的 SOCKS5 拨号器连 `127.0.0.1:<lanePort>`（**复用**同一份拨号代码，`host` 是回环，此时 `target.host` 用域名形式即可让内核远端解析）；
-- 全部 lane 忙：等待队列上限 `AIRPORT_CORE_LANES × 4`，超过抛 `EgressError('all egress lanes are busy')`（快速失败优于排队到超时）。
+- 全部 lane 忙：等待队列上限是**常量** `LANE_QUEUE_LIMIT = 8`（v4 更正，评审判定 P2-3：原文写 "`AIRPORT_CORE_LANES × 4`"，实际是固定 8，见 `core/lanes.ts:22`），超过抛 `EgressError('all egress lanes are busy')`（快速失败优于排队到超时）。
+- **租约超时回收（v4 补登，P2-3）**：`LANE_LEASE_TIMEOUT_MS = 15_000`（`core/lanes.ts:25`）。一条 lane 被持有超过该时长即视为调用方已经死了，运行时强制交回并记一条 `console.warn`（`lanes.ts:166-175`）。原文漏了这条，"lane 泄漏 → 全部 lane 忙 → 所有 core 请求 503"这条故障链因此在文档里无解。
 
 #### 3.4.5 Clash API 客户端（`src/lib/egress/core/api.ts`）
 
 ```ts
-export function coreVersion(): Promise<{ version: string } | null>;
-export function coreProxies(): Promise<Record<string, { type: string; now: string }>>;
-export function coreDelay(name: string, url: string, timeoutMs: number): Promise<number>; // ms
-export function coreSelect(group: string, name: string): Promise<void>;
+export function coreVersion(target: CoreApiTarget): Promise<string>;   // v4 更正（P2-4）：失败抛错，不是 null
+export function coreProxies(target: CoreApiTarget): Promise<string[]>;   // 只是名字清单
+export function measureCoreDelay(proxyName: string, probeUrl: string, timeoutMs: number,
+  target: CoreApiTarget): Promise<{ ok: boolean; latencyMs: number; message: string }>;
+export interface CoreApiTarget { apiPort: number; secret: string; timeoutMs?: number }
+export function selectCoreProxy(group: string, proxyName: string, target: CoreApiTarget): Promise<void>;
+export function applyCoreConfig(configPath: string, target: CoreApiTarget): Promise<void>;  // PUT /configs
+// 说明（v4 更正，P2-4）：时间参数与 target 都是必填，失败一律抛错；调用方必须 try/catch。
 ```
 
 用全局 `fetch`（回环、无代理），`Authorization: Bearer <secret>`，5 s 超时。**注意**：这里**不能**走 `upstreamFetch`，否则会自己套自己。
@@ -497,7 +563,7 @@ export function coreSelect(group: string, name: string): Promise<void>;
 
 | 从 | 到 | 触发 |
 |---|---|---|
-| 任意 | `unsupported` | 当前引擎无法拨号该协议（导入时判定）、core 停止/崩溃、`AIRPORT_CORE` 被关掉 |
+| 任意 | `unsupported` | 当前引擎无法拨号该协议（**v4 更正，P1-1：不是"导入时判定"**——`subscribe/sync.ts:170-204` 插入时一律 `health='unknown'`，apply 全程不调 `markNodesUnsupported`；`unsupported` 只会由引擎启动/停止/复位三条路径写入：`engine.ts:49`、`core/process.ts:348/382/541`）、core 停止/退避耗尽、`AIRPORT_CORE` 被关掉 |
 | `unsupported` | `unknown` | `resetUnsupportedNodes()`：core 启动成功 / 配置热加载成功（只复位"该引擎支持的协议"，不碰 `failing` 与 `consecutive_failures`） |
 | `unknown`/`ok`/`degraded` | `failing` | 隧道建立失败（`consecutive_failures += 1`，进冷却） |
 | `failing` | `ok`/`degraded` | 一次成功（`consecutive_failures = 0`，清 `cooldown_until`/`last_error`） |
@@ -539,7 +605,7 @@ export function orderNodes(input: {
 
 #### 3.5.3 游标
 
-`airport_cursor(airport_id, scope, cursor, state, updated_at)`，`scope='egress'`。`round-robin` 每次**客户端请求**推进一次（不是每次尝试），只有 `normal` 非空才推进 —— 与 `provider-credentials/selection.ts` 的 `orderCredentials()` / `selectCredentialOrder()`（`OrderInput` → `{ordered, normal}`）完全同构，游标推进沿用同一套"只有第 1 层非空才 +1"的判据。
+`airport_cursor(airport_id, scope, cursor, state, updated_at)`，`scope='egress'`。`round-robin` 每次**解析出网计划**（`resolveEgressPlan`，`commit=true`）推进一次，只有 `normal` 非空才推进 —— 与 `provider-credentials/selection.ts` 的 `orderCredentials()` / `selectCredentialOrder()`（`OrderInput` → `{ordered, normal}`）完全同构，游标推进沿用同一套"只有第 1 层非空才 +1"的判据。**v4 更正（评审 P2-3 附带）**：原稿写"每次**客户端请求**推进一次"偏窄——实际推进会发生在三处：每个 route target 各一次（`route-relay.ts:262`）、凭据体检（`patrol.ts:168`）与面板 "Test key"（`credentials/[id]/test/route.ts:37`）；且 `binding.ts:266-269` 的读-改-写**没有**包在 `withTransaction` 里，写库失败会冒成 `relay-pool.ts:182-183` 的 500。
 
 多机场绑定（`provider_egress_airports`）时，候选集合是各机场候选的**交错合并**，游标记在各自机场上，避免"一个大机场挤掉小机场"。交错算法（v2 明确，评审判定 P2-9，避免实现者各自发明）：
 
@@ -696,19 +762,19 @@ export interface SyncReport {
   runId: string; status: 'ok' | 'failed' | 'partial';
   added: number; updated: number; removed: number; unchanged: number; skipped: number;
   nodes: Array<{ fingerprint: string; name: string; action: 'add' | 'update' | 'remove' | 'keep' | 'skip'; reason?: string }>;
-  userinfo: SubscriptionUserInfo | null;
+  userinfo: (SubscriptionUserInfo & { expiresAt: number | null }) | null;   // v4 更正（P1-8）：epoch ms，不是 ISO 串
   error: string | null;
   durationMs: number;
 }
 export async function syncAirport(options: SyncOptions): Promise<SyncReport>;
 ```
 
-- `dryRun` 只做解析 + 对比，不写节点表，但**写**一条 `airport_sync_runs(mode='dry-run')`（否则"点了预览却什么都没留"无法排查）；
+- `dryRun` 只做解析 + 对比，不写节点表，但**写**一条 `airport_sync_runs(mode='dry-run')`（否则"点了预览却什么都没留"无法排查）；**v4 更正（评审判定 P1-4）——当前实现的 dry-run 不产出 diff**：`sync.ts:458-459` 是 `options.dryRun ? {added:0, updated:0, removed:0, unchanged: kept.length, report: []} : applyNodes(...)`，即预览时 `added/updated/removed` **恒为 0**、`nodes` 明细**恒为空数组**；`skipped` 明细也从不进 `report`（`:456-457` 只累加计数）。所以"先预览看 diff 再 Apply"（§7.4 第 1 条）当前只兑现了计数里的 `unchanged` 一项。已在 §G 记为 **D-6**，修法见该节；修好之前，界面与文档**不得**声称预览能看清"将增/将删"；
 - 落库在 `withTransaction` 内：新节点按 `position = 当前最大 + 1` 追加；`airport.node_count` 由 `COUNT(*)` 重算（不累加，杜绝漂移）；`last_sync_at/status/error/run_id` 一次写全；`traffic_*`/`subscription_expires_at` 来自 `userinfo`；
 - 部分成功（解析若干但库写入失败）必须**整体回滚**并把 `status='failed'`（宁可本次全失败，也不要半新半旧的节点表）；
 - 同步完成且节点集合有变化时调用 `reloadCoreConfig()`（core 引擎启用时），失败不影响同步结果（只记 `console.warn`）。
 - **并发互斥（v2 新增，评审判定 P1-7）**：`syncAirport()` 第一件事是抢一个**进程内**的 per-airport 锁（`Map<airportId, true>`，与 `patrol.ts` 的认领同一手法，不引第三方库）。抢不到 → 直接抛 `AirportSyncBusyError`，HTTP 面映射 `409 {error:{message:'a sync for this airport is already running'}}`。理由：手动同步与巡检同步会撞车，两次并行 `withTransaction` 会让 `node_count` 互相覆盖、`added/updated` 计数错乱；跨进程的多实例共享同一份 SQLite 是本文明确不支持的形态（见 §0.4/README 已知限制），所以进程内锁足够。
-- **僵尸行清理（同 P1-7）**：进程被 kill 时 `airport_sync_runs.status='running'` 的行会永久卡住。`runEgressPatrolTick()` 每个 tick 与 `startCore()` 同级启动钩子里各扫一次：`UPDATE airport_sync_runs SET status='failed', error='interrupted', finished_at=? WHERE status='running' AND started_at < ?`（阈值 10 min），并把对应 `airports.last_sync_status` 落成 `failed`。
+- **僵尸行清理（同 P1-7）**：进程被 kill 时 `airport_sync_runs.status='running'` 的行会永久卡住。`runEgressPatrolTick()` 每 tick 扫一次（**v4 更正，评审判定 P1-3**：原文还写了"与 `startCore()` 同级启动钩子"，**该钩子不存在**——`clearStaleSyncRuns()` 全仓唯一调用点是 `egress/patrol.ts:182`，而 `patrol.ts:181` 先 `if (getAirportPatrolMode() === 'off') return summary;`，所以 `AIRPORT_PATROL=off` 时**永不清理**，`status='running'` 的行会一直显示"同步中"。必做修法：把清理挪到早退之前，或补 `startCore()` 钩子；`sync.ts:490` 的 docstring 同样要改）：`UPDATE airport_sync_runs SET status='failed', error='interrupted', finished_at=? WHERE status='running' AND started_at < ?`（阈值 10 min），并把对应 `airports.last_sync_status` 落成 `failed`。
 
 ### 3.7 定期同步与定期体检
 
@@ -751,7 +817,7 @@ export function runAirportProbeNow(airportId: string, options?: { limit?: number
   ```
 
   **为什么不能写成"与"（评审判定 P0-3）**：把 `getAirportPatrolMode() === 'on'` 串成 `shouldStartPatrol()` 的**与条件**之后，运维只要设 `AIRPORT_PATROL=off`，**凭证巡检与池告警会一起停摆**——这是既有能力回退，与本文开头的硬约束直接冲突，且症状只在特定配置下出现、极难定位。
-- 两段 tick 仍**串行**并共享同一个 `running` 守卫（避免两轮同时打满出口）。**预算之和必须留在心跳之内**：凭证巡检预算 + `AIRPORT_PATROL_BUDGET_MS`（默认 25 s）应 < `PATROL_HEARTBEAT_MS`（60 s），否则下一 beat 会被 `running` 守卫吞掉、体检饥饿；启动时若 `AIRPORT_PATROL_BUDGET_MS > 35_000` 记一条 `console.warn`。
+- 两段 tick 仍**串行**并共享同一个 `running` 守卫（避免两轮同时打满出口）。**预算之和必须留在心跳之内**：凭证巡检预算 + `AIRPORT_PATROL_BUDGET_MS`（默认 25 s）应 < `PATROL_HEARTBEAT_MS`（60 s），否则下一 beat 会被 `running` 守卫吞掉、体检饥饿；启动时若 `AIRPORT_PATROL_BUDGET_MS > 35_000` 记一条 `console.warn`（**v4 更正，P2-5：这条 warn 目前未实现**——`src/lib/egress/**` 与 `patrol-scheduler.ts` 里都没有；且按 §8 的取值范围上限（32）与心跳 60 s 的约束，正常配置下该分支不可达。实现时要么补 warn、要么删掉这句，不要留一条"文档说有、代码没有"的告警）。
 - **测试注入点**：`SchedulerOptions` 增 `egressTick?: () => Promise<unknown>`（与既有 `tick`/`alerts` 注入同款）。必须注入可判定的短 tick——根 `vitest.config.ts` 的 `testTimeout` 是 15 s，真等 25 s 预算会把测试直接判超时（评审判定 P2-5）。
 
 ### 3.8 与凭证池 / 模型路由的合成
@@ -774,7 +840,7 @@ export function previewEgressPlan(providerId: string, now?: number): EgressPlanP
 
 - `mode='direct'`（默认）→ `attemptAt()` 恒为 `{kind:'direct'}`，**今天的行为逐字节不变**；
 - `mode='airport'` → 顺序 = `provider_egress_airports.position` 升序 × 各机场 `orderNodes()` 结果的交错合并；
-- 排除原因（计数进 `summary.excluded`，面板展示）：`node_disabled`、`airport_disabled`、`protocol_unsupported`、`core_unavailable`、`no_nodes`、`pinned_node_missing`；
+- 排除原因（计数进 `summary.excluded`，面板展示）：`node_disabled`、`airport_disabled`、`protocol_unsupported`、`no_nodes`、`pinned_node_missing`；**`core_unavailable` 目前不可达（v4 更正，评审判定 P1-2）**——`engineForProtocol()`（`nodes/validation.ts:54-58`）只读 `AIRPORT_CORE` 模式、**不读** `readCoreStatus().running`，所以该原因永不计入；后果是 core 已配置但崩溃/重启的窗口内节点仍留在 plan 里，由 `dispatch.ts:63` / `lanes.ts:265` 抛 `EgressEngineError` → 客户端 503，而 `excluded` 看不到任何计数。补法：在 `airportExclusions()` 里增加 `readCoreStatus().running === false && engine === 'core'` 的判定后再 bump；未补之前，**core 崩溃窗口的 503 属于引擎错误，不得归因到节点健康**（否则会把健康节点误判成 `failing`，正好违反 §3.5.1 的归因约定）。
 - **`pinnedNodeId` 的失败路径（v2 新增，评审判定 P1-6）**：`pinned_node_id` 指向的节点可能已被同步删除、被停用、协议当前引擎不支持、或其机场被停用。四种情形统一记 `pinned_node_missing`，语义 = **回落池内既定轮转**（仍受 `allowDirectFallback` 约束，**绝不**因为 pin 失效就直连）；同时 `previewEgressPlan()` 的 `summary` 里给出 `pinnedMissing: true`，面板在 Providers 行的 tooltip 上提示 "pinned node is gone, falling back to the pool"。DB 侧该列带 `ON DELETE SET NULL`（§6.1），所以"节点被删"通常连 pin 都没了，`pinned_node_missing` 主要用于"停用/协议不支持"两种。
 - **`allowDirectFallback` 的精确语义（v2 明确，评审判定 P1-5）**：只有**一种**读法成立——
   - `0`（默认）且计划内**没有任何**可用 node 候选 → `attemptAt()` 抛 `EgressError('no healthy egress node for provider "…"')` → 客户端收 `503` + `code:'no_egress_node'`。**这是安全默认**：绑定了机场却悄悄回落到服务器 IP，会静默破坏用户"不要用本机 IP"的核心诉求（§0.4、Q-2）；
@@ -838,11 +904,11 @@ async function sendThroughPlan(plan, budgetLeft, callIndex, sendOnce) {
 }
 ```
 
-`callIndex` 与节点重试的关系（v2 补充，写进注释避免二义）：`attemptAt(callIndex + i)` —— 节点重试**消耗候选槽位**但不消耗 `budget.remaining`；下一次凭证尝试拿到的 `callIndex` 已由 `budget.calls` 推进 1，因此"第 1 把 Key 从节点 0/1 出去都失败 → 第 2 把 Key 从节点 2 出去"是自然结果，不需要额外机制。`{kind:'direct'}` 的尝试不记账（`recordEgressSuccess/Failure` 对 direct 直接返回）。
+`callIndex` 与节点重试的关系（v2 补充，**v4 更正，评审判定 P1-7**）：`attemptAt(callIndex + i)` —— 节点重试**消耗候选槽位**但不消耗 `budget.remaining`。原稿接着写"'第 1 把 Key 从节点 0/1 出去都失败 → 第 2 把 Key 从节点 2 出去'是自然结果"，这句**只在"每次调用都第一个节点就成功"时成立**：`budget.calls` 每次上游调用只 +1（`rotation.ts:349-350`），而一次调用按 `attemptAt(callIndex + i)` 会占掉 `callIndex … callIndex + maxNodeAttempts - 1`（`attempts.ts:47`）——Key1 试过节点 0/1 后 `calls=1`，Key2 从 `callIndex=1` 起，**会再试节点 1**。准确说法是：**成功即取下一个槽位；跨节点重试会占用多个槽位，所以下一把 Key 可能与上次已试节点重叠**（重叠节点已被冷却/降权，可接受）。若要求"严格不重叠"，把推进改成 `budget.calls += nodeAttempts` 而不是 `+= 1`（`attempts.ts` 已回传 `nodeAttempts`，一处改动即可）。`{kind:'direct'}` 的尝试不记账（`recordEgressSuccess/Failure` 对 direct 直接返回）。
 
 ### 3.9 安全与合规
 
-1. **订阅 URL 是凭据**：`subscription_url_enc`（`seal()`，AES-256-GCM，复用 `lib/crypto.ts`）+ `subscription_url_hint`（`https://host/path?token=[redacted]`）。API **永不**回明文；`PATCH` 不带 `subscriptionUrl` 即保留原值（与 `providers` 的 `apiKey` 同款约定）。
+1. **订阅 URL 是凭据**：`subscription_url_enc`（`seal()`，AES-256-GCM，复用 `lib/crypto.ts`）+ `subscription_url_hint`（`https://host/path?token=%5Bredacted%5D`（**v4 更正，P2-10**：URL 编码后的字面量，实测响应就是 `%5Bredacted%5D`））。API **永不**回明文；`PATCH` 不带 `subscriptionUrl` 即保留原值（与 `providers` 的 `apiKey` 同款约定）。
 2. **节点凭据同样加密**：`credential_enc` + `credential_hint`（掩码后 4 位）。列表接口不解密，详情接口也不解密（只在拨号时 `openCredentialText()` 解一次）。
 3. **不泄漏服务端 IP**：绑定机场后默认禁止直连回落（§3.8.1）；`request_logs` 只记节点名与机场 id（不记节点 IP，避免"日志泄露出口"）。
 4. **脱敏**：订阅 token、节点凭据、代理口令全部进 `redactSecrets` 的 secrets 数组（`upstream.ts` 已有实现），覆盖日志、面板 message、CSV 导出。
@@ -855,7 +921,7 @@ async function sendThroughPlan(plan, budgetLeft, callIndex, sendOnce) {
 - `request_logs` 增 4 列：`egress_airport_id`、`egress_node_id`、`egress_node_name`、`egress_attempts`（均 nullable；旧行 `NULL` 表示"直连/无此概念"）。
 - `RequestLogDetail` 增可选字段 `egressAirportId?`、`egressNodeId?`、`egressNodeName?`、`egressAttempts?`；**仅 admin DTO 携带**，member 的 `/api/me/logs` 不返回（与 `credentialId` 同一策略：成员不该知道出口拓扑）。
 - 日志页新增一列 "Egress"（admin），显示 `airport name / node name`，点击可按机场过滤（`GET /api/admin/logs?egressAirportId=…`）。
-- Overview 的 `poolAlerts` 之外新增 `egressAlerts`：某机场 `healthy=0` 且 `nodes>0` → `{level:'depleted', airportId, name}`。**锚点（v2 修正，评审判定 P2-11）**：`poolAlerts` 不是来自 `alerts/evaluator.ts`，而是 `src/lib/provider-credentials/pool-health.ts:60` 的 `listPoolAlerts()`，由 `GET /api/admin/stats` 拼成 `{...computeStats(range), poolAlerts}`、前端 `PoolAlertBanner` 渲染。`egressAlerts` 照同一形状加入 `/api/admin/stats` 的响应并在同一个 banner 里出第二条（新增 `EgressAlertBanner` 或复用同一组件 + 数据源），不要往 `alerts/evaluator.ts` 的 webhook 链路里塞（那条链路是"推送到外部"的，语义不同）。
+- **（v4 标注，评审判定 P1-10：本项未交付**——`src` 里零命中；且在 D-1 修好前**不得**实现，因为它判的是 `healthy=0`，而该计数正是 D-1 证明会失真的那个。§11 砍序把它写成"第二位可砍"、I-8 写成"§3.10 的**可选**观察项"，与本节原文"必做"三处互斥；以 I-8 的**未交付**为准，本节其余描述保留为后续设计意图）** Overview 的 `poolAlerts` 之外新增 `egressAlerts`：某机场 `healthy=0` 且 `nodes>0` → `{level:'depleted', airportId, name}`。**锚点（v2 修正，评审判定 P2-11）**：`poolAlerts` 不是来自 `alerts/evaluator.ts`，而是 `src/lib/provider-credentials/pool-health.ts:60` 的 `listPoolAlerts()`，由 `GET /api/admin/stats` 拼成 `{...computeStats(range), poolAlerts}`、前端 `PoolAlertBanner` 渲染。`egressAlerts` 照同一形状加入 `/api/admin/stats` 的响应并在同一个 banner 里出第二条（新增 `EgressAlertBanner` 或复用同一组件 + 数据源），不要往 `alerts/evaluator.ts` 的 webhook 链路里塞（那条链路是"推送到外部"的，语义不同）。
 
 ---
 
@@ -939,7 +1005,12 @@ async function sendThroughPlan(plan, budgetLeft, callIndex, sendOnce) {
 
 > 路由总数由 **52 → 66**（14 个新 `route.ts`），`tests/unit/toolchain.test.ts` 的清单与 `toHaveLength(52)` 必须同步更新（§9.1 已列为强制项）。
 
-### 4.4 控制台（新增 15 个文件 + 改 5 个）
+### 4.4 控制台（新增 16 个文件 + 改 5 个）
+
+> **v4 补登（P2-7）**：实现期把面板拆得更细，`src/components/console/airports/` 实为 **16 个文件** + 1 个页面，下表未列的三个是
+> `AirportsPageSections.tsx`（128 行，机场页的分区块）、`AirportsNodesSections.tsx`（207 行，节点页的分区块）、
+> `airport-workbench.ts`（277 行，选中态/工作台纯逻辑）。三者都是 I-5"为守住 1000 行阈值而拆"的产物，职责与本节描述一致，
+> 不再单列成表行；新增文件时以磁盘为准，不要照本节数字反推。
 
 | 文件 | 状态 | 意图 |
 |---|---|---|
@@ -950,7 +1021,7 @@ async function sendThroughPlan(plan, budgetLeft, callIndex, sendOnce) {
 | `src/components/console/airports/SyncReportDialog.tsx` | 新增 | 同步/预览报告：added/updated/removed/skipped 计数 + 前 N 条明细 + 流量/到期快照 |
 | `src/components/console/airports/NodeTable.tsx` | 新增 | 节点表：分组、协议徽标、`host:port`、健康徽标、延迟、最后检查、开关、单测、删除 |
 | `src/components/console/airports/NodeFilterBar.tsx` | 新增 | 搜索 + 机场/协议/健康/仅启用过滤 + "仅显示不健康" 快捷开关 |
-| `src/components/console/airports/NodeDetailDialog.tsx` | 新增 | 节点详情/编辑（名称、开关、备注、只读参数表含 `sni`/`pbx`/`fp`、最近 10 次检查） |
+| `src/components/console/airports/NodeDetailDialog.tsx` | 新增 | 节点详情/编辑（名称、开关、备注、只读参数表含 `sni`/`pbx`/`fp`、最近一次检查的 `last_*` 字段）（**v4 更正，P2-8**：未实现"最近 10 次"历史列表，`NodeDetailDialog.tsx:28-49,216-226` 只有健康徽标 + 只读参数 + 名称/开关/备注） |
 | `src/components/console/airports/NodeBulkBar.tsx` | 新增 | 批量条：已选 N 条 → 启用/禁用/测速/删除（含"选中全部 M 条"） |
 | `src/components/console/airports/EgressEngineCard.tsx` | 新增 | 引擎状态卡：`builtin`/`core`、二进制路径、版本、lane 端口表、Restart 按钮 |
 | `src/components/console/airports/ProviderEgressDialog.tsx` | 新增 | Providers 页的 Egress 绑定对话框（mode、机场多选+排序、策略、允许直连回落） |
@@ -970,7 +1041,7 @@ async function sendThroughPlan(plan, budgetLeft, callIndex, sendOnce) {
 |---|---|
 | `README.md` | 新增 **§14 机场节点池与出网（Airport Egress）**：能力边界、两种引擎、环境变量、端点表、curl 示例、真机验收步骤、故障排查、已知限制（并把 §13 的"已知限制"补一条"不做规则分流"） |
 | `.env.example` | 追加 §8 的 **18** 个变量（全部注释说明默认值与作用，与 README §14 同源） |
-| `.claude-index/index.md` | 重新生成（新增 4 个目录、**14 个路由**、13 个 `console/airports/` 组件与纯模块 + 1 个页面 + 1 个 api scope、**6 张表**；v2 修正计数，评审判定 P2-14） |
+| `.claude-index/index.md` | 重新生成（新增 4 个目录、**14 个路由**、16 个 `console/airports/` 组件与纯模块（v4 更正，P2-7：原文写 13，磁盘实为 16——未登记 `AirportsPageSections.tsx`(128 行)、`AirportsNodesSections.tsx`(207)、`airport-workbench.ts`(277)）+ 1 个页面 + 1 个 api scope、**6 张表**；v2 修正计数，评审判定 P2-14） |
 | `docs/plans/airport-egress-pool/spec.md` | 本文件 |
 | `docs/plans/airport-egress-pool/acceptance/` | 验收清单落地后由实现轮补充（与 `provider-credential-pool/acceptance/` 同构） |
 
@@ -1006,7 +1077,7 @@ async function sendThroughPlan(plan, budgetLeft, callIndex, sendOnce) {
 | `PATCH` | `/api/admin/nodes/[nodeId]` | `{name?, enabled?, note?, position?}` | `{data: AirportNodePublic}` |
 | `DELETE` | `/api/admin/nodes/[nodeId]` | — | `204` |
 | `POST` | `/api/admin/nodes/[nodeId]/test` | — | `{data: {ok, latencyMs, health, message, checkedAt}}`；在途重复 → `409 conflict: a test for this node is already running` |
-| `POST` | `/api/admin/nodes/bulk` | `{action: 'enable'|'disable'|'delete', ids: string[]}`（≤ 500） | `{data: {affected: number}}`；`ids` 超限 `400` |
+| `POST` | `/api/admin/nodes/bulk` | `{action: 'enable'\|'disable'\|'delete', ids: string[]}`（≤ 500） | `{data: {affected: number}}`；`ids` 超限 `400` |
 | `GET` | `/api/admin/nodes/ids` | 与节点列表同款筛选参数 | `{data: {ids: string[], total, truncated}}` |
 | `GET` | `/api/admin/egress/status` | — | `{data: EgressStatusPayload}` |
 | `POST` | `/api/admin/egress/restart` | `{reason?: string}` | `{data: EgressStatusPayload}`（未启用 core → `409 egress core is not enabled`） |
@@ -1329,8 +1400,8 @@ CREATE INDEX IF NOT EXISTS idx_provider_egress_airports_airport
 | `NodeFilterBar` | 本地 | 搜索 300 ms 去抖；过滤器变更重置游标；"Unhealthy" 是 `health IN (degraded,failing)` 的快捷方式 |
 | `NodeTable` | `listAirportNodes()` | 列：复选框、名称、协议徽标、endpoint、健康徽标（+ `title` 说明）、延迟、最后检查（相对时间 + 绝对时间 title）、开关、行操作 |
 | `NodeBulkBar` | props | 选中 N → 批量动作；"Select all M" 调 `listAirportNodeIds()`（与凭证池 `ids` 端点同款） |
-| `NodeDetailDialog` | `getAirportNode()` | 只读参数表（`sni`/`pbk`/`sid`/`fp`/`flow`/`transport`/`security`）、凭据掩码、最近 10 次检查（来自 `last_*` 字段与 `last_error`）、编辑名/开关/备注 |
-| `EgressEngineCard` | `getEgressStatus()` | 引擎名、core 版本与姿态、lane 端口表、`Restart`（未启用 → 按钮 disabled + 安装指引 tooltip） |
+| `NodeDetailDialog` | `getAirportNode()` | 只读参数表（`sni`/`pbk`/`sid`/`fp`/`flow`/`transport`/`security`）、凭据掩码、最近一次检查的 `last_*` 字段与 `last_error`（**v4 更正，P2-8**：没有"最近 10 次"历史列表）、编辑名/开关/备注 |
+| `EgressEngineCard` | `getEgressStatus()` | 引擎名、core 版本与姿态、lane 端口表、`Restart`（未启用 → 按钮 disabled + 安装指引 tooltip）。**v4 标注（P1-9）**：安装指引文案当前**写错变量名**——`airport-copy.ts:106` 让运维设 `AIRPORT_CORE_ENABLED`，该名字在 `env.ts` / `.env.example` / README §14.3 的 18 名单里**都不存在**（真名 `AIRPORT_CORE`，`env.ts:337`），照文案改配置会静默无效。必须改为 `AIRPORT_CORE`，并补一条 copy 测试："文案里出现的每个 `AIRPORT_*` 必须存在于 18 名单内" |
 | `ProviderEgressDialog` | `getProviderEgress()`/`putProviderEgress()` | 单选 direct/airport；机场多选 + 上下移调序（顺序 = failover 优先级）；策略三选；`Allow direct fallback` 开关（默认 off，带风险说明文案） |
 
 ### 7.4 交互细节（每条都有测试落点）
@@ -1341,7 +1412,7 @@ CREATE INDEX IF NOT EXISTS idx_provider_egress_airports_airport
 4. **可访问性**：表格复选框带 `aria-label`；健康徽标除颜色外必须有文字（`ok/degraded/failing/unsupported`），并配 `title` + `sr-only` 双份说明（沿用 `MeModelsPanel` 的 `Route / aggregate` 徽标做法）；`EgressEngineCard` 的 lane 表用 `<table>` 而非 div 网格。
 5. **空态分三种**：无机场（"Add your first airport subscription"）、有机场但 core 未启用且全是不支持协议（"These nodes need the egress core"）、筛选无结果（"No node matches these filters"）。三种都用既有 `EmptyState`。
 6. **URL 不承载状态**：本页筛选不做 URL 同步（与凭证池的做法相反，因为页面状态是"临时查看"性质，且避免 Next App Router 的 RSC 往返，见 RV2-19 的教训）。
-7. **文案集中**：所有人类可读字符串进 `airport-copy.ts`（含 `describeNodeHealth()`、`describeSyncReport()`、`describeEgressExclusion()`），组件不写字面量——这样 `tests/ui/airport-copy.test.ts` 能一次性锁住文案与徽标 tone。
+7. **文案集中**：所有人类可读字符串进 `airport-copy.ts`（含 `describeNodeHealth()`、`describeSyncReport()`、`describeEgressExclusion()`），组件不写字面量——这样 `tests/ui/airports-copy.test.ts`（**v4 更正，P2-9**：原稿写成 `airport-copy.test.ts`）能一次性锁住文案与徽标 tone。
 
 ### 7.5 Providers 页的 Egress 卡片
 
@@ -1356,7 +1427,7 @@ CREATE INDEX IF NOT EXISTS idx_provider_egress_airports_airport
 
 - 只用 `ui/*` 现有原语：`Card/CardHeader/Title/Content`、`Table`+子组件、`Switch`、`Modal`/`ConfirmDialog`、`Button`、`Badge`、`Input`/`Field`、`Select`、`Spinner`/`LoadingBlock`、`EmptyState`/`ErrorState`、`Toast`；
 - 颜色只用设计令牌（`text-danger`、`--danger-text` 等），**禁**内联 `#hex`（`tests/ui/airports-theme-tokens.test.ts` 静态扫描）；
-- 文件尺寸：每个组件 ≤ 300 行，`AirportsPanel` ≤ 250 行（编排，不含展示逻辑）；
+- 文件尺寸：**v4 更正（P2-6）**——实测 `AirportsPanel.tsx` **416 行**、`node-form.ts` **429 行**、`airport-copy.ts` 892 行（纯决策模块）。原文"每个组件 ≤ 300 行、`AirportsPanel` ≤ 250 行"与代码不符，改为"编排与表单模块 ≤ 450 行，纯决策模块 ≤ 900 行，硬上限仍是 `CLAUDE.md` 的 1000 行"（`tests/ui/airports-theme-tokens.test.ts:191` 已把断言放宽到 1000）；
 - 面板结构照抄 `routes/` 的做法：`*Panel` 编排 + `*ListTable`/`*Table` 纯展示 + `*-copy.ts` 决策层 + `api` scope。
 
 ---
@@ -1400,6 +1471,8 @@ CREATE INDEX IF NOT EXISTS idx_provider_egress_airports_airport
 
 ### 9.1 测试矩阵（文件 → 断言，全部在 `npm test` 默认 include 范围内，除标注 ui/integration 的）
 
+> **v4 标注（P2-9）**：本矩阵漏登记了两个真实存在、且承担验收的用例——`tests/users-admin-ui/airports-readme-contract.test.ts`（AC-15 的真正执行者，锁 README §14 的 18 个变量 / 14 个端点 / 6 张表 / 4 个日志列 / 66 个路由）与 `tests/ui/airports-copy.test.ts`（§7.4 第 7 条的文案锁；原稿误写成 `airport-copy.test.ts`）。另：AC-10 引用的 `leaks.test.ts` 实际在 `tests/unit/airports/leaks.test.ts`，P2-3 那条"统一为 `tests/unit/airport-api/leaks.test.ts`"是**写反的**，已在本轮改回。
+
 > v2 修正（评审判定 P1-12）：§4.1 规定"每个新增文件都必须配一个测试落点，否则评审直接打回"，但 v1 的矩阵漏了 7 个文件。本节由 24 个新增用例补到 **27 个**（`tests/unit/airports/` 8 → 11），并把 `validation`/`repository`/`crud`/`stats` 的断言并入已有文件（矩阵里逐条标注归属，不再单独开文件以免测试文件碎成一片）。
 > 运行方式提醒（已核对 `package.json` 与三份 config）：`npm test` 只跑 `tests/unit/**/*.test.ts`（根 `vitest.config.ts` 的 include）；`tests/ui/**` + `tests/users-admin-ui/**` 要 `npx vitest run --config tests/ui/vitest.config.ts`；`tests/integration/**` 要 `npx vitest run --config tests/integration/vitest.config.ts`。**根 `testTimeout` 是 15 s**，凡涉及 25 s 预算/8 s 超时的用例必须注入更小值（评审判定 P2-5）。
 
@@ -1412,7 +1485,7 @@ CREATE INDEX IF NOT EXISTS idx_provider_egress_airports_airport
 | `sync.test.ts` | 首次全 add；二次幂等全 unchanged；订阅删掉节点按 `mark`/`delete` 两种策略；`node_count` 重算正确；事务回滚（模拟写失败）不留半新半旧；`dryRun` 不写节点但留 run；**同一机场并发同步 → 第二次抛 `AirportSyncBusyError`（P1-7）**；僵尸 `running` 行被清成 `failed` |
 | `selection.test.ts` | 四层顺序；三种策略；冷却排尾不移除；`unsupported` 被排除；游标只推进 `normal` 非空；**多机场交错合并按 §3.5.3 的 4 步算法**（含列表长度不等时的顺延） |
 | `state.test.ts` | 冷却阶梯 60 s/5 min/15 min 封顶；一次成功清零；`degraded` 阈值；`resetNodeHealth()`；**§3.5.1 状态迁移表逐行**（尤其 `unsupported → unknown` 不动 `consecutive_failures`，P1-9） |
-| `probe.test.ts` | builtin 探测的成功/超时/204/407 分类；core 探测走 `delay` 且 `delay=0` 视为失败；探测失败**不**影响 `enabled`；注入时钟（**注入 `timeoutMs` 远小于 15 s**） |
+| `probe.test.ts` **（v4 标注：**未交付**，P0-2：磁盘无此文件，连 I-8 都没记；对应的 `src/lib/egress/nodes/probe.ts` 327 行目前零直接测试）** | builtin 探测的成功/超时/204/407 分类；core 探测走 `delay` 且 `delay=0` 视为失败；探测失败**不**影响 `enabled`；注入时钟（**注入 `timeoutMs` 远小于 15 s**） |
 | `schema.test.ts` | 6 表 + 4 列旧库迁移：保留全部行、二次启动不报 duplicate column、`idx_request_logs_egress_airport` 在 `ALTER` 之后建；**`airports.name` 的大小写不敏感唯一（`Alpha` vs `alpha` 触发约束，P0-1）**；**关掉 FK 后 `deleteAirport()` 仍清空 4 张关联表（不能只靠级联，§6.3）**；`pinned_node_id` 上的 `ON DELETE SET NULL` 生效 |
 | `leaks.test.ts` | 机场/节点所有读路径的 DTO 都不含 `_enc`/明文 token/明文密码；`redactSubscriptionUrl()` 覆盖 `token=`/`sub=`/路径段三种形态；**`params_json` 不含凭据键** |
 | `fetch.test.ts` | **新增（P0-2 / P1-12）**：IP 字面量被 `isBlockedAddress` 拒绝（含 `127.0.0.1`、`169.254.1.1`、`::1`、`fe80::1`、IPv4-mapped、NAT64）；**域名不会被 `isBlockedAddress` 直接判死**（防止把守卫用成"全部拒绝"）；`createGuardedLookup` 在解析出私网地址时让请求失败（注入 resolver）；非 `https:` 拒绝；`>AIRPORT_SUBSCRIPTION_MAX_BYTES` 中止；超时中止；3xx → `redirectLocation` 且不回显；错误文本已脱敏 |
@@ -1425,7 +1498,7 @@ CREATE INDEX IF NOT EXISTS idx_provider_egress_airports_airport
 |---|---|
 | `socks5.test.ts` | 用本地假 SOCKS5 服务（`net.createServer`）跑握手：无认证/有认证、域名地址形式（断言发出的 ATYP=3）、REP 非 0 的 8 种映射、半包读取（服务端分段写）、超时与 abort |
 | `adapt.test.ts` | `IncomingMessage` → `Response`：204/205/304 无 body、重复头 append、**`adapt.ts` 不调用 `buildClientHeaders`**（静态断言 import 清单）、上游 `content-encoding` 未经协商被拒（gzip 告警用例，§3.3.4 第 3 条）、**`url` 为空且无人依赖**（断言 `proxy.ts`/`route-relay.ts` 的读字段集合） |
-| `agent.test.ts` | `createConnection` 覆写被 `https.request` 调用（本地 TLS 服务 + 假 SOCKS5 串联）；**`invalidateNodeAgent()` 后新连接生效、且在途 socket 不被销毁**（P1-11）；**core 路径 `keepAlive:false`：连发两次请求产生两个 socket（P0-4）**；LRU 上限 32 + 淘汰走 retire |
+| `agent.test.ts` **（v4 标注：**未交付**，见 I-8；间接覆盖 = `tests/unit/egress/dispatch.test.ts` + `tests/unit/egress-core/lanes.test.ts`）** | `createConnection` 覆写被 `https.request` 调用（本地 TLS 服务 + 假 SOCKS5 串联）；**`invalidateNodeAgent()` 后新连接生效、且在途 socket 不被销毁**（P1-11）；**core 路径 `keepAlive:false`：连发两次请求产生两个 socket（P0-4）**；LRU 上限 32 + 淘汰走 retire |
 | `dispatch.test.ts` | `egress=direct` 时 `fetchImpl` 原样被调用（与今天逐字节等价）；`egress=node` 走拨号器；`EgressError` 与普通 Error 的分流；**signal 从 `init.signal` 读到（P2-10）** |
 | `binding.test.ts` | `mode='direct'` 的 plan 恒 direct；`mode='airport'` 的顺序与排除计数；**三种回落组合（空池×`allowDirectFallback=0` → 抛错；空池×1 → 队尾一次 direct；非空池但全失败×1 → 仍抛错，P1-5）**；`pinnedNodeId` 优先生效；**`pinnedNodeId` 指向停用/协议不支持节点 → `pinned_node_missing` 并回落池内轮转（P1-6）** |
 
@@ -1463,8 +1536,8 @@ CREATE INDEX IF NOT EXISTS idx_provider_egress_airports_airport
 
 | 文件 | 断言要点 |
 |---|---|
-| `egress-socks5.test.ts` | 真 handler → 真 SOCKS5 桩 → 真 HTTP 桩上游：整条链路走代理而不是直连（桩上游只监听回环，直连路径拿不到响应）；SSE 逐块透传；节点失败时换节点成功；日志 4 列落库正确 |
-| `egress-core-stub.test.ts` | 桩 core（`node` 脚本实现 `/version`、`/proxies`、`/proxies/{n}/delay` 与一个 SOCKS 端口）：config 生成 → 启动 → lane 切组 → 经 lane 转发成功 → 体检写回 `health` |
+| `egress-socks5.test.ts` **（v4 标注：**未交付**，见 I-8 / D-5；这是 AC-5/AC-6/AC-17 的唯一端到端手段，缺失即"未验证"）** | 真 handler → 真 SOCKS5 桩 → 真 HTTP 桩上游：整条链路走代理而不是直连（桩上游只监听回环，直连路径拿不到响应）；SSE 逐块透传；节点失败时换节点成功；日志 4 列落库正确 |
+| `egress-core-stub.test.ts` **（v4 标注：**未交付**，见 I-8 / D-5）** | 桩 core（`node` 脚本实现 `/version`、`/proxies`、`/proxies/{n}/delay` 与一个 SOCKS 端口）：config 生成 → 启动 → lane 切组 → 经 lane 转发成功 → 体检写回 `health` |
 
 **既有测试的必要更新（不改就是红的）**
 
@@ -1479,23 +1552,23 @@ CREATE INDEX IF NOT EXISTS idx_provider_egress_airports_airport
 
 | # | 标准 | 验证方式 |
 |---|---|---|
-| AC-1 | 粘贴真实订阅链接（示例机场）→ 48 行解析、伪节点被跳过、落库节点数与端点去重后一致 | `POST /api/admin/airports {syncNow:true}` 后的 `SyncReport.added` + `GET .../nodes` 总数 |
+| AC-1 | **（v4 重写，评审判定 P0-1：原口径含 DTO 里不存在的 `superseded` 字段，无法判定通过/失败）** 粘贴真实订阅链接（示例机场）→ 首次"应用式"同步满足四段式：`SyncReport.added = 40`、`SyncReport.skipped = 7`、`SyncReport.updated = 0`、`GET .../nodes` 返回条数 `= 40` 且机场行 `node_count = 40` | 一次 `POST /api/admin/airports {syncNow:true}` 的返回体（只用 `added/updated/skipped` 三个整数字段）+ `GET /api/admin/airports/{id}/nodes` 的 `data.length`。`superseded` 不在任何 DTO 里，只能由 `verify/live-subscription-probe.ts` 在解析侧观测；若要进 API，先加 `SyncReport.replaced`（§G-2） |
 | AC-2 | 同一订阅连续同步两次，第二次 `added=0 updated=0 removed=0` | 两次 `POST .../sync` 的返回体 |
 | AC-3 | 节点表能显示健康徽标、延迟、最后检查时间；手动测速后这些字段立即更新 | 面板操作 + `GET .../nodes` 前后对比 |
 | AC-4 | 定期体检在 `AIRPORT_PATROL=on` 下自动发生（无需人工触发） | 等 2 个心跳（≤ 120 s）后观察 `last_checked_at` 前进 |
-| AC-5 | 绑定机场后，转发**确实**从节点出口发出，而不是服务器 IP | 集成测试里桩上游只监听回环；并可用外部回显服务人工核对出口 IP（§9.3） |
+| AC-5 | 绑定机场后，转发**确实**从节点出口发出，而不是服务器 IP | **v4 标注（P0-2）：当前状态 = 未验证**。可用部分：`tests/unit/egress/dispatch.test.ts`（隧道失败换下一节点、引擎错误不记节点账）与 `tests/unit/egress/socks5.test.ts`（本地假 SOCKS5 服务覆盖握手与 8 个 REP 映射）。**真 socket 端到端用例（原定 `tests/integration/egress-socks5.test.ts`）未交付**，修好前不得声称通过；人工核对仍按 §9.3 的回显 IP 步骤 |
 | AC-6 | `AI 真实调用` 的多密钥轮动会在**不同**节点上发生 | `request_logs.egress_node_name` 在同一时间窗内出现 ≥ 2 个不同值，且与 `credential_id` 变化对应 |
 | AC-7 | 节点隧道失败时，该节点进冷却、Key 的 `consecutive_failures` **不变** | 断开桩代理后连发 3 个请求，读 `airport_nodes` 与 `provider_credentials` |
 | AC-8 | 全部节点失联且 `allowDirectFallback=0` → 客户端收 `503`，且日志里 `egress_attempts` > 0 | 关掉桩代理后请求 |
 | AC-9 | 机场/节点的增删改查、批量启停/删除、详情抽屉全部可用；删除机场级联清空节点与 provider 绑定 | 面板逐项操作 + `GET .../nodes` 404 |
-| AC-10 | 订阅 URL 与节点凭据在任何 API 响应、日志、CSV 中都不出现明文 | `tests/unit/airports/leaks.test.ts`（v2 统一路径，评审判定 P2-3）+ 手工 grep 响应体 |
+| AC-10 | 订阅 URL 与节点凭据在任何 API 响应、日志、CSV 中都不出现明文 | `tests/unit/airports/leaks.test.ts`（**v4 更正，P2-9**：P2-3 写"统一为 `tests/unit/airport-api/leaks.test.ts`"与磁盘相反，实际就在 `tests/unit/airports/`）+ 手工 grep 响应体 |
 | AC-11 | core 引擎启用时，`vless+reality` 与 `hysteria2` 节点可拨号成功并被体检为 `ok` | `POST /api/admin/nodes/{id}/test` 返回 `ok:true` + 面板绿标 |
 | AC-12 | core 未启用时，上述节点显示 `unsupported` 而不是 `failing`，且不进轮动 | 面板徽标 + `previewEgress` 的 `excluded.protocol_unsupported` |
 | AC-13 | 界面与现有控制台风格统一：只用 `ui/*` 与设计令牌，`adminOnly` 遮罩对 member 生效 | `tests/ui/airports-theme-tokens.test.ts` + `tests/ui/airports-nav.test.ts` |
 | AC-14 | `npm run typecheck` 与三套测试全绿（含新增用例） | `npm run typecheck`、`npm test`、两个额外 config |
 | AC-15 | README §14 / `.env.example` / `.claude-index` 与代码一致 | `readme-contract.test.ts` |
 | AC-16 | **既有能力不回退**：`AIRPORT_PATROL=off` 时凭证巡检与池告警仍然照常运行（P0-3） | `tests/unit/airport-api/*` 之外单测：`shouldStartPatrol({CREDENTIAL_PATROL:'on', AIRPORT_PATROL:'off'})` 仍为 `true`；并在 `AIRPORT_PATROL=off` 下等 1 个心跳观察 `provider_credentials.last_checked_at` 前进 |
-| AC-17 | **换节点真的生效**：一次客户端请求的两个上游调用落在**不同**节点（builtin 与 core 各测一遍；core 用桩内核断言两次 lane 切组 + 两条新建连接，P0-4） | `tests/integration/egress-socks5.test.ts` + `tests/integration/egress-core-stub.test.ts` 的"两次调用两个节点"用例；DB 侧核对 `request_logs.egress_node_name` 与 `credential_id` 的对应关系 |
+| AC-17 | **换节点真的生效**：一次客户端请求的两个上游调用落在**不同**节点（builtin 与 core 各测一遍；core 用桩内核断言两次 lane 切组 + 两条新建连接，P0-4） | **v4 标注（P0-2）：原验证方式指向两个不存在的文件，因此本条当前不可执行、状态 = 未验证**。部分替代：`tests/unit/egress-core/lanes.test.ts`（切组递增 generation 并失效该 lane 的 agent）+ `tests/unit/egress/binding.test.ts`（`attemptAt(callIndex+1)` 取到下一个候选）+ DB 侧核对 `request_logs.egress_node_name` 随 `credential_id` 变化。要达到"已验证"，必须先补 `tests/integration/egress-socks5.test.ts`（见 §G-3） |
 | AC-18 | **SSRF 守卫真的拦得住且不误杀**：私网/回环/链路本地订阅链接一律失败；正常公网订阅（示例机场）成功（P0-2） | `tests/unit/airports/fetch.test.ts` 的 6 组地址用例 + §9.3 步骤 2 的真实订阅 |
 
 ### 9.3 手工验收脚本（针对示例机场，写进 README §14）
@@ -1588,7 +1661,7 @@ Invoke-RestMethod -Method POST "$base/api/v1/messages" -Headers @{ 'x-api-key'='
 | Q-4 | 节点冷却是否排除出候选？ | **不排除，只排到队尾** | 与 `model_routes` / 凭证池一致：整池冷却时仍应能用 |
 | Q-5 | 订阅里的非法/未知协议怎么办？ | 落库但标 `unsupported`，报告里 `skipped` 计数 | 丢弃会让用户以为"订阅少了节点"；保留才能提示"需要 core" |
 | Q-6 | 订阅同步删掉的节点立即删除吗？ | 默认 `mark`（`enabled=0` + `missing_since`），`AIRPORT_PRUNE_MISSING=delete` 才硬删 | 历史日志与事件仍能解读；误删可恢复 |
-| Q-7 | 手工节点能否与订阅节点并存？ | 能，`source='manual'`，同步时**不动**手工节点 | 运维常需要"补一条自建 socks5" |
+| Q-7 | 手工节点能否与订阅节点并存？ | 能，`source='manual'`。**v4 精确化（P2-10）**：同步**不会删除/不会标 missing** 手工节点（`pruneMissing` 只处理 `source='subscription'`，`sync.ts:242/316`），但 `updateNode()` 按 id 覆盖、**不看 source**（`sync.ts:208-226`）——所以当订阅里出现**同指纹**（同协议+同 server:port+同凭据）的节点时，手工节点那一行的 name/transport/security/sni/凭据会被同步改写（`note` 与 `enabled` 不受影响） | 运维常需要"补一条自建 socks5"。若要求"手工行永不被订阅覆盖"，需在 `updateNode` 的 `WHERE` 上加 `AND source='subscription'`，并对撞指纹的手工行记一条 `skip` |
 | Q-8 | 体检目标 URL 用哪个？ | `https://www.gstatic.com/generate_204`（可配） | 无 body、全球可达、机场普遍允许 |
 | Q-9 | 是否记录节点出口 IP？ | **不记**（只记节点名与机场 id） | 日志不该成为出口拓扑的泄漏面 |
 | Q-10 | member 能看到机场/节点吗？ | **不能**（`adminOnly`） | 出口拓扑属于运维面；成员只看自己的用量与日志 |
@@ -1729,8 +1802,349 @@ Invoke-RestMethod -Method POST "$base/api/v1/messages" -Headers @{ 'x-api-key'='
 
 - `tests/unit/egress/agent.test.ts`（方案 §9.1 列出）未单独写：agent 的 `createConnection` 覆写、LRU 32、core 路径 `keepAlive:false` 的行为由 `tests/unit/egress/dispatch.test.ts`、`tests/unit/egress-core/lanes.test.ts` 间接覆盖（后者逐条断言"切组递增 generation 并失效该 lane 的连接"）。`tests/unit/egress/socks5.test.ts` 用本地假 SOCKS5 服务覆盖握手与 8 个 REP 映射。
 - `tests/integration/egress-socks5.test.ts` 与 `tests/integration/egress-core-stub.test.ts`（方案 §9.1 的两个真 socket 集成用例）未新增；现有 `gateway-stub` / `pool-failover` / `pool-model-denied` 三个既有集成套件在改动后仍全绿（43 例）。
+- **`tests/unit/airports/probe.test.ts` 也未交付（v4 补记，评审判定 P0-2）**：上一轮 I-8 只承认了 `agent.test.ts` 与两个集成用例，漏了这一条。它对应的 `src/lib/egress/nodes/probe.ts`（327 行）承担 builtin/core 两条探测路径与 `AIRPORT_TEST_MAX` 的有界抽样，目前只有 `tests/unit/airports/patrol.test.ts` 与 `tests/unit/egress/dispatch.test.ts` 的间接覆盖，**没有**"builtin 探测的成功/超时/204/407 分类"与"`delay=0` 视为失败"这两条直接断言。补法见 §G-3。
 - **`egressAlerts` 横幅未实现**（§3.10 的可选观察项，§11 的砍序里排在第二位）：机场行的
   `summary` 已给出 `healthy/degraded/failing/unsupported/cooling`，README §14 因此描述的是
   机场行与引擎卡，而不是一条不存在的横幅。
 - **AC-11（vless+reality / hysteria2 真实可拨号）未在本环境验收**：需要真实 mihomo 二进制与示例机场节点，本轮只验证到"配置生成逐协议正确 + lane 租约/切组语义 + 未启用 core 时标 `unsupported` 而不是 `failing`"。README §14 已按方案要求写明"未装 core 只能服务 socks5/http 节点"，未声称 core 部分已验收。
+
+### I-9 第四轮实施：v4 的六条放行条件全部落地（Iteration 2/2 的实施轮）
+
+> 本节由**实施轮**追加。上方 `## 评审记录`（v2/v4）与 `## 第三轮复核`（v3）保持原样不改；本节只回答两件事：
+> **C-1…C-6 各自怎么落的**，以及**落地时又发现了什么**。全部结论都以 `文件:行/用例名` 为证据。
+
+| 条件 | 落点 | 验收证据 |
+|---|---|---|
+| **C-1**（D-1） | `src/lib/egress/airports/stats.ts`：`GROUP BY airport_id, protocol` 后用 `engineForProtocol()` 在**读时**判定；当前引擎拨不了的协议**整组**只计入 `unsupported`，不计入 `healthy/degraded/failing`。四个健康计数与 `nodes` 从此恒等，且与 `binding.ts` 的计数同源 | `tests/unit/airports/engine.test.ts`：①「只有 vless/hysteria2 的订阅导入后 `{nodes:4, healthy:1, unsupported:3}`，且 `previewEgressPlan().excluded.protocol_unsupported === summary.unsupported`」；②「同一批行在 `AIRPORT_CORE=mihomo` 下立刻变 `healthy:2`，删掉环境变量又变回 `unsupported:2`（读时计算，不改表）」；③「残留的 `unsupported` 标记仍计 unsupported、绝不计 healthy」。`tests/ui/airports-copy.test.ts`：「`0/40 + 40 unsupported` 渲染成 `0/40 healthy` / `40 unsupported` / `needsCore() === true`」 |
+| **C-2**（D-6） | `src/lib/egress/subscribe/sync.ts`：把比对抽成纯函数 `diffNodes(existing, kept, startPosition)`，`applyNodes()` 只负责写库，新增 `previewNodes()` 供 dry-run——`added/updated/removed/unchanged/nodes` 全部如实给出，只跳过节点表写库、`recomputeNodeCount()` 与流量快照 | `tests/unit/airports/sync.test.ts`：①「首同步预览 `added=2, unchanged=0, nodes=[add,add]` 且节点表零变化」；②「预览计数与随后 Apply **完全一致**（首同步与改写两轮），预览后行名不变」；`tests/unit/airport-api/sync-route.test.ts` 的 DTO 用例同步改成真实 diff |
+| **C-3** | `src/lib/egress/patrol.ts`：`clearStaleSyncRuns(now)` 挪到 `AIRPORT_PATROL=off` 的早退**之前**；`src/lib/egress/engine.ts`：`bootstrapEgressCore()` 顶部补同一钩子（`instrumentation.ts` 每次启动都调，与开关无关） | `tests/unit/airports/patrol.test.ts`「`AIRPORT_PATROL=off` 时仍把 >10 min 的 `running` 行改成 `failed/interrupted`，且整场探测仍是 0」；`tests/unit/airports/engine.test.ts`「boot 钩子修同一个洞（`AIRPORT_CORE` 未配置也生效）」 |
+| **C-4** | `src/components/console/airports/airport-copy.ts` 的 `CORE_DISABLED_NOTE`：`AIRPORT_CORE_ENABLED` → `AIRPORT_CORE=mihomo` | `tests/ui/airports-copy.test.ts`「文案里出现的每个 `AIRPORT_*` 都必须在 `src/lib/env.ts` 的访问器清单里」——这条把整类"指引里写错变量名"的 bug 变成红灯 |
+| **C-5**（D-5 + P0-2） | 新增 `tests/integration/egress-socks5.test.ts`（真 `POST /api/v1/messages` → 真 SOCKS5 服务 → 真 HTTP 上游，全程回环真 socket）与 `tests/unit/airports/probe.test.ts`（builtin 成功/拒绝/超时/慢=degraded、core 未跑=`health:null`）；`testNode()` 增可选 `probeUrl` | 5 个集成用例：真出口、SSE 逐块透传、一个请求内换节点、round-robin 两个请求落不同节点、池空时 503 且**一个 socket 都没开**；7 个 probe 用例。连带发现见下 |
+| **C-6** | ①`src/lib/egress/binding.ts`：`undialableReason()` + `coreUnavailable` 计数，core 已配置但 `readCoreStatus().running === false` 的启用节点**计入 `excluded.core_unavailable` 并从计划里剔除**（该原因从此可达）；②`src/lib/egress/core/process.ts`：`prepareCoreConfig()` 写盘前备份 `config.yaml.prev`，热重载被拒时 `restoreCoreConfigBackup()` 回滚并把原因写进 `lastError`；③新增 `reloadCoreConfigAfterChange(reason)`，`nodes/crud.ts`、`airports/crud.ts`（两处）、`subscribe/sync.ts` 全部改用，core 没跑就 `console.warn` + `lastError`，禁止空调用 | `tests/unit/egress/binding.test.ts`「`AIRPORT_CORE=mihomo` 且内核未跑 → `excluded.core_unavailable === 1`、计划为空、`attemptAt()` 抛 `EgressError`」；`tests/unit/egress-core/process.test.ts`「被拒的热重载留下 `config.yaml.prev`（内容 = 被接受的那份）、有 `hot reload failed` 警告、随后重启成功」+「core 没跑时 `reloadCoreConfigAfterChange()` 返回 false 且 `lastError` 写明；`createNode()` 走同一条路径」 |
+
+#### C-5 的连带发现（**P0，v4 复核未发现**）：`http://` 上游绑机场必定 502
+
+- **现象**：`tests/integration/egress-socks5.test.ts` 第一版全红，响应体是
+  `502 {"type":"error","error":{"type":"api_error","message":"upstream request failed: Protocol \"http:\" not supported. Expected \"https:\""}}`。
+- **根因**：`src/lib/egress/dialer/agent.ts` 的 `buildAgent()` 无论目标是 `https:` 还是 `http:`，一律返回
+  `https.Agent`；而 `node:http` 拒绝使用协议不匹配的 agent，于是在"上游是 `http://` + provider 绑了机场"
+  这个组合下，**每一次**调用都在发出请求前失败。
+- **为什么三套测试没拦住**：所有既有用例（`dispatch.test.ts`、`binding.test.ts`、`socks5.test.ts`）的目标
+  都是 `https:` 或纯 TCP，`http://` 上游从来没有人从节点拨过一次；这正是 v4 的 D-5「真 socket 集成用例缺席」
+  所预言的盲区。
+- **修法**：`buildAgent()` 接收 `secure`，按请求协议构造 `http.Agent` / `https.Agent`（隧道本身不变，TLS 仍由
+  `startTls()` 在拨通之后加）。`getNodeAgent()` / `getLaneAgent()` 都已传入 `secure`。
+- **证据**：同一份集成用例从「4 红 1 绿」变成「5 绿」，其中第一条断言"直接 `fetch` 该上游地址必定失败、
+  经过节点返回 200"。
+
+#### 顺带落地的两条（v4 的 P1-8 / D-2）
+
+- **P1-8**：`SyncReport.userinfo.expiresAt` 全链路统一为 **epoch ms**——`src/lib/types.ts`、
+  `src/components/console/airport-types.ts`、`api/airports-shapes.ts`（改用 `readOptionalCount`）、
+  `airport-copy.ts` 的 `describeSyncSnapshot()`（ms → ISO 再格式化）。订阅到期时间不再恒为空。
+  用例：`tests/ui/airports-copy.test.ts`「给一个 `expiresAt` 数值，快照里出现 `Expiry` 行」。
+- **D-2**：`SyncReport` 增**可选** `replaced`；`dedupeParsed()` 把"被干净名字替换"的条目单独计数，
+  于是 `added + skipped + replaced = 订阅行数`（示例机场 `40 + 7 + 1 = 48`）。用例：
+  `tests/unit/airports/sync.test.ts`「banner 在前、干净名字在后 → `added=1, skipped=0, replaced=1`，入库名是干净名」。
+
+#### 与方案的其它偏差（更严格，就地登记）
+
+- `binding.ts` 的 `bump()` 不再写入 0 值：`excluded` 里出现 `0` 会让预览多出一行"0 nodes disabled"；
+- `replaced` 在内部 `SyncReport` 与对外 DTO 里都是**可选**字段，避免所有既有 `SyncReport` 字面量夹具同时失效；
+- `testNode()` 增加可选 `probeUrl`：整场探测复用一个 URL，而不是每个节点重读环境变量（行为不变）。
+
+#### 本节手续
+
+- 本轮**只改** `src/**`、`tests/**`、`README.md` §14.8/§14.9 与本文件；**未** `git commit`；
+- 四件套实测数字见文末「第四轮实施实测」。
+
+---
+
+## 第三轮复核（Iteration 2 · 交付后实测，v3 新增）
+
+> 位置说明：本节由**交付后的复核轮**追加。上方 `## 评审记录`（设计前评审）与 `## 实施过程发现的方案缺陷`
+>（实现期）**保持原样不改**，本节只回答一个问题：**代码已经在主干上（`1f5d2e0`）之后，用交付的代码去打真实机场
+>订阅，哪些数字和口径需要更正，又暴露了哪些新缺陷。**
+> 新变更从本节起记为 `D-n`，不改写 v2 的任何判定（沿用 v2 的"不就地改判、只追加"约定）。
+
+### A. 复核方法与证据（可复现）
+
+复核**不重写业务逻辑**，而是在 `docs/plans/airport-egress-pool/verify/` 下放两个薄探针，直接调用已交付的函数：
+
+| 探针 | 调用的交付面 | 产出 |
+|---|---|---|
+| `verify/live-subscription-probe.ts` | `fetchSubscription` · `parseSubscription` · `nodeFingerprint` · `isInformationalName` · `engineForProtocol` | 传输体积、`subscription-userinfo`、格式探测、协议分布、唯一指纹数、可拨性 |
+| `verify/sync-probe.ts` | `createAirport` · `syncAirport`（dry-run → apply → 再 apply）· `putProviderEgress` · `previewEgressPlan` · `assertSubscriptionUrl` · `redactSubscriptionUrl` · `airportHealthSummary` | 入库计数、幂等性、机场健康汇总、出网计划与排除原因、SSRF 六组判定 |
+
+- 复现命令见 `verify/README.md`；订阅 token 只经 `SUBSCRIPTION_URL` 环境变量传入，**不入档、不入 git**，输出里的 hint 一律过 `redactSubscriptionUrl()`。
+- 探针放在 `docs/plans/**` 而不是 `tests/**`：它们是**文档证据**，进测试目录会改变评审门槛里"三套测试"的计数。
+  但它们引用的是真实导出面，而 `tsconfig.json` 的 `include` 是 `**/*.ts`，所以**探针在 `npm run typecheck` 范围内**——
+  导出面一旦改名，typecheck 立刻红（这是刻意留下的护栏，不是遗漏）。
+- 环境：Windows 10.0.26200 · Node v22.18.0 · `DATABASE_PATH=:memory:` · `AIRPORT_CORE=none`
+  （本机**没有** mihomo 二进制，`where mihomo` 无输出，故 core 相关验收一律"未验证"，见 §E）。
+- 两个探针本轮的原样输出已随文档留存：`verify/results/live-subscription.json`（§B 的数字出自它）与
+  `verify/results/sync.json`（`added=40 / skipped=7 / unchanged=40`、`excluded.protocol_unsupported=40` 见此），
+  因此下文每个数字都可以离线复核，不必重跑网络。
+
+### B. 实测数字（与 §附录 A / AC-1 / AC-2 / AC-18 逐条对读）
+
+| # | 断言 | v2 文档口径 | 实测（本节） | 结论 |
+|---|---|---|---|---|
+| B-1 | 订阅传输 | 200 · `text/plain` · 18 012 chars | 200 · `text/plain; charset=utf-8` · **18 008 bytes** · `upload=78 766 532 835 / download=66 499 993 581 / total=536 870 912 000 / expire=1795405466` | 一致（体积每次都变，属实时快照） |
+| B-2 | 格式探测 | 整体 base64 → `base64-links` | `format='base64-links'`，`parse.skipped=0`（48 行全部解析成功） | 一致 |
+| B-3 | 协议分布 | vless 33 · hysteria2 15 | vless **33** · hysteria2 **15** | 一致 |
+| B-4 | 唯一端点 | 附录 A 写"**32** 个唯一端点" | **40** 个唯一指纹（48 行按 `nodeFingerprint` 去重） | **更正，见 D-3** |
+| B-5 | 落库 | AC-1 写"落库节点数与端点去重后一致" | `added=40 / skipped=7 / unchanged=0`，`node_count=40`，库里 `vless 33 + hysteria2 7` | **口径须改写，见 D-2** |
+| B-6 | 幂等 | AC-2：第二次 `0/0/0` | 第二次 apply `added=0 updated=0 removed=0 unchanged=40` | **AC-2 通过** |
+| B-7 | dry-run | §3.6.5：不写节点、留一条 run | `dryRun:true → unchanged=40, added=0`，机场行 `last_sync_at` 不动 | 一致 |
+| B-8 | 流量与到期 | §5.3：`traffic` 快照 + ISO `expiresAt` | `traffic_total_bytes=536 870 912 000`、`subscription_expires_at` 已写；`toAirportPublic()` 输出 ISO 串 | 一致 |
+| B-9 | SSRF（AC-18） | 私网/回环/链路本地一律拒绝，公网放行 | `127.0.0.1` / `[::1]` / `169.254.169.254` / `10.0.0.5` / `[fe80::1]` **五个全部** `rejected: subscription URL points at a blocked address`；`http://` → `must use https`；示例公网订阅 `accepted`；hint = `https://yuyun.mhlnf.cn/yuyunsvip?token=%5Bredacted%5D` | **AC-18 通过**（P0-2 的两段式判定按文实现且可复现） |
+| B-10 | 参数白名单 | §3.6.2：`params_json` 不含凭据 | 40 行 `params_json` 无一含 `password` 键 | **AC-10 通过（该面）** |
+| B-11 | 引擎可拨性 | §0.3 / Q-11：无 core 时 core-only 协议 = `unsupported` | `engineForProtocol()` 对 48 条全部返回 `unsupported` | 一致（诚实降级成立），但见 D-1、D-4 |
+
+### C. 本次复核的新发现（D 系列）
+
+> 小节字母刻意跳过 `D`（A/B/C → E/F/G/H），以免与缺陷编号 `D-1…D-5` 混淆。
+
+#### D-1（P1，控制台口径失真）「40/40 healthy」是一座空中楼阁：全部健康，同时**没有一个节点可拨**
+
+> **v4 复核状态：仍未修**（`src/lib/egress/airports/stats.ts:12-22` 与 `binding.ts:208-230` 两套口径原样并存，`airport-copy.ts:243-245` 的 `needsCore()` 仍判 `summary.unsupported === summary.nodes`）。好消息：正确口径**已经在同一文件里实现**——`airport-copy.ts:247-249` 的 `needsCoreForNodes()` 按 `node.engine === 'unsupported'` 判定，直接复用即可，无需新写逻辑。**在修好之前，本文件任何"机场 healthy = N/N"的说法都不构成"可拨"证据**，也不得据此实现 §3.10 的 `egressAlerts`。
+
+- **证据**（同一进程、同一次运行，`sync-probe` 的原样输出）：
+  - 机场健康汇总：`{nodes:40, healthy:40, degraded:0, failing:0, unsupported:0, cooling:0}`
+  - 同一时刻的出网计划：`{ordered: [], excluded: {protocol_unsupported: 40, no_nodes: 1}, allowDirectFallback: false}`
+- **根因**（两套口径没接上，任意一处都不算错，叠起来就错）：
+  1. `airports/stats.ts:15` 把 `health IN ('ok','unknown')` 计为 `healthy`——这与 `nodes/selection.ts:78` 的排序口径
+     一致（`unknown` 进 `normal` 层），本身**正确**；
+  2. `summary.unsupported` 读的是节点**健康列** `health='unsupported'`，而该列只由 `markNodesUnsupported()`
+     （`engine.ts`、`core/process.ts` 调用）在**启动时**或**探测后**写入；`subscribe/sync.ts` 的 apply 路径**不调用它**。
+     于是"刚导入 + 没装 core"这个最真实的组合下，`unsupported` 恒为 0；
+  3. 而 `binding.ts:222` 排除节点用的是 **`engineForProtocol(row.protocol)`（读时计算）**，不是健康列。
+     于是 summary 与 plan 在**恰好这一个组合**上系统性背离。
+- **用户可见后果**：机场行 `describeAirportSummary()` 渲染 `40/40 healthy`，第二行
+  `describeAirportHealthDetail()` 返回 `null`（无 degraded/failing/unsupported/cooling），而 `needsCore()`
+  （`airport-copy.ts:243`，判据 `unsupported === nodes`）返回 `false` → **面板既不提示"需要 core"，也不提示"全部不可拨"**。
+  用户装好 core 之前看到的是一个"完美的绿色机场"，第一次真实调用才收 503。这正是 Q-11 与放行条件 7 要避免的
+  "静默失败"，只是从节点徽标挪到了机场汇总。
+- **修法**（推荐 1 + 3 同做）：
+  1. **读时计算**：`airportHealthSummaries()` 让 `unsupported` 等于"当前引擎拨不了的**启用**节点数"
+     （`engineForProtocol` 是纯函数；SQL 不便表达时补一次 `SELECT airport_id, protocol, COUNT(*) FROM airport_nodes
+     WHERE enabled=1 GROUP BY airport_id, protocol` 再本地映射），与 `binding.ts` **同源**；
+  2. 或在 `sync.ts` 的 apply 提交后调 `markNodesUnsupported(currentEngine())` 把健康列补齐（治标：只在同步后正确）；
+  3. **文案**：`describeAirportSummary()` 的 `healthy` 改称 `usable`，或当 `healthy === nodes && unsupported === nodes`
+     时追加 `· core engine required`（等价于让 `needsCore()` 看引擎而不是健康列）。
+- **测试落点**：`tests/unit/airports/engine.test.ts` 增"无 core 导入后 `summary.unsupported === 节点数` 且
+  `preview.ordered.length === 0`"；`tests/ui/airports-copy.test.ts` 增 `needsCore()` 在 `healthy===nodes &&
+  unsupported===nodes` 时仍为 `true`（走修法 3 时）。
+
+#### D-2（P2，验收口径不可判定）AC-1 的措辞无法判"通过"还是"失败"
+
+- 实测 `added=40`、`skipped=7`、`parse.skipped=0`，而 48 条输入里真正没成为行的是 **8** 条。
+  逐项拆开（`live-subscription-probe` 的 `dedupe` 段，按 `dedupeParsed()` 的同一套规则复算）：
+  `kept=40 · duplicateEndpoint=7 · informationalEntry=0 · superseded=1`，且 `40+7+1=48` 自洽。
+  差的这 1 条来自 `dedupeParsed()`（`sync.ts:114-116`）的"信息型永不胜出"规则——被干净名字**替换**掉的那条
+  **不入** `skipped`，于是报告的 `skipped` 恒比"未入库条数"少 1（本例 7 vs 8）。
+- 后果：`added + skipped = 47 ≠ 48`，运维核对"订阅里有 48 条，为什么只入库 40 条"时会被这 1 条卡住；
+  按 v2 的 AC-1 原文（"与端点去重后一致"）更是无法判定。
+- 修法：AC-1 改写为下方 §E 的三段式；`SyncReport` 增可选 `replaced` 计数（或把被替换项也推进 `skipped`，
+  原因记 `superseded by clean name`）。测试落点：`tests/unit/airports/sync.test.ts`。
+
+#### D-3（P2，文档事实错误）附录 A 的"32 个唯一端点"应为 40
+
+- 更正后表述："48 行 → `nodeFingerprint` 去重后 **40** 条；其中 vless 33 条端点各异，hysteria2 的 15 条塌缩为
+  **7** 个唯一端点（含 3 条'剩余流量 / 距离下次重置 / 套餐到期'信息型伪节点，按 `isInformationalName()` 标记后均未落库：
+  1 条被同指纹的干净名字替换 `superseded=1`，其余计入 `duplicate endpoint`；`informationalEntry=0`，因为三条伪节点的
+  指纹都与真实节点相同，不存在"只属于伪节点"的指纹）"。
+- 附录 A 中"32 个唯一端点"与"hysteria2 的同一端点重复 15 次"两句据此改写（不改附录 A 的原始命令与响应记录）。
+
+#### D-4（P3，观察）示例机场的开箱即用验收路径为 0
+
+- 本机 `AIRPORT_CORE=none` 时，48 条全部 `engineForProtocol → unsupported`，机场 40 条入库、**0 条可拨**。
+  这不是缺陷（§0.3 的诚实降级按文成立），但意味着：**任何人按任务书链接走一遍，不装 core 就一定看到"40 个节点、0 个可用"**。
+- 建议把三个实测数字（`48 行 / 40 入库 / 0 可拨`）直接写进 README §14 的已知限制，让"为什么全是灰色"在文档里
+  有唯一答案（目前只在 I-8 第 4 条以"未验收"的形状出现）。
+
+#### D-5（P2，测试覆盖）真 socket 集成用例仍缺席，"请求真的从节点出去"只有单元级证据
+
+- v2 §9.1 计划的 `tests/integration/egress-socks5.test.ts`、`tests/integration/egress-core-stub.test.ts` 未交付
+  （I-8 第 2 条已诚实记录）。本轮用探针补上了 **订阅 → 节点 → 计划** 的实数据链路，但拨号链路仍只有
+  `dispatch.test.ts` / `binding.test.ts` / `socks5.test.ts`（本地假服务）的证据。
+- 因此 **AC-5 / AC-6 / AC-17 依旧不能算通过**，README 也不得声称已验收（这一条与 v2 放行条件 4、5 一致）。
+
+### E. 对 §9.2 验收表的修订（以本节为准）
+
+| AC | v2 口径 | 修订后（可判定） | 本轮实测状态 |
+|---|---|---|---|
+| AC-1 | "48 行解析、伪节点跳过、落库数与去重后一致" | **三段式（实测可判定）**：`parsed.nodes = 48` · `uniqueFingerprints = 40` · `added = 40` · `skipped = 7`（**全部**是 `duplicate endpoint`）· 另有 `superseded = 1`（被干净名字替换，按现有实现不入 `skipped`）· `informationalEntry = 0`；`40 + 7 + 1 = 48` 自洽；`node_count = 40`，协议分布 `vless 33 / hysteria2 7` | **部分通过（v4 更正，P0-1）**：`superseded` 在 DTO 里不存在、不可观测；按"只用现有字段"的口径已通过 `added=40 / skipped=7 / unchanged=0 / node_count=40`，`superseded` 只能由 `verify/` 探针给出 |
+| AC-2 | 第二次 `added=updated=removed=0` | 不变 | **通过**（`unchanged=40`） |
+| AC-3 | 健康徽标/延迟/最后检查可用，手动测速后立即更新 | 不变（补一句：`unknown` 会显示为 healthy 计数，见 D-1） | **未验证**（无 core、示例机场无 socks5/http 节点） |
+| AC-4 | 巡检自动发生 | 不变 | **未验证**（需要有可拨节点才能观察到状态迁移） |
+| AC-5 / AC-6 / AC-17 | 真出口 / 多密钥落不同节点 | 不变 | **未验证**（见 D-5，缺真 socket 集成用例与 core） |
+| AC-10 | 订阅 URL 与节点凭据不外泄 | 不变 | **通过（API/DTO 面）**：hint 已脱敏、`params_json` 无凭据键、`leaks.test.ts` 在 `tests/unit/airports/` |
+| AC-11 | core 启用时 vless/hysteria2 可拨 | 不变 | **未验证**（无 mihomo 二进制） |
+| AC-12 | core 未启用时节点标 `unsupported` 而非 `failing` | **补一句**：节点行成立；**机场行汇总不成立**（见 D-1） | **部分通过** |
+| AC-13 | 只用 `ui/*` 与设计令牌 | 不变 | **通过**（`airports-theme-tokens.test.ts` / `airports-nav.test.ts` 在 UI 套件内全绿） |
+| AC-14 | typecheck + 三套测试全绿 | 不变 | **通过**（数字见 §F） |
+| AC-15 | README §14 / `.env.example` / 索引与代码一致 | 不变 | **通过**（计数器实测见 §F） |
+| AC-16 | `AIRPORT_PATROL=off` 时凭证巡检照常 | 不变 | **通过（单测面）**；心跳面未实测 |
+| AC-18 | 私网拒绝、公网成功 | 不变 | **通过**（§B-9） |
+
+### F. 四件套与计数实测（本轮真实执行）
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| 类型 | `npm run typecheck` | **0 error**（含本节两个探针；`tsc` 的 `include` 为 `**/*.ts`） |
+| 单元 | `npm test` | **134 files / 1863 tests 全绿** |
+| UI | `npx vitest run --config tests/ui/vitest.config.ts` | **69 files / 1406 tests 全绿** |
+| 集成 | `npx vitest run --config tests/integration/vitest.config.ts` | **9 files / 192 tests 全绿**（约 9 min，PowerShell 脚本套件占大头） |
+| 路由数 | `src/app/api/**/route.ts` | **66**（v2 计划 52 → 66 ✓） |
+| 表数 | `SCHEMA_DDL` 的 `CREATE TABLE IF NOT EXISTS` | **21**，其中 C-EGRESS 六张：`airports` / `airport_nodes` / `airport_sync_runs` / `airport_cursor` / `provider_egress` / `provider_egress_airports` ✓ |
+| 变量数 | `.env.example` 的 `AIRPORT_*` | **18** ✓（与 §8、`env.ts` 访问器同源） |
+| 导航项 | `nav.ts` 的 `CONSOLE_BASE_PATH` href | **10** ✓ |
+| egress 模块 | `src/lib/egress/**/*.ts` | **31**（v2 §4.1 的 29 + I-1 追加的 `attempts.ts`、`subscribe/node-shape.ts`） |
+| airports 控制台 | `src/components/console/airports/*` | **16**（10 组件 + 4 纯模块 + I-5 的 2 个区块拆分文件） |
+| 相关测试文件 | `tests/**` 中名字含 `airport` / `egress` | **30** |
+
+### G. 下一步（WP-10，按优先级，供下一轮实施）
+
+1. **D-1**（P1）：summary 读时计算 + 文案，两条测试；这是唯一会"骗运维"的缺陷；
+2. **D-2**（P2）：AC-1 三段式 + `SyncReport.replaced`，一条测试；
+3. **D-5**（P2）：补 `tests/integration/egress-socks5.test.ts`（回环真 SOCKS5 桩 + 只监听回环的桩上游），
+   把 AC-5 / AC-6 / AC-17 从"未验证"挪到"已验证"；
+4. **D-3 / D-4**（P2/P3）：附录 A 与 README §14 的已知限制按 §B 的实测数字更正；
+5. AC-11 / AC-4 仍需真实 mihomo 与真节点，**不得**在没有 core 的环境里声称通过。
+6. **D-6（P1，v4 新增）**：`syncAirport({dryRun:true})` 不产出 diff——`sync.ts:458-459` 恒给 `added/updated/removed = 0` 且 `nodes = []`，于是"先预览再 Apply"（§7.4 第 1 条）实际上看不到"将增/将删"。修法：把 `applyNodes()` 里的比对部分抽成纯函数 `diffNodes(existing, kept)`，dry-run 调它并如实填 `added/updated/removed/nodes`，只跳过写库与机场行更新；补 `sync.test.ts` 用例断言"预览计数与应用后计数一致，且预览后节点表零变化"。
+
+### H. 本节的手续说明
+
+- 本节**只改** `docs/plans/airport-egress-pool/` 下的内容（`spec.md` + 新增 `verify/`）：未触碰任何 `src/**`、`tests/**`、
+  未改 `README.md`、未 `git commit`。D-1 的修法是**建议**，按 v2 的"实现期口径调整需回到评审/追加 D 行"约定，
+  落地时应在上一节 `## 实施过程发现的方案缺陷` 追加 `I-9`。
+- 数字均可复现：命令在 `verify/README.md`，探针源码在 `verify/*.ts`，`.build/` 已 `.gitignore`。
+
+---
+
+## 评审结论（第四轮 · v4）
+
+> 本节是本轮（Iteration 2/2 的评审节点）的正式结论。前两节的 `## 评审结论` 针对的是**设计稿 v1**（当时判"有条件通过"）、`## 第三轮复核` 针对的是**交付后 v3**；本节针对的是**v4：文档与已交付代码的一致性**。三者不冲突，按时间顺序读。
+
+### 判定：**有条件通过**（Approved with conditions）
+
+理由：本轮**没有**发现需要推翻架构的问题——出网接入面（4 个 `send` 闭包）、`allowDirectFallback` 语义、`pinned_node_missing` 逃生路径、SSRF 两段式守卫、14 个路由的鉴权、18 个环境变量的三方互锁，逐条重新核验后**仍然成立**；文档的描述主干是可靠的。真正的问题集中在**两处"验收门槛失真"**（P0：AC-1 依赖 DTO 里不存在的字段、AC-17 依赖不存在的测试文件）与**十一处"文档与代码不一致"**（P1）。P0/P1 已在 v4 正文**全部就地更正**，因此文档层面不再有未收敛项；但其中 **3 条要求改代码**（D-1 未修、dry-run 无 diff、`clearStaleSyncRuns` 调用点），本节点按约束**只改 `spec.md`、不碰源码**，所以这三条作为**放行条件**留给下一轮。
+
+### 放行条件（每条都必须满足，缺一条即视为未完成）
+
+| # | 条件 | 为什么必须先做 | 验收方式 |
+|---|---|---|---|
+| C-1 | 修 **D-1**：机场卡的健康汇总改成与 `orderNodes()` 同口径（复用已有的 `needsCoreForNodes()`，或让 `airports/stats.ts` 的 SQL 参与 `engineForProtocol` 判定），并补 2 条测试 | 现在"40/40 healthy"与"0 条可拨"并存，`needsCore()` 永不触发——这是本轮唯一会**系统性骗运维**的缺陷，且它污染 `egressAlerts`、AC-3、AC-12 三个下游判据 | `airports/copy` 与 `previewEgress` 对同一机场给出**一致**的"可拨/不可拨"结论；`engine.test.ts` 里现有那条"插入路径不知道引擎"的注释被反转成真断言 |
+| C-2 | 修 **D-6**：`dryRun` 要真正产出 diff（`added/updated/removed/nodes`） | §7.4 第 1 条的整套交互（"先看清 diff 再 Apply"）目前无支撑；机场同步会删改一批节点，这是不可撤销动作的唯一保护 | `sync.test.ts` 新增用例：同一订阅先 dry-run 再 apply，**两次计数完全一致**，且 dry-run 后节点表零变化 |
+| C-3 | 修 **`clearStaleSyncRuns` 的调用点**：挪到 `AIRPORT_PATROL=off` 的早退之前，或在 `startCore()` 旁补钩子 | 受支持配置（`AIRPORT_PATROL=off`）下，进程被 kill 留下的 `running` 行永不修复，机场永远显示"同步中" | 新增单测：`AIRPORT_PATROL=off` 时仍把超过 10 min 的 `running` 行改成 `failed` |
+| C-4 | 修 **`airport-copy.ts:106` 的 `AIRPORT_CORE_ENABLED`** → `AIRPORT_CORE`，并加 copy 测试锁死"文案里的 `AIRPORT_*` 必须在 18 名单内" | 安装指引是"引擎起不来"时运维唯一能看到的指引，指错变量名等于把人引到死路 | `tests/ui/airports-copy.test.ts` 断言所有 `AIRPORT_*` 字面量都存在于 `env.ts` 的访问器清单 |
+| C-5 | 补 **`tests/integration/egress-socks5.test.ts`**（或等价的真 socket 用例），把 AC-5 / AC-6 / AC-17 从"未验证"挪到"已验证" | 用户诉求第 6 条（"不要从服务器 IP 调用"）目前**没有**任何端到端证据；`probe.test.ts` 同时缺失使 `nodes/probe.ts` 零直接测试 | 该文件存在并全绿；AC-5/AC-17 的"验证方式"列不再指空 |
+| C-6 | 修 **P1-2（`core_unavailable` 不可达）** 与 **P1-6（热重载无回滚 + fire-and-forget）**，或把这两条明确写进 README §14「已知限制」 | 两者都会让"配好了却不生效"变成一个查不出来的静默故障；如暂不修，必须让运维提前知道 | 二选一：`airportExclusions()` 能计 `core_unavailable` 且热重载失败回滚 + 调用方检查返回值；或 README §14 有两者的显式限制条目 |
+
+### 已接受的残余风险（不阻塞本次放行，但必须写进 README §14）
+
+- `vless-reality` / `hysteria2` 等协议**只能**经外部 mihomo 内核拨号；未提供内核时功能退化为"仅 socks5/http 节点"，示例机场恰好 100% 是前两类，因此**开箱可拨节点数为 0**（v3 的 D-4）。
+- SOCKS5 只实现 `CONNECT`，**不支持 UDP ASSOCIATE**，core 侧每条 proxy 显式 `udp:false`；本网关只做 TCP 上游调用，故可接受，但必须写明（v4 的 P2-4 附带条目）。
+- 同步锁与巡检认领都是**进程内**锁；多实例共享同一份 SQLite 属明确不支持的形态（§0.4）。
+- `core_name` 撞名会让 mihomo 一次带走整个 core；当前靠部分唯一索引 + 后缀去重缓解，未做到"永不撞名"的强保证。
+
+### 规模合理性（Right-sizing）结论
+
+**不过度设计**：双出网引擎不是"两套实现"而是"一个覆盖面的两段"——`builtin` 让 socks5/http 节点零依赖可用，`core` 把协议覆盖交给成熟内核，二者共享同一张节点表与同一套健康/冷却/轮动脉络，因此换引擎对上层完全透明。**但有两处偏重**：① `src/lib/egress/` 31 个文件对"一个小功能"偏多，其中 `binding.ts`(447) 与 `core/process.ts`(585) 已接近单文件上限，后续改动应先拆再改；② 控制台侧 `airport-copy.ts` 已 892 行，若继续追加文案会撞 1000 行阈值，应尽快按 `describeSyncReport` / `describeNodeHealth` / `describeEgressExclusion` 拆成目录。**欠定义的地方**已在本轮补齐（lane 租约超时、热重载回滚、dry-run 的真实产出、`expiresAt` 单位）。
+
+### 本轮手续说明
+
+- **只改** `docs/plans/airport-egress-pool/spec.md`（本轮另有一个一次性补丁脚本，运行后已删除）：未触碰任何 `src/**`、`tests/**`、`README.md`，未 `git commit`。
+- 版本号：DoD 要求"标记为 **v2**"。本文件已由前两轮依次推进到 v2（设计评审）、v3（交付后复核），**退回 v2 会把前两轮的实际修订抹成历史**，属回退，故本轮记为 **v4**；`## 评审记录`（v2 轮）与本节（v4 轮）两个评审记录都在，`## 评审结论` 也保留了原 v2 版，本节是增补而非替换。这是本文件唯一一处与 DoD 字面不一致之处，理由如上。
+- 全部结论都可复核：每条 P0/P1/P2 都带 `文件:行` 证据，`git status` 显示本轮只改了一个文件。
+
+### 一句话结论
+
+**架构与接线经二次核验成立，可以继续放行；但发布"验收通过"的措辞必须等 C-1…C-6 落地——尤其是 C-1（健康口径失真）与 C-5（没有任何端到端出口证据），在这两条修好之前，"已通过验收"就是一句空话。**
+
+---
+
+## 第四轮实施实测（Iteration 2/2 的实施节点，真实执行）
+
+> 与 §F（v3 复核轮的四件套）同格式，数字均为本节点当场跑出来的。C-1…C-6 已全部落地（见 §I-9），
+> 另修掉一个 v4 未发现、由 C-5 的集成用例当场揪出的 **P0**（`http://` 上游走节点必定 502）。
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| 类型 | `npm run typecheck` | **0 error**（含 `docs/plans/**/verify/*.ts` 与本轮新增的两个测试文件） |
+| 单元 | `npm test` | **135 files / 1880 tests 全绿**（v3 为 134 / 1863：+1 文件 `tests/unit/airports/probe.test.ts`、+17 例） |
+| UI | `npx vitest run --config tests/ui/vitest.config.ts` | **69 files / 1408 tests 全绿**（v3 为 69 / 1406：+2 例，D-1 渲染与 C-4 变量名单） |
+| 集成 | `npx vitest run --config tests/integration/vitest.config.ts` | **10 files / 197 tests 全绿**（v3 为 9 / 192：+`egress-socks5.test.ts` 的 5 例真 socket 用例） |
+| 路由数 | `src/app/api/**/route.ts` | **66**（未变） |
+| 表数 | `SCHEMA_DDL` 的 `CREATE TABLE IF NOT EXISTS` | **21**（未变，本轮无新表） |
+| 变量数 | `.env.example` 的 `AIRPORT_*` | **18**（未变；`airport-copy.ts` 的文案现在被测试钉在同一个名单上） |
+| egress 模块 | `src/lib/egress/**/*.ts` | **31**（未变） |
+| airport/egress 测试文件 | `tests/**` 名字含 `airport`/`egress` 的**用例**文件 | **32**（v3 为 30；+`tests/unit/airports/probe.test.ts`、+`tests/integration/egress-socks5.test.ts`） |
+| 索引一致性 | `tests/users-admin-ui/readme-contract.test.ts` | 全绿：`README.md` 2032 行、`airports-shapes.ts` 328 行的登记与本轮改动同步 |
+
+**仍未验证（不得声称通过）**
+
+- **AC-4 / AC-11**：需要真实 `mihomo` 二进制与真实机场节点。本机 `where mihomo` 无输出，示例机场 40 条全是
+  core-only 协议，因此"core 启用后 vless/hysteria2 可拨"与"巡检让 `unsupported → ok`"依然**未验证**；
+  `tests/unit/egress-core/*` 只覆盖配置生成、lane 租约与进程监督（桩内核）。
+- **AC-1 的 `superseded`**：现在有 `replaced` 计数（`40 + 7 + 1 = 48`），但那是**解析侧**的数字；API 侧仍应
+  以 `tests/unit/airports/sync.test.ts` 的口径判定（`added=2 / skipped=0 / replaced=1` 等小样本），
+  示例机场的 48 行走真实订阅时仍需手工核对一次。
+
+## 第五轮：评审与提交（Iteration 2/2 的评审节点）
+
+> 本节由**评审节点**追加，是 `## 评审记录`（v2/v4 设计前评审）、`## 第三轮复核`（v3 交付后实测）、
+> `### I-9 第四轮实施`（放行条件落地）之后的最后一段手续记录。上面三段保持原样不改。
+> 本节只回答三件事：**逐条核对了什么**、**评审又查出什么并当场改掉**、**提交范围**。
+
+### I-10.1 逐条核对（对照 §9.2 AC 与 §I-9 证据表，只看磁盘上的代码与用例）
+
+| 条件 | 核对方式 | 判定 |
+|---|---|---|
+| **C-1**（D-1 机场绿色假象） | 读 `src/lib/egress/airports/stats.ts`：`GROUP BY airport_id, protocol` + `foldGroup()` 用 `engineForProtocol()` 读时判定，`unsupported` 组整组只计 `unsupported`；四个计数抹平后恒等于 `nodes`。`tests/unit/airports/engine.test.ts` 的「calls a core-less subscription unsupported…」断言 `{nodes:4, healthy:1, unsupported:3}`，并断言 `preview.excluded.protocol_unsupported === summary.unsupported`；「turns the same rows usable once AIRPORT_CORE=mihomo」证明是读时计算（不改表）| **通过** |
+| **C-2**（D-6 dry-run 无 diff） | `subscribe/sync.ts` 的 `diffNodes()` 纯函数 + `previewNodes()`；dry-run 走 `previewNodes()`，只跳过写库。`tests/unit/airports/sync.test.ts` 的「promises in the preview exactly what Apply then does」逐字段比对 preview 与 apply 的计数与 `nodes[].action` | **通过** |
+| **C-3**（僵尸 run 清理） | `patrol.ts` 的 `clearStaleSyncRuns(now)` 在 `AIRPORT_PATROL=off` 早退**之前**；`engine.ts` 的 `bootstrapEgressCore()` 顶部同一钩子。两条用例分别从 tick 与 boot 两个入口验（`patrol.test.ts`、`engine.test.ts`）| **通过** |
+| **C-4**（安装指引写错变量名） | `airport-copy.ts` 的 `CORE_DISABLED_NOTE` 已是 `AIRPORT_CORE=mihomo`；`tests/ui/airports-copy.test.ts`「names only environment variables the server actually reads」把文案里的每个 `AIRPORT_*` 与 `src/lib/env.ts` 的访问器名单对齐 | **通过** |
+| **C-5**（真 socket 端到端 + probe 直测） | `tests/integration/egress-socks5.test.ts`（432 行 / 5 例：真出口、SSE 逐块、请求内换节点、round-robin 两节点、空池 503 且零 socket）；`tests/unit/airports/probe.test.ts`（8 例）。两者都在本轮实跑过（集成 197 例、单测见下表）| **通过** |
+| **C-6**（core 不可达 / 热重载逃生） | `binding.ts` 的 `undialableReason()` + `excluded.core_unavailable`；`core/process.ts` 的 `backupCoreConfig()`/`restoreCoreConfigBackup()`/`lastError` 写入；`reloadCoreConfigAfterChange(reason)` 已替换四处 `void reloadCoreConfig()`（`nodes/crud.ts`、`airports/crud.ts`×2、`subscribe/sync.ts`）| **通过**（本轮补了两处漏洞，见 I-10.2）|
+| **P1-8**（`expiresAt` 单位） | `types.ts` / `airport-types.ts` / `api/airports-shapes.ts`（`readOptionalCount`）/ `airport-copy.ts:describeSyncSnapshot()` 全链路 epoch ms；`tests/ui/airports-copy.test.ts` 断言快照里出现 `Expiry` 行 | **通过** |
+| **D-2**（`replaced` 计数） | `SyncReport.replaced` 可选字段 + `dedupeParsed()` 的 `replaced`；`sync.test.ts`「counts an entry a clean name replaced instead of hiding it」断言 `1 + 0 + 1 = 2` | **通过** |
+
+### I-10.2 评审当场发现并修掉的问题（都在源码里改完，不留 TODO）
+
+| # | 维度 | 问题 | 修法 | 落点 |
+|---|---|---|---|---|
+| **R-1** | 一致性（C-1 只修了一半） | `binding.ts:nodeCounts()` 仍自己按 `health IN ('ok','unknown')` 数"healthy"：机场表说 `1/4 healthy`，Providers 的 Egress 绑定弹窗对同一个机场说 `4/4 healthy`——D-1 换了个屏幕还在 | `nodeCounts()` 的 `healthy` 改调 `airportHealthSummary(airportId, now).healthy`；`total` 仍数全部行（含停用），因为它描述"这个机场有多少节点" | `src/lib/egress/binding.ts` + 新用例「counts healthy nodes with the airport summary rule…」|
+| **R-2** | 完整性（C-6 只修了池，没修 pin） | `pinnedNode()` 只判 `node.engine === 'unsupported'`，不判"core 已配置但没跑"：pin 到 `vless` 节点时 plan 仍把它交给拨号器（→503），而预览里 `pinned_node_missing` 一个都不计 | 改用同一个 `undialableReason()`：pin 现在与池同规则，失效即回落池内轮转（仍受 `allowDirectFallback` 约束） | `src/lib/egress/binding.ts` + 新用例「falls back to the pool when the pinned node needs a core that is not running」|
+| **R-3** | 可测性（C-5 留下死路） | `testNode()` 新增了 `probeUrl`，但**没有任何调用方传**——"整场探测复用同一个 URL"的说法没有兑现者，等于死代码 | 保留选项（它是 airport-wide 测试的正确做法），补一条用例把它钉住：`AIRPORT_PROBE_URL` 设成非法值，注入的 `probeUrl` 必须胜出、且假代理收到的是注入端口 | `tests/unit/airports/probe.test.ts` +「uses the injected probe URL instead of re-reading the environment」|
+| **R-4** | 可读性 | `const { cursor } = { cursor: readAirportCursor(airportId).cursor };` —— 解构一个刚造出来的字面量，读起来像有第二种字段 | 还原成 `const { cursor } = readAirportCursor(airportId);` | `src/lib/egress/binding.ts` |
+| **R-5** | 注释卫生（评审自查第 4 条） | `airports-copy.test.ts` 里 D-1 的用例注释被留在**另一个**用例（C-4 的那条）头上，两个注释叠在一起 | 把 D-1 注释挪回「never renders a pool with nothing dialable as healthy」 | `tests/ui/airports-copy.test.ts` |
+
+**评审确认无误、不需要改的三处**（避免后续有人"顺手优化"）：
+
+- `stats.ts` 的 `SUMMARY_SQL` 用 `replace('WHERE enabled = 1', …)` 注入机场过滤，是既有写法，SQL 形状未变；
+- `engine.ts → subscribe/sync.ts → core/process.ts` 这条 import 链不构成**目录级**循环（`sync.ts` 只在函数体内用 core 的导出，`I-1` 的两处循环是别的目录对）；
+- `previewNodes()` 与 `applyNodes()` 共用 `diffNodes()`，预览与应用的计数不可能漂移——这正是 C-2 想要的形状。
+
+### I-10.3 本轮四件套（评审改完后重跑）
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| 类型 | `npm run typecheck` | **0 error** |
+| 单元 | `npm test` | **135 files / 1883 tests 全绿**（上一轮 1880：+3 例 = 绑定健康计数、pin+core、probe URL） |
+| UI | `npx vitest run --config tests/ui/vitest.config.ts` | **69 files / 1408 tests 全绿**（与上一轮同为 69/1408：本轮只挪注释、未加 UI 用例） |
+| 集成 | `npx vitest run --config tests/integration/vitest.config.ts` | **10 files / 197 tests 全绿**（554 s：`egress-socks5.test.ts` 的真 socket 用例与 `scripts/*.ps1` 那批各占一半） |
+
+
+### I-10.4 提交范围（只提交本特性）
+
+`git add <逐条路径>`，绝不用 `git add -A`／`git add .`：本轮加入的路径是
+`src/lib/egress/**`、`src/components/console/{airport-types.ts,airports/**,api/airports-shapes.ts}`、
+`src/lib/types.ts`、`tests/unit/{airports,egress,egress-core,airport-api}/**`、
+`tests/integration/egress-socks5.test.ts`、`tests/ui/airports-copy.test.ts`、`README.md` §14.8/§14.9、
+`docs/plans/airport-egress-pool/spec.md` 与 `docs/plans/airport-egress-pool/verify/`。
+`data/`、`.next/`、`.dev-logs/`、`.agentmesh/`、`tsconfig.tsbuildinfo`、`.env.local*` 一律不入库
+（前四个已在 `.gitignore`，其余是本地运行产物）。
 

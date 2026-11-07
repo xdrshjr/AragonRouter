@@ -1,0 +1,45 @@
+{
+  "subscription": "https://yuyun.mhlnf.cn/yuyunsvip?token=%5Bredacted%5D",
+  "transport": {
+    "bytes": 18008,
+    "contentType": "text/plain; charset=utf-8",
+    "userinfo": {
+      "uploadBytes": 78766532835,
+      "downloadBytes": 66499993581,
+      "totalBytes": 536870912000,
+      "expiresAt": 1795405466000
+    }
+  },
+  "parse": {
+    "format": "base64-links",
+    "nodes": 48,
+    "skipped": 0,
+    "uniqueFingerprints": 40,
+    "protocols": {
+      "hysteria2": 15,
+      "vless": 33
+    },
+    "engines": {
+      "unsupported": 48
+    },
+    "informationalNames": [
+      "剩余流量：364.71 GB",
+      "距离下次重置剩余：16 天",
+      "套餐到期：2026-11-23"
+    ],
+    "dedupe": {
+      "kept": 40,
+      "duplicateEndpoint": 7,
+      "informationalEntry": 0,
+      "superseded": 1
+    },
+    "names": [
+      "剩余流量：364.71 GB",
+      "距离下次重置剩余：16 天",
+      "套餐到期：2026-11-23",
+      "🇭🇰 香港01 境外中转",
+      "🇭🇰 香港02 境外中转"
+    ]
+  }
+}
+ERR:

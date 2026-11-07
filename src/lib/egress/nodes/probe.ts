@@ -222,10 +222,15 @@ export async function probeNode(
 /**
  * Probe one node and book the result.
  *
+ * @param options `probeUrl` exists for the tests and for the airport-wide test, which reuses
+ *   one URL for every node instead of re-reading the environment per node.
  * @throws never - a failed probe is a recorded fact, not an exception the API should turn
  *   into a 500.
  */
-export async function testNode(nodeId: string, options: { timeoutMs?: number } = {}): Promise<NodeProbeResult> {
+export async function testNode(
+  nodeId: string,
+  options: { timeoutMs?: number; probeUrl?: string } = {},
+): Promise<NodeProbeResult> {
   const result = await probeNode(nodeId, options);
   recordProbeResult(nodeId, result, 'manual');
   return result;

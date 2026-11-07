@@ -307,9 +307,52 @@ function prepareCoreConfig(state: CoreState): PreparedCore {
   const fs = nodeFs();
   fs.mkdirSync(workDir, { recursive: true });
   const configPath = paths.join(workDir, 'config.yaml');
+  // P1-6 / C-6: keep the file the core last accepted. mihomo refuses a whole configuration
+  // for one bad proxy, and without this copy there is nothing to fall back to - or to compare
+  // against when "it worked a minute ago".
+  backupCoreConfig(paths, fs, configPath);
   fs.writeFileSync(configPath, config.yaml, 'utf8');
   state.configPath = configPath;
   return { configPath, apiPort, secret, lanes: config.lanes.length };
+}
+
+/**
+ * Copy the current `config.yaml` to `config.yaml.prev`, best effort.
+ *
+ * A failed copy is logged and ignored: losing the backup is not a reason to refuse to
+ * regenerate the configuration, and the caller cannot act on it either.
+ */
+function backupCoreConfig(
+  paths: typeof import('node:path'),
+  fs: typeof import('node:fs'),
+  configPath: string,
+): void {
+  try {
+    if (!fs.existsSync(configPath)) return;
+    fs.copyFileSync(configPath, `${configPath}.prev`);
+  } catch (error) {
+    console.warn(`[egress-core] could not back up the previous configuration: ${reasonOf(error)}`);
+  }
+}
+
+/**
+ * Put the backup back in place after a refused hot reload.
+ *
+ * @returns true when a previous configuration existed and was restored.
+ */
+function restoreCoreConfigBackup(state: CoreState): boolean {
+  if (!state.configPath) return false;
+  try {
+    const fs = nodeFs();
+    const backupPath = `${state.configPath}.prev`;
+    if (!fs.existsSync(backupPath)) return false;
+    fs.copyFileSync(backupPath, state.configPath);
+    console.warn('[egress-core] restored the previous configuration (config.yaml.prev)');
+    return true;
+  } catch (error) {
+    console.warn(`[egress-core] could not restore the previous configuration: ${reasonOf(error)}`);
+    return false;
+  }
 }
 
 async function delay(ms: number): Promise<void> {
@@ -573,7 +616,13 @@ export async function reloadCoreConfig(): Promise<boolean> {
     if (revived > 0) console.info(`[egress-core] ${revived} node(s) are dialable again`);
     return true;
   } catch (error) {
-    console.warn(`[egress-core] hot reload failed: ${redact(state, reasonOf(error))}`);
+    state.lastError = redact(state, `hot reload failed: ${reasonOf(error)}`).slice(0, 300);
+    console.warn(`[egress-core] ${state.lastError}`);
+    // The file that was just written is the prime suspect, so put the accepted one back
+    // before restarting: the engine card then shows the error *and* the work directory holds
+    // a configuration that did work. The restart itself regenerates from the database, so
+    // this is a diagnosis aid, not a rollback of the data.
+    restoreCoreConfigBackup(state);
   }
   try {
     const status = await restartCore('configuration reload failed');
@@ -582,4 +631,27 @@ export async function reloadCoreConfig(): Promise<boolean> {
     console.warn(`[egress-core] restart after reload failed: ${redact(state, reasonOf(error))}`);
     return false;
   }
+}
+
+/**
+ * Regenerate the configuration for a caller that only changed the node table.
+ *
+ * Those callers used to `void reloadCoreConfig()` and swallow the `false`, so "I added a node
+ * and the rotation never picks it" left no trace at all: with the core stopped,
+ * `reloadCoreConfig()` returned before doing anything and nobody said so (P1-6 / C-6). Every
+ * non-applied reload is now logged and lands in `CoreStatus.lastError`, which is exactly what
+ * the console's engine card displays.
+ *
+ * @param reason short, secret-free description of the change, for the warning line.
+ * @returns true when the new configuration is live.
+ */
+export async function reloadCoreConfigAfterChange(reason: string): Promise<boolean> {
+  if (getEgressCoreMode() !== 'mihomo') return false;
+  const state = coreState();
+  if (!state.child) {
+    state.lastError = `the core is not running, so "${reason}" is not live yet`;
+    console.warn(`[egress-core] ${state.lastError}`);
+    return false;
+  }
+  return reloadCoreConfig();
 }

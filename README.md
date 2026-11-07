@@ -1993,6 +1993,7 @@ curl -s http://127.0.0.1:3000/api/admin/logs?limit=1 -b cookies.txt
 | 节点显示 `failing` | 真的拨不通：节点过期、机场换了端口、凭据错、网络被拦 | 单节点 `POST /api/admin/nodes/{id}/test` 看 `message`；`lastError` 会写明是 DNS、握手还是 SOCKS5 应答码。冷却阶梯是 60 秒 → 5 分钟 → 15 分钟封顶，一次成功即清零 |
 | 客户端 `503 no healthy egress node for provider "<id>"` | 池子里没有可拨号的节点，且**没有**允许回落直连（默认就不允许） | 这是刻意行为：静默回落会破坏「不要用服务器 IP」的诉求。用 `GET /api/admin/airports/<id>/egress-preview?providerId=<id>` 看 `excluded` 里每条原因（`node_disabled` / `airport_disabled` / `protocol_unsupported` / `core_unavailable` / `no_nodes` / `pinned_node_missing`），修好节点、或临时把 `allowDirectFallback` 打开 |
 | 台账里 `egressAttempts > 1` 但都失败 | `AIRPORT_MAX_NODE_ATTEMPTS` 允许换节点，两次都不通 | 这是设计行为（保证「整池冷却时仍能试」）；节点坏了就修/停用，别靠调大重试数掩盖 |
+| 改了节点/机场，引擎在跑但轮动永远不选新节点 | 新配置没进内核：内核进程其实没在跑，或新生成的配置被 mihomo 拒了 | `GET /api/admin/egress/status` 的 `lastError` 会写明（`the core is not running, so "…" is not live yet` 或 `hot reload failed: …`）；`config.yaml` 与它的备份 `config.yaml.prev` 都在 `AIRPORT_CORE_WORK_DIR` 下，可手工 `mihomo -t -f <config.yaml>` 校验；必要时 `POST /api/admin/egress/restart` |
 | 升级 Node 后代理路径异常（`ECONNREFUSED`、TLS 握手失败、请求看起来没走代理） | 内置拨号器依赖 `https.Agent.createConnection` 覆写 —— Node 的**未文档化但稳定**约定（风险 R-2） | 先用单个节点测试确认是不是**所有**节点都坏：全部坏才是这条；Node 已要求 ≥ 22.5，回退到 22.x LTS 验证一次。已知失效时的兜底方案是「自建 socket + 手写 HTTP/1.1 请求头」，实现在 `http-connect.ts` 里已有同款逻辑 |
 | 回滚到旧版本后机器上还挂着一个 mihomo | 旧的网关二进制不认识 `airports` 表，也不会去管这个子进程（风险 R-9） | 停网关前先确认没有 core 在跑；回滚后检查 `data/egress/` 下的 pid 文件与进程列表，残留就 `taskkill /PID <pid> /T /F`。旧版本不认识新表/新列，但**不会删除它们**，数据不会丢 |
 
@@ -2015,5 +2016,17 @@ curl -s http://127.0.0.1:3000/api/admin/logs?limit=1 -b cookies.txt
   巡检认领都是**进程内**锁，真要多实例得换成数据库级租约；
 - **core 的并发出口数 = `AIRPORT_CORE_LANES`**：一个 lane 同一时刻只服务一个节点选择，想让 8 个
   请求同时走 8 个不同节点就得有 8 个 lane（上限 8）；
-- **体检是真实连接**：每轮都会消耗机场流量并可能触发风控，间隔与批量见 §14.7。
+- **体检是真实连接**：每轮都会消耗机场流量并可能触发风控，间隔与批量见 §14.7；
+- **示例机场开箱可拨 = 0**：用任务书里的示例订阅实测，正文 48 条分享链接按端点指纹去重后
+  **40** 条入库（`vless 33 / hysteria2 7`：7 条是同端点的重名条目、1 条被干净名字替换），而
+  `AIRPORT_CORE=none` 时这 40 条**全部** `unsupported`。也就是说，不装 core 打开面板看到的是
+  「0/40 healthy · 40 unsupported」，这不是故障，而是协议覆盖的现实（§14.2）；
+- **SOCKS5 只实现 `CONNECT`，不支持 `UDP ASSOCIATE`**：本网关只做 TCP 上游调用，core 侧生成的
+  每条 proxy 也显式 `udp: false`。需要 UDP 的场景不在覆盖范围内；
+- **`core_name` 撞名会一次带走整个内核**：mihomo 对重名 proxy 是整份配置拒绝。当前用部分唯一索引
+  加四字符后缀去重来缓解，但「永不撞名」不是强保证——新增节点后若引擎卡 `lastError` 变成配置错误，
+  先查是不是撞名；
+- **`config.yaml.prev` 是诊断副本，不是数据回滚**：热重载被拒时会把上一份被内核接受的配置恢复成
+  `config.yaml`，并把原因写进 `lastError`；紧随其后的重启仍会**从数据库重新生成**配置，所以真正的
+  回滚手段是改数据库（或点「重启引擎」让它按当前表生成）。
 

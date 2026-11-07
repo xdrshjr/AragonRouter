@@ -239,8 +239,11 @@ export interface AirportSyncReport {
   removed: number;
   unchanged: number;
   skipped: number;
+  /** Entries a cleaner name replaced: imported, but not under the banner's name. */
+  replaced?: number;
   nodes: AirportSyncReportNode[];
-  userinfo: (AirportTrafficSnapshot & { expiresAt: string | null }) | null;
+  /** `expiresAt` is epoch ms; the report dialog formats it like every other timestamp. */
+  userinfo: (AirportTrafficSnapshot & { expiresAt: number | null }) | null;
   format: string | null;
   error: string | null;
   durationMs: number;

@@ -1,0 +1,92 @@
+{
+  "dryRun": {
+    "status": "ok",
+    "dryRun": true,
+    "format": "base64-links",
+    "added": 0,
+    "updated": 0,
+    "removed": 0,
+    "unchanged": 40,
+    "skipped": 7,
+    "nodesReported": 0,
+    "error": null
+  },
+  "firstApply": {
+    "status": "ok",
+    "dryRun": false,
+    "format": "base64-links",
+    "added": 40,
+    "updated": 0,
+    "removed": 0,
+    "unchanged": 0,
+    "skipped": 7,
+    "nodesReported": 40,
+    "error": null
+  },
+  "secondApply": {
+    "status": "ok",
+    "dryRun": false,
+    "format": "base64-links",
+    "added": 0,
+    "updated": 0,
+    "removed": 0,
+    "unchanged": 40,
+    "skipped": 7,
+    "nodesReported": 40,
+    "error": null
+  },
+  "inventory": {
+    "stored": 40,
+    "protocols": {
+      "hysteria2": 7,
+      "vless": 33
+    },
+    "health": {
+      "unknown": 40
+    },
+    "enabled": 40,
+    "uniqueCoreNames": 40,
+    "publicParamsLeakSecret": false,
+    "summary": {
+      "nodes": 40,
+      "healthy": 40,
+      "degraded": 0,
+      "failing": 0,
+      "unsupported": 0,
+      "cooling": 0
+    }
+  },
+  "egressPreview": {
+    "providerId": "probe-provider-d53f3b0b34e8",
+    "mode": "airport",
+    "strategy": "round-robin",
+    "ordered": [],
+    "excluded": {
+      "node_disabled": 0,
+      "protocol_unsupported": 40,
+      "no_nodes": 1
+    },
+    "allowDirectFallback": false,
+    "pinnedNodeId": null,
+    "pinnedMissing": false
+  },
+  "ssrfGuard": {
+    "public": "accepted",
+    "loopback": "rejected: subscription URL points at a blocked address",
+    "loopbackV6": "rejected: subscription URL points at a blocked address",
+    "linkLocal": "rejected: subscription URL points at a blocked address",
+    "private": "rejected: subscription URL points at a blocked address",
+    "ipv6Private": "rejected: subscription URL points at a blocked address",
+    "plainHttp": "rejected: subscription URL must use https",
+    "redactedHint": "https://yuyun.mhlnf.cn/yuyunsvip?token=%5Bredacted%5D"
+  },
+  "airports": [
+    {
+      "name": "probe-d53f3b0b34e8",
+      "nodeCount": 40,
+      "lastSyncStatus": "ok",
+      "trafficTotalBytes": 536870912000,
+      "expiresAt": 1795405466000
+    }
+  ]
+}

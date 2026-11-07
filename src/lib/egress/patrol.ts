@@ -178,8 +178,11 @@ export async function runEgressPatrolTick(
   const startedAt = Date.now();
   const now = options.now ?? startedAt;
   const summary = emptySummary();
-  if (getAirportPatrolMode() === 'off') return summary;
+  // C-3: repairing the runs a killed process left `running` must not depend on this switch.
+  // The repair used to sit *after* the early return, so `AIRPORT_PATROL=off` left the airport
+  // row saying "syncing" until the next manual sync - a state no operator can clear.
   clearStaleSyncRuns(now);
+  if (getAirportPatrolMode() === 'off') return summary;
   const budgetMs = options.budgetMs ?? getAirportPatrolBudgetMs();
   const deadline = startedAt + budgetMs;
 

@@ -747,8 +747,17 @@ export interface AirportSyncReport {
   removed: number;
   unchanged: number;
   skipped: number;
+  /** Entries a cleaner name replaced: imported, but not under the banner's name. */
+  replaced?: number;
   nodes: AirportSyncReportNode[];
-  userinfo: AirportTrafficSnapshot & { expiresAt: string | null } | null;
+  /**
+   * Flow/expiry snapshot of the subscription.
+   *
+   * `expiresAt` is **epoch ms**, exactly like the `subscription-userinfo` header it is parsed
+   * from. It used to be declared as an ISO string while the kernel produced a number, so the
+   * console's text reader rejected it and the expiry was always blank (P1-8).
+   */
+  userinfo: (AirportTrafficSnapshot & { expiresAt: number | null }) | null;
   format: string | null;
   error: string | null;
   durationMs: number;

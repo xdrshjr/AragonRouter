@@ -16,6 +16,9 @@ import {
   writeAirportCursor,
   type NodeStub,
 } from '@/lib/egress/nodes/selection';
+import { airportHealthSummary } from './airports/stats';
+import { readCoreStatus } from './core/process';
+
 import { AirportValidationError, engineForProtocol } from './nodes/validation';
 import { isNodeStrategy } from './types';
 
@@ -115,17 +118,28 @@ export function getProviderEgressPublic(
   };
 }
 
+/**
+ * Node counts of one airport for the console's binding dialog.
+ *
+ * `healthy` comes from {@link airportHealthSummary}, the same protocol-aware fold the airport
+ * table renders: counting the `health` column here as well made this dialog promise
+ * "38/40 healthy" for an airport whose egress plan was empty, which is the same defect (D-1)
+ * the summary fix closed on the other screen. One rule, one source.
+ *
+ * `total` stays every stored row, disabled ones included - the column counts the airport's
+ * nodes, not the nodes that happen to be usable right now.
+ */
 function nodeCounts(airportId: string, now: number): { total: number; healthy: number } {
-  const row = queryOne<{ total: number; healthy: number }>(
-    `SELECT COUNT(*) AS total,
-            COALESCE(SUM(CASE WHEN health IN ('ok', 'unknown') AND enabled = 1 THEN 1 ELSE 0 END), 0)
-              AS healthy
-       FROM airport_nodes WHERE airport_id = ?`,
+  const row = queryOne<{ total: number }>(
+    'SELECT COUNT(*) AS total FROM airport_nodes WHERE airport_id = ?',
     [airportId],
   );
-  void now;
-  return { total: row ? Number(row.total) : 0, healthy: row ? Number(row.healthy) : 0 };
+  return {
+    total: row ? Number(row.total) : 0,
+    healthy: airportHealthSummary(airportId, now).healthy,
+  };
 }
+
 
 export interface ProviderEgressInput {
   mode?: EgressMode;
@@ -203,6 +217,24 @@ interface AirportExclusion {
   enabled: boolean;
   nodeDisabled: number;
   unsupported: number;
+  /** Enabled nodes whose protocol needs the core, while the core is configured but down. */
+  coreUnavailable: number;
+}
+
+/**
+ * Why a node cannot be dialed *right now*, independent of its health.
+ *
+ * `unsupported` is the engine configuration (no mihomo at all); `core_unavailable` is a
+ * configured core that is not running. The second one used to be unreachable - the reason
+ * was declared in the DTO, rendered by the console and never produced - so during a core
+ * crash window the nodes stayed in the plan, `dispatch.ts` answered 503, and the preview
+ * showed an empty exclusion list (P1-2 / C-6).
+ */
+function undialableReason(protocol: string): 'unsupported' | 'core_unavailable' | null {
+  const engine = engineForProtocol(protocol);
+  if (engine === 'unsupported') return 'unsupported';
+  if (engine === 'core' && !readCoreStatus().running) return 'core_unavailable';
+  return null;
 }
 
 function airportExclusions(airportId: string): AirportExclusion {
@@ -216,16 +248,20 @@ function airportExclusions(airportId: string): AirportExclusion {
   );
   let nodeDisabled = 0;
   let unsupported = 0;
+  let coreUnavailable = 0;
   for (const row of rows) {
     const total = Number(row.total);
     nodeDisabled += total - Number(row.enabled);
-    if (engineForProtocol(row.protocol) === 'unsupported') unsupported += Number(row.enabled);
+    const reason = undialableReason(row.protocol);
+    if (reason === 'unsupported') unsupported += Number(row.enabled);
+    if (reason === 'core_unavailable') coreUnavailable += Number(row.enabled);
   }
   return {
     airportId,
     enabled: airport ? Number(airport.enabled) === 1 : false,
     nodeDisabled,
     unsupported,
+    coreUnavailable,
   };
 }
 
@@ -249,6 +285,10 @@ function orderedAirportNodes(
   for (const row of rows) {
     const node = toEgressNode(row);
     if (!node) continue;
+    // A node whose engine is configured but down is no candidate either: keeping it in the
+    // plan would fail the request inside the dialer (503 from `dispatch.ts`) instead of being
+    // explained by the exclusion counters.
+    if (undialableReason(node.protocol) !== null) continue;
     byId.set(node.id, node);
     stubs.push({
       id: node.id,
@@ -263,7 +303,8 @@ function orderedAirportNodes(
       lastLatencyMs: node.lastLatencyMs,
     });
   }
-  const { cursor } = { cursor: readAirportCursor(airportId).cursor };
+  const { cursor } = readAirportCursor(airportId);
+
   const { ordered, normal } = orderNodes({ stubs, strategy, cursor, now });
   if (commit && strategy === 'round-robin' && normal > 0) {
     writeAirportCursor(airportId, cursor + 1, now);
@@ -284,6 +325,9 @@ interface PlanBuild {
 }
 
 function bump(excluded: Record<string, number>, reason: string, by = 1): void {
+  // A zero is not an exclusion: it would render an empty row ("0 nodes disabled") in the
+  // preview, so the counter is only created when something was really excluded.
+  if (by === 0) return;
   excluded[reason] = (excluded[reason] ?? 0) + by;
 }
 
@@ -295,10 +339,15 @@ function pinnedNode(pinnedNodeId: string, excluded: Record<string, number>): Egr
     return null;
   }
   const node = toEgressNode(row);
-  if (!node || node.engine === 'unsupported' || !node.enabled) {
+  // The same undialable rule the pool applies: a pin that cannot be dialed right now (a
+  // protocol the configured engine does not carry, or a core that is configured but down) is
+  // missing, and the plan falls back to the pool instead of dialing a lane that cannot exist.
+  // Without this branch a pinned `vless` node ignored a stopped core entirely.
+  if (!node || undialableReason(node.protocol) !== null || !node.enabled) {
     bump(excluded, 'pinned_node_missing');
     return null;
   }
+
   const airport = queryOne<{ enabled: number }>('SELECT enabled FROM airports WHERE id = ?', [
     node.airportId,
   ]);
@@ -337,6 +386,7 @@ function buildPlanNodes(
   for (const entry of ordered) {
     bump(excluded, 'node_disabled', entry.exclusions.nodeDisabled);
     bump(excluded, 'protocol_unsupported', entry.exclusions.unsupported);
+    bump(excluded, 'core_unavailable', entry.exclusions.coreUnavailable);
   }
   const merged = interleaveNodeLists(
     ordered.map((entry) => entry.nodes.map(toStub)),

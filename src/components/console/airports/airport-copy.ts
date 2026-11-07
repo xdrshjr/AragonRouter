@@ -103,7 +103,7 @@ export const DIRECT_FALLBACK_WARNING =
 export const DIRECT_FALLBACK_LABEL = 'Allow direct fallback';
 
 export const CORE_DISABLED_NOTE =
-  'The core engine is not enabled, so there is nothing to restart. Set AIRPORT_CORE_ENABLED ' +
+  'The core engine is not enabled, so there is nothing to restart. Set AIRPORT_CORE=mihomo ' +
   'and point AIRPORT_CORE_BIN at the binary, then reload this page.';
 export const CORE_STOPPED_NOTE =
   'The core is enabled but not running: nodes that need it are marked unsupported until it starts.';
@@ -419,7 +419,9 @@ export function describeSyncSnapshot(report: AirportSyncReport): { label: string
   const rows: { label: string; value: string }[] = [];
   const traffic = describeTraffic(report.userinfo);
   if (traffic !== null) rows.push({ label: 'Traffic', value: traffic.replace('traffic ', '') });
-  const expiry = describeExpiry(report.userinfo?.expiresAt ?? null);
+  // The wire carries epoch ms; `describeExpiry` formats the ISO form like every other date.
+  const expiresAtMs = report.userinfo?.expiresAt ?? null;
+  const expiry = describeExpiry(expiresAtMs === null ? null : new Date(expiresAtMs).toISOString());
   if (expiry !== null) rows.push({ label: 'Expiry', value: expiry.replace('expires ', '') });
   return rows;
 }

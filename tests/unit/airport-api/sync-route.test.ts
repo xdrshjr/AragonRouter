@@ -149,11 +149,12 @@ describe('airport sync route', () => {
     const report = (await readJson<DataBody<AirportSyncReport>>(response)).data;
     expect(report.dryRun).toBe(true);
     expect(report.status).toBe('ok');
-    expect(report.added).toBe(0);
+    // C-2/D-6: a preview reports the diff it would apply, not zeros.
+    expect(report.added).toBe(2);
     expect(report.updated).toBe(0);
     expect(report.removed).toBe(0);
-    expect(report.unchanged).toBe(2);
-    expect(report.nodes).toEqual([]);
+    expect(report.unchanged).toBe(0);
+    expect(report.nodes.map((entry) => entry.action)).toEqual(['add', 'add']);
     expect(report.error).toBeNull();
     expect(report.userinfo).toBeNull();
 
@@ -188,6 +189,7 @@ describe('airport sync route', () => {
       'format',
       'nodes',
       'removed',
+      'replaced',
       'runId',
       'skipped',
       'status',

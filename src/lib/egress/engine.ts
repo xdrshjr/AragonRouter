@@ -13,6 +13,7 @@ import {
   restartCore,
   startCore,
 } from '@/lib/egress/core/process';
+import { clearStaleSyncRuns } from './subscribe/sync';
 import { BUILTIN_PROTOCOLS, type EgressEngine } from './types';
 import { countNodesByEngine } from './nodes/repository';
 import { engineForProtocol } from './nodes/validation';
@@ -44,6 +45,9 @@ export function canDialProtocol(protocol: string): boolean {
  * mihomo binary must not take the gateway down.
  */
 export async function bootstrapEgressCore(): Promise<void> {
+  // C-3: the boot hook of the repair. `runEgressPatrolTick()` also calls it, but that tick is
+  // skipped whenever `AIRPORT_PATROL=off`, and this runs unconditionally on every start.
+  clearStaleSyncRuns();
   if (getEgressCoreMode() !== 'mihomo') {
     // No core: every core-only node is `unsupported` so it is excluded from rotation.
     markNodesUnsupported('builtin');

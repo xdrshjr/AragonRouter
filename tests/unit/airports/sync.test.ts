@@ -10,6 +10,7 @@ import {
   clearStaleSyncRuns,
   isSyncRunning,
   syncAirport,
+  type SyncReport,
 } from '@/lib/egress/subscribe/sync';
 import type { AirportPublic } from '@/lib/types';
 import { prepareTestEnv } from '../test-helpers';
@@ -244,7 +245,7 @@ describe('syncAirport', () => {
     expect(runRows(airport.id)[0]).toMatchObject({ status: 'failed' });
   });
 
-  it('writes no node on a dry run but still records the run', async () => {
+  it('previews the real diff of a dry run and writes no node', async () => {
     const report = await syncAirport({
       airportId: airport.id,
       actor: 'admin',
@@ -253,17 +254,80 @@ describe('syncAirport', () => {
       transport: transportReturning(bodyOf(NODE_A, NODE_B)),
     });
 
-    expect(report).toMatchObject({ dryRun: true, status: 'ok', added: 0, updated: 0, unchanged: 2 });
-    expect(report.nodes).toEqual([]);
+    // The preview answers with what Apply would do (D-6 / C-2). It used to answer
+    // `0 added / 0 unchanged` with an empty table, which made "look at the diff first"
+    // a promise the dialog could not keep.
+    expect(report).toMatchObject({
+      dryRun: true,
+      status: 'ok',
+      added: 2,
+      updated: 0,
+      removed: 0,
+      unchanged: 0,
+    });
+    expect(report.nodes.map((entry) => entry.action)).toEqual(['add', 'add']);
     expect(nodeRows(airport.id)).toHaveLength(0);
     expect(nodeCount(airport.id)).toBe(0);
-    expect(runRows(airport.id)[0]).toMatchObject({ mode: 'dry-run', status: 'ok', unchanged: 2 });
+    expect(runRows(airport.id)[0]).toMatchObject({ mode: 'dry-run', status: 'ok', added: 2 });
     // A dry run must not pretend the airport is in sync.
     const row = queryOne<{ last_sync_at: number | null }>(
       'SELECT last_sync_at FROM airports WHERE id = ?',
       [airport.id],
     );
     expect(row?.last_sync_at).toBeNull();
+  });
+
+  it('promises in the preview exactly what Apply then does', async () => {
+    const transport = transportReturning(bodyOf(NODE_A, NODE_B));
+    const preview = await syncAirport({
+      airportId: airport.id,
+      actor: 'admin',
+      dryRun: true,
+      now: NOW,
+      transport,
+    });
+    const applied = await syncAirport({ airportId: airport.id, actor: 'admin', now: NOW, transport });
+    expect(countsOf(preview)).toEqual(countsOf(applied));
+    expect(nodeRows(airport.id)).toHaveLength(2);
+
+    // The interesting half: a rewrite. The preview has to name the removal it would make
+    // and still leave the table untouched.
+    const shrink = transportReturning(bodyOf(NODE_A, NODE_C));
+    const before = nodeRows(airport.id).map((row) => row.name);
+    const previewOfShrink = await syncAirport({
+      airportId: airport.id,
+      actor: 'admin',
+      dryRun: true,
+      now: NOW + 60_000,
+      transport: shrink,
+    });
+    expect(nodeRows(airport.id).map((row) => row.name)).toEqual(before);
+    const appliedShrink = await syncAirport({
+      airportId: airport.id,
+      actor: 'admin',
+      now: NOW + 60_000,
+      transport: shrink,
+    });
+    expect(countsOf(previewOfShrink)).toEqual(countsOf(appliedShrink));
+    expect(appliedShrink).toMatchObject({ added: 1, removed: 1, unchanged: 1 });
+  });
+
+  it('counts an entry a clean name replaced instead of hiding it', async () => {
+    const banner = 'hysteria2://pass@h.example.invalid:443?sni=a&insecure=1#剩余流量：1 GB';
+    const clean = 'hysteria2://pass@h.example.invalid:443?sni=a&insecure=1#HY-1';
+    const report = await syncAirport({
+      airportId: airport.id,
+      actor: 'admin',
+      now: NOW,
+      transport: transportReturning(bodyOf(banner, clean)),
+    });
+
+    // The endpoint is imported once, under the clean name; the banner is neither a node nor
+    // a `skipped` reason, so it needs its own counter or `added + skipped` never adds up
+    // to the lines in the subscription (D-2).
+    expect(report).toMatchObject({ added: 1, skipped: 0, replaced: 1 });
+    expect(report.added + report.skipped + (report.replaced ?? 0)).toBe(2);
+    expect(nodeRows(airport.id).map((row) => row.name)).toEqual(['HY-1']);
   });
 
   it('reports a fetch failure as a failed run instead of throwing', async () => {
@@ -379,6 +443,18 @@ describe('syncAirport', () => {
     });
   });
 });
+
+/** The five counters plus the report rows: what a preview and an apply have to agree on. */
+function countsOf(report: SyncReport): Record<string, unknown> {
+  return {
+    added: report.added,
+    updated: report.updated,
+    removed: report.removed,
+    unchanged: report.unchanged,
+    skipped: report.skipped,
+    actions: report.nodes.map((entry) => entry.action),
+  };
+}
 
 async function waitFor(predicate: () => boolean, timeoutMs = 2_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;

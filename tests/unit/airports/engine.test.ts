@@ -14,11 +14,14 @@ import {
   normalizeNodeDraft,
   slugify,
 } from '@/lib/egress/nodes/validation';
-import { canDialProtocol } from '@/lib/egress/engine';
+import { bootstrapEgressCore, canDialProtocol } from '@/lib/egress/engine';
 import { AIRPORT_PROTOCOLS, BUILTIN_PROTOCOLS } from '@/lib/egress/types';
-import { syncAirport } from '@/lib/egress/subscribe/sync';
+import { STALE_SYNC_RUN_MS, syncAirport } from '@/lib/egress/subscribe/sync';
+import { previewEgressPlan, putProviderEgress } from '@/lib/egress/binding';
 import type { SubscriptionTransport } from '@/lib/egress/subscribe/fetch';
+import { createProvider } from '@/lib/providers';
 import type { AirportPublic } from '@/lib/types';
+import { hysteria2Line, socks5Line, vlessLine } from './fixtures/appendix-a';
 import { prepareTestEnv } from '../test-helpers';
 
 /**
@@ -204,9 +207,20 @@ describe('unsupported instead of failing', () => {
     const vlessId = add('vless', 'vless.example.invalid');
     add('socks5', 'socks.example.invalid');
 
-    // The insert path does not know about the engine; the boot reconciliation does.
+    // The insert path stores `unknown`; the *read* path is what answers "can this be
+    // dialed", so a core-only node is excluded from the plan from the first second after
+    // the import - no boot reconciliation and no probe required (D-1 / C-1).
+    expect(
+      listNodes({ airportId: airport.id }).data.find((node) => node.id === vlessId)?.health,
+    ).toBe('unknown');
     expect(listCandidateNodeRows(airport.id, NOW).map((row) => row.protocol)).toEqual(['socks5']);
     expect(countNodesByEngine()).toEqual({ total: 2, supported: 1, unsupported: 1 });
+    // ...and the airport summary agrees with the plan: 1 usable, 1 undialable.
+    expect(airportHealthSummary(airport.id, NOW)).toMatchObject({
+      nodes: 2,
+      healthy: 1,
+      unsupported: 1,
+    });
 
     execute("UPDATE airport_nodes SET health = 'unsupported' WHERE id = ?", [vlessId]);
     expect(listNodes({ airportId: airport.id }).data.map((node) => node.health)).toEqual([
@@ -271,5 +285,123 @@ describe('unsupported instead of failing', () => {
     const { normal } = orderNodes({ stubs, strategy: 'failover', cursor: 0, now: NOW });
     expect(normal).toBe(summary.healthy);
     expect(stubs.some((stub) => stub.id === unknownId)).toBe(true);
+  });
+});
+
+describe('the airport summary and the egress plan agree (D-1 / C-1)', () => {
+  let airport: AirportPublic;
+
+  beforeEach(() => {
+    prepareTestEnv();
+    delete process.env.AIRPORT_CORE;
+    airport = createAirport({
+      name: 'CoreOnly',
+      subscriptionUrl: 'https://a.example.invalid/link?token=fake',
+    });
+  });
+
+  function subscription(...lines: string[]): SubscriptionTransport {
+    const body = lines.join('\n');
+    return async () => ({
+      body,
+      contentType: 'text/plain; charset=utf-8',
+      userinfo: null,
+      bytes: body.length,
+      redirectLocation: null,
+    });
+  }
+
+  it('calls a core-less subscription unsupported instead of declaring it healthy', async () => {
+    const report = await syncAirport({
+      airportId: airport.id,
+      actor: 'admin',
+      now: NOW,
+      transport: subscription(vlessLine(1), vlessLine(2), hysteria2Line('HY-1'), socks5Line('SOCKS-1')),
+    });
+    expect(report).toMatchObject({ status: 'ok', added: 4 });
+
+    // Before the fix this read `{nodes: 4, healthy: 4, unsupported: 0}` - a perfectly green
+    // airport with one dialable node, because `unsupported` came from a health column that
+    // the import path never writes (D-1).
+    const summary = airportHealthSummary(airport.id, NOW);
+    expect(summary).toMatchObject({ nodes: 4, healthy: 1, unsupported: 3 });
+
+    const provider = createProvider({
+      name: 'Core-only pool',
+      protocol: 'anthropic',
+      baseUrl: 'https://upstream.example.invalid',
+    });
+    putProviderEgress(
+      provider.id,
+      { mode: 'airport', airportIds: [airport.id], allowDirectFallback: false },
+      NOW,
+    );
+    const preview = previewEgressPlan(provider.id, NOW);
+    // One usable node, three the engine cannot dial - the same number the summary shows.
+    expect(preview.ordered.map((node) => node.name)).toEqual(['SOCKS-1']);
+    expect(preview.excluded.protocol_unsupported).toBe(summary.unsupported);
+  });
+
+  it('turns the same rows usable once AIRPORT_CORE=mihomo, without touching them', async () => {
+    await syncAirport({
+      airportId: airport.id,
+      actor: 'admin',
+      now: NOW,
+      transport: subscription(vlessLine(1), hysteria2Line('HY-1')),
+    });
+    expect(airportHealthSummary(airport.id, NOW)).toMatchObject({
+      nodes: 2,
+      healthy: 0,
+      unsupported: 2,
+    });
+
+    // Nothing is rewritten in the table: the summary is computed at read time, so enabling
+    // the engine is enough (and disabling it again takes the nodes right back out).
+    process.env.AIRPORT_CORE = 'mihomo';
+    expect(airportHealthSummary(airport.id, NOW)).toMatchObject({
+      nodes: 2,
+      healthy: 2,
+      unsupported: 0,
+    });
+    delete process.env.AIRPORT_CORE;
+    expect(airportHealthSummary(airport.id, NOW)).toMatchObject({ healthy: 0, unsupported: 2 });
+  });
+
+  /**
+   * C-3, the boot half: `instrumentation.ts` calls `bootstrapEgressCore()` on every start,
+   * with or without a core and with or without the airport patrol, so it is the one hook that
+   * can always close the rows a killed process left `running`.
+   */
+  it('repairs a killed sync run at boot, whatever engine is configured', async () => {
+    execute(
+      `INSERT INTO airport_sync_runs (id, airport_id, started_at, finished_at, status, mode,
+         added, updated, removed, unchanged, skipped, error, actor)
+       VALUES ('boot-run', ?, ?, NULL, 'running', 'apply', 0, 0, 0, 0, 0, NULL, 'patrol')`,
+      [airport.id, NOW - STALE_SYNC_RUN_MS - 60_000],
+    );
+
+    await bootstrapEgressCore();
+
+    const row = queryOne<{ status: string; error: string | null }>(
+      'SELECT status, error FROM airport_sync_runs WHERE id = ?',
+      ['boot-run'],
+    );
+    expect(row).toEqual({ status: 'failed', error: 'interrupted' });
+  });
+
+  it('counts a leftover unsupported mark as unsupported, never as healthy', () => {
+    createNode({
+      airportId: airport.id,
+      raw: { name: 'SOCKS-1', protocol: 'socks5', server: 's.example.invalid', port: 1080 },
+    });
+    execute("UPDATE airport_nodes SET health = 'unsupported' WHERE airport_id = ?", [airport.id]);
+    expect(airportHealthSummary(airport.id, NOW)).toEqual({
+      nodes: 1,
+      healthy: 0,
+      degraded: 0,
+      failing: 0,
+      unsupported: 1,
+      cooling: 0,
+    });
   });
 });

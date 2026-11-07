@@ -1,6 +1,6 @@
 import { newId, seal } from '@/lib/crypto';
 import { execute, queryAll, withTransaction } from '@/lib/db';
-import { reloadCoreConfig } from '@/lib/egress/core/process';
+import { reloadCoreConfigAfterChange } from '@/lib/egress/core/process';
 import { getEgressCoreMode, isAirportPrivateAllowed } from '@/lib/env';
 import { invalidateNodeAgent } from '@/lib/egress/dialer/agent';
 import { assertSubscriptionUrl } from '@/lib/egress/subscribe/fetch';
@@ -211,7 +211,7 @@ export function updateAirport(
     }
     if (patch.enabled !== undefined) {
       invalidateAirportAgents(id);
-      void reloadCoreConfig().catch(() => false);
+      void reloadCoreConfigAfterChange('an airport was enabled or disabled').catch(() => false);
     }
   }
   void row;
@@ -240,7 +240,9 @@ export function deleteAirport(id: string): void {
     execute('DELETE FROM airports WHERE id = ?', [id]);
   });
   invalidateAirportAgents(id);
-  if (getEgressCoreMode() === 'mihomo') void reloadCoreConfig().catch(() => false);
+  if (getEgressCoreMode() === 'mihomo') {
+    void reloadCoreConfigAfterChange('an airport was removed').catch(() => false);
+  }
 }
 
 /**

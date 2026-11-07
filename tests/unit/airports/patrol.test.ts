@@ -8,7 +8,7 @@ import {
   pickPatrolTargets,
   runEgressPatrolTick,
 } from '@/lib/egress/patrol';
-import type { SyncReport } from '@/lib/egress/subscribe/sync';
+import { STALE_SYNC_RUN_MS, type SyncReport } from '@/lib/egress/subscribe/sync';
 import type { NodeProbeResult } from '@/lib/egress/types';
 import type { AirportPublic } from '@/lib/types';
 import { prepareTestEnv } from '../test-helpers';
@@ -265,6 +265,37 @@ describe('runEgressPatrolTick', () => {
     });
     expect(syncCalls).toBe(0);
     expect(probeCalls).toBe(0);
+  });
+
+  /**
+   * C-3: with the airport patrol off this tick returns immediately, and the repair of a run a
+   * killed process left `running` used to sit *after* that return - so the airport row said
+   * "syncing" until someone clicked Sync by hand.
+   */
+  it('repairs a run killed mid-sync even when the patrol is off', async () => {
+    addNodes(1);
+    process.env.AIRPORT_PATROL = 'off';
+    execute(
+      `INSERT INTO airport_sync_runs (id, airport_id, started_at, finished_at, status, mode,
+         added, updated, removed, unchanged, skipped, error, actor)
+       VALUES ('killed-run', ?, ?, NULL, 'running', 'apply', 0, 0, 0, 0, 0, NULL, 'patrol')`,
+      [airport.id, NOW - STALE_SYNC_RUN_MS - 60_000],
+    );
+
+    const summary = await runEgressPatrolTick({
+      now: NOW,
+      budgetMs: 5_000,
+      probe: async () => OK_PROBE,
+    });
+
+    // The pass itself stays off...
+    expect(summary.probed).toBe(0);
+    // ...but the dead run is closed instead of pretending to be in progress.
+    const row = queryOne<{ status: string; error: string | null; finished_at: number | null }>(
+      'SELECT status, error, finished_at FROM airport_sync_runs WHERE id = ?',
+      ['killed-run'],
+    );
+    expect(row).toEqual({ status: 'failed', error: 'interrupted', finished_at: NOW });
   });
 
   it('keeps probing when only the periodic sync is switched off', async () => {

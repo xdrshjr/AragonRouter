@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execute } from '@/lib/db';
 import { createAirport, updateAirport } from '@/lib/egress/airports/crud';
 import {
@@ -65,7 +65,79 @@ describe('mode=direct', () => {
     }).id;
   });
 
+  it('reports a configured core that is not running as core_unavailable', () => {
+    // P1-2 / C-6: the reason existed in the DTO and in the console's labels but nothing ever
+    // produced it, so a core crash window left `vless` nodes in the plan and the request died
+    // inside the dialer with a 503 nobody could explain from the preview.
+    process.env.AIRPORT_CORE = 'mihomo';
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const { airport } = airpot({
+        name: 'VL-1',
+        protocol: 'vless',
+        server: 'vless.example.invalid',
+        port: 443,
+        credential: 'uuid',
+      });
+      putProviderEgress(
+        providerId,
+        { mode: 'airport', airportIds: [airport.id], allowDirectFallback: false },
+        NOW,
+      );
+
+      const preview = previewEgressPlan(providerId, NOW);
+      // The core is configured (so the protocol is *supported*) but not running.
+      expect(preview.excluded.core_unavailable).toBe(1);
+      expect(preview.excluded.protocol_unsupported).toBeUndefined();
+      expect(preview.ordered).toEqual([]);
+
+      // And the real plan refuses instead of dialing a lane that cannot exist.
+      const plan = resolveEgressPlan(providerId, NOW);
+      expect(plan.summary.nodes).toBe(0);
+      expect(() => plan.attemptAt(0)).toThrow(EgressError);
+    } finally {
+      warn.mockRestore();
+      delete process.env.AIRPORT_CORE;
+    }
+  });
+
+  /**
+   * The binding dialog counts the same way the airport table does (C-1). It used to sum the
+   * `health` column on its own, so a core-less airport read `2/2 healthy` in this dialog while
+   * the summary said `1 healthy / 1 unsupported` and the plan had one node. `total` keeps
+   * counting disabled rows: it describes the airport, not the current selection.
+   */
+  it('counts healthy nodes with the airport summary rule, disabled rows included in total', () => {
+    const { airport, ids } = airpot({ enabled: false }, { enabled: false });
+
+    createNode({
+      airportId: airport.id,
+      raw: {
+        name: 'VL-1',
+        protocol: 'vless',
+        server: 'vless.example.invalid',
+        port: 443,
+        credential: 'uuid',
+      },
+    });
+    putProviderEgress(
+      providerId,
+      { mode: 'airport', airportIds: [airport.id], allowDirectFallback: false },
+      NOW,
+    );
+
+    expect(getProviderEgressPublic(providerId, NOW).airports).toEqual([
+      { id: airport.id, name: 'Alpha', position: 0, nodeCount: 3, healthy: 0 },
+    ]);
+    // Enable the two socks5 nodes: one usable, the `vless` one still needs the core.
+    for (const id of ids) updateNode(id, { enabled: true });
+    expect(getProviderEgressPublic(providerId, NOW).airports).toEqual([
+      { id: airport.id, name: 'Alpha', position: 0, nodeCount: 3, healthy: 2 },
+    ]);
+  });
+
   it('answers the frozen direct attempt for every call index, bound or not', () => {
+
     const unbound = resolveEgressPlan(providerId, NOW);
     expect(unbound.mode).toBe('direct');
     expect(unbound.allowDirectFallback).toBe(true);
@@ -300,7 +372,45 @@ describe('pinnedNodeId', () => {
     expect(attemptsOf(plan, 2)).toEqual(['HK-0', 'HK-1']);
   });
 
+  /**
+   * C-6 follow-up: the pool stopped offering a node whose core is down, but the pin did not
+   * - so a pinned `vless` node kept being handed to the dialer (and 503'd) while the preview
+   * reported nothing missing. Same rule on both paths now.
+   */
+  it('falls back to the pool when the pinned node needs a core that is not running', () => {
+    const vlessId = createNode({
+      airportId: airport.id,
+      raw: {
+        name: 'VL-1',
+        protocol: 'vless',
+        server: 'vless.example.invalid',
+        port: 443,
+        credential: 'uuid',
+      },
+    }).id;
+    process.env.AIRPORT_CORE = 'mihomo';
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      putProviderEgress(
+        providerId,
+        { mode: 'airport', airportIds: [airport.id], pinnedNodeId: vlessId },
+        NOW,
+      );
+
+      const preview = previewEgressPlan(providerId, NOW);
+      expect(preview.pinnedMissing).toBe(true);
+      expect(preview.excluded).toMatchObject({ pinned_node_missing: 1, core_unavailable: 1 });
+      // The socks5 nodes still answer: the pin falling back is not the pool going away.
+      expect(preview.ordered.map((node) => node.name)).toEqual(['HK-0', 'HK-1']);
+      expect(attemptsOf(resolveEgressPlan(providerId, NOW), 2)).toEqual(['HK-0', 'HK-1']);
+    } finally {
+      warn.mockRestore();
+      delete process.env.AIRPORT_CORE;
+    }
+  });
+
   it('falls back to the pool when the pinned node was deleted (ON DELETE SET NULL)', () => {
+
     putProviderEgress(
       providerId,
       { mode: 'airport', airportIds: [airport.id], pinnedNodeId: ids[1] as string },

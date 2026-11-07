@@ -171,12 +171,14 @@ export function normalizeSyncReport(raw: unknown): AirportSyncReport {
     added: readCount(record.added), updated: readCount(record.updated),
     removed: readCount(record.removed), unchanged: readCount(record.unchanged),
     skipped: readCount(record.skipped),
+    replaced: readCount(record.replaced),
     nodes: nodes
       .map(normalizeReportNode)
       .filter((entry): entry is AirportSyncReportNode => entry !== null),
+    // Epoch ms on the wire (P1-8): reading it as text silently dropped every expiry.
     userinfo: traffic === null
       ? null
-      : { ...traffic, expiresAt: readOptionalText((snapshot as Record<string, unknown>).expiresAt) },
+      : { ...traffic, expiresAt: readOptionalCount((snapshot as Record<string, unknown>).expiresAt) },
     format: readOptionalText(record.format), error: readOptionalText(record.error),
     durationMs: readCount(record.durationMs),
   };

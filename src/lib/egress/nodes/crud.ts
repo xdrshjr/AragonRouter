@@ -1,7 +1,7 @@
 import { newId, seal } from '@/lib/crypto';
 import { execute, withTransaction } from '@/lib/db';
 import { getEgressCoreMode } from '@/lib/env';
-import { reloadCoreConfig } from '@/lib/egress/core/process';
+import { reloadCoreConfigAfterChange } from '@/lib/egress/core/process';
 import { invalidateNodeAgent, resetNodeAgents } from '@/lib/egress/dialer/agent';
 import type { AirportNodePublic } from '@/lib/types';
 import { requireAirportRow } from '@/lib/egress/airports/repository';
@@ -115,7 +115,9 @@ export function createNode(input: CreateNodeInput, now: number = Date.now()): Ai
 
 function scheduleCoreReload(): void {
   if (getEgressCoreMode() !== 'mihomo') return;
-  void reloadCoreConfig().catch(() => false);
+  // Never a bare `void reloadCoreConfig()`: a skipped or refused reload has to leave a trace
+  // (P1-6), or a new node is silently missing from the core's configuration forever.
+  void reloadCoreConfigAfterChange('the node table changed').catch(() => false);
 }
 
 /** Recompute `airports.node_count` from the table (never increment, so it cannot drift). */
