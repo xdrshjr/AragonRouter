@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { en } from './support/i18n';
 import {
   CONSOLE_BASE_PATH, NAV_ITEMS, findNavItem, isNavItemVisible, resolveShellAccess,
   visibleNavItems, type NavItem,
@@ -40,8 +41,8 @@ describe('C-EGRESS: /console/airports is an administrator page', () => {
 
   it('marks it adminOnly and nothing else, like the other instance-wide pages', () => {
     const item = navItem(AIRPORTS_HREF);
-    expect(item.label).toBe('Airports');
-    expect(item.hint).toBe('Subscriptions, egress nodes and their health');
+    expect(en(item.labelKey)).toBe('Airports');
+    expect(en(item.hintKey)).toBe('Subscriptions, egress nodes and their health');
     expect(item.adminOnly).toBe(true);
     expect(item.requiresAuth).toBeUndefined();
     expect(item.exact).toBe(false);
@@ -69,7 +70,7 @@ describe('C-EGRESS: /console/airports is an administrator page', () => {
   });
 
   it('titles the topbar with the entry, for a member who reached it by hand', () => {
-    expect(findNavItem(AIRPORTS_HREF).label).toBe('Airports');
+    expect(en(findNavItem(AIRPORTS_HREF).labelKey)).toBe('Airports');
     expect(findNavItem(`${AIRPORTS_HREF}/anything`).href).toBe(AIRPORTS_HREF);
     expect(isNavItemVisible(navItem(AIRPORTS_HREF), ADMIN)).toBe(true);
     expect(isNavItemVisible(navItem(AIRPORTS_HREF), MEMBER)).toBe(false);

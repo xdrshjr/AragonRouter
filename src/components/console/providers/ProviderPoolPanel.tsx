@@ -9,9 +9,10 @@ import { ErrorState } from '@/components/ui/EmptyState';
 import { LoadingBlock } from '@/components/ui/Spinner';
 import { useToast } from '@/components/ui/Toast';
 import { useAuth } from '@/components/auth/auth-context';
+import { useI18n } from '@/i18n/LocaleProvider';
 import {
-  ADMIN_REQUIRED_DESCRIPTION,
-  ADMIN_REQUIRED_TITLE,
+  ADMIN_REQUIRED_DESCRIPTION_KEY,
+  ADMIN_REQUIRED_TITLE_KEY,
 } from '@/components/auth/messages';
 import { useAdminQuery, useAsyncAction } from '@/components/console/use-admin-query';
 import { useSessionExpiryRedirect } from '@/components/console/AuthGuard';
@@ -78,6 +79,7 @@ function PoolAccessNotice({
   isGuest: boolean;
   onSignIn: () => void;
 }): ReactNode {
+  const { t } = useI18n();
   return (
     <Card className="px-6 py-10 text-center">
       <span
@@ -88,15 +90,17 @@ function PoolAccessNotice({
       >
         <ShieldAlert size={18} aria-hidden="true" />
       </span>
-      <h2 className="mt-3 text-lg font-semibold leading-6 text-text">{ADMIN_REQUIRED_TITLE}</h2>
+      <h2 className="mt-3 text-lg font-semibold leading-6 text-text">
+        {t(ADMIN_REQUIRED_TITLE_KEY)}
+      </h2>
       <p role="alert" className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted">
         {isGuest
           ? 'Sign in with an administrator account to manage provider keys.'
-          : ADMIN_REQUIRED_DESCRIPTION}
+          : t(ADMIN_REQUIRED_DESCRIPTION_KEY)}
       </p>
       <div className="mt-5 flex justify-center">
         <Button variant="primary" onClick={onSignIn}>
-          {isGuest ? 'Sign in' : 'Sign in with another account'}
+          {isGuest ? t('shell.signIn') : t('shell.signInOther')}
         </Button>
       </div>
     </Card>

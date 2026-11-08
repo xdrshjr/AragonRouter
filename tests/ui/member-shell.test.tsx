@@ -35,10 +35,10 @@ import { createCaptcha } from '@/lib/captcha';
 import { AuthProvider } from '@/components/auth/AuthProvider';
 import type { AuthSnapshot } from '@/components/auth/auth-machine';
 import {
-  ADMIN_REQUIRED_DESCRIPTION,
-  ADMIN_REQUIRED_SELF_SERVICE_LABEL,
-  ADMIN_REQUIRED_TITLE,
-  GUEST_MASK_TITLE,
+  ADMIN_REQUIRED_DESCRIPTION_KEY,
+  ADMIN_REQUIRED_SELF_SERVICE_LABEL_KEY,
+  ADMIN_REQUIRED_TITLE_KEY,
+  GUEST_MASK_TITLE_KEY,
 } from '@/components/auth/messages';
 import { AuthGuard } from '@/components/console/AuthGuard';
 import {
@@ -57,6 +57,7 @@ import {
 import { CONSOLE_BASE_PATH, NAV_ITEMS, resolveShellAccess, visibleNavItems } from '@/components/console/nav';
 import type { UserPublic } from '@/components/console/types';
 import { ToastProvider } from '@/components/ui/Toast';
+import { en } from './support/i18n';
 import {
   TEST_ADMIN_PASSWORD,
   installAdminHarness,
@@ -145,8 +146,8 @@ describe('acceptance: a member really enters the five pages it owns', () => {
     for (const pathname of MEMBER_PAGES) {
       const html = renderMember(pathname);
       expect(html, pathname).toContain(PANEL);
-      expect(html, pathname).not.toContain(ADMIN_REQUIRED_TITLE);
-      expect(html, pathname).not.toContain(GUEST_MASK_TITLE);
+      expect(html, pathname).not.toContain(en(ADMIN_REQUIRED_TITLE_KEY));
+      expect(html, pathname).not.toContain(en(GUEST_MASK_TITLE_KEY));
     }
   });
 
@@ -172,8 +173,8 @@ describe('acceptance: the mask stays on the pages that manage the whole instance
     for (const pathname of ADMIN_ONLY_PAGES) {
       const html = renderMember(pathname);
       expect(html, pathname).not.toContain(PANEL);
-      expect(html, pathname).toContain(ADMIN_REQUIRED_TITLE);
-      expect(html, pathname).toContain(ADMIN_REQUIRED_DESCRIPTION);
+      expect(html, pathname).toContain(en(ADMIN_REQUIRED_TITLE_KEY));
+      expect(html, pathname).toContain(en(ADMIN_REQUIRED_DESCRIPTION_KEY));
       // The shell stays usable: the rail and the account area are still there.
       expect(html, pathname).toContain('aria-label="Console sections"');
       expect(html, pathname).toContain('member-one');
@@ -183,7 +184,7 @@ describe('acceptance: the mask stays on the pages that manage the whole instance
   it('treats an unregistered console path the same way', () => {
     const html = renderMember(UNKNOWN_PAGE);
     expect(html).not.toContain(PANEL);
-    expect(html).toContain(ADMIN_REQUIRED_TITLE);
+    expect(html).toContain(en(ADMIN_REQUIRED_TITLE_KEY));
   });
 
   it('marks the scope in the top bar so the mask is not the only explanation', () => {
@@ -193,7 +194,7 @@ describe('acceptance: the mask stays on the pages that manage the whole instance
 
   it('points a member at the pages that do work, and only those', () => {
     const html = renderMember('/console/users');
-    expect(html).toContain(ADMIN_REQUIRED_SELF_SERVICE_LABEL);
+    expect(html).toContain(en(ADMIN_REQUIRED_SELF_SERVICE_LABEL_KEY));
     const hrefs = hrefsIn(html);
     // Every self-service link the mask offers is a page the shell opens for a member...
     for (const href of MEMBER_PAGES.filter((path) => path !== '/console')) {
@@ -226,7 +227,7 @@ describe('acceptance: the rail and the gate agree, item by item', () => {
     for (const pathname of [...MEMBER_PAGES, ...ADMIN_ONLY_PAGES, UNKNOWN_PAGE]) {
       const html = renderShell({ status: 'guest', registrationEnabled: true }, pathname);
       expect(html, pathname).not.toContain(PANEL);
-      expect(html, pathname).toContain(GUEST_MASK_TITLE);
+      expect(html, pathname).toContain(en(GUEST_MASK_TITLE_KEY));
     }
     const guestHrefs = hrefsIn(renderShell({ status: 'guest' }, '/console/logs'));
     for (const item of NAV_ITEMS) {
@@ -245,7 +246,7 @@ describe('acceptance: the rail and the gate agree, item by item', () => {
     for (const pathname of [...MEMBER_PAGES, ...ADMIN_ONLY_PAGES, UNKNOWN_PAGE]) {
       const html = renderShell(state, pathname);
       expect(html, pathname).toContain(PANEL);
-      expect(html, pathname).not.toContain(ADMIN_REQUIRED_TITLE);
+      expect(html, pathname).not.toContain(en(ADMIN_REQUIRED_TITLE_KEY));
     }
     // Every entry is offered, the administrator surfaces included.
     const hrefs = hrefsIn(renderShell(state, '/console/users'));
@@ -305,24 +306,26 @@ describe('acceptance: the notice explains this page, not the whole console', () 
       'all console panels',
       'reads the administrator API',
     ]) {
-      expect(ADMIN_REQUIRED_DESCRIPTION.toLowerCase()).not.toContain(claim);
+      expect(en(ADMIN_REQUIRED_DESCRIPTION_KEY).toLowerCase()).not.toContain(claim);
     }
     // The reason given is the scope of *this* page ...
-    expect(ADMIN_REQUIRED_DESCRIPTION).toContain('This page manages the whole instance');
+    expect(en(ADMIN_REQUIRED_DESCRIPTION_KEY)).toContain('This page manages the whole instance');
     // ... and the way forward names the member's own surfaces.
     for (const page of ['My credentials', 'Overview', 'Logs', 'Models', 'Settings']) {
-      expect(ADMIN_REQUIRED_DESCRIPTION).toContain(page);
+      expect(en(ADMIN_REQUIRED_DESCRIPTION_KEY)).toContain(page);
     }
   });
 
   it('keeps the exported names the rest of the console imports', () => {
     // A rename here is a breaking change for the masks; the work package only changed
     // the value, so these stay strings with the published wording.
-    expect(typeof ADMIN_REQUIRED_TITLE).toBe('string');
-    expect(ADMIN_REQUIRED_TITLE).toBe('Administrator access required');
-    expect(typeof ADMIN_REQUIRED_DESCRIPTION).toBe('string');
-    expect(ADMIN_REQUIRED_DESCRIPTION.length).toBeGreaterThan(ADMIN_REQUIRED_TITLE.length);
-    expect(typeof ADMIN_REQUIRED_SELF_SERVICE_LABEL).toBe('string');
+    expect(typeof en(ADMIN_REQUIRED_TITLE_KEY)).toBe('string');
+    expect(en(ADMIN_REQUIRED_TITLE_KEY)).toBe('Administrator access required');
+    expect(typeof en(ADMIN_REQUIRED_DESCRIPTION_KEY)).toBe('string');
+    expect(en(ADMIN_REQUIRED_DESCRIPTION_KEY).length).toBeGreaterThan(
+      en(ADMIN_REQUIRED_TITLE_KEY).length,
+    );
+    expect(typeof en(ADMIN_REQUIRED_SELF_SERVICE_LABEL_KEY)).toBe('string');
   });
 
   it('renders the notice without any administrator-only link', () => {
@@ -330,14 +333,14 @@ describe('acceptance: the notice explains this page, not the whole console', () 
     for (const href of ADMIN_ONLY_PAGES) {
       expect(html, href).not.toContain(`href="${href}"`);
     }
-    expect(html).toContain(ADMIN_REQUIRED_TITLE);
+    expect(html).toContain(en(ADMIN_REQUIRED_TITLE_KEY));
   });
 });
 
 describe('guest-first shell is unchanged', () => {
   it('still asks a guest to sign in instead of redirecting', () => {
     const html = renderShell({ status: 'guest' }, '/console');
-    expect(html).toContain(GUEST_MASK_TITLE);
+    expect(html).toContain(en(GUEST_MASK_TITLE_KEY));
     expect(html).toContain('/login?next=%2Fconsole');
     expect(html).not.toContain(PANEL);
   });
@@ -346,7 +349,7 @@ describe('guest-first shell is unchanged', () => {
     const html = renderShell({ status: 'loading' }, '/console');
     expect(html).toContain('Checking your session');
     expect(html).not.toContain(PANEL);
-    expect(html).not.toContain(GUEST_MASK_TITLE);
+    expect(html).not.toContain(en(GUEST_MASK_TITLE_KEY));
   });
 
   it('keeps the console base path as the shell root', () => {

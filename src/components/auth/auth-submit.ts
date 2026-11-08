@@ -5,9 +5,10 @@
  * two entry points cannot behave differently: same validation, same request, same
  * error mapping, same "the challenge is burned, fetch a new one" decision.
  *
- * The transport functions are injected (defaulting to the real client) so the
- * whole pipeline can be driven against the real route handlers in
- * `tests/ui/auth-flow.test.tsx` without mounting a component.
+ * The transport functions and the translator are injected (defaulting to the real client
+ * and to English), so the whole pipeline can be driven against the real route handlers in
+ * `tests/ui/auth-flow.test.tsx` without mounting a component. Failures are returned as
+ * message **keys**; the caller renders them.
  */
 
 import {
@@ -20,13 +21,13 @@ import {
 } from '@/components/console/api';
 import type { LoginInput, RegisterInput, UserPublic } from '@/components/console/types';
 import {
-  CAPTCHA_FAILED_MESSAGE,
-  CAPTCHA_NOT_READY_MESSAGE,
-  CREDENTIAL_FAILED_MESSAGE,
-  GENERIC_FAILED_MESSAGE,
-  NETWORK_FAILED_MESSAGE,
-  REGISTRATION_CLOSED_MESSAGE,
-  THROTTLED_MESSAGE,
+  CAPTCHA_FAILED_MESSAGE_KEY,
+  CAPTCHA_NOT_READY_MESSAGE_KEY,
+  CREDENTIAL_FAILED_MESSAGE_KEY,
+  GENERIC_FAILED_MESSAGE_KEY,
+  NETWORK_FAILED_MESSAGE_KEY,
+  REGISTRATION_CLOSED_MESSAGE_KEY,
+  THROTTLED_MESSAGE_KEY,
 } from '@/components/auth/messages';
 import {
   emptyAuthErrors,
@@ -36,6 +37,7 @@ import {
   type AuthFormValues,
 } from '@/components/auth/validation';
 import type { AuthMode } from '@/components/console/types';
+import type { MessageKey } from '@/i18n/types';
 
 /** What the form hands over: the values, the mode and the live challenge id. */
 export interface AuthSubmission {
@@ -57,46 +59,77 @@ export interface AuthSubmitDeps {
 
 export const defaultAuthSubmitDeps: AuthSubmitDeps = { login, register };
 
+type FieldName = 'username' | 'password' | 'displayName' | 'form';
+
 /** Fill one field while keeping every other message as it was. */
-function fieldError(field: keyof AuthFormErrors, message: string): AuthFormErrors {
-  return { ...emptyAuthErrors(), [field]: message };
+function fieldError(
+  field: FieldName,
+  key: MessageKey,
+  detail: string | null = null,
+): AuthFormErrors {
+  if (field === 'form') return formError(key, detail);
+  return {
+    ...emptyAuthErrors(),
+    [field]: key,
+    serverDetail: detail,
+    serverDetailField: detail === null ? null : field,
+  };
 }
 
 /** The whole result is one form-level message. */
-function formError(message: string): AuthFormErrors {
-  return { ...emptyAuthErrors(), form: message };
+function formError(key: MessageKey, detail: string | null = null): AuthFormErrors {
+  return {
+    ...emptyAuthErrors(),
+    form: key,
+    serverDetail: detail,
+    serverDetailField: detail === null ? null : 'form',
+  };
 }
 
 /**
- * Translate a failed request into inline messages.
+ * Translate a failed request into inline message keys.
  *
  * Order matters: a captcha failure also mentions nothing else, a taken username
  * belongs on the username field, and a password-policy rejection belongs on the
  * password field. Everything else is a form-level announcement.
+ *
+ * The two branches that keep the *server's* wording (`password`, `displayName`) accept
+ * English from `/api/**` on purpose: the API is a machine contract and is not localized
+ * (see README §15). They are the documented residual, not an oversight.
  */
 export function describeAuthFailure(error: unknown, mode: AuthMode): AuthFormErrors {
-  if (isAbortError(error)) return formError(GENERIC_FAILED_MESSAGE);
+  if (isAbortError(error)) return formError(GENERIC_FAILED_MESSAGE_KEY);
   if (!(error instanceof ApiError)) {
-    const message = error instanceof Error ? error.message : '';
-    return formError(message.trim().length > 0 ? message : GENERIC_FAILED_MESSAGE);
+    const detail = error instanceof Error ? error.message.trim() : '';
+    return formError(GENERIC_FAILED_MESSAGE_KEY, detail.length > 0 ? detail : null);
   }
-  if (error.status === 403) return formError(REGISTRATION_CLOSED_MESSAGE);
-  if (error.status === 429) return formError(THROTTLED_MESSAGE);
-  if (error.status === 0 || error.kind === 'network') return formError(NETWORK_FAILED_MESSAGE);
+  if (error.status === 403) return formError(REGISTRATION_CLOSED_MESSAGE_KEY);
+  if (error.status === 429) return formError(THROTTLED_MESSAGE_KEY);
+  if (error.status === 0 || error.kind === 'network') return formError(NETWORK_FAILED_MESSAGE_KEY);
   if (isUnauthorized(error)) {
-    return formError(mode === 'login' ? CREDENTIAL_FAILED_MESSAGE : GENERIC_FAILED_MESSAGE);
+    return formError(mode === 'login' ? CREDENTIAL_FAILED_MESSAGE_KEY : GENERIC_FAILED_MESSAGE_KEY);
   }
-  if (isForbidden(error)) return formError(REGISTRATION_CLOSED_MESSAGE);
+  if (isForbidden(error)) return formError(REGISTRATION_CLOSED_MESSAGE_KEY);
   const message = error.message.toLowerCase();
   if (message.includes('captcha')) {
-    return { ...emptyAuthErrors(), captcha: CAPTCHA_FAILED_MESSAGE, form: CAPTCHA_FAILED_MESSAGE };
+    return {
+      ...emptyAuthErrors(),
+      captcha: CAPTCHA_FAILED_MESSAGE_KEY,
+      form: CAPTCHA_FAILED_MESSAGE_KEY,
+    };
   }
   if (message.includes('username is already taken')) {
-    return fieldError('username', 'That username is already taken. Choose another one.');
+    return fieldError('username', 'auth.usernameTaken');
   }
-  if (message.includes('password')) return fieldError('password', error.message);
-  if (message.includes('displayname')) return fieldError('displayName', error.message);
-  return formError(error.message);
+  if (message.includes('password')) {
+    // A policy the server enforces and the client does not: our headline on the control,
+    // the server's sentence beside it, so the operator still reads what was wrong.
+    return fieldError('password', GENERIC_FAILED_MESSAGE_KEY, error.message);
+  }
+  if (message.includes('displayname')) {
+    return fieldError('displayName', GENERIC_FAILED_MESSAGE_KEY, error.message);
+  }
+  return formError(GENERIC_FAILED_MESSAGE_KEY, error.message);
 }
 
 /** Build the wire body without ever sending an unvalidated value. */
@@ -130,7 +163,7 @@ export async function submitAuthForm(
   const validation = validateAuthForm(mode, values);
   if (hasAuthErrors(validation)) return { ok: false, errors: validation, status: 0 };
   if (!challengeId) {
-    return { ok: false, errors: formError(CAPTCHA_NOT_READY_MESSAGE), status: 0 };
+    return { ok: false, errors: formError(CAPTCHA_NOT_READY_MESSAGE_KEY), status: 0 };
   }
 
   const input = buildInput(mode, values, challengeId);

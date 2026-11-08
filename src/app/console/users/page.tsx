@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
+import { getServerTranslator } from '@/i18n/server';
 import { UsersPanel } from '@/components/console/UsersPanel';
 
-export const metadata: Metadata = {
-  title: 'Users',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getServerTranslator();
+  return { title: t('nav.users.label') };
+}
 
 /**
  * `/console/users` - administrator account management (C-USERS-WIRE).

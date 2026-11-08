@@ -21,9 +21,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  ADMIN_REQUIRED_DESCRIPTION,
-  ADMIN_REQUIRED_TITLE,
-  GUEST_MASK_TITLE,
+  ADMIN_REQUIRED_DESCRIPTION_KEY,
+  ADMIN_REQUIRED_TITLE_KEY,
+  GUEST_MASK_TITLE_KEY,
 } from '@/components/auth/messages';
 import { AuthProvider } from '@/components/auth/AuthProvider';
 import type { AuthSnapshot } from '@/components/auth/auth-machine';
@@ -32,6 +32,7 @@ import { RoutesPanel } from '@/components/console/routes/RoutesPanel';
 import { CONSOLE_BASE_PATH, findNavItem } from '@/components/console/nav';
 import type { UserPublic } from '@/components/console/types';
 import { ToastProvider } from '@/components/ui/Toast';
+import { en } from './support/i18n';
 
 /** Mutable route: every case here is about `/console/routes`. */
 const route = vi.hoisted(() => ({ pathname: '/console/routes' as string | null }));
@@ -101,8 +102,8 @@ describe('acceptance 1: a member never reaches /console/routes, only the mask', 
     const html = renderShell({ status: 'authenticated', user: MEMBER });
     // Not blank, not a crash: the shell names the reason.
     expect(html.length).toBeGreaterThan(0);
-    expect(html).toContain(ADMIN_REQUIRED_TITLE);
-    expect(html).toContain(ADMIN_REQUIRED_DESCRIPTION);
+    expect(html).toContain(en(ADMIN_REQUIRED_TITLE_KEY));
+    expect(html).toContain(en(ADMIN_REQUIRED_DESCRIPTION_KEY));
     // The member is still inside the console (rail + top bar are rendered)...
     expect(html).toContain('aria-label="Console sections"');
     // ...but the route console itself never mounted.
@@ -119,7 +120,7 @@ describe('acceptance 1: a member never reaches /console/routes, only the mask', 
 
   it('a guest at /console/routes gets the sign-in mask and no Routes link', () => {
     const html = renderShell({ status: 'guest', registrationEnabled: true });
-    expect(html).toContain(GUEST_MASK_TITLE);
+    expect(html).toContain(en(GUEST_MASK_TITLE_KEY));
     expect(html).not.toContain(`href="${ROUTES_HREF}"`);
     expectPanelNotMounted(html);
   });
@@ -129,7 +130,7 @@ describe('acceptance 1: a member never reaches /console/routes, only the mask', 
     expect(html).toContain('Model routing');
     expect(html).toContain('Add route');
     expect(html).toContain(`href="${ROUTES_HREF}"`);
-    expect(html).not.toContain(ADMIN_REQUIRED_TITLE);
+    expect(html).not.toContain(en(ADMIN_REQUIRED_TITLE_KEY));
     // `aria-current="page"` marks the active row and only that row: the rail is rendered
     // twice (desktop rail + mobile drawer), so both counts agree.
     const activeMarks = countOf(html, 'aria-current="page"');
@@ -141,8 +142,8 @@ describe('acceptance 1: a member never reaches /console/routes, only the mask', 
   it('the top bar can title the page for a member who reached it by hand', () => {
     const item = findNavItem(ROUTES_HREF);
     expect(item.href).toBe(ROUTES_HREF);
-    expect(item.label).toBe('Routes');
-    expect(item.hint.length).toBeGreaterThan(0);
+    expect(en(item.labelKey)).toBe('Routes');
+    expect(en(item.hintKey).length).toBeGreaterThan(0);
   });
 });
 

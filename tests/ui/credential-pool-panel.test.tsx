@@ -751,6 +751,6 @@ describe('static boundaries of the workbench', () => {
   it('the page passes the route id to the panel and sits under the admin-only entry', () => {
     const pageSource = readFileSync(join(SRC, 'app/console/providers/[id]/page.tsx'), 'utf8');
     expect(pageSource).toContain('<ProviderPoolPanel providerId={id} />');
-    expect(pageSource).toContain("title: 'Provider keys'");
+    expect(pageSource).toContain("t('meta.providerKeys.title')");
   });
 });

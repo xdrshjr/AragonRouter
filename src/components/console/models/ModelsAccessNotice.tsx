@@ -4,7 +4,11 @@ import type { ReactNode } from 'react';
 import { ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { ADMIN_REQUIRED_DESCRIPTION, ADMIN_REQUIRED_TITLE } from '@/components/auth/messages';
+import {
+  ADMIN_REQUIRED_DESCRIPTION_KEY,
+  ADMIN_REQUIRED_TITLE_KEY,
+} from '@/components/auth/messages';
+import { useI18n } from '@/i18n/LocaleProvider';
 
 export interface ModelsAccessNoticeProps {
   isGuest: boolean;
@@ -21,9 +25,10 @@ export interface ModelsAccessNoticeProps {
  * line for this page is "an administrator-access notice, not a blank screen".
  */
 export function ModelsAccessNotice({ isGuest, onSignIn }: ModelsAccessNoticeProps): ReactNode {
+  const { t } = useI18n();
   const description = isGuest
     ? 'Sign in with an administrator account to manage the model catalog and its tier grants.'
-    : ADMIN_REQUIRED_DESCRIPTION;
+    : t(ADMIN_REQUIRED_DESCRIPTION_KEY);
   return (
     <Card className="px-6 py-10 text-center">
       <span
@@ -34,13 +39,15 @@ export function ModelsAccessNotice({ isGuest, onSignIn }: ModelsAccessNoticeProp
       >
         <ShieldAlert size={18} aria-hidden="true" />
       </span>
-      <h2 className="mt-3 text-lg font-semibold leading-6 text-text">{ADMIN_REQUIRED_TITLE}</h2>
+      <h2 className="mt-3 text-lg font-semibold leading-6 text-text">
+        {t(ADMIN_REQUIRED_TITLE_KEY)}
+      </h2>
       <p role="alert" className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted">
         {description}
       </p>
       <div className="mt-5 flex justify-center">
         <Button variant="primary" size="md" onClick={onSignIn}>
-          {isGuest ? 'Sign in' : 'Sign in with another account'}
+          {isGuest ? t('shell.signIn') : t('shell.signInOther')}
         </Button>
       </div>
       <p className="mt-4 text-[11px] leading-4 text-muted">

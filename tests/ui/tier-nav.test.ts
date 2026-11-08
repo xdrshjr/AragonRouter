@@ -11,6 +11,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { en } from './support/i18n';
 import { ADMIN_REQUIRED_MESSAGE, ApiError } from '@/components/console/api';
 import {
   CONSOLE_BASE_PATH,
@@ -179,11 +180,11 @@ describe('C-SHELL: the marking table decides who may see and enter a page', () =
   });
 
   it('resolves the topbar title for every member and admin route', () => {
-    expect(findNavItem(MODELS_HREF).label).toBe('Models');
-    expect(findNavItem(`${MY_KEYS_HREF}/new`).label).toBe('My credentials');
-    expect(findNavItem(LOGS_HREF).label).toBe('Logs');
-    expect(findNavItem(SETTINGS_HREF).label).toBe('Settings');
-    expect(findNavItem(USERS_HREF).label).toBe('Users');
+    expect(en(findNavItem(MODELS_HREF).labelKey)).toBe('Models');
+    expect(en(findNavItem(`${MY_KEYS_HREF}/new`).labelKey)).toBe('My credentials');
+    expect(en(findNavItem(LOGS_HREF).labelKey)).toBe('Logs');
+    expect(en(findNavItem(SETTINGS_HREF).labelKey)).toBe('Settings');
+    expect(en(findNavItem(USERS_HREF).labelKey)).toBe('Users');
   });
 });
 

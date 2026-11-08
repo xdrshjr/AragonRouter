@@ -4,7 +4,8 @@ import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Field, Input } from '@/components/ui/Input';
 import { Select, type SelectOption } from '@/components/ui/Select';
-import { PASSWORD_HINT, USERNAME_HINT } from '@/components/auth/messages';
+import { PASSWORD_HINT_KEY, USERNAME_HINT_KEY } from '@/components/auth/messages';
+import type { MessageKey } from '@/i18n/types';
 import {
   USER_DISPLAY_NAME_MAX_LENGTH,
   USER_PASSWORD_MAX_LENGTH,
@@ -140,8 +141,8 @@ export function SelectField({
 
 export interface CreateFieldSpec {
   key: 'username' | 'displayName' | 'password';
-  label: string;
-  hint: string;
+  labelKey: MessageKey;
+  hintKey: MessageKey;
   type: 'text' | 'password';
   autoComplete: string;
   maxLength: number;
@@ -152,8 +153,8 @@ export interface CreateFieldSpec {
 export const CREATE_FIELDS: readonly CreateFieldSpec[] = [
   {
     key: 'username',
-    label: 'Username',
-    hint: USERNAME_HINT,
+    labelKey: 'auth.fields.username',
+    hintKey: USERNAME_HINT_KEY,
     type: 'text',
     autoComplete: 'off',
     // Mirrors the store's limit so the input cannot accept a name the API would 400.
@@ -162,8 +163,8 @@ export const CREATE_FIELDS: readonly CreateFieldSpec[] = [
   },
   {
     key: 'displayName',
-    label: 'Display name',
-    hint: 'Optional. Shown in the top bar and in this list.',
+    labelKey: 'auth.fields.displayName',
+    hintKey: 'auth.fields.displayNameListHint',
     type: 'text',
     autoComplete: 'off',
     maxLength: USER_DISPLAY_NAME_MAX_LENGTH,
@@ -171,8 +172,8 @@ export const CREATE_FIELDS: readonly CreateFieldSpec[] = [
   },
   {
     key: 'password',
-    label: 'Password',
-    hint: PASSWORD_HINT,
+    labelKey: 'auth.fields.password',
+    hintKey: PASSWORD_HINT_KEY,
     type: 'password',
     autoComplete: 'new-password',
     // Same bound as the validator and `src/lib/password.ts` - one constant, no drift.

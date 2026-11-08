@@ -32,7 +32,10 @@ import {
   listMyKeys,
   revokeMyKey,
 } from '@/components/console/api';
-import { formatDateTime, formatRelativeTime } from '@/components/console/format';
+import { formatDateTime } from '@/components/console/format';
+import { formatRelativeIn } from '@/components/console/time-copy';
+import { useNow } from '@/components/console/use-now';
+import { useI18n } from '@/i18n/LocaleProvider';
 import { validateKeyName } from '@/components/console/validation';
 import { readTier, tierLabel, tierSummary, tierTone } from '@/components/console/users/user-copy';
 import type { ApiKeyCreated, ApiKeyPublic } from '@/components/console/types';
@@ -415,6 +418,8 @@ interface CredentialsTableProps {
 
 /** Name, prefix, creation and last use of each key; the plaintext is never in a row. */
 function CredentialsTable({ rows, onRevoke }: CredentialsTableProps): ReactNode {
+  const { t } = useI18n();
+  const now = useNow();
   return (
     <Table minWidth={760} caption="My credentials">
       <TableHeader>
@@ -460,7 +465,9 @@ function CredentialsTable({ rows, onRevoke }: CredentialsTableProps): ReactNode 
                   className="whitespace-nowrap text-muted"
                   title={row.lastUsedAt ?? undefined}
                 >
-                  {row.lastUsedAt ? formatRelativeTime(row.lastUsedAt) : 'never'}
+                  {row.lastUsedAt
+                    ? formatRelativeIn(t, row.lastUsedAt, now)
+                    : t('common.state.never')}
                 </TableCell>
                 <TableCell>
                   {revoked ? (

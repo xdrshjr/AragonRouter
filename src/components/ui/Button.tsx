@@ -1,6 +1,9 @@
+'use client';
+
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { cn } from '@/components/ui/cn';
 import { Spinner } from '@/components/ui/Spinner';
+import { useI18n } from '@/i18n/LocaleProvider';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'link';
 export type ButtonSize = 'sm' | 'md' | 'lg' | 'icon';
@@ -60,6 +63,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   },
   ref,
 ) {
+  const { t } = useI18n();
   const isDisabled = disabled === true || loading;
   return (
     <button
@@ -81,7 +85,11 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       {...rest}
     >
       {loading ? (
-        <Spinner size={size === 'sm' ? 12 : 14} className="shrink-0" label={loadingLabel ?? 'Loading'} />
+        <Spinner
+          size={size === 'sm' ? 12 : 14}
+          className="shrink-0"
+          label={loadingLabel ?? t('common.state.loading')}
+        />
       ) : (
         leftIcon
       )}

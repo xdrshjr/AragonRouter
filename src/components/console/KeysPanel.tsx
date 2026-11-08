@@ -15,7 +15,10 @@ import { useToast } from '@/components/ui/Toast';
 import { useAdminQuery, useAsyncAction } from '@/components/console/use-admin-query';
 import { useSessionExpiryRedirect } from '@/components/console/AuthGuard';
 import { createKey, isUnauthorized, listKeys, revokeKey } from '@/components/console/api';
-import { formatDateTime, formatRelativeTime } from '@/components/console/format';
+import { formatDateTime } from '@/components/console/format';
+import { formatRelativeIn } from '@/components/console/time-copy';
+import { useNow } from '@/components/console/use-now';
+import { useI18n } from '@/i18n/LocaleProvider';
 import { validateKeyName } from '@/components/console/validation';
 import type { ApiKeyCreated, ApiKeyPublic } from '@/components/console/types';
 
@@ -27,6 +30,8 @@ import type { ApiKeyCreated, ApiKeyPublic } from '@/components/console/types';
  * until the operator explicitly dismisses it.
  */
 export function KeysPanel(): ReactNode {
+  const { t } = useI18n();
+  const now = useNow();
   const toast = useToast();
   const keys = useAdminQuery(listKeys, []);
   useSessionExpiryRedirect(keys.error);
@@ -178,7 +183,9 @@ export function KeysPanel(): ReactNode {
                         {formatDateTime(row.createdAt)}
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-muted" title={row.lastUsedAt ?? undefined}>
-                        {row.lastUsedAt ? formatRelativeTime(row.lastUsedAt) : 'never'}
+                        {row.lastUsedAt
+                          ? formatRelativeIn(t, row.lastUsedAt, now)
+                          : t('common.state.never')}
                       </TableCell>
                       <TableCell>
                         {revoked ? (

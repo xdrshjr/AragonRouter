@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { fetchCaptcha, isAbortError } from '@/components/console/api';
 import type { CaptchaChallengePublic } from '@/components/console/types';
+import type { MessageKey } from '@/i18n/types';
 
 /**
  * Graphical captcha loader (C-CAPTCHA).
@@ -19,14 +20,14 @@ import type { CaptchaChallengePublic } from '@/components/console/types';
 export interface CaptchaState {
   challenge: CaptchaChallengePublic | null;
   loading: boolean;
-  /** Message shown when the challenge could not be loaded at all. */
-  error: string | null;
+  /** Key of the message shown when the challenge could not be loaded at all. */
+  error: MessageKey | null;
 }
 
 export type CaptchaEvent =
   | { type: 'requested' }
   | { type: 'received'; challenge: CaptchaChallengePublic }
-  | { type: 'failed'; message: string };
+  | { type: 'failed'; key: MessageKey };
 
 export const initialCaptchaState: CaptchaState = { challenge: null, loading: true, error: null };
 
@@ -43,15 +44,14 @@ export function captchaReducer(state: CaptchaState, event: CaptchaEvent): Captch
     case 'received':
       return { challenge: event.challenge, loading: false, error: null };
     case 'failed':
-      return { ...state, challenge: null, loading: false, error: event.message };
+      return { ...state, challenge: null, loading: false, error: event.key };
     default:
       return state;
   }
 }
 
-/** Copy for a challenge that could not be loaded. */
-export const CAPTCHA_LOAD_FAILED_MESSAGE =
-  'The security code could not be loaded. Click the image to try again.';
+/** Key of the message shown when a challenge could not be loaded at all. */
+export const CAPTCHA_LOAD_FAILED_KEY: MessageKey = 'auth.captchaLoadFailed';
 
 export interface CaptchaController extends CaptchaState {
   /** Load a new challenge, replacing the current one. */
@@ -84,7 +84,7 @@ export function useCaptcha(enabled = true): CaptchaController {
       })
       .catch((error: unknown) => {
         if (!mounted.current || current.signal.aborted || isAbortError(error)) return;
-        dispatch({ type: 'failed', message: CAPTCHA_LOAD_FAILED_MESSAGE });
+        dispatch({ type: 'failed', key: CAPTCHA_LOAD_FAILED_KEY });
       });
   }, []);
 

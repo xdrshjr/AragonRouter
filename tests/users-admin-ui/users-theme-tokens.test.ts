@@ -35,6 +35,12 @@ function accountSurfaceFiles(): string[] {
     'src/components/console/SettingsPanel.tsx',
     'src/components/console/nav.ts',
     'src/app/console/users/page.tsx',
+    // The visual modules the i18n round added to the shell: they paint the header, so the
+    // palette contract has to cover them too. `src/i18n/**` itself is not listed - its
+    // dictionary files are not a visual surface, and `readdirSync` here does not recurse.
+    'src/components/console/LocaleToggle.tsx',
+    'src/components/console/header-actions.ts',
+    'src/components/console/use-now.ts',
     ...modules,
   ].filter((file) => statSync(join(ROOT, file)).isFile());
 }

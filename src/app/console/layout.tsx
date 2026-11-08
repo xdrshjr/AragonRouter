@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
+import { getServerTranslator } from '@/i18n/server';
 import { AuthGuard } from '@/components/console/AuthGuard';
 import { AuthProvider } from '@/components/auth/AuthProvider';
 import { ToastProvider } from '@/components/ui/Toast';
 
-export const metadata: Metadata = {
-  title: 'Console',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getServerTranslator();
+  return { title: t('meta.console.title') };
+}
 
 /**
  * Console shell.

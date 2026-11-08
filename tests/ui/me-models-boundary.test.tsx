@@ -24,7 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as meModelsRoute from '@/app/api/me/models/route';
 import * as modelRoutesRoute from '@/app/api/admin/model-routes/route';
-import { ADMIN_REQUIRED_TITLE } from '@/components/auth/messages';
+import { ADMIN_REQUIRED_TITLE_KEY } from '@/components/auth/messages';
 import { AuthProvider } from '@/components/auth/AuthProvider';
 import type { AuthSnapshot } from '@/components/auth/auth-machine';
 import { AuthGuard } from '@/components/console/AuthGuard';
@@ -39,6 +39,7 @@ import { createUser, ensureBootstrapAdmin } from '@/lib/users';
 import type { MyModelPublic, UserPublic } from '@/components/console/types';
 import { ToastProvider } from '@/components/ui/Toast';
 import { SESSION_COOKIE_NAME, prepareGatewayEnv } from './support/admin-harness';
+import { en } from './support/i18n';
 
 /** The page under test is `/console/models`; `next/navigation` is mocked like the shell. */
 const route = vi.hoisted(() => ({ pathname: '/console/models' as string | null }));
@@ -176,7 +177,7 @@ describe('acceptance 5: /console/models is the member surface inside the real sh
     }
     expect(markup).toContain('Models you can call');
     expect(markup).not.toContain('Model authorization');
-    expect(markup).not.toContain(ADMIN_REQUIRED_TITLE);
+    expect(markup).not.toContain(en(ADMIN_REQUIRED_TITLE_KEY));
     // The page belongs to the member, so it is not an administrator dead end.
     expect(markup).toContain('aria-label="Console sections"');
     expect(calls).toEqual([]);

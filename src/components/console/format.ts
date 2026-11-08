@@ -90,21 +90,72 @@ export function formatBucketLabel(iso: string, range: '24h' | '7d' | '30d'): str
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-/** `just now`, `4 min ago`, `3 h ago`, `2 d ago`, then an absolute date. */
-export function formatRelativeTime(iso: string | null | undefined, now: number = Date.now()): string {
+/**
+ * Which word a relative time needs, decided without producing any.
+ *
+ * The bucket is a value, not a sentence: the sentence depends on the language, which is a
+ * render-time concern owned by `time-copy.ts`. Keeping the decision separate also makes it
+ * assertable without a dictionary.
+ */
+export type RelativeTimeBucket =
+  | { readonly kind: 'never' }
+  | { readonly kind: 'now' }
+  | { readonly kind: 'minutes'; readonly value: number }
+  | { readonly kind: 'hours'; readonly value: number }
+  | { readonly kind: 'days'; readonly value: number }
+  | { readonly kind: 'absolute'; readonly iso: string };
+
+/**
+ * Classify `iso` against an explicit `now`.
+ *
+ * `now` has no default on purpose: a default of `Date.now()` is evaluated *while
+ * rendering*, which makes the output differ between the server and the browser (and
+ * between two renders a second apart, which no test can pin). Callers pass a clock from
+ * `use-now.ts` (`useNow()`) or, in a pure helper, a parameter of their own.
+ */
+export function describeRelativeTime(
+  iso: string | null | undefined,
+  now: number,
+): RelativeTimeBucket {
   const date = parseDate(iso);
-  if (!date) return 'never';
+  if (!date) return { kind: 'never' };
   const deltaMs = now - date.getTime();
-  if (!Number.isFinite(deltaMs)) return 'never';
+  if (!Number.isFinite(deltaMs)) return { kind: 'never' };
   // A clock skew between server and browser must not produce "-3 min ago".
-  if (deltaMs < 45_000) return 'just now';
+  if (deltaMs < 45_000) return { kind: 'now' };
   const minutes = Math.floor(deltaMs / 60_000);
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 60) return { kind: 'minutes', value: minutes };
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
+  if (hours < 24) return { kind: 'hours', value: hours };
   const days = Math.floor(hours / 24);
-  if (days < 30) return `${days} d ago`;
-  return formatDateTimeShort(iso);
+  if (days < 30) return { kind: 'days', value: days };
+  return { kind: 'absolute', iso: iso as string };
+}
+
+/**
+ * The English wording of a relative time.
+ *
+ * Kept for the panels that have not been moved onto the dictionary yet: their copy is
+ * still English, and `formatRelativeIn` (the translated version) needs the key family for
+ * their namespace first. Every call site passes `now` explicitly, so this function cannot
+ * reintroduce the render-time clock. `tests/ui/format.test.ts` pins the wording.
+ */
+export function formatRelativeTime(iso: string | null | undefined, now: number): string {
+  const bucket = describeRelativeTime(iso, now);
+  switch (bucket.kind) {
+    case 'never':
+      return 'never';
+    case 'now':
+      return 'just now';
+    case 'minutes':
+      return `${bucket.value} min ago`;
+    case 'hours':
+      return `${bucket.value} h ago`;
+    case 'days':
+      return `${bucket.value} d ago`;
+    default:
+      return formatDateTimeShort(bucket.iso);
+  }
 }
 
 /** Keep both ends of a long identifier: `sk-abcd…wxyz`. */

@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
+import { getServerTranslator } from '@/i18n/server';
 import { ModelsPanel } from '@/components/console/ModelsPanel';
 
-export const metadata: Metadata = {
-  title: 'Models',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getServerTranslator();
+  return { title: t('nav.models.label') };
+}
 
 /**
  * `/console/models` - the model catalog and its three-tier authorization matrix

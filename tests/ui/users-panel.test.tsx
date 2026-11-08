@@ -25,7 +25,7 @@ import { describe, expect, it, vi } from 'vitest';
 import UsersPage from '@/app/console/users/page';
 import type { AuthSnapshot } from '@/components/auth/auth-machine';
 import { AuthProvider } from '@/components/auth/AuthProvider';
-import { ADMIN_REQUIRED_TITLE } from '@/components/auth/messages';
+import { ADMIN_REQUIRED_TITLE_KEY } from '@/components/auth/messages';
 import { ADMIN_REQUIRED_MESSAGE, ApiError } from '@/components/console/api';
 import { CONSOLE_BASE_PATH, NAV_ITEMS, visibleNavItems } from '@/components/console/nav';
 import { Sidebar } from '@/components/console/Sidebar';
@@ -47,6 +47,7 @@ import {
 } from '@/components/console/validation';
 import type { UserFormValues } from '@/components/console/validation';
 import { ToastProvider } from '@/components/ui/Toast';
+import { en } from './support/i18n';
 import { validatePasswordStrength, validateUsername } from '@/lib/password';
 
 vi.mock('next/navigation', () => ({
@@ -133,7 +134,7 @@ describe('sidebar entry is administrator-only (C-AUTH-CONTEXT)', () => {
   it('declares the Users section with an admin-only marker', () => {
     const item = NAV_ITEMS.find((candidate) => candidate.href === `${CONSOLE_BASE_PATH}/users`);
     expect(item).toBeDefined();
-    expect(item?.label).toBe('Users');
+    expect(en(item!.labelKey)).toBe('Users');
     expect(item?.adminOnly).toBe(true);
     expect(item?.exact).toBe(false);
   });
@@ -194,7 +195,7 @@ describe('panel guard: no list is requested without an administrator', () => {
 
   it('renders the administrator notice for a guest with a way to sign in', () => {
     const markup = renderWithToast(<UsersPanel />);
-    expect(markup).toContain(ADMIN_REQUIRED_TITLE);
+    expect(markup).toContain(en(ADMIN_REQUIRED_TITLE_KEY));
     expect(markup).toContain('Sign in');
     // Nothing that would need an admin request is rendered.
     expect(markup).not.toContain('Create account');
@@ -206,7 +207,7 @@ describe('panel guard: no list is requested without an administrator', () => {
       { status: 'authenticated', user: { ...MEMBER_ROW } },
       <UsersPanel />,
     );
-    expect(markup).toContain(ADMIN_REQUIRED_TITLE);
+    expect(markup).toContain(en(ADMIN_REQUIRED_TITLE_KEY));
     expect(markup).toContain('Sign in with another account');
     expect(markup).not.toContain('Create account');
     expect(markup).not.toContain('<table');
@@ -219,7 +220,7 @@ describe('panel guard: no list is requested without an administrator', () => {
     );
     expect(markup).toContain('Create account');
     expect(markup).toContain('Loading accounts');
-    expect(markup).not.toContain(ADMIN_REQUIRED_TITLE);
+    expect(markup).not.toContain(en(ADMIN_REQUIRED_TITLE_KEY));
   });
 
   it('shows the session skeleton while the identity is still unknown', () => {
@@ -307,34 +308,46 @@ describe('create-account validation mirrors the server rules', () => {
   });
 
   it('rejects a username the store would refuse', () => {
-    expect(validateUserForm(valuesWith({ username: 'ab' })).username).toContain('at least 3');
+    expect(validateUserForm(valuesWith({ username: 'ab' })).username).toBe(
+      'auth.validation.usernameTooShort',
+    );
     const valid = valuesWith({ username: 'member-one' });
-    expect(validateUserForm({ ...valid, username: 'a'.repeat(33) }).username).toContain(
-      'at most 32',
+    expect(validateUserForm({ ...valid, username: 'a'.repeat(33) }).username).toBe(
+      'auth.validation.usernameTooLong',
     );
-    expect(validateUserForm({ ...valid, username: 'ad min' }).username).toContain(
-      'letters, digits',
+    expect(validateUserForm({ ...valid, username: 'ad min' }).username).toBe(
+      'auth.validation.usernamePattern',
     );
-    expect(validateUserForm(valuesWith({ username: '-dash' })).username).toContain('starting with');
+    expect(validateUserForm(valuesWith({ username: '-dash' })).username).toBe(
+      'auth.validation.usernamePattern',
+    );
   });
 
   it('rejects a weak password exactly like validatePasswordStrength', () => {
     const base = valuesWith({ username: 'member-one' });
-    expect(validateUserForm({ ...base, password: 'short1' }).password).toContain('at least 8');
-    expect(validateUserForm({ ...base, password: 'letters-only' }).password).toContain('one digit');
-    expect(validateUserForm({ ...base, password: '12345678' }).password).toContain('one letter');
-    expect(validateUserForm({ ...base, password: 'Member-one-9' }).password).toContain(
-      'must not contain the username',
+    expect(validateUserForm({ ...base, password: 'short1' }).password).toBe(
+      'auth.validation.passwordTooShort',
+    );
+    expect(validateUserForm({ ...base, password: 'letters-only' }).password).toBe(
+      'auth.validation.passwordDigit',
+    );
+    expect(validateUserForm({ ...base, password: '12345678' }).password).toBe(
+      'auth.validation.passwordLetter',
+    );
+    expect(validateUserForm({ ...base, password: 'Member-one-9' }).password).toBe(
+      'auth.validation.passwordContainsName',
     );
     expect(validateUserForm({ ...base, password: 'Quiet-H4rbour-1' }).password).toBeNull();
     // The reset dialog uses the same policy for the target's username.
     expect(validateUserPassword('Quiet-H4rbour-1', 'member-one')).toBeNull();
-    expect(validateUserPassword('member-one-9', 'member-one')).toContain('username');
+    expect(validateUserPassword('member-one-9', 'member-one')).toBe(
+      'auth.validation.passwordContainsName',
+    );
   });
 
   it('bounds the display name and the role', () => {
-    expect(validateUserForm(valuesWith({ displayName: 'x'.repeat(65) })).displayName).toContain(
-      'at most 64',
+    expect(validateUserForm(valuesWith({ displayName: 'x'.repeat(65) })).displayName).toBe(
+      'auth.validation.displayNameTooLong',
     );
     expect(
       validateUserForm({ ...EMPTY_USER_FORM, role: 'owner' as unknown as 'admin' }).role,
@@ -485,7 +498,7 @@ describe('/console/users: a member never gets a white screen (acceptance 6)', ()
       { status: 'authenticated', user: { ...MEMBER_ROW } },
       <UsersPage />,
     );
-    expect(markup).toContain(ADMIN_REQUIRED_TITLE);
+    expect(markup).toContain(en(ADMIN_REQUIRED_TITLE_KEY));
     expect(markup).not.toContain('<table');
     expect(markup).not.toContain('Create account');
   });

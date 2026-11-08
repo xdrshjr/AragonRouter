@@ -112,6 +112,8 @@
 | [11. 安全说明](#11-安全说明) | 凭证、会话与请求上限 |
 | [12. 品牌资源与图标流水线](#12-品牌资源与图标流水线) | `public/brand/` 资产、生成通道与 `design/README.md` |
 | [13. 已知限制](#13-已知限制) | 明确不做、自动化覆盖不到的部分 |
+| [14. 机场节点池与出网 Egress](#14-机场节点池与出网-egress) | 订阅导入、机场/节点树、健康体检、出网引擎与同步报告 |
+| [15. 界面语言与中英双语](#15-界面语言与中英双语i18n) | 中文优先的语序、语言 Cookie、Header 三个动作按钮的几何规格、词典结构、如何加一门语言与已知限制 |
 
 ---
 
@@ -2086,3 +2088,80 @@ curl -s http://127.0.0.1:3000/api/admin/logs?limit=1 -b cookies.txt
   `config.yaml`，并把原因写进 `lastError`；紧随其后的重启仍会**从数据库重新生成**配置，所以真正的
   回滚手段是改数据库（或点「重启引擎」让它按当前表生成）。
 
+---
+
+## 15. 界面语言与中英双语（i18n）
+
+控制台从这一轮起是**双语**的：浏览器语言的 `Accept-Language` 首选中文时，第一次请求返回的就是中文
+HTML（不是先英文再闪一下中文）；Header 最右侧的主题按钮旁边多了一个语言按钮，点一次整站换语言、
+刷新后保持；这两个按钮与「退出登录」共用同一套几何规格。
+
+### 15.1 用户可见的行为
+
+- **首次访问**：`aragon_locale` Cookie 优先，其次 `Accept-Language`，都没有则英文。中文浏览器
+  （`zh`、`zh-CN`、`zh-TW`、`zh-Hans`… 一律归一为 `zh-CN`）打开 `/console` 或 `/login` 时，
+  响应里的 `<html lang="zh-CN">` 与首屏文案都是中文，**没有 JavaScript 也成立**；
+- **切换**：Header 的语言按钮显示「点了会变成什么」——英文界面显示 `中文`，中文界面显示 `EN`，
+  与它的 `aria-label`（"Switch to Chinese"）说的是同一件事。切换是同步的：写 Cookie、改
+  `<html lang>`、其它标签页收到信号后重读 Cookie，全程不刷新页面；
+- **持久化**：选择写进 `aragon_locale`（`Path=/`、`Max-Age` 一年、`SameSite=Lax`，HTTPS 下加
+  `Secure`，不是 `HttpOnly`——它不含任何机密，浏览器要写、服务端要读）。清 Cookie 即回到
+  浏览器语言；
+- **排版**：`html[lang^='zh']` 下正文行距 1.7、字距 +0.01em，`.label-caps` 的字距从 0.08em 收到
+  0.04em，`.mono` 的字体栈在等宽族之后追加了 CJK 家族——Han 字形在同样的字号下比拉丁字母更「重」，
+  这三条是「中文界面不显得拥挤」的全部代价。
+
+### 15.2 做什么 / 不做什么
+
+做：
+
+- 自建运行时 `src/i18n/**`（约 700 行）+ 静态词典 `src/i18n/messages/{en,zh-CN}/<namespace>.ts`，
+  **零新增依赖**（`package.json` 的 6 个运行时依赖一个没动）；
+- 服务端解析语言（`src/i18n/server.ts` 的 `resolveRequestLocale()`），客户端用 Context 下发
+  （`LocaleProvider`）。首帧由服务端决定，因此没有英文闪光、没有 hydration 不匹配；
+- 设计系统的默认标签（`Loading`、`Notifications`、`Close dialog`、`Copy to clipboard`…）与
+  13 处页面 `<title>` 一并本地化：组件内部 `useI18n()` 取词，**props 签名不变**，所以既有的
+  150 多处 `renderToStaticMarkup` 一行都不用改。
+
+不做（连理由一起登记，避免下轮重复讨论）：
+
+- **不翻译 `/api/**` 的报文**：同一个错误体同时被 curl 脚本、集成测试与外部客户端消费，按请求语言
+  改文案等于让同一状态码有多种 body。UI 侧只把两个已知常量（会话过期、需要管理员）映射成词典键，
+  其余原样显示——这是**已知并接受**的残留，见 15.4；
+- 不做 URL 语言前缀（`/zh/console/...`）：语言是设备偏好不是内容，复制 10 条路由与几十处字面量的
+  成本远大于收益；
+- 不用 `localStorage` + 首屏脚本（主题那套）：脚本改得了 `class`，改不了文本节点，只能做到「先英文
+  再中文」；
+- 不引 `next-intl` / `i18next`、不引 `Intl` 数字/日期本地化（ICU 版本差异会让服务端与浏览器输出
+  不同，既是 hydration 风险也破坏可测性）、不做 `zh-TW` 独立词表（一律归一为 `zh-CN`，简体对繁体
+  读者可读）、不做语言快捷键与 `/login` 页的语言开关（该页没有 Header，登录后即可切换）。
+
+### 15.3 词典怎么组织
+
+- **扁平点号键**，`<namespace>.<area>.<leaf>`，18 个命名空间一文件（`common` / `nav` / `shell` /
+  `auth` / `api` / `meta` / `overview` / `logs` / `keys` / `models` / `providers` / `credentials` /
+  `routes` / `users` / `settings` / `me` / `airports` / `alerts`）。本轮落地的是外壳侧 6 个；
+  面板侧的 12 个随各自工作包加入，未迁移的组件**保持英文照常工作**，并且必须登记在
+  `tests/ui/i18n-coverage.test.ts` 的 `COPY_DEBT_ALLOWLIST` 里——那份清单只准变短：
+- **键集由类型锁死**：`MessageKey = keyof typeof en`，中文词典是 `Record<MessageKey, string>`。
+  漏一个键、多一个键、拼错一个键都是 `tsc --noEmit` 的错误，不靠测试兜；
+- **英文文案逐字节不变**：`en/**` 的每一个值都是迁移前的原文，所以所有渲染型英文断言继续绿——
+  「加了中文」不等于「改了英文」，这是本轮唯一的兼容承诺。
+
+### 15.4 已知限制
+
+- 上游返回的错误体、服务端校验失败时的原始句子在中文界面里仍是英文（例如密码策略被网关拒绝时，
+  中文标题下面跟一句英文原文）。这是 §15.2 第一条的直接结果，不是漏译；
+- `zh-TW` 用户看到的是简体；
+- 面板层（WP-4…WP-7）尚未迁移：Keys / Providers / Routes / Airports / Users / Settings / Logs /
+  Overview 等面板的正文仍是英文，覆盖清单见 `COPY_DEBT_ALLOWLIST` 的 68 行登记，
+  每行都写着归属工作包。
+
+### 15.5 怎么再加一门语言
+
+1. `src/i18n/types.ts`：`Locale` 联合加成员、`LOCALES` 加一项、`normalizeLocale` 认它的主语言子标签；
+2. `src/i18n/messages/<locale>/`：复制 `en/` 的 18 个文件，按命名空间翻译（类型会告诉你缺哪个键）；
+3. `src/i18n/messages/index.ts`：`MESSAGES` 加一项；
+4. 复核 `pluralSuffix`（有复数变化的语言必须加分支）与 `parseAcceptLanguage` 的权重表，然后跑
+   `npx vitest run --config tests/ui/vitest.config.ts`——`i18n-dictionary.test.ts` 会替你查出
+   忘译的键、残缺的占位符和超长的标签。

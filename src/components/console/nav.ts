@@ -1,3 +1,4 @@
+import type { MessageKey } from '@/i18n/types';
 import {
   Boxes,
   Globe2,
@@ -20,10 +21,10 @@ export const LOGIN_PATH = '/login';
 
 export interface NavItem {
   href: string;
-  /** Sidebar and topbar label (English only - the UI has no localized copy). */
-  label: string;
-  /** Short description used as the topbar subtitle. */
-  hint: string;
+  /** Sidebar and topbar label, as an i18n key (never resolved here). */
+  labelKey: MessageKey;
+  /** Short description used as the topbar subtitle, as an i18n key. */
+  hintKey: MessageKey;
   icon: LucideIcon;
   /** Exact match only (the overview page must not stay active on its children). */
   exact: boolean;
@@ -63,24 +64,24 @@ export interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   {
     href: CONSOLE_BASE_PATH,
-    label: 'Overview',
-    hint: 'Traffic, latency and errors',
+    labelKey: 'nav.overview.label',
+    hintKey: 'nav.overview.hint',
     icon: LayoutDashboard,
     exact: true,
     requiresAuth: true,
   },
   {
     href: `${CONSOLE_BASE_PATH}/keys`,
-    label: 'API keys',
-    hint: 'Issue and revoke client keys',
+    labelKey: 'nav.keys.label',
+    hintKey: 'nav.keys.hint',
     icon: KeyRound,
     exact: false,
     adminOnly: true,
   },
   {
     href: `${CONSOLE_BASE_PATH}/providers`,
-    label: 'Providers',
-    hint: 'Upstream credentials and health',
+    labelKey: 'nav.providers.label',
+    hintKey: 'nav.providers.hint',
     icon: Server,
     exact: false,
     adminOnly: true,
@@ -93,56 +94,56 @@ export const NAV_ITEMS: readonly NavItem[] = [
      * instance through `/api/admin/airports/**`.
      */
     href: `${CONSOLE_BASE_PATH}/airports`,
-    label: 'Airports',
-    hint: 'Subscriptions, egress nodes and their health',
+    labelKey: 'nav.airports.label',
+    hintKey: 'nav.airports.hint',
     icon: Globe2,
     exact: false,
     adminOnly: true,
   },
   {
     href: `${CONSOLE_BASE_PATH}/models`,
-    label: 'Models',
-    hint: 'Model catalog and tier grants',
+    labelKey: 'nav.models.label',
+    hintKey: 'nav.models.hint',
     icon: Boxes,
     exact: false,
     requiresAuth: true,
   },
   {
     href: `${CONSOLE_BASE_PATH}/routes`,
-    label: 'Routes',
-    hint: 'Virtual models and their upstream pools',
+    labelKey: 'nav.routes.label',
+    hintKey: 'nav.routes.hint',
     icon: Route,
     exact: false,
     adminOnly: true,
   },
   {
     href: `${CONSOLE_BASE_PATH}/logs`,
-    label: 'Logs',
-    hint: 'Every proxied request',
+    labelKey: 'nav.logs.label',
+    hintKey: 'nav.logs.hint',
     icon: ScrollText,
     exact: false,
     requiresAuth: true,
   },
   {
     href: `${CONSOLE_BASE_PATH}/users`,
-    label: 'Users',
-    hint: 'Console accounts, roles and access',
+    labelKey: 'nav.users.label',
+    hintKey: 'nav.users.hint',
     icon: Users,
     exact: false,
     adminOnly: true,
   },
   {
     href: `${CONSOLE_BASE_PATH}/my-keys`,
-    label: 'My credentials',
-    hint: 'Your own client keys',
+    labelKey: 'nav.myKeys.label',
+    hintKey: 'nav.myKeys.hint',
     icon: KeySquare,
     exact: false,
     requiresAuth: true,
   },
   {
     href: `${CONSOLE_BASE_PATH}/settings`,
-    label: 'Settings',
-    hint: 'Registration and environment',
+    labelKey: 'nav.settings.label',
+    hintKey: 'nav.settings.hint',
     icon: Settings2,
     exact: false,
     requiresAuth: true,

@@ -228,7 +228,9 @@ describe('acceptance 3: the create gate is never looser than the real handler', 
 
     // A display name over the budget is refused by BOTH, and the copy names the number.
     const tooLong = 'x'.repeat(USER_DISPLAY_NAME_MAX_LENGTH + 1);
-    expect(validateUserForm({ ...values, displayName: tooLong }).displayName).toContain('64');
+    expect(validateUserForm({ ...values, displayName: tooLong }).displayName).toBe(
+      'auth.validation.displayNameTooLong',
+    );
     const refused = await attemptCreate({ ...values, username: 'long-name', displayName: tooLong });
     expect(refused.ok).toBe(false);
     if (!refused.ok) {

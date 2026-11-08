@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
+import { getServerTranslator } from '@/i18n/server';
 import { ProviderPoolPanel } from '@/components/console/providers/ProviderPoolPanel';
 
-export const metadata: Metadata = {
-  title: 'Provider keys',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getServerTranslator();
+  return { title: t('meta.providerKeys.title') };
+}
 
 interface ProviderKeysPageProps {
   params: Promise<{ id: string }>;

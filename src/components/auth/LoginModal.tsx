@@ -1,21 +1,11 @@
 'use client';
 
-import { useCallback, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { AuthForm } from '@/components/auth/AuthForm';
 import { useAuth } from '@/components/auth/auth-context';
-import { REGISTER_TITLE } from '@/components/auth/messages';
-
-const DIALOG_TITLES = {
-  login: 'Welcome back',
-  register: REGISTER_TITLE,
-} as const;
-
-const DIALOG_DESCRIPTIONS = {
-  login: 'Sign in with your console account to load live panel data.',
-  register: 'Create a member account. An administrator can promote it later.',
-} as const;
+import { useI18n } from '@/i18n/LocaleProvider';
 
 /** Premium framing built only from tokens that already exist (C10). */
 const PANEL_CLASS =
@@ -39,25 +29,19 @@ const TRUST_CLASS =
  */
 export function LoginModal(): ReactNode {
   const auth = useAuth();
+  const { t } = useI18n();
   const [busy, setBusy] = useState(false);
-
-  const handleAuthenticated = useCallback(
-    (user: Parameters<typeof auth.completeSignIn>[0]) => {
-      auth.completeSignIn(user);
-    },
-    [auth],
-  );
-
-  const handlePending = useCallback((pending: boolean) => {
-    setBusy(pending);
-  }, []);
 
   return (
     <Modal
       open={auth.loginModalOpen}
       onClose={auth.closeLogin}
-      title={DIALOG_TITLES[auth.loginMode]}
-      description={DIALOG_DESCRIPTIONS[auth.loginMode]}
+      title={auth.loginMode === 'login' ? t('auth.loginModal.welcome') : t('auth.registerTitle')}
+      description={
+        auth.loginMode === 'login'
+          ? t('auth.loginModal.signInDescription')
+          : t('auth.loginModal.registerDescription')
+      }
       size="sm"
       busy={busy}
       className={PANEL_CLASS}
@@ -70,14 +54,14 @@ export function LoginModal(): ReactNode {
           mode={auth.loginMode}
           onModeChange={auth.openLogin}
           registrationEnabled={auth.registrationEnabled}
-          onAuthenticated={handleAuthenticated}
+          onAuthenticated={auth.completeSignIn}
           notice={auth.loginNotice}
           autoFocus
-          onPendingChange={handlePending}
+          onPendingChange={setBusy}
         />
         <p className={TRUST_CLASS}>
           <ShieldCheck size={12} aria-hidden="true" />
-          <span>Session cookies are HttpOnly; credentials are verified by the server only.</span>
+          <span>{t('auth.loginModal.trust')}</span>
         </p>
       </div>
     </Modal>

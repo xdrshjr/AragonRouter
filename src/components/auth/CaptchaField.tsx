@@ -5,9 +5,10 @@ import { RefreshCw } from 'lucide-react';
 import { Field, Input } from '@/components/ui/Input';
 import { Spinner } from '@/components/ui/Spinner';
 import { cn } from '@/components/ui/cn';
-import { CAPTCHA_HINT, CAPTCHA_LABEL } from '@/components/auth/messages';
+import { CAPTCHA_HINT_KEY, CAPTCHA_LABEL_KEY } from '@/components/auth/messages';
 import { CAPTCHA_ANSWER_MAX_LENGTH } from '@/components/auth/validation';
 import type { CaptchaChallengePublic } from '@/components/console/types';
+import { useI18n } from '@/i18n/LocaleProvider';
 
 /** Opaque-enough scrim that keeps the image readable while a new code loads. */
 const LOADING_OVERLAY_CLASS =
@@ -49,17 +50,18 @@ export function CaptchaField({
   disabled = false,
   inputRef,
 }: CaptchaFieldProps): ReactNode {
+  const { t } = useI18n();
   const message = error ?? loadError;
 
   return (
-    <Field label={CAPTCHA_LABEL} error={message} hint={CAPTCHA_HINT} required>
+    <Field label={t(CAPTCHA_LABEL_KEY)} error={message} hint={t(CAPTCHA_HINT_KEY)} required>
       {({ id, describedBy }) => (
         <div className="flex items-stretch gap-2">
           <button
             type="button"
             onClick={onRefresh}
             disabled={disabled}
-            aria-label="Load a new security code"
+            aria-label={t('auth.captcha.loadNewCode')}
             aria-busy={loading || undefined}
             className={cn(
               'group relative flex h-11 w-[132px] shrink-0 items-center justify-center',
@@ -83,13 +85,13 @@ export function CaptchaField({
               />
             ) : (
               <span className="px-2 text-center text-[11px] leading-4 text-muted">
-                {loading ? 'Loading code' : 'No code loaded'}
+                {loading ? t('auth.captcha.loadingCode') : t('auth.captcha.noCode')}
               </span>
             )}
             {loading ? (
               <span className={LOADING_OVERLAY_CLASS}>
                 <Spinner size={16} label={null} />
-                <span className="sr-only">Loading a new security code</span>
+                <span className="sr-only">{t('auth.captcha.loadingNew')}</span>
               </span>
             ) : null}
             <span
@@ -102,7 +104,7 @@ export function CaptchaField({
               )}
             >
               <RefreshCw size={10} aria-hidden="true" />
-              New code
+              {t('auth.captcha.newCode')}
             </span>
           </button>
 
@@ -120,7 +122,7 @@ export function CaptchaField({
             autoCorrect="off"
             spellCheck={false}
             maxLength={CAPTCHA_ANSWER_MAX_LENGTH}
-            placeholder="5 characters"
+            placeholder={t('auth.captcha.placeholder')}
             mono
             invalid={message !== null}
             aria-describedby={describedBy}

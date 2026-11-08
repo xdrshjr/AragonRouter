@@ -3,6 +3,7 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { Modal } from '@/components/ui/Modal';
 import { useAuth } from '@/components/auth/auth-context';
+import { useI18n } from '@/i18n/LocaleProvider';
 import { useSessionExpiryRedirect } from '@/components/console/AuthGuard';
 import { useAsyncAction } from '@/components/console/use-admin-query';
 import { createUser } from '@/components/console/api';
@@ -51,6 +52,7 @@ export function CreateUserDialog({
   onCreated,
 }: CreateUserDialogProps): ReactNode {
   const auth = useAuth();
+  const { t } = useI18n();
   const action = useAsyncAction();
   const [values, setValues] = useState<UserFormValues>(EMPTY_USER_FORM);
   const [errors, setErrors] = useState<UserFormErrors>(emptyUserFormErrors());
@@ -146,8 +148,8 @@ export function CreateUserDialog({
         {CREATE_FIELDS.map((field) => (
           <TextField
             key={field.key}
-            label={field.label}
-            hint={field.hint}
+            label={t(field.labelKey)}
+            hint={t(field.hintKey)}
             error={errors[field.key]}
             required={field.required}
             name={field.key}

@@ -471,6 +471,9 @@ const SOURCE_GRAPH_FILES = [
   ...sourceFiles('lib'),
   ...sourceFiles('components'),
   ...sourceFiles('app'),
+  // The i18n tree is part of the shipped source: without it the "no caller reaches a
+  // block file" rule and the acyclic-graph rule would silently skip every new file here.
+  ...sourceFiles('i18n'),
 ].map((file) => file.replace(/\\/g, '/'));
 
 const SOURCE_FILE_SET = new Set(SOURCE_GRAPH_FILES);

@@ -99,20 +99,22 @@ describe('Field error is a real live region', () => {
 
   it('the shared form binds every message to its field through the kit', () => {
     const form = read('components/auth/AuthForm.tsx');
-    // Field-level failures: bound to the control via the Field render prop...
-    expect(form).toMatch(/<Field label=\{USERNAME_LABEL\} error=\{errors\.username\}/);
-    expect(form).toMatch(/<Field\s+label=\{PASSWORD_LABEL\}\s+error=\{errors\.password\}/);
+    // Field-level failures: bound to the control via the Field render prop, and each
+    // message is resolved from its dictionary key at render time.
+    expect(form).toContain('label={t(USERNAME_LABEL_KEY)}');
+    expect(form).toContain("error={controlMessage('username', errors.username)}");
+    expect(form).toContain("error={controlMessage('password', errors.password)}");
     expect(form).toContain('invalid={errors.username !== null}');
     expect(form).toContain('invalid={errors.password !== null}');
     expect(form).toContain('aria-describedby={describedBy}');
     // ...and a form-level failure is an announced live region of its own.
     expect(form).toContain('role="alert"');
-    expect(form).toContain('{errors.form}');
+    expect(form).toContain("controlMessage('form', errors.form)");
   });
 
   it('the captcha field reports its own failure the same way', () => {
     const field = read('components/auth/CaptchaField.tsx');
-    expect(field).toContain('<Field label={CAPTCHA_LABEL} error={message}');
+    expect(field).toContain('<Field label={t(CAPTCHA_LABEL_KEY)} error={message}');
     expect(field).toContain('aria-describedby={describedBy}');
     expect(field).toContain('invalid={message !== null}');
   });

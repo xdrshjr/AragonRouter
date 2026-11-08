@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNo
 import { usePathname } from 'next/navigation';
 import { useAuth, useOptionalAuth } from '@/components/auth/auth-context';
 import { AdminRequiredMask, GuestMask } from '@/components/auth/AccessMasks';
-import { SESSION_EXPIRED_NOTICE } from '@/components/auth/messages';
+import { SESSION_EXPIRED_NOTICE_KEY } from '@/components/auth/messages';
 import type { AuthStatus } from '@/components/auth/auth-machine';
 import type { UserPublic } from '@/components/console/types';
 import { LoadingBlock } from '@/components/ui/Spinner';
@@ -15,6 +15,7 @@ import { buildLoginHref } from '@/components/console/session-gate';
 import { resolveShellAccess, type ShellAccess } from '@/components/console/nav';
 import { Sidebar } from '@/components/console/Sidebar';
 import { Topbar } from '@/components/console/Topbar';
+import { useI18n } from '@/i18n/LocaleProvider';
 
 export interface AuthGuardProps {
   children: ReactNode;
@@ -35,10 +36,9 @@ const RAIL_CLASS = 'fixed inset-y-0 left-0 z-20 hidden w-56 border-r border-bord
  *  - `guest`    - shell + sign-in mask, and **`children` are not mounted**, so no
  *                 panel ever issues a request;
  *  - `authenticated` - `admin` gets every panel; a `member` gets the panels the shell
- *                 opens for the role (`requiresAuth`: overview, logs, models, settings,
- *                 own credentials, C-SHELL) and the "administrator access required" mask
- *                 on the pages that manage the whole instance (`adminOnly`) or on a path
- *                 this shell does not register. `resolveShellAccess` is the single rule.
+ *                 opens for the role (`requiresAuth`) and the "administrator access
+ *                 required" mask on the pages that manage the whole instance
+ *                 (`adminOnly`) or on a path this shell does not register.
  *
  * The shell itself reads no data beyond the auth context: mounting a page is what makes
  * that page request anything, which is why the guest and masked branches never render
@@ -52,6 +52,7 @@ export function AuthGuard({ children }: AuthGuardProps): ReactNode {
   const auth = useAuth();
   const pathname = usePathname();
   const toast = useToast();
+  const { t } = useI18n();
   const [navOpen, setNavOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   /** Latest context, read by the long-lived expiry subscription. */
@@ -65,7 +66,7 @@ export function AuthGuard({ children }: AuthGuardProps): ReactNode {
   useEffect(() => {
     return subscribeSessionExpired(() => {
       const current = latest.current;
-      current.openLogin('login', SESSION_EXPIRED_NOTICE);
+      current.openLogin('login', t(SESSION_EXPIRED_NOTICE_KEY));
       if (probing.current) return;
       probing.current = true;
       void current.refresh().finally(() => {
@@ -118,14 +119,14 @@ export function AuthGuard({ children }: AuthGuardProps): ReactNode {
       })
       .finally(() => {
         setSigningOut(false);
-        toast.push({ title: 'Signed out', tone: 'success' });
+        toast.push({ title: t('shell.signedOutToast'), tone: 'success' });
       });
-  }, [auth, toast]);
+  }, [auth, t, toast]);
 
   return (
     <div className="min-h-screen bg-bg">
       <a href="#console-main" className="skip-link">
-        Skip to content
+        {t('shell.skipToContent')}
       </a>
 
       {/* Desktop rail */}
@@ -152,7 +153,7 @@ export function AuthGuard({ children }: AuthGuardProps): ReactNode {
         <div
           role="dialog"
           aria-modal={navOpen || undefined}
-          aria-label="Console navigation"
+          aria-label={t('shell.drawer.label')}
           className={cn(
             'absolute inset-y-0 left-0 w-64 border-r border-border bg-surface shadow-pop',
             'transition-transform duration-200 ease-console',
@@ -194,14 +195,14 @@ export function AuthGuard({ children }: AuthGuardProps): ReactNode {
             }}
             onSignOut={handleSignOut}
             signingOut={signingOut}
+            checkingLabel={t('shell.session.checking')}
           >
             {children}
           </ConsoleBody>
         </main>
         <footer className="mx-auto w-full max-w-console px-4 pb-8 sm:px-6">
           <p className="border-t border-border pt-4 text-[11px] leading-4 text-muted">
-            AragonRouter relays requests to your configured upstreams. Credentials are encrypted at
-            rest and never returned by this console.
+            {t('shell.footer.note')}
           </p>
         </footer>
       </div>
@@ -224,6 +225,8 @@ interface ConsoleBodyProps {
   onRegister: () => void;
   onSignOut: () => void;
   signingOut: boolean;
+  /** Already-translated "checking your session" caption (keeps the hook count stable). */
+  checkingLabel: string;
   children: ReactNode;
 }
 
@@ -251,12 +254,13 @@ function ConsoleBody({
   onRegister,
   onSignOut,
   signingOut,
+  checkingLabel,
   children,
 }: ConsoleBodyProps): ReactNode {
   if (status === 'loading') {
     return (
       <div role="status" aria-live="polite">
-        <LoadingBlock label="Checking your session" />
+        <LoadingBlock label={checkingLabel} />
       </div>
     );
   }
@@ -290,10 +294,11 @@ function ConsoleBody({
  */
 export function useSessionExpiryRedirect(error: { status: number } | null): void {
   const auth = useOptionalAuth();
+  const { t } = useI18n();
   const openLogin = auth?.openLogin;
 
   useEffect(() => {
     if (!error || error.status !== 401 || !openLogin) return;
-    openLogin('login', SESSION_EXPIRED_NOTICE);
-  }, [error, openLogin]);
+    openLogin('login', t(SESSION_EXPIRED_NOTICE_KEY));
+  }, [error, openLogin, t]);
 }

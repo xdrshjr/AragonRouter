@@ -23,6 +23,7 @@ import { readConsoleClientSource } from './support/console-client-source';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { en } from './support/i18n';
 
 import type { AuthSnapshot } from '@/components/auth/auth-machine';
 import { AuthProvider } from '@/components/auth/AuthProvider';
@@ -140,7 +141,7 @@ describe('the Routes nav entry is administrator-only', () => {
     expect(item?.adminOnly).toBe(true);
     expect(item?.requiresAuth).toBeUndefined();
     expect(item?.exact).toBe(false);
-    expect(item?.label).toBe('Routes');
+    expect(en(item!.labelKey)).toBe('Routes');
   });
 
   it('keeps the entry out of every non-administrator rail', () => {

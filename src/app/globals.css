@@ -95,11 +95,43 @@
     /* C10: system font stack, 13-14px body copy, no next/font. */
     font-family:
       -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
-      'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
+      'Noto Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC',
+      sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
     font-size: 14px;
     line-height: 1.55;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  /*
+    CJK typography. Han glyphs carry more visual weight than Latin at the same size, so
+    the Chinese UI reads denser: more leading, and slightly positive tracking. Both rules
+    are keyed on `lang`, which the server sets from the cookie, so there is no extra class
+    to keep in sync and an English page is untouched.
+
+    These override the kit classes `.label-caps` and `.mono` defined further down. That is
+    safe: Tailwind flattens `@layer base` / `@layer components` into plain CSS in layer
+    order (no native cascade layers in the built stylesheet), so the more specific
+    `html[lang^='zh'] .x` selector wins whatever the source order.
+  */
+  html[lang^='zh'] body {
+    line-height: 1.7;
+    letter-spacing: 0.01em;
+  }
+
+  /* `.label-caps` uses 0.08em for small all-caps Latin; Han has no caps, so 0.08em only
+     looks loose. */
+  html[lang^='zh'] .label-caps {
+    letter-spacing: 0.04em;
+  }
+
+  /* Monospace squeezes Han into squares; keep the mono stack for Latin and append CJK
+     families to it. The list mirrors the body stack above on purpose - a variable would
+     have to be declared in two files to stay honest. */
+  html[lang^='zh'] .mono {
+    font-family:
+      ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', 'PingFang SC',
+      'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', monospace;
   }
 
   h1,

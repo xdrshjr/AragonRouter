@@ -14,7 +14,10 @@ import {
   TableMessage,
   TableRow,
 } from '@/components/ui/Table';
-import { formatDateTime, formatRelativeTime } from '@/components/console/format';
+import { formatDateTime } from '@/components/console/format';
+import { formatRelativeIn } from '@/components/console/time-copy';
+import { useNow } from '@/components/console/use-now';
+import { useI18n } from '@/i18n/LocaleProvider';
 import type { UserPublic } from '@/components/console/types';
 import {
   readTier,
@@ -47,6 +50,8 @@ export function UsersTable({
   onResetPassword,
   onDelete,
 }: UsersTableProps): ReactNode {
+  // One clock for the whole table: a timer per row would mean a timer per account.
+  const now = useNow();
   return (
     <Table minWidth={1040} caption="Console accounts">
       <TableHeader>
@@ -76,6 +81,7 @@ export function UsersTable({
             <UserRow
               key={row.id}
               row={row}
+              now={now}
               isSelf={currentUserId !== null && row.id === currentUserId}
               onEdit={onEdit}
               onResetPassword={onResetPassword}
@@ -90,13 +96,23 @@ export function UsersTable({
 
 interface UserRowProps {
   row: UserPublic;
+  /** Shared wall clock: the table owns the only timer. */
+  now: number;
   isSelf: boolean;
   onEdit: (row: UserPublic) => void;
   onResetPassword: (row: UserPublic) => void;
   onDelete: (row: UserPublic) => void;
 }
 
-function UserRow({ row, isSelf, onEdit, onResetPassword, onDelete }: UserRowProps): ReactNode {
+function UserRow({
+  row,
+  now,
+  isSelf,
+  onEdit,
+  onResetPassword,
+  onDelete,
+}: UserRowProps): ReactNode {
+  const { t } = useI18n();
   return (
     <TableRow hover>
       <TableCell className="max-w-[14rem]">
@@ -131,7 +147,9 @@ function UserRow({ row, isSelf, onEdit, onResetPassword, onDelete }: UserRowProp
         <Badge tone={tierTone(readTier(row.tier))}>{tierLabel(readTier(row.tier))}</Badge>
       </TableCell>
       <TableCell className="whitespace-nowrap text-muted" title={row.lastLoginAt ?? undefined}>
-        {row.lastLoginAt ? formatRelativeTime(row.lastLoginAt) : 'never'}
+        {row.lastLoginAt
+          ? formatRelativeIn(t, row.lastLoginAt, now)
+          : t('common.state.never')}
       </TableCell>
       <TableCell className="whitespace-nowrap text-muted" title={row.createdAt}>
         {formatDateTime(row.createdAt)}

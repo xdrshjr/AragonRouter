@@ -18,25 +18,28 @@ import { CaptchaField } from '@/components/auth/CaptchaField';
 import { PasswordField } from '@/components/auth/PasswordField';
 import { useCaptcha } from '@/components/auth/use-captcha';
 import {
-  DISPLAY_NAME_LABEL,
-  PASSWORD_HINT,
-  PASSWORD_LABEL,
-  REGISTER_TAB,
-  REGISTER_TITLE,
-  REGISTRATION_CLOSED_REASON,
-  SIGN_IN_TAB,
-  SIGN_IN_TITLE,
-  USERNAME_HINT,
-  USERNAME_LABEL,
+  DISPLAY_NAME_LABEL_KEY,
+  PASSWORD_HINT_KEY,
+  PASSWORD_LABEL_KEY,
+  REGISTER_TAB_KEY,
+  REGISTER_TITLE_KEY,
+  REGISTRATION_CLOSED_REASON_KEY,
+  SIGN_IN_TAB_KEY,
+  SIGN_IN_TITLE_KEY,
+  USERNAME_HINT_KEY,
+  USERNAME_LABEL_KEY,
 } from '@/components/auth/messages';
 import {
   EMPTY_AUTH_VALUES,
   emptyAuthErrors,
   firstInvalidField,
+  validationMessageParams,
   type AuthFormErrors,
   type AuthFormValues,
 } from '@/components/auth/validation';
 import type { AuthMode, UserPublic } from '@/components/console/types';
+import { useI18n } from '@/i18n/LocaleProvider';
+import type { MessageKey } from '@/i18n/types';
 
 export interface AuthFormProps {
   /** Active tab; owned by the caller so the dialog and `/login` can share it. */
@@ -78,6 +81,7 @@ export function AuthForm({
   onPendingChange,
   className,
 }: AuthFormProps): ReactNode {
+  const { t } = useI18n();
   const [values, setValues] = useState<AuthFormValues>(EMPTY_AUTH_VALUES);
   const [errors, setErrors] = useState<AuthFormErrors>(emptyAuthErrors);
   const [pending, setPending] = useState(false);
@@ -112,7 +116,13 @@ export function AuthForm({
   const setField = useCallback((field: keyof AuthFormValues, value: string) => {
     setValues((current) => ({ ...current, [field]: value }));
     // Typing clears the message attached to that control (and the form banner).
-    setErrors((current) => ({ ...current, [field]: null, form: null }));
+    setErrors((current) => ({
+      ...current,
+      [field]: null,
+      form: null,
+      serverDetail: null,
+      serverDetailField: null,
+    }));
   }, []);
 
   const focusFirstInvalid = useCallback((next: AuthFormErrors) => {
@@ -150,7 +160,36 @@ export function AuthForm({
     [captcha, focusFirstInvalid, mode, onAuthenticated, pending, values],
   );
 
-  const submittingLabel = mode === 'login' ? 'Signing in' : 'Creating account';
+  /** Resolve a field message with the numbers it needs (`{min}`, `{max}`). */
+  const fieldMessage = useCallback(
+    (key: MessageKey | null): string | null => {
+      if (key === null) return null;
+      return t(key, validationMessageParams(key));
+    },
+    [t],
+  );
+
+  /**
+   * A field message, plus the server's own sentence when it belongs to this control.
+   * Both are shown because they answer different questions ("what is wrong" in the
+   * operator's language, "what the gateway said" verbatim).
+   */
+  const controlMessage = useCallback(
+    (
+      field: 'username' | 'password' | 'displayName' | 'captcha' | 'form',
+      key: MessageKey | null,
+    ) => {
+      const text = fieldMessage(key);
+      if (text === null) return null;
+      if (errors.serverDetailField === field && errors.serverDetail !== null) {
+        return `${text} ${errors.serverDetail}`;
+      }
+      return text;
+    },
+    [errors.serverDetail, errors.serverDetailField, fieldMessage],
+  );
+
+  const submittingLabel = mode === 'login' ? t('auth.signingIn') : t('auth.creatingAccount');
   const submitIcon =
     mode === 'login' ? (
       <LogIn size={14} aria-hidden="true" />
@@ -162,19 +201,19 @@ export function AuthForm({
     <div className={cn('space-y-4', className)}>
       <Tabs<AuthMode>
         items={[
-          { value: 'login', label: SIGN_IN_TAB },
-          { value: 'register', label: REGISTER_TAB, disabled: !registrationEnabled },
+          { value: 'login', label: t(SIGN_IN_TAB_KEY) },
+          { value: 'register', label: t(REGISTER_TAB_KEY), disabled: !registrationEnabled },
         ]}
         value={mode}
         onChange={onModeChange}
-        label="Sign in or create an account"
+        label={t('auth.tabsLabel')}
         variant="segmented"
         size="md"
         className="w-full"
       />
 
       {registrationEnabled ? null : (
-        <p className={NOTE_CLASS}>{REGISTRATION_CLOSED_REASON}</p>
+        <p className={NOTE_CLASS}>{t(REGISTRATION_CLOSED_REASON_KEY)}</p>
       )}
 
       {notice ? (
@@ -191,11 +230,16 @@ export function AuthForm({
       >
         {errors.form ? (
           <p role="alert" className={ALERT_CLASS}>
-            {errors.form}
+            {controlMessage('form', errors.form)}
           </p>
         ) : null}
 
-        <Field label={USERNAME_LABEL} error={errors.username} hint={USERNAME_HINT} required>
+        <Field
+          label={t(USERNAME_LABEL_KEY)}
+          error={controlMessage('username', errors.username)}
+          hint={t(USERNAME_HINT_KEY)}
+          required
+        >
           {({ id, describedBy }) => (
             <Input
               id={id}
@@ -209,7 +253,7 @@ export function AuthForm({
               autoCapitalize="off"
               autoCorrect="off"
               spellCheck={false}
-              placeholder="your-name"
+              placeholder={t('auth.placeholder.username')}
               invalid={errors.username !== null}
               aria-describedby={describedBy}
               disabled={pending}
@@ -218,9 +262,9 @@ export function AuthForm({
         </Field>
 
         <Field
-          label={PASSWORD_LABEL}
-          error={errors.password}
-          hint={mode === 'register' ? PASSWORD_HINT : undefined}
+          label={t(PASSWORD_LABEL_KEY)}
+          error={controlMessage('password', errors.password)}
+          hint={mode === 'register' ? t(PASSWORD_HINT_KEY) : undefined}
           required
         >
           {({ id, describedBy }) => (
@@ -235,16 +279,20 @@ export function AuthForm({
               autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
               invalid={errors.password !== null}
               disabled={pending}
-              placeholder={mode === 'login' ? 'Your password' : 'Choose a password'}
+              placeholder={
+                mode === 'login'
+                  ? t('auth.placeholder.passwordSignIn')
+                  : t('auth.placeholder.passwordRegister')
+              }
             />
           )}
         </Field>
 
         {mode === 'register' ? (
           <Field
-            label={DISPLAY_NAME_LABEL}
-            error={errors.displayName}
-            hint="Optional, shown in the top bar."
+            label={t(DISPLAY_NAME_LABEL_KEY)}
+            error={controlMessage('displayName', errors.displayName)}
+            hint={t('auth.fields.displayNameHint')}
           >
             {({ id, describedBy }) => (
               <Input
@@ -257,7 +305,7 @@ export function AuthForm({
                 }}
                 autoComplete="nickname"
                 spellCheck={false}
-                placeholder="Your name"
+                placeholder={t('auth.placeholder.displayName')}
                 invalid={errors.displayName !== null}
                 aria-describedby={describedBy}
                 disabled={pending}
@@ -269,13 +317,13 @@ export function AuthForm({
         <CaptchaField
           challenge={captcha.challenge}
           loading={captcha.loading}
-          loadError={captcha.error}
+          loadError={fieldMessage(captcha.error)}
           onRefresh={captcha.refresh}
           value={values.captchaAnswer}
           onChange={(value) => {
             setField('captchaAnswer', value);
           }}
-          error={errors.captcha}
+          error={controlMessage('captcha', errors.captcha)}
           disabled={pending}
           inputRef={captchaRef}
         />
@@ -289,7 +337,7 @@ export function AuthForm({
           loadingLabel={submittingLabel}
           leftIcon={submitIcon}
         >
-          {mode === 'login' ? SIGN_IN_TITLE : REGISTER_TITLE}
+          {mode === 'login' ? t(SIGN_IN_TITLE_KEY) : t(REGISTER_TITLE_KEY)}
         </Button>
       </form>
     </div>

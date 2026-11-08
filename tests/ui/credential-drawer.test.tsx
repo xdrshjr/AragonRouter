@@ -107,7 +107,7 @@ describe('details drawer: the contract it shares with the modal (AC2-16)', () =>
     expect(drawer).toContain('role="dialog"');
     expect(drawer).toContain('aria-modal="true"');
     expect(drawer).toContain('aria-labelledby={titleId}');
-    expect(drawer).toContain('aria-label="Close panel"');
+    expect(drawer).toContain("t('common.a11y.closePanel')");
     expect(drawer).toContain('onClick={requestClose}');
     expect(drawer).toContain('motion-safe:animate-slide-in-right');
     // Full screen on a phone, a side panel from `sm`.

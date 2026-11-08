@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/components/ui/cn';
+import { useI18n } from '@/i18n/LocaleProvider';
 
 export interface EmptyStateProps {
   /** Icon element (lucide icon rendered at 20-24px). */
@@ -47,7 +48,14 @@ export interface ErrorStateProps {
 }
 
 /** Failure placeholder used whenever an admin request cannot be completed. */
-export function ErrorState({ title = 'Something went wrong', message, action, compact = false, className }: ErrorStateProps): ReactNode {
+export function ErrorState({
+  title,
+  message,
+  action,
+  compact = false,
+  className,
+}: ErrorStateProps): ReactNode {
+  const { t } = useI18n();
   return (
     <div
       role="alert"
@@ -57,7 +65,9 @@ export function ErrorState({ title = 'Something went wrong', message, action, co
         className,
       )}
     >
-      <p className="text-sm font-medium text-danger">{title}</p>
+      <p className="text-sm font-medium text-danger">
+        {title ?? t('common.error.title')}
+      </p>
       <p className="max-w-md text-xs leading-5 text-text">{message}</p>
       {action ? <div className="mt-1">{action}</div> : null}
     </div>

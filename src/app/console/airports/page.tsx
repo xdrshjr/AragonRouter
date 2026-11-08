@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
+import { getServerTranslator } from '@/i18n/server';
 import { AirportsPanel } from '@/components/console/airports/AirportsPanel';
 
-export const metadata: Metadata = {
-  title: 'Airports',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getServerTranslator();
+  return { title: t('nav.airports.label') };
+}
 
 /**
  * `/console/airports` - the airport egress console (C-EGRESS).

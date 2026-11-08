@@ -1,0 +1,23 @@
+/** The ten navigation entries: one label for the rail and topbar, one hint underneath. */
+export const nav = {
+  'nav.overview.label': 'Overview',
+  'nav.overview.hint': 'Traffic, latency and errors',
+  'nav.keys.label': 'API keys',
+  'nav.keys.hint': 'Issue and revoke client keys',
+  'nav.providers.label': 'Providers',
+  'nav.providers.hint': 'Upstream credentials and health',
+  'nav.airports.label': 'Airports',
+  'nav.airports.hint': 'Subscriptions, egress nodes and their health',
+  'nav.models.label': 'Models',
+  'nav.models.hint': 'Model catalog and tier grants',
+  'nav.routes.label': 'Routes',
+  'nav.routes.hint': 'Virtual models and their upstream pools',
+  'nav.logs.label': 'Logs',
+  'nav.logs.hint': 'Every proxied request',
+  'nav.users.label': 'Users',
+  'nav.users.hint': 'Console accounts, roles and access',
+  'nav.myKeys.label': 'My credentials',
+  'nav.myKeys.hint': 'Your own client keys',
+  'nav.settings.label': 'Settings',
+  'nav.settings.hint': 'Registration and environment',
+} as const;

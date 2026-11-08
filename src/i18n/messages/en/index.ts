@@ -1,0 +1,25 @@
+/**
+ * The English tree: one namespace per file, merged into a single flat key map.
+ *
+ * `MessageKey` is derived from this object, so the shell-side namespaces are always
+ * present and a panel namespace is only added on the line where its first key lands
+ * (a namespace file with no consumer would be dead copy - `CLAUDE.md` §四).
+ */
+import { api } from '@/i18n/messages/en/api';
+import { auth } from '@/i18n/messages/en/auth';
+import { common } from '@/i18n/messages/en/common';
+import { meta } from '@/i18n/messages/en/meta';
+import { nav } from '@/i18n/messages/en/nav';
+import { shell } from '@/i18n/messages/en/shell';
+
+export const en = {
+  ...common,
+  ...nav,
+  ...shell,
+  ...auth,
+  ...api,
+  ...meta,
+};
+
+/** Every key the console can translate. Chinese must define exactly the same set. */
+export type MessageKey = keyof typeof en;

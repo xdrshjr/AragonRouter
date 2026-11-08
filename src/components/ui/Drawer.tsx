@@ -4,6 +4,7 @@ import { useCallback, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from '@/components/ui/cn';
+import { useI18n } from '@/i18n/LocaleProvider';
 import { Button } from '@/components/ui/Button';
 import { useDialogBehavior } from '@/components/ui/use-dialog-behavior';
 
@@ -38,6 +39,7 @@ export function Drawer({
   busy = false,
   className,
 }: DrawerProps): ReactNode {
+  const { t } = useI18n();
   const panelRef = useRef<HTMLDivElement | null>(null);
   const titleId = useId();
   const descriptionId = useId();
@@ -86,7 +88,7 @@ export function Drawer({
             size="icon"
             onClick={requestClose}
             disabled={busy}
-            aria-label="Close panel"
+            aria-label={t('common.a11y.closePanel')}
             className="-mr-1 -mt-1"
           >
             <X size={16} aria-hidden="true" />

@@ -3,6 +3,7 @@
 import { useState, type ReactNode, type Ref } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { Input } from '@/components/ui/Input';
+import { useI18n } from '@/i18n/LocaleProvider';
 
 /** Show/hide affordance inside the password field. */
 const TOGGLE_CLASS =
@@ -43,6 +44,7 @@ export function PasswordField({
   placeholder,
   inputRef,
 }: PasswordFieldProps): ReactNode {
+  const { t } = useI18n();
   const [visible, setVisible] = useState(false);
 
   return (
@@ -70,7 +72,7 @@ export function PasswordField({
             setVisible((current) => !current);
           }}
           disabled={disabled}
-          aria-label={visible ? 'Hide password' : 'Show password'}
+          aria-label={visible ? t('auth.password.hide') : t('auth.password.show')}
           aria-pressed={visible}
           className={TOGGLE_CLASS}
         >

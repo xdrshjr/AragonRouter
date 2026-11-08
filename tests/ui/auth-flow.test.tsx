@@ -23,6 +23,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readConsoleClientSource } from './support/console-client-source';
+import { en } from './support/i18n';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -64,13 +65,13 @@ import {
   submitAuthForm,
 } from '@/components/auth/auth-submit';
 import {
-  ADMIN_REQUIRED_DESCRIPTION,
-  ADMIN_REQUIRED_TITLE,
-  CAPTCHA_FAILED_MESSAGE,
-  CREDENTIAL_FAILED_MESSAGE,
-  GUEST_MASK_TITLE,
-  REGISTRATION_CLOSED_MESSAGE,
-  SESSION_EXPIRED_NOTICE,
+  ADMIN_REQUIRED_DESCRIPTION_KEY,
+  ADMIN_REQUIRED_TITLE_KEY,
+  CAPTCHA_FAILED_MESSAGE_KEY,
+  CREDENTIAL_FAILED_MESSAGE_KEY,
+  GUEST_MASK_TITLE_KEY,
+  REGISTRATION_CLOSED_MESSAGE_KEY,
+  SESSION_EXPIRED_NOTICE_KEY,
 } from '@/components/auth/messages';
 import { captchaReducer, initialCaptchaState } from '@/components/auth/use-captcha';
 import {
@@ -159,7 +160,7 @@ describe('guest-first shell', () => {
     expect(markup).not.toContain('href="/console/keys"');
     expect(markup).not.toContain('href="/console/my-keys"');
     // The mask replaces only the panel area.
-    expect(markup).toContain(GUEST_MASK_TITLE);
+    expect(markup).toContain(en(GUEST_MASK_TITLE_KEY));
     // The protected content is *not* mounted, so no panel can request data.
     expect(markup).not.toContain('PANEL CONTENT MARKER');
     // The deep-link fallback is offered, with the current path as ?next=.
@@ -169,15 +170,15 @@ describe('guest-first shell', () => {
   it('shows only the skeleton while the session probe is in flight', () => {
     const markup = renderShell({ status: 'loading' });
     expect(markup).toContain('Checking your session');
-    expect(markup).not.toContain(GUEST_MASK_TITLE);
+    expect(markup).not.toContain(en(GUEST_MASK_TITLE_KEY));
     expect(markup).not.toContain('PANEL CONTENT MARKER');
   });
 
   it('mounts the panels for an administrator', () => {
     const markup = renderShell({ status: 'authenticated', user: ADMIN_USER });
     expect(markup).toContain('PANEL CONTENT MARKER');
-    expect(markup).not.toContain(GUEST_MASK_TITLE);
-    expect(markup).not.toContain(ADMIN_REQUIRED_TITLE);
+    expect(markup).not.toContain(en(GUEST_MASK_TITLE_KEY));
+    expect(markup).not.toContain(en(ADMIN_REQUIRED_TITLE_KEY));
     // Account area: display name plus the admin role badge and the sign-out action.
     expect(markup).toContain('Operator');
     expect(markup).toContain('Sign out');
@@ -186,7 +187,7 @@ describe('guest-first shell', () => {
   it('keeps the shell but refuses the panels for a member', () => {
     const markup = renderShell({ status: 'authenticated', user: MEMBER_USER });
     expect(markup).toContain('Console sections');
-    expect(markup).toContain(ADMIN_REQUIRED_TITLE);
+    expect(markup).toContain(en(ADMIN_REQUIRED_TITLE_KEY));
     expect(markup).not.toContain('PANEL CONTENT MARKER');
     expect(markup).toContain('member-one');
   });
@@ -239,7 +240,7 @@ describe('auth state machine', () => {
     state = authReducer(state, {
       type: 'open-login',
       mode: 'login',
-      notice: SESSION_EXPIRED_NOTICE,
+      notice: en(SESSION_EXPIRED_NOTICE_KEY),
     });
     state = authReducer(state, {
       type: 'session-loaded',
@@ -251,7 +252,7 @@ describe('auth state machine', () => {
     // The dialog stays open with its notice: the operator was interrupted mid-task
     // and must not have to hunt for the sign-in entry point.
     expect(state.loginModalOpen).toBe(true);
-    expect(state.modalNotice).toBe(SESSION_EXPIRED_NOTICE);
+    expect(state.modalNotice).toBe(en(SESSION_EXPIRED_NOTICE_KEY));
     expect(isAdminSnapshot(state)).toBe(false);
   });
 
@@ -376,7 +377,7 @@ describe('sign-in, sign-up and sign-out against the real handlers', () => {
 
     expect(outcome.ok).toBe(false);
     if (outcome.ok) return;
-    expect(outcome.errors.form).toBe(REGISTRATION_CLOSED_MESSAGE);
+    expect(outcome.errors.form).toBe(REGISTRATION_CLOSED_MESSAGE_KEY);
     // The refusal happened before the captcha check, so the switch is the reason.
     expect(outcome.status).toBe(403);
   });
@@ -443,10 +444,10 @@ describe('captcha handling', () => {
         type: 'received',
         challenge: challengeFixture('a'),
       }),
-      { type: 'failed', message: 'offline' },
+      { type: 'failed', key: 'auth.captchaLoadFailed' },
     );
     expect(state.challenge).toBeNull();
-    expect(state.error).toBe('offline');
+    expect(state.error).toBe('auth.captchaLoadFailed');
     expect(state.loading).toBe(false);
   });
 
@@ -463,7 +464,7 @@ describe('captcha handling', () => {
     expect(field).toContain('<img');
     expect(field).toContain('onClick={onRefresh}');
     expect(field).toContain('aria-busy={loading || undefined}');
-    expect(field).toContain('Load a new security code');
+    expect(field).toContain("t('auth.captcha.loadNewCode')");
     // The answer is never echoed or prefilled.
     expect(field).not.toMatch(/value="\{?challenge/);
   });
@@ -500,7 +501,7 @@ describe('inline failures', () => {
 
     expect(outcome.ok).toBe(false);
     if (outcome.ok) return;
-    expect(outcome.errors.form).toBe(CREDENTIAL_FAILED_MESSAGE);
+    expect(outcome.errors.form).toBe(CREDENTIAL_FAILED_MESSAGE_KEY);
     expect(harness.cookie()).toBeNull();
     // `/api/auth/**` 401 means "wrong credentials", not "session expired".
     expect(expired).not.toHaveBeenCalled();
@@ -520,8 +521,8 @@ describe('inline failures', () => {
 
     expect(outcome.ok).toBe(false);
     if (outcome.ok) return;
-    expect(outcome.errors.captcha).toBe(CAPTCHA_FAILED_MESSAGE);
-    expect(outcome.errors.form).toBe(CAPTCHA_FAILED_MESSAGE);
+    expect(outcome.errors.captcha).toBe(CAPTCHA_FAILED_MESSAGE_KEY);
+    expect(outcome.errors.form).toBe(CAPTCHA_FAILED_MESSAGE_KEY);
     expect(shouldRefreshCaptcha(outcome)).toBe(true);
     // Nothing was created: a failed captcha is refused before any credential work.
     expect(harness.cookie()).toBeNull();
@@ -548,13 +549,13 @@ describe('inline failures', () => {
       valuesWith({ username: 'alice', password: 'alice2024', captchaAnswer: 'ABCDE' }),
     );
     // Contains the username: the server would answer 400, the form says so first.
-    expect(errors.password).toBe('The password must not contain the username.');
+    expect(errors.password).toBe('auth.validation.passwordContainsName');
 
     const weak = validateAuthForm(
       'register',
       valuesWith({ username: 'alice', password: 'nodigits', captchaAnswer: 'ABCDE' }),
     );
-    expect(weak.password).toBe('The password must contain at least one digit.');
+    expect(weak.password).toBe('auth.validation.passwordDigit');
 
     // Signing in only requires a value: the server decides whether it is right.
     const signInValues = valuesWith({ username: 'alice', password: 'x', captchaAnswer: 'A' });
@@ -562,12 +563,16 @@ describe('inline failures', () => {
   });
 
   it('maps a transport failure to actionable copy', () => {
-    expect(describeAuthFailure(new ApiError('', 0, 'network'), 'login')).toEqual(
-      expect.objectContaining({ form: expect.stringContaining('could not be reached') }),
+    // Failures are message keys now; `en(...)` is what the operator actually reads.
+    expect(describeAuthFailure(new ApiError('', 0, 'network'), 'login').form).toBe(
+      'auth.networkFailed',
     );
-    expect(describeAuthFailure(new ApiError('too many', 429), 'login').form).toContain(
-      'Too many failed attempts',
-    );
+    expect(
+      en(describeAuthFailure(new ApiError('', 0, 'network'), 'login').form ?? 'auth.genericFailed'),
+    ).toContain('could not be reached');
+    expect(
+      en(describeAuthFailure(new ApiError('too many', 429), 'login').form ?? 'auth.genericFailed'),
+    ).toContain('Too many failed attempts');
   });
 });
 
@@ -613,8 +618,8 @@ describe('member role: 403 is not an expired session', () => {
     const markup = renderToStaticMarkup(
       <AdminRequiredMask user={MEMBER_USER} onSignOut={() => undefined} />,
     );
-    expect(markup).toContain(ADMIN_REQUIRED_TITLE);
-    expect(markup).toContain(ADMIN_REQUIRED_DESCRIPTION);
+    expect(markup).toContain(en(ADMIN_REQUIRED_TITLE_KEY));
+    expect(markup).toContain(en(ADMIN_REQUIRED_DESCRIPTION_KEY));
     expect(markup).toContain('Sign out');
   });
 
@@ -667,7 +672,7 @@ describe('expired session handling', () => {
     // Subscribed once, at the shell.
     expect(guard).toContain('subscribeSessionExpired(');
     // Opens the dialog with the expiry notice and re-reads the truth.
-    expect(guard).toContain("openLogin('login', SESSION_EXPIRED_NOTICE)");
+    expect(guard).toContain("openLogin('login', t(SESSION_EXPIRED_NOTICE_KEY))");
     expect(guard).toContain('refresh()');
     // No redirect anywhere: the retired behaviour must not creep back in.
     expect(guard).not.toContain("router.replace");
@@ -822,7 +827,7 @@ describe('boundary: form policy vs the real gateway policy', () => {
 
     expect(outcome.ok).toBe(false);
     if (outcome.ok) return;
-    expect(outcome.errors.username).toContain('already taken');
+    expect(outcome.errors.username).toBe('auth.usernameTaken');
     expect(outcome.errors.captcha).toBeNull();
   });
 
@@ -868,7 +873,7 @@ describe('boundary: the shell vs a real panel', () => {
     // The panel's own controls are absent, so it cannot have issued a request.
     expect(guest).not.toContain('Create key');
     expect(guest).not.toContain('Loading keys');
-    expect(guest).toContain(GUEST_MASK_TITLE);
+    expect(guest).toContain(en(GUEST_MASK_TITLE_KEY));
 
     const admin = renderToStaticMarkup(
       <ToastProvider>
@@ -880,6 +885,6 @@ describe('boundary: the shell vs a real panel', () => {
       </ToastProvider>,
     );
     expect(admin).toContain('API keys');
-    expect(admin).not.toContain(GUEST_MASK_TITLE);
+    expect(admin).not.toContain(en(GUEST_MASK_TITLE_KEY));
   });
 });

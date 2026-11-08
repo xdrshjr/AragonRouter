@@ -7,8 +7,8 @@ import { ThemeToggle } from '@/components/console/ThemeToggle';
 import { AuthForm } from '@/components/auth/AuthForm';
 import { AuthProvider } from '@/components/auth/AuthProvider';
 import { useAuth } from '@/components/auth/auth-context';
-import { SESSION_EXPIRED_NOTICE } from '@/components/auth/messages';
 import type { AuthMode } from '@/components/console/types';
+import { useI18n } from '@/i18n/LocaleProvider';
 
 export interface LoginFormProps {
   /** Already-sanitised redirect target (same-origin path). */
@@ -40,6 +40,7 @@ export function LoginForm({ nextPath, sessionExpiredHint = false }: LoginFormPro
 function LoginCard({ nextPath, sessionExpiredHint }: LoginFormProps): ReactNode {
   const auth = useAuth();
   const router = useRouter();
+  const { t } = useI18n();
   const [mode, setMode] = useState<AuthMode>('login');
 
   const leave = useCallback(() => {
@@ -54,21 +55,23 @@ function LoginCard({ nextPath, sessionExpiredHint }: LoginFormProps): ReactNode 
   }, [auth.status, leave]);
 
   const notice = useMemo(() => {
-    if (sessionExpiredHint) return SESSION_EXPIRED_NOTICE;
+    if (sessionExpiredHint) return t('auth.sessionExpiredNotice');
     return null;
-  }, [sessionExpiredHint]);
+  }, [sessionExpiredHint, t]);
 
   return (
     <Card className="p-5">
       <div className="mb-4 flex items-start justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold leading-6 text-text">
-            {auth.status === 'authenticated' ? 'Signed in' : 'Account'}
+            {auth.status === 'authenticated'
+              ? t('auth.loginPage.signedInTitle')
+              : t('auth.loginPage.accountTitle')}
           </h1>
           <p className="mt-1 text-xs leading-5 text-muted">
             {auth.status === 'authenticated'
-              ? 'Redirecting you to the console.'
-              : 'Sign in, or create a member account.'}
+              ? t('auth.loginPage.redirecting')
+              : t('auth.loginPage.subtitle')}
           </p>
         </div>
         <ThemeToggle />
@@ -76,7 +79,7 @@ function LoginCard({ nextPath, sessionExpiredHint }: LoginFormProps): ReactNode 
 
       {auth.status === 'authenticated' ? (
         <p role="status" className="text-xs leading-5 text-muted">
-          Taking you back to {nextPath}.
+          {t('auth.loginPage.takingYouBack', { path: nextPath })}
         </p>
       ) : (
         <AuthForm

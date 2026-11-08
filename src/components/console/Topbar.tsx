@@ -7,13 +7,34 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
 import { ThemeToggle } from '@/components/console/ThemeToggle';
+import { LocaleToggle } from '@/components/console/LocaleToggle';
+import {
+  HEADER_ACTION_ICON_SIZE,
+  HEADER_ACTION_SIZE,
+  HEADER_ACTION_VARIANT,
+  HEADER_DIVIDER_CLASS,
+} from '@/components/console/header-actions';
 import { useToast } from '@/components/ui/Toast';
 import { useAuth } from '@/components/auth/auth-context';
 import { findNavItem } from '@/components/console/nav';
+import { useI18n } from '@/i18n/LocaleProvider';
+import type { MessageKey } from '@/i18n/types';
 
 /** Sticky header bar; solid so the account area stays legible over the content. */
 const HEADER_CLASS =
   'sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border bg-bg px-4';
+
+/**
+ * The role badge shows the dictionary's word for the role, never the wire enum.
+ *
+ * `admin` / `member` are values of the session protocol; a badge is copy. Mapping through
+ * a `Record` also means a new role is a compile error here instead of a raw enum leaking
+ * into the UI.
+ */
+const ROLE_LABEL_KEYS: Record<'admin' | 'member', MessageKey> = {
+  admin: 'shell.role.admin',
+  member: 'shell.role.member',
+};
 
 export interface TopbarProps {
   pathname: string | null;
@@ -22,24 +43,28 @@ export interface TopbarProps {
 }
 
 /**
- * Sticky page header: mobile nav trigger, current section title, theme switch and
- * the account area.
+ * Sticky page header: mobile nav trigger, current section title, the device preferences
+ * (theme, language) and the account area.
  *
- * The account area is the shell's identity readout (C-AUTH-CONTEXT): a guest gets a
- * single "Sign in" button that opens the dialog, a signed-in account gets its
- * display name, username and role plus the sign-out action. It owns no data
- * fetching - `useAuth()` is the single source, so signing in refreshes the header
- * without a second session request.
+ * Order is deliberate and fixed: theme -> language -> hairline -> identity -> sign out.
+ * The two switches describe "how this device looks", the identity group describes "who you
+ * are"; the 1px rule states that difference without a second container. Sign out stays at
+ * the far right, where destructive/terminal actions are expected.
+ *
+ * The account area is the shell's identity readout (C-AUTH-CONTEXT): a guest gets a single
+ * "Sign in" button that opens the dialog, a signed-in account gets its display name, role
+ * badge and the sign-out action. It owns no data fetching - `useAuth()` is the single
+ * source, so signing in refreshes the header without a second session request.
  *
  * The title also states the scope of the page when the route is `adminOnly` and the
  * visitor is not an administrator: the rail can hide those entries (C-SHELL), but a
- * member who typed the URL by hand should still read the same reason here instead of
- * wondering why the panel area is masked.
+ * member who typed the URL by hand should still read the same reason here.
  */
 export function Topbar({ pathname, onOpenNav }: TopbarProps): React.ReactNode {
   const item = findNavItem(pathname);
   const auth = useAuth();
   const toast = useToast();
+  const { t } = useI18n();
   const [signingOut, setSigningOut] = useState(false);
   /** True on a page this signed-in account may not use; derived from context only. */
   const isRestricted = item.adminOnly === true && !auth.isAdmin;
@@ -53,9 +78,9 @@ export function Topbar({ pathname, onOpenNav }: TopbarProps): React.ReactNode {
       })
       .finally(() => {
         setSigningOut(false);
-        toast.push({ title: 'Signed out', tone: 'success' });
+        toast.push({ title: t('shell.signedOutToast'), tone: 'success' });
       });
-  }, [auth, toast]);
+  }, [auth, t, toast]);
 
   return (
     <header className={HEADER_CLASS}>
@@ -65,7 +90,7 @@ export function Topbar({ pathname, onOpenNav }: TopbarProps): React.ReactNode {
           size="icon"
           className="lg:hidden"
           onClick={onOpenNav}
-          aria-label="Open navigation"
+          aria-label={t('shell.nav.open')}
         >
           <Menu size={18} aria-hidden="true" />
         </Button>
@@ -82,19 +107,23 @@ export function Topbar({ pathname, onOpenNav }: TopbarProps): React.ReactNode {
           <h1
             className="flex min-w-0 items-center gap-1.5 text-sm font-semibold leading-5 text-text"
           >
-            <span className="truncate">{item.label}</span>
-            {isRestricted ? <Badge tone="warning">Admin only</Badge> : null}
+            <span className="truncate">{t(item.labelKey)}</span>
+            {isRestricted ? <Badge tone="warning">{t('shell.badge.adminOnly')}</Badge> : null}
           </h1>
-          <p className="hidden truncate text-[11px] leading-4 text-muted sm:block">{item.hint}</p>
+          <p className="hidden truncate text-[11px] leading-4 text-muted sm:block">
+            {t(item.hintKey)}
+          </p>
         </div>
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
         <ThemeToggle />
+        <LocaleToggle />
+        <span aria-hidden="true" className={HEADER_DIVIDER_CLASS} />
         {auth.status === 'loading' ? (
           <span className="flex items-center gap-1.5 text-xs leading-5 text-muted">
             <Spinner size={12} label={null} />
-            <span className="sr-only">Checking your session</span>
+            <span className="sr-only">{t('shell.session.checking')}</span>
           </span>
         ) : auth.status === 'authenticated' && auth.user ? (
           <>
@@ -103,18 +132,18 @@ export function Topbar({ pathname, onOpenNav }: TopbarProps): React.ReactNode {
                 {auth.user.displayName ?? auth.user.username}
               </span>
               <Badge tone={auth.user.role === 'admin' ? 'brand' : 'neutral'}>
-                {auth.user.role}
+                {t(ROLE_LABEL_KEYS[auth.user.role])}
               </Badge>
             </div>
             <Button
-              variant="ghost"
-              size="sm"
+              variant={HEADER_ACTION_VARIANT}
+              size={HEADER_ACTION_SIZE}
               onClick={handleSignOut}
               loading={signingOut}
-              loadingLabel="Signing out"
-              leftIcon={<LogOut size={14} aria-hidden="true" />}
+              loadingLabel={t('shell.signingOut')}
+              leftIcon={<LogOut size={HEADER_ACTION_ICON_SIZE} aria-hidden="true" />}
             >
-              Sign out
+              {t('shell.signOut')}
             </Button>
           </>
         ) : (
@@ -126,7 +155,7 @@ export function Topbar({ pathname, onOpenNav }: TopbarProps): React.ReactNode {
             }}
             leftIcon={<LogIn size={14} aria-hidden="true" />}
           >
-            Sign in
+            {t('shell.signIn')}
           </Button>
         )}
       </div>

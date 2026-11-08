@@ -1,0 +1,23 @@
+/**
+ * The Chinese tree, merged the same way as the English one.
+ *
+ * Typed `Record<MessageKey, string>` against the English tree, so a key that exists in
+ * English but not here (or the other way round) fails `tsc --noEmit` instead of surfacing
+ * as an English sentence inside a Chinese screen.
+ */
+import type { MessageKey } from '@/i18n/messages/en';
+import { api } from '@/i18n/messages/zh-CN/api';
+import { auth } from '@/i18n/messages/zh-CN/auth';
+import { common } from '@/i18n/messages/zh-CN/common';
+import { meta } from '@/i18n/messages/zh-CN/meta';
+import { nav } from '@/i18n/messages/zh-CN/nav';
+import { shell } from '@/i18n/messages/zh-CN/shell';
+
+export const zhCN: Record<MessageKey, string> = {
+  ...common,
+  ...nav,
+  ...shell,
+  ...auth,
+  ...api,
+  ...meta,
+};

@@ -4,10 +4,12 @@ import { BrandMark } from '@/components/brand/BrandMark';
 import { LoginForm } from '@/app/login/LoginForm';
 import { sanitizeNextPath } from '@/components/console/nav';
 import { hasSessionCookieShape, SESSION_COOKIE } from '@/components/console/session-gate';
+import { getServerTranslator } from '@/i18n/server';
 
-export const metadata: Metadata = {
-  title: 'Sign in',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getServerTranslator();
+  return { title: t('meta.login.title') };
+}
 
 export const dynamic = 'force-dynamic';
 
@@ -49,6 +51,9 @@ async function hadSessionCookie(): Promise<boolean> {
  * `AuthForm`), so the two entry points cannot drift. The `next` query parameter is
  * sanitised on the server before it reaches the client, so this page can never be
  * turned into an open redirect.
+ *
+ * The footer note comes from the request's dictionary: this page is already dynamic,
+ * so reading the language costs nothing extra.
  */
 export default async function LoginPage({
   searchParams,
@@ -57,6 +62,7 @@ export default async function LoginPage({
   const rawNext = params.next;
   const nextPath = sanitizeNextPath(Array.isArray(rawNext) ? rawNext[0] : rawNext);
   const expiredHint = await hadSessionCookie();
+  const { t } = await getServerTranslator();
 
   return (
     <div className={SHELL_CLASS}>
@@ -79,8 +85,7 @@ export default async function LoginPage({
         <LoginForm nextPath={nextPath} sessionExpiredHint={expiredHint} />
 
         <p className="mt-4 text-center text-[11px] leading-4 text-muted">
-          The session cookie is HttpOnly and lasts seven days. Guests can browse the console
-          without an account; panel data needs one.
+          {t('auth.login.footNote')}
         </p>
       </div>
     </div>

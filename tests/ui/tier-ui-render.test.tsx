@@ -16,8 +16,8 @@ import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '@/components/auth/AuthProvider';
-import { GUEST_MASK_TITLE } from '@/components/auth/messages';
-import { ADMIN_REQUIRED_TITLE } from '@/components/auth/messages';
+import { GUEST_MASK_TITLE_KEY } from '@/components/auth/messages';
+import { ADMIN_REQUIRED_TITLE_KEY } from '@/components/auth/messages';
 import type { AuthSnapshot } from '@/components/auth/auth-machine';
 import { ModelsPanel } from '@/components/console/ModelsPanel';
 import { MyKeysPanel } from '@/components/console/MyKeysPanel';
@@ -28,6 +28,7 @@ import { Sidebar } from '@/components/console/Sidebar';
 import { UsersTable } from '@/components/console/users/UsersTable';
 import type { ModelPublic, UserPublic } from '@/components/console/types';
 import { ToastProvider } from '@/components/ui/Toast';
+import { en } from './support/i18n';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/console/my-keys',
@@ -151,7 +152,7 @@ describe('a member is told why the matrix is closed to them', () => {
     const html = renderToStaticMarkup(
       <ModelsAccessNotice isGuest={false} onSignIn={() => undefined} />,
     );
-    expect(html).toContain(ADMIN_REQUIRED_TITLE);
+    expect(html).toContain(en(ADMIN_REQUIRED_TITLE_KEY));
     expect(html).toContain('403');
     expect(html).not.toContain('role="switch"');
   });
@@ -188,7 +189,7 @@ describe('/console/my-keys shows the credential table only to a signed-in accoun
       { status: 'guest', registrationEnabled: true },
       <MyKeysPanel />,
     );
-    expect(html).toContain(GUEST_MASK_TITLE);
+    expect(html).toContain(en(GUEST_MASK_TITLE_KEY));
     expect(html).not.toContain('Your client keys');
   });
 
@@ -310,7 +311,7 @@ describe('acceptance 3: /console/models never blanks out for a non-administrator
     // The route is `requiresAuth` since C-SHELL, so a member gets the models their plan
     // unlocks (`GET /api/me/models`) instead of the administrator mask.
     expect(html).toContain('Models you can call');
-    expect(html).not.toContain(ADMIN_REQUIRED_TITLE);
+    expect(html).not.toContain(en(ADMIN_REQUIRED_TITLE_KEY));
     // Not a blank page and not a half-loaded matrix.
     expect(html).not.toContain('role="switch"');
     expect(html).not.toContain('Loading the model catalog');
@@ -324,7 +325,7 @@ describe('acceptance 3: /console/models never blanks out for a non-administrator
       { status: 'guest', registrationEnabled: true },
       <ModelsPanel />,
     );
-    expect(html).toContain(ADMIN_REQUIRED_TITLE);
+    expect(html).toContain(en(ADMIN_REQUIRED_TITLE_KEY));
     expect(html).toContain('Sign in');
     expect(html).not.toContain('Sync from upstream');
   });
@@ -338,7 +339,7 @@ describe('acceptance 3: /console/models never blanks out for a non-administrator
     expect(html).toContain('Sync from upstream');
     expect(html).toContain('Add model');
     expect(html).toContain('Rows are models, columns are tiers.');
-    expect(html).not.toContain(ADMIN_REQUIRED_TITLE);
+    expect(html).not.toContain(en(ADMIN_REQUIRED_TITLE_KEY));
   });
 
   it('decides the identity before the querying sub-panel is even created', () => {
@@ -393,7 +394,7 @@ describe('acceptance 4: the credential page is the account\u2019s own', () => {
       { status: 'guest', registrationEnabled: true },
       <MyKeysPanel />,
     );
-    expect(html).toContain(GUEST_MASK_TITLE);
+    expect(html).toContain(en(GUEST_MASK_TITLE_KEY));
     expect(html).not.toContain('Create credential');
     expect(html).not.toContain('Issued credentials');
   });
@@ -436,7 +437,7 @@ describe('acceptance 3/4: the shell itself decides what a member may mount', () 
     );
     // A4/C-SHELL: the route is open to a signed-in member, who sees the models their plan
     // unlocks instead of the administrator mask.
-    expect(html).not.toContain(ADMIN_REQUIRED_TITLE);
+    expect(html).not.toContain(en(ADMIN_REQUIRED_TITLE_KEY));
     expect(html).toContain('Models you can call');
     expect(html).not.toContain('Sync from upstream');
     expect(html).not.toContain('role="switch"');
@@ -453,7 +454,7 @@ describe('acceptance 3/4: the shell itself decides what a member may mount', () 
       </AuthGuard>,
     );
     expect(html).toContain('Your client keys');
-    expect(html).not.toContain(ADMIN_REQUIRED_TITLE);
+    expect(html).not.toContain(en(ADMIN_REQUIRED_TITLE_KEY));
     expect(html).toContain('href="/console/my-keys"');
   });
 });

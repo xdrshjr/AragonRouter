@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
+import { getServerTranslator } from '@/i18n/server';
 import { RoutesPanel } from '@/components/console/routes/RoutesPanel';
 
-export const metadata: Metadata = {
-  title: 'Routes',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getServerTranslator();
+  return { title: t('nav.routes.label') };
+}
 
 /**
  * `/console/routes` - the model-route console (C-ADMIN-ROUTE-API).

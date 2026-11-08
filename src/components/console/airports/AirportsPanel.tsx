@@ -7,7 +7,11 @@ import { Card } from '@/components/ui/Card';
 import { LoadingBlock } from '@/components/ui/Spinner';
 import { useToast } from '@/components/ui/Toast';
 import { useAuth } from '@/components/auth/auth-context';
-import { ADMIN_REQUIRED_DESCRIPTION, ADMIN_REQUIRED_TITLE } from '@/components/auth/messages';
+import {
+  ADMIN_REQUIRED_DESCRIPTION_KEY,
+  ADMIN_REQUIRED_TITLE_KEY,
+} from '@/components/auth/messages';
+import { useI18n } from '@/i18n/LocaleProvider';
 import { useAdminQuery, useAsyncAction } from '@/components/console/use-admin-query';
 import { useSessionExpiryRedirect } from '@/components/console/AuthGuard';
 import {
@@ -74,6 +78,7 @@ function viewNodes(
  */
 export function AirportsPanel(): ReactNode {
   const auth = useAuth();
+  const { t } = useI18n();
   if (auth.status === 'loading') return <LoadingBlock label="Checking your access" />;
   if (!auth.isAdmin) {
     return (
@@ -86,11 +91,13 @@ export function AirportsPanel(): ReactNode {
         >
           <ShieldAlert size={18} aria-hidden="true" />
         </span>
-        <h2 className="mt-3 text-lg font-semibold leading-6 text-text">{ADMIN_REQUIRED_TITLE}</h2>
+        <h2 className="mt-3 text-lg font-semibold leading-6 text-text">
+          {t(ADMIN_REQUIRED_TITLE_KEY)}
+        </h2>
         <p role="alert" className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted">
           {auth.isGuest
             ? 'Sign in with an administrator account to manage airport subscriptions and egress nodes.'
-            : ADMIN_REQUIRED_DESCRIPTION}
+            : t(ADMIN_REQUIRED_DESCRIPTION_KEY)}
         </p>
         <div className="mt-5 flex justify-center">
           <Button

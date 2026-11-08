@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { cn } from '@/components/ui/cn';
+import { useI18n } from '@/i18n/LocaleProvider';
 
 /**
  * Copy text to the clipboard without assuming a secure context.
@@ -53,6 +54,7 @@ export interface CopyButtonProps {
 
 /** Copy affordance with a transient "copied" state. */
 export function CopyButton({ value, label, ariaLabel, size = 'sm', className, onResult }: CopyButtonProps): ReactNode {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -79,7 +81,7 @@ export function CopyButton({ value, label, ariaLabel, size = 'sm', className, on
       onClick={() => {
         void onClick();
       }}
-      aria-label={ariaLabel ?? label ?? 'Copy to clipboard'}
+      aria-label={ariaLabel ?? label ?? t('common.a11y.copyToClipboard')}
       className={cn(
         'inline-flex items-center justify-center gap-1.5 rounded-md border border-border-strong bg-surface-2 font-medium text-text',
         'transition-colors duration-150 ease-console hover:border-text-muted',
@@ -93,9 +95,9 @@ export function CopyButton({ value, label, ariaLabel, size = 'sm', className, on
       ) : (
         <Copy size={13} aria-hidden="true" />
       )}
-      {label ? <span>{copied ? 'Copied' : label}</span> : null}
+      {label ? <span>{copied ? t('common.actions.copied') : label}</span> : null}
       <span className="sr-only" aria-live="polite">
-        {copied ? 'Copied to clipboard' : ''}
+        {copied ? t('common.a11y.copiedToClipboard') : ''}
       </span>
     </button>
   );

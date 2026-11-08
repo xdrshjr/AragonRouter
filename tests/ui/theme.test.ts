@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { en } from './support/i18n';
 import {
   DEFAULT_THEME,
   THEME_BOOT_SCRIPT,
@@ -147,12 +148,12 @@ describe('nav helpers', () => {
   });
 
   it('resolves the current section for the topbar', () => {
-    expect(findNavItem('/console').label).toBe('Overview');
-    expect(findNavItem('/console/keys').label).toBe('API keys');
-    expect(findNavItem('/console/providers').label).toBe('Providers');
-    expect(findNavItem('/console/logs').label).toBe('Logs');
-    expect(findNavItem('/console/settings').label).toBe('Settings');
-    expect(findNavItem('/unknown').label).toBe('Overview');
+    expect(en(findNavItem('/console').labelKey)).toBe('Overview');
+    expect(en(findNavItem('/console/keys').labelKey)).toBe('API keys');
+    expect(en(findNavItem('/console/providers').labelKey)).toBe('Providers');
+    expect(en(findNavItem('/console/logs').labelKey)).toBe('Logs');
+    expect(en(findNavItem('/console/settings').labelKey)).toBe('Settings');
+    expect(en(findNavItem('/unknown').labelKey)).toBe('Overview');
   });
 });
 

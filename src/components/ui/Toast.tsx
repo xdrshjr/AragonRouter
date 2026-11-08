@@ -13,6 +13,7 @@ import {
 import { CheckCircle2, Info, TriangleAlert, X, XCircle } from 'lucide-react';
 import { cn } from '@/components/ui/cn';
 import type { ToastTone } from '@/components/console/types';
+import { useI18n } from '@/i18n/LocaleProvider';
 
 /** A button inside a toast (e.g. Undo). It never takes focus from what the user is doing. */
 export interface ToastAction {
@@ -69,6 +70,7 @@ const TONE_ICON: Record<ToastTone, ReactNode> = {
  * else `polite`.
  */
 export function ToastProvider({ children }: { children: ReactNode }): ReactNode {
+  const { t } = useI18n();
   const [toasts, setToasts] = useState<ToastRecord[]>([]);
   const nextId = useRef(1);
 
@@ -106,7 +108,7 @@ export function ToastProvider({ children }: { children: ReactNode }): ReactNode 
       <div
         className="pointer-events-none fixed bottom-4 right-4 z-[60] flex w-[min(92vw,360px)] flex-col gap-2"
         role="region"
-        aria-label="Notifications"
+        aria-label={t('common.a11y.notifications')}
       >
         {toasts.map((toast) => (
           <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} />
@@ -154,6 +156,7 @@ function useDismissTimer(toast: ToastRecord, onDismiss: (id: number) => void) {
 }
 
 function ToastItem({ toast, onDismiss }: ToastItemProps): ReactNode {
+  const { t } = useI18n();
   const hold = useDismissTimer(toast, onDismiss);
   const { action } = toast;
   return (
@@ -190,7 +193,7 @@ function ToastItem({ toast, onDismiss }: ToastItemProps): ReactNode {
         onClick={() => {
           onDismiss(toast.id);
         }}
-        aria-label="Dismiss notification"
+        aria-label={t('common.a11y.dismissNotification')}
         className="-mr-1 -mt-1 rounded p-1 text-muted transition-colors hover:bg-surface-2 hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
       >
         <X size={14} aria-hidden="true" />

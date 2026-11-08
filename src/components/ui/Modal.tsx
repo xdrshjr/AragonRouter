@@ -7,6 +7,7 @@ import { cn } from '@/components/ui/cn';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useDialogBehavior } from '@/components/ui/use-dialog-behavior';
+import { useI18n } from '@/i18n/LocaleProvider';
 
 export interface ModalProps {
   open: boolean;
@@ -55,6 +56,7 @@ export function Modal({
   error = null,
   className,
 }: ModalProps): ReactNode {
+  const { t } = useI18n();
   const panelRef = useRef<HTMLDivElement | null>(null);
   const titleId = useId();
   const descriptionId = useId();
@@ -106,7 +108,7 @@ export function Modal({
             size="icon"
             onClick={requestClose}
             disabled={busy}
-            aria-label="Close dialog"
+            aria-label={t('common.a11y.closeDialog')}
             className="-mr-1 -mt-1"
           >
             <X size={16} aria-hidden="true" />
@@ -163,18 +165,21 @@ interface RequiredTextFieldProps {
 }
 
 function RequiredTextField({ required, value, onChange }: RequiredTextFieldProps): ReactNode {
+  const { t } = useI18n();
   const hintId = useId();
   return (
     <div className="mt-3 space-y-1.5">
       <p id={hintId} className="text-xs leading-5 text-muted">
-        Type <span className="font-mono font-semibold text-text">{required}</span> to confirm.
+        {t('common.confirm.typePrefix')}{' '}
+        <span className="font-mono font-semibold text-text">{required}</span>{' '}
+        {t('common.confirm.typeSuffix')}
       </p>
       <Input
         value={value}
         onChange={(event) => {
           onChange(event.target.value);
         }}
-        aria-label={`Type ${required} to confirm`}
+        aria-label={t('common.confirm.typeAria', { value: required })}
         aria-describedby={hintId}
         autoComplete="off"
         spellCheck={false}
@@ -188,8 +193,8 @@ export function ConfirmDialog({
   open,
   title,
   description,
-  confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
+  confirmLabel,
+  cancelLabel,
   destructive = false,
   busy = false,
   error = null,
@@ -197,6 +202,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps): ReactNode {
+  const { t } = useI18n();
   const [typed, setTyped] = useState('');
   const matches = isConfirmTextMatch(typed, requireText);
   // A guard phrase typed for one confirmation must not carry over to the next.
@@ -214,7 +220,7 @@ export function ConfirmDialog({
       footer={
         <>
           <Button variant="secondary" size="sm" onClick={onCancel} disabled={busy}>
-            {cancelLabel}
+            {cancelLabel ?? t('common.actions.cancel')}
           </Button>
           <Button
             variant={destructive ? 'danger' : 'primary'}
@@ -222,9 +228,9 @@ export function ConfirmDialog({
             onClick={onConfirm}
             loading={busy}
             disabled={!matches}
-            loadingLabel="Working"
+            loadingLabel={t('common.state.working')}
           >
-            {confirmLabel}
+            {confirmLabel ?? t('common.actions.confirm')}
           </Button>
         </>
       }

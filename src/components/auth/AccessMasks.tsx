@@ -8,23 +8,34 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { cn } from '@/components/ui/cn';
 import {
-  ADMIN_REQUIRED_DESCRIPTION,
-  ADMIN_REQUIRED_SELF_SERVICE_LABEL,
-  ADMIN_REQUIRED_TITLE,
-  GUEST_MASK_ACTION,
-  GUEST_MASK_DESCRIPTION,
-  GUEST_MASK_REGISTER_ACTION,
-  GUEST_MASK_TITLE,
+  ADMIN_REQUIRED_DESCRIPTION_KEY,
+  ADMIN_REQUIRED_SELF_SERVICE_LABEL_KEY,
+  ADMIN_REQUIRED_TITLE_KEY,
+  GUEST_MASK_ACTION_KEY,
+  GUEST_MASK_DESCRIPTION_KEY,
+  GUEST_MASK_REGISTER_ACTION_KEY,
+  GUEST_MASK_TITLE_KEY,
 } from '@/components/auth/messages';
 import { visibleNavItems } from '@/components/console/nav';
 import type { UserPublic } from '@/components/console/types';
+import { useI18n } from '@/i18n/LocaleProvider';
+import type { MessageKey } from '@/i18n/types';
 
 /**
  * The pages a signed-in `member` may open, taken from the same marker the rail reads
  * (C-SHELL). Deriving them keeps the mask from advertising a page the shell would mask
- * again: the list *is* the `requiresAuth` set of {@link NAV_ITEMS}.
+ * again: the list *is* the `requiresAuth` set of `NAV_ITEMS`.
+ *
+ * The entries carry keys, not copy, so this module-scope evaluation cannot freeze the
+ * language that happened to be active when the file was first imported.
  */
 const SELF_SERVICE_ITEMS = visibleNavItems({ isAdmin: false, isAuthenticated: true });
+
+/** Role badge in the mask footer: the wire enum is never shown verbatim. */
+const ROLE_LABEL_KEYS: Record<'admin' | 'member', MessageKey> = {
+  admin: 'shell.role.admin',
+  member: 'shell.role.member',
+};
 
 /** The brand glow both masks share (same radial the /login page paints). */
 const GLOW_CLASS =
@@ -62,6 +73,7 @@ export function GuestMask({
   registrationEnabled = false,
   loginHref,
 }: GuestMaskProps): ReactNode {
+  const { t } = useI18n();
   return (
     <div className="relative">
       <div
@@ -78,9 +90,11 @@ export function GuestMask({
         >
           <Lock size={18} aria-hidden="true" />
         </span>
-        <h2 className="mt-3 text-lg font-semibold leading-6 text-text">{GUEST_MASK_TITLE}</h2>
+        <h2 className="mt-3 text-lg font-semibold leading-6 text-text">
+          {t(GUEST_MASK_TITLE_KEY)}
+        </h2>
         <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted">
-          {GUEST_MASK_DESCRIPTION}
+          {t(GUEST_MASK_DESCRIPTION_KEY)}
         </p>
 
         <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
@@ -93,7 +107,7 @@ export function GuestMask({
             }}
             leftIcon={<LogIn size={14} aria-hidden="true" />}
           >
-            {GUEST_MASK_ACTION}
+            {t(GUEST_MASK_ACTION_KEY)}
           </Button>
           {registrationEnabled && onRegister ? (
             <Button
@@ -105,18 +119,18 @@ export function GuestMask({
               }}
               leftIcon={<UserPlus size={14} aria-hidden="true" />}
             >
-              {GUEST_MASK_REGISTER_ACTION}
+              {t(GUEST_MASK_REGISTER_ACTION_KEY)}
             </Button>
           ) : null}
         </div>
 
         <p className="mt-5 text-[11px] leading-4 text-muted">
-          Browsing the shell is open to everyone. No panel data is requested until you sign in.
+          {t('shell.guestMask.footNote')}
           {loginHref ? (
             <>
               {' '}
               <a href={loginHref} className="text-brand underline-offset-2 hover:underline">
-                Open the full sign-in page
+                {t('shell.guestMask.openLoginPage')}
               </a>
             </>
           ) : null}
@@ -147,6 +161,7 @@ export function AdminRequiredMask({
   onSignOut,
   signingOut = false,
 }: AdminRequiredMaskProps): ReactNode {
+  const { t } = useI18n();
   return (
     <Card className="px-6 py-10 text-center">
       <span
@@ -154,13 +169,15 @@ export function AdminRequiredMask({
       >
         <ShieldAlert size={18} aria-hidden="true" />
       </span>
-      <h2 className="mt-3 text-lg font-semibold leading-6 text-text">{ADMIN_REQUIRED_TITLE}</h2>
+      <h2 className="mt-3 text-lg font-semibold leading-6 text-text">
+        {t(ADMIN_REQUIRED_TITLE_KEY)}
+      </h2>
       <p role="alert" className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted">
-        {ADMIN_REQUIRED_DESCRIPTION}
+        {t(ADMIN_REQUIRED_DESCRIPTION_KEY)}
       </p>
       {SELF_SERVICE_ITEMS.length > 0 ? (
-        <nav aria-label={ADMIN_REQUIRED_SELF_SERVICE_LABEL} className="mt-4">
-          <p className="label-caps">{ADMIN_REQUIRED_SELF_SERVICE_LABEL}</p>
+        <nav aria-label={t(ADMIN_REQUIRED_SELF_SERVICE_LABEL_KEY)} className="mt-4">
+          <p className="label-caps">{t(ADMIN_REQUIRED_SELF_SERVICE_LABEL_KEY)}</p>
           <ul className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
             {SELF_SERVICE_ITEMS.map((item) => (
               <li key={item.href}>
@@ -174,7 +191,7 @@ export function AdminRequiredMask({
                     'focus-visible:outline-offset-2 focus-visible:outline-brand',
                   )}
                 >
-                  {item.label}
+                  {t(item.labelKey)}
                 </Link>
               </li>
             ))}
@@ -184,7 +201,7 @@ export function AdminRequiredMask({
       {user ? (
         <p className="mt-3 flex items-center justify-center gap-2 text-xs leading-5 text-muted">
           <span className="mono">{user.username}</span>
-          <Badge tone="neutral">{user.role}</Badge>
+          <Badge tone="neutral">{t(ROLE_LABEL_KEYS[user.role])}</Badge>
         </p>
       ) : null}
       <div className="mt-5 flex justify-center">
@@ -192,9 +209,9 @@ export function AdminRequiredMask({
           variant="secondary"
           onClick={onSignOut}
           loading={signingOut}
-          loadingLabel="Signing out"
+          loadingLabel={t('shell.signingOut')}
         >
-          Sign out
+          {t('shell.signOut')}
         </Button>
       </div>
     </Card>

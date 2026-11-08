@@ -37,11 +37,10 @@ import {
   readStoredTheme,
   DEFAULT_THEME,
 } from '@/components/console/theme';
-import {
-  formatDateTime,
-  formatDateTimeShort,
-  formatRelativeTime,
-} from '@/components/console/format';
+import { formatDateTime, formatDateTimeShort } from '@/components/console/format';
+import { formatRelativeIn } from '@/components/console/time-copy';
+import { useNow } from '@/components/console/use-now';
+import { useI18n } from '@/i18n/LocaleProvider';
 import { readTier, roleLabel, tierSummary } from '@/components/console/users/user-copy';
 import type { ThemeName, UserSessionPublic } from '@/components/console/types';
 import {
@@ -154,6 +153,8 @@ export function MeSessionsView({
   onRetry,
   onRevoke,
 }: MeSessionsViewProps): ReactNode {
+  const { t } = useI18n();
+  const now = useNow();
   const mountedInShell = useOptionalAuth() !== null;
 
   // Inside the shell a 401 is answered by `AuthGuard` through the transport's expiry
@@ -254,7 +255,7 @@ export function MeSessionsView({
                       {formatDateTimeShort(session.createdAt)}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-muted" title={session.lastSeenAt}>
-                      {formatRelativeTime(session.lastSeenAt)}
+                      {formatRelativeIn(t, session.lastSeenAt, now)}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-muted" title={session.expiresAt}>
                       {formatDateTime(session.expiresAt)}

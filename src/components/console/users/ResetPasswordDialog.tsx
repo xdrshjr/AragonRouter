@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Modal } from '@/components/ui/Modal';
-import { PASSWORD_HINT } from '@/components/auth/messages';
+import { PASSWORD_HINT_KEY } from '@/components/auth/messages';
+import { useI18n } from '@/i18n/LocaleProvider';
 import { useAuth } from '@/components/auth/auth-context';
 import { useSessionExpiryRedirect } from '@/components/console/AuthGuard';
 import { useAsyncAction } from '@/components/console/use-admin-query';
@@ -29,6 +30,7 @@ export function ResetPasswordDialog({
   onDone,
 }: ResetPasswordDialogProps): ReactNode {
   const auth = useAuth();
+  const { t } = useI18n();
   const action = useAsyncAction();
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState<string | null>(null);
@@ -103,7 +105,7 @@ export function ResetPasswordDialog({
       >
         <TextField
           label="New password"
-          hint={PASSWORD_HINT}
+          hint={t(PASSWORD_HINT_KEY)}
           error={passwordError}
           required
           name="newPassword"

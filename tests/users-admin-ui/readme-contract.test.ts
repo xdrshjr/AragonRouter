@@ -17,7 +17,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthSnapshot } from '@/components/auth/auth-machine';
 import { AuthProvider } from '@/components/auth/AuthProvider';
-import { ADMIN_REQUIRED_TITLE } from '@/components/auth/messages';
 import { AuthGuard } from '@/components/console/AuthGuard';
 import { NAV_ITEMS, resolveShellAccess } from '@/components/console/nav';
 import { SettingsPanel } from '@/components/console/SettingsPanel';
@@ -162,7 +161,7 @@ describe('rework 3.1 + shell-access: §7.5 describes the screen a member really 
   it('documents the read-only settings page the shell really mounts', () => {
     const member = renderSettings({ status: 'authenticated', user: { ...MEMBER } });
     // The page, not the mask: `/console/settings` is a member surface now.
-    expect(member).not.toContain(ADMIN_REQUIRED_TITLE);
+    expect(member).not.toContain('Administrator access required');
     expect(member).toContain('Allow self-registration');
     expect(member).toContain('read-only:');
     // Read-only in the strict sense: a member never gets the administrator control.
@@ -181,7 +180,7 @@ describe('rework 3.1 + shell-access: §7.5 describes the screen a member really 
   });
 
   it('keeps the mask documented, scoped to the pages that manage the instance', () => {
-    expect(switchSection).toContain(ADMIN_REQUIRED_TITLE);
+    expect(switchSection).toContain('Administrator access required');
     for (const page of ['/console/users', '/console/keys', '/console/providers']) {
       expect(switchSection, `§7.5 does not name ${page}`).toContain(page);
     }
@@ -300,7 +299,7 @@ describe('§8 documents the tier system the console ships (acceptance 7)', () =>
   it('describes the screens and names the tests that cover them', () => {
     expect(tierSection).toContain('/console/models');
     expect(tierSection).toContain('/console/my-keys');
-    expect(tierSection).toContain(ADMIN_REQUIRED_TITLE);
+    expect(tierSection).toContain('Administrator access required');
     expect(tierSection).toContain('CopyButton');
     expect(tierSection).toContain('ConfirmDialog');
     expect(tierSection).toContain('`Tier` 列');
@@ -460,7 +459,7 @@ describe('§9 documents model routing as the code implements it (acceptance 4)',
 
   it('documents the console screen and that a member is masked there', () => {
     expect(routing).toContain('/console/routes');
-    expect(routing).toContain(ADMIN_REQUIRED_TITLE);
+    expect(routing).toContain('Administrator access required');
     const routesPage = NAV_ITEMS.find((item) => item.href === '/console/routes');
     expect(routesPage, 'nav.ts has no /console/routes entry').toBeDefined();
     expect(routesPage?.adminOnly).toBe(true);

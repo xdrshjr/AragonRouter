@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
+import { getServerTranslator } from '@/i18n/server';
 import { MyKeysPanel } from '@/components/console/MyKeysPanel';
 
-export const metadata: Metadata = {
-  title: 'My credentials',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getServerTranslator();
+  return { title: t('nav.myKeys.label') };
+}
 
 /**
  * `/console/my-keys` - self-service client credentials (C-ME-KEYS-WIRE).

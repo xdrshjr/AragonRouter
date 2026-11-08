@@ -252,7 +252,7 @@ describe('panel wiring (static evidence: effects cannot run without a DOM)', () 
     expect(guard).toContain('subscribeSessionExpired(');
     // Guest-first: an expiry re-opens the dialog with the expiry notice and re-reads
     // the session, instead of navigating to /login and losing the operator's place.
-    expect(guard).toContain("openLogin('login', SESSION_EXPIRED_NOTICE)");
+    expect(guard).toContain("openLogin('login', t(SESSION_EXPIRED_NOTICE_KEY));");
     expect(guard).toContain('void current.refresh()');
     expect(guard).not.toContain('buildLoginRedirect');
     expect(guard).not.toContain('router.replace(');

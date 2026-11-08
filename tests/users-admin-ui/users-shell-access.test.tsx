@@ -29,15 +29,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '@/components/auth/AuthProvider';
 import type { AuthSnapshot } from '@/components/auth/auth-machine';
 import {
-  ADMIN_REQUIRED_DESCRIPTION,
-  ADMIN_REQUIRED_TITLE,
-  GUEST_MASK_TITLE,
+  ADMIN_REQUIRED_DESCRIPTION_KEY,
+  ADMIN_REQUIRED_TITLE_KEY,
+  GUEST_MASK_TITLE_KEY,
 } from '@/components/auth/messages';
 import { AuthGuard } from '@/components/console/AuthGuard';
 import { SettingsPanel } from '@/components/console/SettingsPanel';
 import { CONSOLE_BASE_PATH, NAV_ITEMS, findNavItem } from '@/components/console/nav';
 import type { UserPublic } from '@/components/console/types';
 import { ToastProvider } from '@/components/ui/Toast';
+import { en } from '../ui/support/i18n';
 
 /** Mutable route: the account route by default, any console route per test. */
 const route = vi.hoisted(() => ({ pathname: '/console/users' as string | null }));
@@ -99,7 +100,7 @@ afterEach(() => {
 describe('acceptance 1: the Users entry exists only for an administrator', () => {
   it('a guest at /console/users gets the sign-in mask and no Users link', () => {
     const html = renderShell({ status: 'guest', registrationEnabled: true }, pageChild);
-    expect(html).toContain(GUEST_MASK_TITLE);
+    expect(html).toContain(en(GUEST_MASK_TITLE_KEY));
     expect(html).not.toContain(`href="${USERS_ROUTE}"`);
     expect(html).not.toContain(PANEL_SENTINEL);
     // Every section is gated now, so a guest is offered no administrator link at all.
@@ -111,8 +112,8 @@ describe('acceptance 1: the Users entry exists only for an administrator', () =>
     const html = renderShell({ status: 'authenticated', user: account() }, pageChild);
     // Not a blank page, not a crash: the owner of the shell names the reason.
     expect(html.length).toBeGreaterThan(0);
-    expect(html).toContain(ADMIN_REQUIRED_TITLE);
-    expect(html).toContain(ADMIN_REQUIRED_DESCRIPTION);
+    expect(html).toContain(en(ADMIN_REQUIRED_TITLE_KEY));
+    expect(html).toContain(en(ADMIN_REQUIRED_DESCRIPTION_KEY));
     // The member is still inside the console: the rail and the top bar are there.
     expect(html).toContain('aria-label="Console sections"');
     // …but the administrator sections are absent, and the page body never mounted.
@@ -136,7 +137,7 @@ describe('acceptance 1: the Users entry exists only for an administrator', () =>
     const html = renderShell({ status: 'authenticated', user: adminUser }, pageChild);
     expect(html).toContain(PANEL_SENTINEL);
     expect(html).toContain(`href="${USERS_ROUTE}"`);
-    expect(html).not.toContain(ADMIN_REQUIRED_TITLE);
+    expect(html).not.toContain(en(ADMIN_REQUIRED_TITLE_KEY));
     // `aria-current="page"` marks the active row, and only the Users row carries it:
     // the rail is rendered twice (desktop rail + mobile drawer), so both counts agree.
     const activeMarks = html.match(/aria-current="page"/g) ?? [];
@@ -148,8 +149,8 @@ describe('acceptance 1: the Users entry exists only for an administrator', () =>
   it('keeps the section title resolvable for the top bar on the users route', () => {
     const item = findNavItem(USERS_ROUTE);
     expect(item.href).toBe(USERS_ROUTE);
-    expect(item.label).toBe('Users');
-    expect(item.hint.length).toBeGreaterThan(0);
+    expect(en(item.labelKey)).toBe('Users');
+    expect(en(item.hintKey).length).toBeGreaterThan(0);
     // The title is resolved from the full list, so it also works for a member who
     // reached the route by hand and sees the mask instead of the page.
     expect(NAV_ITEMS.map((entry) => entry.href)).toContain(USERS_ROUTE);
@@ -164,7 +165,7 @@ describe('acceptance 1: the Users entry exists only for an administrator', () =>
   it('a member at /console/settings gets the read-only page instead of the mask', () => {
     route.pathname = SETTINGS_ROUTE;
     const html = renderShell({ status: 'authenticated', user: account() }, <SettingsPanel />);
-    expect(html).not.toContain(ADMIN_REQUIRED_TITLE);
+    expect(html).not.toContain(en(ADMIN_REQUIRED_TITLE_KEY));
     // The page is mounted and states the value it is not allowed to change.
     expect(html).toContain('Allow self-registration');
     expect(html).toContain('read-only:');
