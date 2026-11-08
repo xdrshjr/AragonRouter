@@ -1,6 +1,7 @@
 export * from './validation';
 export * from './repository';
 export * from './crud';
+export * from './trash';
 export * from './import';
 export * from './events';
 export * from './health';

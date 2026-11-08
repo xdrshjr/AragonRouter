@@ -149,6 +149,32 @@ CREATE TABLE IF NOT EXISTS credential_events (
   created_at INTEGER NOT NULL
 );
 
+-- C-CRED-DELETE: the recycle bin behind "Undo". A delete writes the whole row here in the
+-- same transaction that removes it from provider_credentials, so the undo survives a
+-- refresh. key_enc / key_fingerprint are real columns (not part of payload) because
+-- scripts/rotate-encryption-key.mjs works table-by-table and column-by-column: ciphertext
+-- hidden inside JSON would survive an ENCRYPTION_KEY rotation unreadable, and "Undo" would
+-- fail silently. id is the deleted credential's id, so a second delete of the same row
+-- must clear the old snapshot first (see pushTrash).
+CREATE TABLE IF NOT EXISTS credential_trash (
+  id TEXT PRIMARY KEY,
+  provider_id TEXT NOT NULL REFERENCES providers (id) ON DELETE CASCADE,
+  batch_id TEXT NOT NULL,
+  label TEXT NOT NULL,
+  key_enc TEXT NOT NULL,
+  key_hint TEXT NOT NULL,
+  key_fingerprint TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  deleted_by TEXT NOT NULL,
+  deleted_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_credential_trash_batch
+  ON credential_trash (provider_id, batch_id);
+CREATE INDEX IF NOT EXISTS idx_credential_trash_expiry
+  ON credential_trash (expires_at);
+
 CREATE INDEX IF NOT EXISTS idx_credential_events_credential
   ON credential_events (credential_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_credential_events_provider

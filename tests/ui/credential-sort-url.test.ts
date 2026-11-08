@@ -39,6 +39,15 @@ describe('pool URL state (AC2-12)', () => {
     }
   });
 
+  it('keeps `failed` in the whitelist, so one-click cleanup cannot widen to the pool', () => {
+    // A value missing from CREDENTIAL_ALL_STATUS_FILTERS is read back as `all` without an
+    // error, which would turn "delete the failed keys" into "delete every key".
+    expect(parsePoolUrl(new URLSearchParams('status=failed')).filters.status).toBe('failed');
+    const failedView = view({ filters: { search: '', status: 'failed' } });
+    expect(serializePoolUrl(failedView)).toBe('?status=failed');
+    expect(parsePoolUrl(new URLSearchParams(serializePoolUrl(failedView)))).toEqual(failedView);
+  });
+
   it('falls back to the default for every invalid value', () => {
     const parsed = parsePoolUrl(
       new URLSearchParams('status=bogus&sort=password&order=sideways&page=-4&q=%20%20'),

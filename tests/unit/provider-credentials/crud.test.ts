@@ -88,7 +88,7 @@ describe('createCredential / updateCredential / deleteCredential', () => {
     expect(() => updateCredential(one.provider.id, foreign, { enabled: false })).toThrow(
       CredentialNotFoundError,
     );
-    expect(deleteCredential(one.provider.id, foreign)).toBe(false);
+    expect(deleteCredential(one.provider.id, foreign)).toEqual({ deleted: false, batchId: null });
     expect(getCredential(other.provider.id, foreign)).not.toBeNull();
   });
 

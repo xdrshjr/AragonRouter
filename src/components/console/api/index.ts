@@ -132,11 +132,12 @@ export {
   createCredential,
   updateCredential,
   deleteCredential,
+  restoreCredentials,
   testCredential,
   bulkCredentials,
   importCredentials,
 } from './credentials';
-export type { BulkOptions } from './credentials';
+export type { BulkOptions, DeleteResponse, RestoreScope } from './credentials';
 
 export {
   exportCredentialsCsv,

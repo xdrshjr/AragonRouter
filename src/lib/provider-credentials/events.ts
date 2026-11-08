@@ -25,6 +25,7 @@ export const EVENT_KINDS: readonly CredentialEventKind[] = [
   'reset_health',
   'made_primary',
   'auto_disabled',
+  'restored',
   'alert_sent',
   'alert_failed',
 ];

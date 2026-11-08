@@ -110,10 +110,14 @@ describe('ids, bulk filter and the scope_changed guard', () => {
     const pool = makePool({ keyCount: 5 });
     const base = `/api/admin/providers/${pool.provider.id}/credentials`;
     execute("UPDATE provider_credentials SET health = 'invalid' WHERE id IN (?, ?)", [pool.ids[0] as string, pool.ids[1] as string]);
-    const scope = await readJson<{ data: { ids: string[]; total: number; truncated: boolean } }>(
+    const scope = await readJson<{
+      data: { ids: string[]; total: number; truncated: boolean; breakdown?: unknown };
+    }>(
       await idsRoute.GET(admin(`${base}/ids?status=problem`, { method: 'GET' }), ctx(pool.provider.id)),
     );
     expect(scope.data).toMatchObject({ total: 2, truncated: false });
+    // The plain `problem` filter carries no breakdown: only `failed` pays for that count.
+    expect(scope.data.breakdown).toBeUndefined();
 
     execute("UPDATE provider_credentials SET health = 'invalid' WHERE id = ?", [pool.ids[2] as string]);
     const stale = await bulkRoute.POST(
@@ -140,6 +144,39 @@ describe('ids, bulk filter and the scope_changed guard', () => {
       ctx(pool.provider.id),
     );
     expect(missingTotal.status).toBe(400);
+  });
+
+  it('reports the failed breakdown on /ids and the batch id on a delete', async () => {
+    const pool = makePool({ keyCount: 4 });
+    const base = `/api/admin/providers/${pool.provider.id}/credentials`;
+    execute("UPDATE provider_credentials SET health = 'invalid' WHERE id = ?", [pool.ids[0] as string]);
+    execute("UPDATE provider_credentials SET health = 'exhausted' WHERE id = ?", [pool.ids[1] as string]);
+    execute("UPDATE provider_credentials SET health = 'rate_limited' WHERE id = ?", [pool.ids[2] as string]);
+
+    const scope = await readJson<{
+      data: { ids: string[]; total: number; breakdown?: Record<string, number> };
+    }>(await idsRoute.GET(admin(`${base}/ids?status=failed`, { method: 'GET' }), ctx(pool.provider.id)));
+    expect(scope.data).toMatchObject({
+      total: 2,
+      breakdown: { invalid: 1, exhausted: 1, error: 0 },
+    });
+
+    const deleted = await bulkRoute.POST(
+      admin(`${base}/bulk`, { body: { action: 'delete', ids: scope.data.ids } }),
+      ctx(pool.provider.id),
+    );
+    expect(deleted.status).toBe(200);
+    const result = await readJson<{ data: { affected: number; batchId?: string } }>(deleted);
+    expect(result.data).toMatchObject({ affected: 2 });
+    expect(result.data.batchId).toEqual(expect.any(String));
+    // The rate-limited key survived, which is the point of excluding it from `failed`.
+    expect(
+      (
+        await readJson<{ data: CredentialPublic[] }>(
+          await listRoute.GET(admin(base, { method: 'GET' }), ctx(pool.provider.id)),
+        )
+      ).data.map((row) => row.id),
+    ).toEqual([pool.ids[2], pool.ids[3]]);
   });
 });
 

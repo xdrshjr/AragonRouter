@@ -7,8 +7,12 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Ids of every credential matching `status` and `search` (the "select all N matching"
- * action). Response: `{data: {ids, total, truncated}}`; `truncated` only when the match
- * exceeds the pool limit of 2000, so it cannot happen on a full pool.
+ * action). Response: `{data: {ids, total, truncated, breakdown?}}`; `truncated` only when
+ * the match exceeds the pool limit of 2000, so it cannot happen on a full pool.
+ *
+ * `breakdown` (`{invalid, exhausted, error}`) is returned for `status=failed` only: it is
+ * what the one-click cleanup dialog shows, and it is counted with the same `WHERE` as
+ * `ids`, so its three numbers add up to `total`.
  */
 export async function GET(request: Request, context: CredentialsRouteContext): Promise<Response> {
   return withAdmin(request, async () => {

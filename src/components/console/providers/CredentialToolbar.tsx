@@ -9,13 +9,19 @@ import {
   ListFilter,
   Plus,
   Search,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Tabs, type TabItem } from '@/components/ui/Tabs';
-import { FILTER_LABELS, SORT_LABELS } from '@/components/console/credential-copy';
+import {
+  DELETE_FAILED_HINT,
+  DELETE_FAILED_LABEL,
+  FILTER_LABELS,
+  SORT_LABELS,
+} from '@/components/console/credential-copy';
 import { NARROW_QUERY, useMediaQuery } from '@/components/console/use-media-query';
 import type { PoolSort } from '@/components/console/providers/credential-pool-state';
 import { TestModeMenu } from '@/components/console/providers/TestModeMenu';
@@ -54,6 +60,10 @@ export interface CredentialToolbarProps {
   onExportEvents?: () => void;
   exportingEvents?: boolean;
   onShowShortcuts?: () => void;
+  /** One-click cleanup of the keys matching the current filters (only offered on `failed`). */
+  onDeleteFailed?: () => void;
+  /** N of that button: the list's own `total`, which counts the rows that are not loaded. */
+  deleteFailedCount?: number | null;
 }
 
 /** Counts shown on the tabs the pool counters can answer for. */
@@ -193,7 +203,28 @@ type ActionProps = Pick<
   | 'onExportEvents'
   | 'exportingEvents'
   | 'onShowShortcuts'
+  | 'onDeleteFailed'
+  | 'deleteFailedCount'
+  | 'status'
 >;
+
+/** The failed-key cleanup: only while the list is filtered to the failed keys. */
+function DeleteFailedButton(props: ActionProps): ReactNode {
+  const count = props.deleteFailedCount ?? 0;
+  if (props.status !== 'failed' || !props.onDeleteFailed || count <= 0) return null;
+  return (
+    <Button
+      variant="danger"
+      size="sm"
+      title={DELETE_FAILED_HINT}
+      disabled={props.testBusy}
+      onClick={props.onDeleteFailed}
+      leftIcon={<Trash2 size={13} aria-hidden="true" />}
+    >
+      {DELETE_FAILED_LABEL} ({count})
+    </Button>
+  );
+}
 
 /** Test all, Import and Add. */
 function ToolbarActions(props: ActionProps): ReactNode {
@@ -204,6 +235,7 @@ function ToolbarActions(props: ActionProps): ReactNode {
       {narrow && props.sort && props.onSortChange ? (
         <SortPicker sort={props.sort} onChange={props.onSortChange} />
       ) : null}
+      <DeleteFailedButton {...props} />
       <TestModeMenu
         label="Test all"
         align="right"

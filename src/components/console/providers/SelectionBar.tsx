@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { CalendarClock, Power, PowerOff, RotateCcw, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { TestModeMenu } from '@/components/console/providers/TestModeMenu';
-import { describeSelectedLoaded } from '@/components/console/credential-copy';
+import { DELETE_NOW_HINT, describeSelectedLoaded } from '@/components/console/credential-copy';
 import type { QueueMode } from '@/components/console/credential-test-queue';
 
 export interface SelectionBarProps {
@@ -130,6 +130,7 @@ export function SelectionBar(props: SelectionBarProps): ReactNode {
           Reset health
         </Button>
         <Button size="sm" variant="danger" disabled={busy} onClick={props.onDelete}
+          title={DELETE_NOW_HINT}
           leftIcon={<Trash2 size={13} aria-hidden="true" />}>
           Delete
         </Button>

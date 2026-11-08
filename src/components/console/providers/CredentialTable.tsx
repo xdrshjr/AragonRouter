@@ -20,7 +20,12 @@ import {
   describeLastCheck,
   describeTraffic,
 } from '@/components/console/credential-view';
-import { MAKE_PRIMARY_HINT, SORT_LABELS } from '@/components/console/credential-copy';
+import {
+  MAKE_PRIMARY_HINT,
+  NOT_SAVED_BADGE,
+  NOT_SAVED_HINT,
+  SORT_LABELS,
+} from '@/components/console/credential-copy';
 import { CredentialStatus } from '@/components/console/providers/CredentialStatus';
 import {
   ariaSortOf,
@@ -55,6 +60,8 @@ export interface CredentialTableProps extends CredentialRowActions {
   latestResults: ReadonlyMap<string, CredentialProbeResult>;
   /** Keys whose enable switch is mid-request. */
   pendingIds: ReadonlySet<string>;
+  /** Writes the gateway refused, by key id: the row then says `Not saved`. */
+  writeErrors: ReadonlyMap<string, string>;
   now: number;
   /** "Make primary" only means something under the failover strategy. */
   showMakePrimary: boolean;
@@ -75,8 +82,41 @@ interface CredentialRowProps extends CredentialRowActions {
   queueState: 'queued' | 'testing' | undefined;
   latest: CredentialProbeResult | null;
   pending: boolean;
+  /** Why the last write to this key failed; `null` once it went through. */
+  writeError: string | null;
   now: number;
   showMakePrimary: boolean;
+}
+
+/** Id of the `Not saved` badge, so the switch can point at it with `aria-describedby`. */
+function notSavedId(credentialId: string): string {
+  return `not-saved-${credentialId}`;
+}
+
+/**
+ * The trace a refused write leaves on its row.
+ *
+ * A toast is gone in four seconds; this stays until the write succeeds, and it is read by
+ * screen readers (title + `aria-describedby` on the switch), not only seen.
+ */
+function NotSaved({
+  credentialId,
+  writeError,
+}: {
+  credentialId: string;
+  writeError: string | null;
+}): ReactNode {
+  if (writeError === null) return null;
+  return (
+    <Badge
+      tone="danger"
+      id={notSavedId(credentialId)}
+      title={`${NOT_SAVED_HINT} ${writeError}`}
+      className="ml-1.5"
+    >
+      {NOT_SAVED_BADGE}
+    </Badge>
+  );
 }
 
 /** A click inside a control must not also open the drawer behind it. */
@@ -271,8 +311,10 @@ function ExpiryCell({ credential, now }: { credential: CredentialPublic; now: nu
  * Clicking the empty part of the row opens the drawer; every control inside stops that.
  */
 export const CredentialRow = memo(function CredentialRow(props: CredentialRowProps): ReactNode {
-  const { credential, selected, queueState, latest, pending, now, showMakePrimary } = props;
+  const { credential, selected, queueState, latest, pending, writeError, now, showMakePrimary } =
+    props;
   const traffic = describeTraffic(credential, now);
+  const describedBy = writeError === null ? undefined : notSavedId(credential.id);
   return (
     <TableRow
       hover
@@ -296,6 +338,7 @@ export const CredentialRow = memo(function CredentialRow(props: CredentialRowPro
           queueState={queueState}
           latest={latest}
         />
+        <NotSaved credentialId={credential.id} writeError={writeError} />
       </TableCell>
       <TableCell onClick={stop}>
         <Switch
@@ -304,6 +347,7 @@ export const CredentialRow = memo(function CredentialRow(props: CredentialRowPro
             props.onToggleEnabled(credential, next);
           }}
           label={`${credential.enabled ? 'Disable' : 'Enable'} ${credential.label}`}
+          describedBy={describedBy}
           pending={pending}
           size="sm"
         />
@@ -338,7 +382,9 @@ export const CredentialRow = memo(function CredentialRow(props: CredentialRowPro
  * the status badge, the switch and the action buttons.
  */
 export const CredentialCard = memo(function CredentialCard(props: CredentialRowProps): ReactNode {
-  const { credential, selected, queueState, latest, pending, now, showMakePrimary } = props;
+  const { credential, selected, queueState, latest, pending, writeError, now, showMakePrimary } =
+    props;
+  const describedBy = writeError === null ? undefined : notSavedId(credential.id);
   return (
     <li
       className={
@@ -363,11 +409,13 @@ export const CredentialCard = memo(function CredentialCard(props: CredentialRowP
             props.onToggleEnabled(credential, next);
           }}
           label={`${credential.enabled ? 'Disable' : 'Enable'} ${credential.label}`}
+          describedBy={describedBy}
           pending={pending}
           size="sm"
         />
       </div>
       <CredentialStatus credential={credential} now={now} queueState={queueState} latest={latest} />
+      <NotSaved credentialId={credential.id} writeError={writeError} />
       <p className="text-[11px] leading-4 text-muted">
         {describeLastCheck(credential, now)} · {describeTraffic(credential, now).counts}
       </p>
@@ -440,6 +488,7 @@ function rowProps(props: CredentialTableProps, credential: CredentialPublic) {
     queueState: props.activeStates.get(credential.id),
     latest: props.latestResults.get(credential.id) ?? null,
     pending: props.pendingIds.has(credential.id),
+    writeError: props.writeErrors.get(credential.id) ?? null,
     now: props.now,
     showMakePrimary: props.showMakePrimary,
     onToggleSelected: props.onToggleSelected,

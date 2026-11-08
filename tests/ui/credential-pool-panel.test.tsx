@@ -294,6 +294,7 @@ function renderTable(overrides: Partial<Parameters<typeof CredentialTable>[0]> =
       activeStates={new Map()}
       latestResults={new Map()}
       pendingIds={new Set()}
+      writeErrors={new Map()}
       now={NOW}
       showMakePrimary={false}
       refreshing={false}
@@ -444,7 +445,14 @@ function view(overrides: Partial<QueueView> = {}): QueueView {
 describe('TestQueueBanner', () => {
   it('is a polite live region with a labelled progress bar and a Cancel while running', () => {
     const html = renderToStaticMarkup(
-      <TestQueueBanner view={view()} onCancel={NOOP} onRetryFailed={NOOP} onDismiss={NOOP} />,
+      <TestQueueBanner
+        view={view()}
+        onCancel={NOOP}
+        onRetryFailed={NOOP}
+        onDeleteFailed={NOOP}
+        deleteFailedCount={0}
+        onDismiss={NOOP}
+      />,
     );
     expect(html).toContain('role="status"');
     expect(html).toContain('aria-live="polite"');
@@ -478,6 +486,7 @@ describe('TestQueueBanner', () => {
       cancelled: false,
       stoppedBySession: false,
       failedIds: ['a', 'b'],
+      decisiveFailedIds: ['a', 'b'],
       skippedIds: [],
     };
     const html = renderToStaticMarkup(
@@ -485,12 +494,16 @@ describe('TestQueueBanner', () => {
         view={view({ phase: 'finished', progress: summary, summary })}
         onCancel={NOOP}
         onRetryFailed={NOOP}
+        onDeleteFailed={NOOP}
+        deleteFailedCount={2}
         onDismiss={NOOP}
       />,
     );
     expect(html).toContain('Test run finished · 40 of 40 tested');
     expect(html).toContain('Finished: 9 ok · 2 failed · 1 inconclusive');
     expect(html).toContain('Retest failed (2)');
+    // The one-click cleanup sits next to it, with the count of judged failures.
+    expect(html).toContain('Delete failed (2)');
     expect(html).toContain('Dismiss');
     expect(html).not.toContain('>Cancel<');
   });
@@ -502,6 +515,7 @@ describe('TestQueueBanner', () => {
       cancelled: false,
       stoppedBySession: true,
       failedIds: [],
+      decisiveFailedIds: [],
       skippedIds: ['x', 'y'],
     };
     const html = renderToStaticMarkup(
@@ -509,6 +523,8 @@ describe('TestQueueBanner', () => {
         view={view({ phase: 'finished', mode: 'sequential', summary })}
         onCancel={NOOP}
         onRetryFailed={NOOP}
+        onDeleteFailed={NOOP}
+        deleteFailedCount={2}
         onDismiss={NOOP}
       />,
     );
@@ -535,7 +551,12 @@ function fakeController(state: Partial<PoolListState>, extra: { hasFilters?: boo
       toggleOne: NOOP,
     },
     queue: { activeStates: new Map(), latestResults: new Map() },
-    actions: { pendingIds: new Set(), toggleEnabled: async () => {}, makePrimary: async () => {} },
+    actions: {
+      pendingIds: new Set(),
+      writeErrors: new Map(),
+      toggleEnabled: async () => {},
+      makePrimary: async () => {},
+    },
     runner: { testOne: async () => {} },
     openCreate: NOOP,
     openImport: NOOP,

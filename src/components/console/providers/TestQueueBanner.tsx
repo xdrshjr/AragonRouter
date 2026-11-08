@@ -1,11 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { RotateCw } from 'lucide-react';
+import { RotateCw, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Progress } from '@/components/ui/Progress';
 import { Spinner } from '@/components/ui/Spinner';
 import {
+  DELETE_FAILED_HINT,
+  DELETE_FAILED_LABEL,
   SESSION_STOPPED_NOTE,
   TEST_MODE_LABELS,
   describeBatchOutcome,
@@ -17,6 +19,10 @@ export interface TestQueueBannerProps {
   onCancel: () => void;
   onRetryFailed: () => void;
   onDismiss: () => void;
+  /** One-click cleanup of the keys this run judged failed (not the untested ones). */
+  onDeleteFailed: () => void;
+  /** N of that button: `summary.decisiveFailedIds.length`. */
+  deleteFailedCount: number;
 }
 
 /** One-line description of how the run is going; also the screen-reader announcement. */
@@ -84,9 +90,15 @@ function modeLabel(view: QueueView): string {
   return view.mode === 'parallel' ? `${base} · ${view.concurrency} at a time` : base;
 }
 
-/** Cancel while running; Retest failed and Dismiss once the run has ended. */
+/**
+ * Cancel while running; Retest failed, Delete failed and Dismiss once the run has ended.
+ *
+ * The two counts come from different sets on purpose: every failure can be retried, but
+ * only a key the probe actually judged can be deleted - a failure of our own request says
+ * nothing about the key.
+ */
 function QueueActions(props: TestQueueBannerProps): ReactNode {
-  const { view, onCancel, onRetryFailed, onDismiss } = props;
+  const { view, onCancel, onRetryFailed, onDismiss, onDeleteFailed, deleteFailedCount } = props;
   const failedCount = view.summary?.failedIds.length ?? 0;
   if (view.phase === 'running') {
     return (
@@ -105,6 +117,17 @@ function QueueActions(props: TestQueueBannerProps): ReactNode {
           leftIcon={<RotateCw size={13} aria-hidden="true" />}
         >
           Retest failed ({failedCount})
+        </Button>
+      ) : null}
+      {failedCount > 0 && deleteFailedCount > 0 ? (
+        <Button
+          size="sm"
+          variant="danger"
+          title={DELETE_FAILED_HINT}
+          onClick={onDeleteFailed}
+          leftIcon={<Trash2 size={13} aria-hidden="true" />}
+        >
+          {DELETE_FAILED_LABEL} ({deleteFailedCount})
         </Button>
       ) : null}
       <Button size="sm" variant="ghost" onClick={onDismiss}>

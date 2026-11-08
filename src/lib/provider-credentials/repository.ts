@@ -3,6 +3,7 @@ import { queryAll, queryOne } from '@/lib/db';
 import type {
   CredentialAvailability,
   CredentialExpiry,
+  CredentialFailureBreakdown,
   CredentialHealth,
   CredentialPublic,
   CredentialSummary,
@@ -28,6 +29,14 @@ export const PROBLEM_HEALTH: readonly CredentialHealth[] = [
   'rate_limited',
   'error',
 ];
+/**
+ * Health values that make a key "failed": dead, out of credit, or the probe could not
+ * reach the provider.
+ *
+ * `rate_limited` is deliberately absent: a 429 heals itself within 30 s - 2 h, and
+ * deleting those keys would destroy good credentials for good.
+ */
+export const FAILED_HEALTH: readonly CredentialHealth[] = ['invalid', 'exhausted', 'error'];
 
 export interface CredentialRow {
   id: string;
@@ -299,6 +308,7 @@ export type CredentialStatusFilter =
   | 'disabled'
   | 'healthy'
   | 'problem'
+  | 'failed'
   | 'cooling'
   | 'attention'
   | 'expiring'
@@ -310,6 +320,7 @@ export const CREDENTIAL_STATUS_FILTERS: readonly CredentialStatusFilter[] = [
   'disabled',
   'healthy',
   'problem',
+  'failed',
   'cooling',
   'attention',
   'expiring',
@@ -440,6 +451,10 @@ function statusCondition(status: CredentialStatusFilter, now: number): Condition
       return { sql: 'enabled = 0', params: [] };
     case 'problem':
       return { sql: healthList(PROBLEM_HEALTH), params: [] };
+    case 'failed':
+      // Deliberately not `enabled = 1`: a dead key the patrol switched off is exactly the
+      // kind an operator wants to clear out.
+      return { sql: healthList(FAILED_HEALTH), params: [] };
     case 'attention':
       return { sql: `enabled = 1 AND ${healthList(ATTENTION_HEALTH)}`, params: [] };
     case 'cooling':
@@ -529,6 +544,31 @@ export interface CredentialIdScope {
   total: number;
   /** More rows matched than {@link FILTER_SCOPE_MAX}; `ids` holds the first ones. */
   truncated: boolean;
+  /** How the `failed` matches break down; only the `failed` filter pays for this query. */
+  breakdown?: CredentialFailureBreakdown;
+}
+
+/**
+ * `status=failed` counted by kind, with the very same `WHERE` as the list it describes.
+ * The three numbers therefore always add up to that list's `total`.
+ */
+export function countFailureBreakdown(
+  providerId: string,
+  options: FilterOptions = {},
+): CredentialFailureBreakdown {
+  const where = buildFilter(providerId, options);
+  const row = queryOne<{ invalid: number; exhausted: number; error: number }>(
+    `SELECT COALESCE(SUM(CASE WHEN health = 'invalid' THEN 1 ELSE 0 END), 0) AS invalid,
+            COALESCE(SUM(CASE WHEN health = 'exhausted' THEN 1 ELSE 0 END), 0) AS exhausted,
+            COALESCE(SUM(CASE WHEN health = 'error' THEN 1 ELSE 0 END), 0) AS error
+       FROM provider_credentials WHERE ${where.sql}`,
+    where.params,
+  );
+  return {
+    invalid: row ? Number(row.invalid) : 0,
+    exhausted: row ? Number(row.exhausted) : 0,
+    error: row ? Number(row.error) : 0,
+  };
 }
 
 /** Ids matching the filters, in priority order, capped at the pool limit. */
@@ -545,7 +585,9 @@ export function listCredentialIds(
   const truncated = rows.length > FILTER_SCOPE_MAX;
   const ids = rows.slice(0, FILTER_SCOPE_MAX).map((row) => row.id);
   const total = truncated ? countFilteredCredentials(providerId, options) : ids.length;
-  return { ids, total, truncated };
+  const status = parseStatus(options.status);
+  if (status !== 'failed') return { ids, total, truncated };
+  return { ids, total, truncated, breakdown: countFailureBreakdown(providerId, options) };
 }
 
 /** Full rows matching the filters in priority order (CSV export; capped like id scopes). */

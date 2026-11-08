@@ -85,6 +85,21 @@ describe('bulk requests scoped by a filter', () => {
     expect(sentBody()).toEqual({ action: 'set-expiry', ids: ['a'], expiresAt: '2030-01-31' });
   });
 
+  it('sends the failed filter with its confirmed count and reads the batch back', async () => {
+    respond({ data: { affected: 25, missing: [], batchId: 'batch-failed' } });
+    const result = await bulkCredentials('p1', 'delete', {
+      filter: { status: 'failed', search: '' },
+      expectedTotal: 25,
+    });
+    expect(sentBody()).toEqual({
+      action: 'delete',
+      filter: { status: 'failed', search: '' },
+      expectedTotal: 25,
+    });
+    // The undo addresses this batch, so the id has to survive the response mapping.
+    expect(result).toEqual({ affected: 25, missing: [], batchId: 'batch-failed' });
+  });
+
   it('turns 409 scope_changed into a typed error that carries the new count', async () => {
     respond({ error: { message: 'the list changed', code: 'scope_changed', actual: 41 } }, 409);
     const error = await bulkCredentials('p1', 'delete', {
@@ -122,7 +137,7 @@ describe('bulk requests scoped by a filter', () => {
     const ids = Array.from({ length: 1200 }, (_unused, index) => `k${index}`);
     const total = await applyBulk('p1', 'disable', { ids, scope: null });
     expect(calls).toHaveLength(3);
-    expect(total).toBe(1500);
+    expect(total.affected).toBe(1500);
   });
 });
 
@@ -186,7 +201,7 @@ describe('the ids walk and the other pool endpoints', () => {
   });
 });
 
-describe('file download and keepalive through the one transport', () => {
+describe('file download and plain requests through the one transport', () => {
   it('returns the bytes and the server’s file name', async () => {
     respond('label,maskedKey\r\nA,sk-a…9fQz', 200, {
       'content-disposition': 'attachment; filename="credentials-p1-20250601.csv"',
@@ -216,15 +231,15 @@ describe('file download and keepalive through the one transport', () => {
     expect(heard).toHaveLength(1);
   });
 
-  it('passes keepalive to fetch only when asked', async () => {
-    respond(null, 204);
-    await deleteCredential('p1', 'c1');
+  it('never passes keepalive: a delete is sent at once, not deferred', async () => {
+    respond({ data: { id: 'c1', batchId: null } });
+    const removed = await deleteCredential('p1', 'c1');
     expect(calls[0]?.init).not.toHaveProperty('keepalive');
-    await deleteCredential('p1', 'c1', { keepalive: true });
-    expect(calls[1]?.init?.keepalive).toBe(true);
-    respond({ data: { affected: 1, missing: [] } });
-    await bulkCredentials('p1', 'delete', ['a'], { keepalive: true });
-    expect(calls.at(-1)?.init?.keepalive).toBe(true);
+    expect(removed).toEqual({ id: 'c1', batchId: null, restorableUntil: null });
+    respond({ data: { affected: 1, missing: [], batchId: 'b1' } });
+    const bulk = await bulkCredentials('p1', 'delete', ['a']);
+    expect(calls.at(-1)?.init).not.toHaveProperty('keepalive');
+    expect(bulk.batchId).toBe('b1');
   });
 });
 

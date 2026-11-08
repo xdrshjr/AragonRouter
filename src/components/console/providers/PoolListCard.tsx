@@ -179,6 +179,7 @@ export function PoolListBody({ controller, strategy }: PoolListCardProps): React
         activeStates={queue.activeStates}
         latestResults={queue.latestResults}
         pendingIds={actions.pendingIds}
+        writeErrors={actions.writeErrors}
         now={controller.now}
         showMakePrimary={strategy === 'failover'}
         refreshing={state.refreshing}
@@ -280,6 +281,10 @@ export function PoolListCard({
         }}
         exportingEvents={eventsCsv.exporting}
         onShowShortcuts={onShowShortcuts}
+        onDeleteFailed={() => {
+          void controller.requestDeleteFailed('failed-filter');
+        }}
+        deleteFailedCount={pool.total}
       />
       {pool.selected.size > 0 ? <PoolSelectionBar controller={controller} /> : null}
       {queue.view.phase !== 'idle' ? (
@@ -287,6 +292,10 @@ export function PoolListCard({
           view={queue.view}
           onCancel={queue.cancel}
           onRetryFailed={runner.retryFailed}
+          onDeleteFailed={() => {
+            void controller.requestDeleteFailed('failed-run');
+          }}
+          deleteFailedCount={controller.deletableFailedCount}
           onDismiss={queue.dismiss}
         />
       ) : null}

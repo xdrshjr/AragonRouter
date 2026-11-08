@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
  * 52 to 66, and a bookkeeping miss would turn the whole suite red without pointing at the
  * handler that moved - so the same fact is asserted from three angles here:
  *
- *  - the discovered total (66) against the filesystem,
+ *  - the discovered total (67) against the filesystem,
  *  - the fourteen handlers this work package owns, as a set,
  *  - the toolchain list itself: every discovered path must appear verbatim in that file, which
  *    fails with the missing path instead of a bare count mismatch.
@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 
 const root = process.cwd();
 const apiRoot = path.join(root, 'src/app/api');
-const EXPECTED_TOTAL = 66;
+const EXPECTED_TOTAL = 67;
 
 /** The fourteen `route.ts` files this work package adds, relative to `src/app/api`. */
 const EGRESS_ROUTES = [
@@ -52,8 +52,9 @@ function discoverRoutes(): string[] {
 }
 
 describe('C-EGRESS handler inventory', () => {
-  it('counts 66 route handlers under src/app/api', () => {
-    // 52 before this work package, plus the 14 of the airport egress pool.
+  it('counts 67 route handlers under src/app/api', () => {
+    // 52 before this work package, plus the 14 of the airport egress pool, plus the key
+    // pool's restore endpoint (C-CRED-DELETE).
     expect(discoverRoutes()).toHaveLength(EXPECTED_TOTAL);
   });
 
@@ -76,7 +77,7 @@ describe('C-EGRESS handler inventory', () => {
     for (const route of discoverRoutes()) {
       expect(source, `${route} is missing from the toolchain inventory`).toContain(`'${route}'`);
     }
-    expect(source).toContain('expect(routes).toHaveLength(66);');
+    expect(source).toContain('expect(routes).toHaveLength(67);');
     expect(source).not.toContain('toHaveLength(52)');
   });
 

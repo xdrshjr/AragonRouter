@@ -84,6 +84,7 @@ function table(overrides: Partial<Parameters<typeof CredentialTable>[0]> = {}): 
       activeStates={new Map()}
       latestResults={new Map()}
       pendingIds={new Set()}
+      writeErrors={new Map()}
       now={NOW}
       showMakePrimary={false}
       refreshing={false}

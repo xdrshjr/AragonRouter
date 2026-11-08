@@ -148,6 +148,13 @@ describe('/providers/:id/credentials/:credentialId', () => {
 
     const removed = await oneRoute.DELETE(admin(path, { method: 'DELETE' }), ctx(pool.provider.id, id));
     expect(removed.status).toBe(200);
+    // The delete names the recycle-bin batch and the moment its undo window closes.
+    const answer = await readJson<{
+      data: { id: string; batchId: string | null; restorableUntil: string };
+    }>(removed);
+    expect(answer.data.id).toBe(id);
+    expect(answer.data.batchId).toEqual(expect.any(String));
+    expect(Date.parse(answer.data.restorableUntil)).toBeGreaterThan(Date.now());
     const again = await oneRoute.DELETE(admin(path, { method: 'DELETE' }), ctx(pool.provider.id, id));
     expect(again.status).toBe(404);
   });

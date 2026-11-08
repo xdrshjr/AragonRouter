@@ -7,9 +7,11 @@ import { seal } from '@/lib/crypto';
 import { SCHEMA_DDL, closeDb, execute, getDb, queryAll } from '@/lib/db';
 import {
   createCredential,
+  deleteCredential,
   fingerprintKey,
   listCredentials,
   openCredential,
+  restoreCredentials,
 } from '@/lib/provider-credentials';
 import { createProvider } from '@/lib/providers';
 import { writeSetting } from '@/lib/settings';
@@ -115,6 +117,35 @@ afterEach(() => {
 });
 
 describe('rotation round trip', () => {
+  it('re-encrypts the recycle bin too, so an undo still works after a rotation', async () => {
+    const victim = [...keysByCredential.keys()][0] as string;
+    const victimKey = keysByCredential.get(victim) as string;
+    process.env.ENCRYPTION_KEY = OLD_KEY;
+    getDb(dbPath);
+    const owner = queryAll<{ provider_id: string }>(
+      'SELECT provider_id FROM provider_credentials WHERE id = ?',
+      [victim],
+    )[0] as { provider_id: string };
+    const deleted = deleteCredential(owner.provider_id, victim);
+    expect(deleted.deleted).toBe(true);
+    closeDb();
+
+    const run = await runScript(APPLY);
+    expect(run.code).toBe(0);
+
+    // Under the new key the snapshot must still be readable, or "Undo" would fail silently.
+    process.env.ENCRYPTION_KEY = NEW_KEY;
+    getDb(dbPath);
+    const report = restoreCredentials(owner.provider_id, { batchId: deleted.batchId as string });
+    expect(report).toEqual({ restored: 1, failed: [] });
+    expect(openCredential(victim, { includeDisabled: true })?.apiKey).toBe(victimKey);
+    const fingerprint = queryAll<{ key_fingerprint: string }>(
+      'SELECT key_fingerprint FROM provider_credentials WHERE id = ?',
+      [victim],
+    )[0]?.key_fingerprint;
+    expect(fingerprint).toBe(fingerprintKey(victimKey, NEW_KEY));
+  });
+
   it('re-encrypts every row so the application opens it with the new key', async () => {
     const run = await runScript(APPLY);
     expect(run.code).toBe(0);
@@ -387,6 +418,7 @@ describe('cross-checks with the application code', () => {
     expect([...declared].sort()).toEqual([
       'airport_nodes.credential_enc',
       'airports.subscription_url_enc',
+      'credential_trash.key_enc',
       'provider_credentials.key_enc',
       'providers.api_key_enc',
     ]);

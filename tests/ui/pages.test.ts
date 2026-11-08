@@ -687,6 +687,7 @@ const CONSOLE_API_ADDED_LATER = [
   'createCredential',
   'updateCredential',
   'deleteCredential',
+  'restoreCredentials',
   'testCredential',
   'bulkCredentials',
   'importCredentials',

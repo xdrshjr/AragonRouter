@@ -1,24 +1,26 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
-  canDeferDelete,
-  createDeferredDeleter,
+  canUndoDelete,
+  createUndoOffers,
   deleteGuardPhrase,
-  type DeleteCommitOptions,
-  type DeferredDeleteDeps,
-} from '@/components/console/providers/deferred-delete';
+  type UndoOfferDeps,
+} from '@/components/console/providers/undo-delete';
 import { UNDO_DELETE_MAX, UNDO_DELETE_MS } from '@/components/console/types';
 
+/**
+ * The Undo half of a delete (AC-1 / AC-3, console side).
+ *
+ * The delete itself is immediate - it is sent by `use-credential-actions` before the row
+ * leaves the table - so what is left to pin here is the offer: it exists for
+ * {@link UNDO_DELETE_MS} only, it is one-shot, and its timer never sends a request.
+ */
+
 /** A manual clock: timers fire only when the test advances time. */
-function harness(commitImpl?: DeferredDeleteDeps['commit']) {
+function harness(windowMs?: number) {
   let now = 0;
   let nextHandle = 1;
   const timers = new Map<number, { at: number; run: () => void }>();
-  const commit = vi.fn<(ids: readonly string[], options: DeleteCommitOptions) => Promise<void>>(
-    commitImpl ?? (() => Promise.resolve()),
-  );
-  const onSettled = vi.fn();
-  const pendingStates: string[][] = [];
-  const deleter = createDeferredDeleter({
+  const deps: UndoOfferDeps = {
     setTimer: (run, ms) => {
       const handle = nextHandle;
       nextHandle += 1;
@@ -28,10 +30,9 @@ function harness(commitImpl?: DeferredDeleteDeps['commit']) {
     clearTimer: (handle) => {
       timers.delete(handle as number);
     },
-    commit,
-    onSettled,
-    onPendingChange: (pending) => pendingStates.push([...pending].sort()),
-  });
+    windowMs,
+  };
+  const offers = createUndoOffers(deps);
   const advance = (ms: number): void => {
     now += ms;
     for (const [handle, timer] of [...timers]) {
@@ -41,98 +42,81 @@ function harness(commitImpl?: DeferredDeleteDeps['commit']) {
       }
     }
   };
-  return { deleter, commit, onSettled, advance, pendingStates, timers };
+  return { offers, advance, timers };
 }
 
-describe('deferred delete with Undo (AC2-13)', () => {
-  it('sends no request when Undo is pressed within the window', () => {
-    const { deleter, commit, advance } = harness();
-    const batch = deleter.schedule(['a', 'b', 'c']);
+describe('the undo offer of an immediate delete', () => {
+  it('opens synchronously, without scheduling any request', () => {
+    const { offers, timers } = harness();
+    const offer = offers.open(['a', 'b'], 'batch-1');
+    expect(offer).toEqual({ token: 1, ids: ['a', 'b'], batchId: 'batch-1' });
+    // One timer, and it only forgets the offer: nothing is sent after the window either.
+    expect(timers.size).toBe(1);
+  });
+
+  it('hands back the batch id inside the window and nothing after it', () => {
+    const { offers, advance } = harness();
+    const offer = offers.open(['a'], 'batch-7');
     advance(UNDO_DELETE_MS - 1);
-    expect(deleter.undo(batch)).toEqual(['a', 'b', 'c']);
-    advance(UNDO_DELETE_MS * 2);
-    expect(commit).not.toHaveBeenCalled();
-    expect(deleter.pending().size).toBe(0);
+    expect(offers.take(offer.token)).toEqual({ token: offer.token, ids: ['a'], batchId: 'batch-7' });
+    // One-shot: the same press cannot be replayed into a second restore.
+    expect(offers.take(offer.token)).toBeNull();
   });
 
-  it('sends exactly one request when the window runs out', async () => {
-    const { deleter, commit, onSettled, advance } = harness();
-    deleter.schedule(['a', 'b', 'c']);
+  it('reports an expired window as null, not as an error', () => {
+    const { offers, advance } = harness();
+    const offer = offers.open(['a'], 'batch-7');
     advance(UNDO_DELETE_MS);
-    expect(commit).toHaveBeenCalledTimes(1);
-    expect(commit).toHaveBeenCalledWith(['a', 'b', 'c'], { keepalive: false });
-    advance(UNDO_DELETE_MS);
-    expect(commit).toHaveBeenCalledTimes(1);
-    await Promise.resolve();
-    expect(onSettled).toHaveBeenCalledWith(['a', 'b', 'c'], null);
+    expect(offers.take(offer.token)).toBeNull();
   });
 
-  it('refuses a late Undo: the delete has already been sent', () => {
-    const { deleter, advance } = harness();
-    const batch = deleter.schedule(['a']);
-    advance(UNDO_DELETE_MS);
-    expect(deleter.undo(batch)).toBeNull();
-  });
-
-  it('flushes every waiting batch once, with keepalive, on unmount or pagehide', () => {
-    const { deleter, commit, advance } = harness();
-    deleter.schedule(['a']);
-    deleter.schedule(['b', 'c']);
-    deleter.flushAll({ keepalive: true });
-    expect(commit).toHaveBeenCalledTimes(2);
-    expect(commit.mock.calls.map((call) => call[1])).toEqual([
-      { keepalive: true },
-      { keepalive: true },
-    ]);
-    advance(UNDO_DELETE_MS * 2);
-    expect(commit).toHaveBeenCalledTimes(2);
-  });
-
-  it('keeps several batches independent: one timer never flushes another', () => {
-    const { deleter, commit, advance } = harness();
-    deleter.schedule(['a']);
+  it('keeps several deletes independent', () => {
+    const { offers, advance } = harness();
+    const first = offers.open(['a'], 'batch-1');
     advance(5000);
-    const second = deleter.schedule(['b']);
+    const second = offers.open(['b'], 'batch-2');
     advance(3000);
-    expect(commit).toHaveBeenCalledTimes(1);
-    expect(commit).toHaveBeenLastCalledWith(['a'], { keepalive: false });
-    expect(deleter.undo(second)).toEqual(['b']);
+    expect(offers.take(first.token)).toBeNull();
+    expect(offers.take(second.token)?.batchId).toBe('batch-2');
   });
 
-  it('has no visibility hook: hiding the tab is not a reason to send', () => {
-    // The scheduler exposes flushAll only; wiring `visibilitychange` to it would be the
-    // bug, so the hook (use-credential-actions) must not. Documented by the public API.
-    const { deleter } = harness();
-    expect(Object.keys(deleter).sort()).toEqual(['flushAll', 'pending', 'schedule', 'undo']);
+  it('can be closed after the restore came back, and the timer is dropped', () => {
+    const { offers, timers } = harness();
+    const offer = offers.open(['a'], 'batch-1');
+    offers.close(offer.token);
+    expect(timers.size).toBe(0);
+    expect(offers.take(offer.token)).toBeNull();
   });
 
-  it('reports a failed delete so the rows can come back', async () => {
-    const boom = new Error('gateway said no');
-    const { deleter, onSettled, advance } = harness(() => Promise.reject(boom));
-    deleter.schedule(['a']);
-    advance(UNDO_DELETE_MS);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(onSettled).toHaveBeenCalledWith(['a'], boom);
+  it('carries no batch when a delete was split over several requests', () => {
+    const { offers } = harness();
+    expect(offers.open(['a'], null).batchId).toBeNull();
   });
 
-  it('tracks the pending ids so the table can hide them meanwhile', () => {
-    const { deleter, pendingStates, advance } = harness();
-    deleter.schedule(['b', 'a']);
-    expect(pendingStates.at(-1)).toEqual(['a', 'b']);
-    advance(UNDO_DELETE_MS);
-    expect(pendingStates.at(-1)).toEqual([]);
+  it('does not keep the caller array alive (the ids are copied)', () => {
+    const { offers } = harness();
+    const ids = ['a'];
+    const offer = offers.open(ids, 'batch-1');
+    ids.push('b');
+    expect(offer.ids).toEqual(['a']);
   });
 });
 
 describe('when a delete needs a typed confirmation instead', () => {
-  it('defers 1-19 keys and asks for DELETE <n> from 20, or for any filter-wide scope', () => {
-    expect(canDeferDelete(1, false)).toBe(true);
-    expect(canDeferDelete(UNDO_DELETE_MAX, false)).toBe(true);
-    expect(canDeferDelete(UNDO_DELETE_MAX + 1, false)).toBe(false);
-    expect(canDeferDelete(3, true)).toBe(false);
+  it('offers Undo for 1-19 keys of the current view, and DELETE <n> beyond that', () => {
+    expect(canUndoDelete(1, false)).toBe(true);
+    expect(canUndoDelete(UNDO_DELETE_MAX, false)).toBe(true);
+    expect(canUndoDelete(UNDO_DELETE_MAX + 1, false)).toBe(false);
+    expect(canUndoDelete(3, true)).toBe(false);
     expect(deleteGuardPhrase(3, false)).toBeUndefined();
     expect(deleteGuardPhrase(20, false)).toBe('DELETE 20');
     expect(deleteGuardPhrase(7, true)).toBe('DELETE 7');
+  });
+});
+
+describe('the finished delete flow has no delayed sender left', () => {
+  it('exposes only open / take / close: nothing is waiting to be sent', () => {
+    const { offers } = harness();
+    expect(Object.keys(offers).sort()).toEqual(['close', 'open', 'take']);
   });
 });

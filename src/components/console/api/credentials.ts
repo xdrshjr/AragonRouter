@@ -16,6 +16,8 @@ import {
   type CredentialProbeLeg,
   type CredentialProbeResult,
   type CredentialPublic,
+  type CredentialRestoreFailureReason,
+  type CredentialRestoreReport,
   type CredentialSummary,
   type CredentialTestOutcome,
   type ImportDuplicate,
@@ -324,22 +326,38 @@ export async function updateCredential(
 export interface BulkOptions {
   expiresAt?: string;
   signal?: AbortSignal;
-  /** Finish the request after the page is gone (a `pagehide` flush). */
-  keepalive?: boolean;
 }
 
-/** Delete one key; a key of another provider is a 404, never a silent success. */
+/** What a delete answers: the id, and the recycle-bin batch an undo addresses. */
+export interface DeleteResponse {
+  id: string;
+  batchId: string | null;
+  /** ISO moment until which the key can be restored; absent on an older server. */
+  restorableUntil: string | null;
+}
+
+/**
+ * Delete one key; a key of another provider is a 404, never a silent success.
+ *
+ * The console deletes through `POST .../bulk` (one code path for one key and for many);
+ * this call is what scripts and older clients use, and it answers the same batch id.
+ */
 export async function deleteCredential(
   providerId: string,
   credentialId: string,
   options: BulkOptions | AbortSignal = {},
-): Promise<void> {
+): Promise<DeleteResponse> {
   const extra: BulkOptions = options instanceof AbortSignal ? { signal: options } : options;
-  await adminRequest(credentialPath(providerId, credentialId), {
+  const payload = await adminRequest(credentialPath(providerId, credentialId), {
     method: 'DELETE',
     signal: extra.signal,
-    keepalive: extra.keepalive,
   });
+  const record = (unwrapData<unknown>(payload) ?? {}) as Record<string, unknown>;
+  return {
+    id: readOptionalText(record.id) ?? credentialId,
+    batchId: readOptionalText(record.batchId),
+    restorableUntil: readTimestamp(record.restorableUntil),
+  };
 }
 
 /** Probe one key. A failed probe is a successful request (`result.ok === false`). */
@@ -359,6 +377,20 @@ export async function testCredential(
     credential: normalizeCredential(record.credential),
     result: normalizeProbeResult(record.result),
   };
+}
+
+const RESTORE_REASONS: readonly CredentialRestoreFailureReason[] = [
+  'not_found',
+  'expired',
+  'already_present',
+  'pool_full',
+  'corrupt',
+];
+
+function readRestoreReason(value: unknown): CredentialRestoreFailureReason {
+  return (RESTORE_REASONS as readonly unknown[]).includes(value)
+    ? (value as CredentialRestoreFailureReason)
+    : 'not_found';
 }
 
 /** The scope as the wire wants it: an id list stays `ids`, a filter carries its count. */
@@ -389,7 +421,6 @@ export async function bulkCredentials(
     method: 'POST',
     body,
     signal: extra.signal,
-    keepalive: extra.keepalive,
   });
   const record = (unwrapData<unknown>(payload) ?? {}) as Record<string, unknown>;
   return {
@@ -397,7 +428,44 @@ export async function bulkCredentials(
     missing: Array.isArray(record.missing)
       ? record.missing.filter((id): id is string => typeof id === 'string')
       : [],
+    batchId: readOptionalText(record.batchId),
   };
+}
+
+/** One undo: the batch a delete returned, or explicit ids (scripts). */
+export type RestoreScope = { batchId: string } | { ids: readonly string[] };
+
+/**
+ * Put deleted keys back from the recycle bin.
+ *
+ * A partly successful undo is still a 200 with a per-row report: the caller tells the
+ * operator which keys came back and which did not, and never treats one failure as a
+ * reason to leave the rest out.
+ */
+export async function restoreCredentials(
+  providerId: string,
+  scope: RestoreScope,
+  signal?: AbortSignal,
+): Promise<CredentialRestoreReport> {
+  const body: Record<string, unknown> =
+    'batchId' in scope ? { batchId: scope.batchId } : { ids: scope.ids };
+  const payload = await adminRequest(`${credentialsPath(providerId)}/restore`, {
+    method: 'POST',
+    body,
+    signal,
+  });
+  const record = (unwrapData<unknown>(payload) ?? {}) as Record<string, unknown>;
+  const failed: CredentialRestoreReport['failed'] = [];
+  if (Array.isArray(record.failed)) {
+    for (const entry of record.failed) {
+      if (entry === null || typeof entry !== 'object') continue;
+      const row = entry as Record<string, unknown>;
+      const id = readOptionalText(row.id);
+      if (id === null) continue;
+      failed.push({ id, reason: readRestoreReason(row.reason) });
+    }
+  }
+  return { restored: readCount(record.restored), failed };
 }
 
 /** Import a `.txt` key list; with `dryRun` the server only reports what it would do. */

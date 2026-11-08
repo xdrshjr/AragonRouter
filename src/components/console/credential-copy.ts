@@ -2,12 +2,15 @@ import type {
   CredentialBulkAction,
   CredentialEvent,
   CredentialEventKind,
+  CredentialFailureBreakdown,
+  CredentialRestoreFailureReason,
   CredentialSortKey,
   CredentialStatusFilter,
   KeyStrategy,
   PoolLevel,
   UsageWindow,
 } from '@/components/console/types';
+import { UNDO_DELETE_MS } from '@/components/console/types';
 import type { QueueMode, QueueSummary } from '@/components/console/credential-test-queue';
 
 /**
@@ -49,11 +52,47 @@ export const FILTER_LABELS: Readonly<Record<CredentialStatusFilter, string>> = {
   disabled: 'Disabled',
   healthy: 'Available',
   problem: 'Problems',
+  failed: 'Failed tests',
   cooling: 'Cooling down',
   attention: 'Needs attention',
   expiring: 'Expiring soon',
   expired: 'Expired',
 };
+
+/** Title of the badge a row shows when the gateway refused its last write. */
+export const NOT_SAVED_BADGE = 'Not saved';
+export const NOT_SAVED_HINT =
+  'The gateway did not accept this change. The row now shows what the server has.';
+
+/** Tooltip of the toolbar's one-click cleanup button. */
+export const DELETE_FAILED_HINT =
+  'Deletes every key whose last test failed: invalid, out of credit, or a probe error. ' +
+  'Rate-limited keys are never included — they recover on their own.';
+
+/** Prefix of that button; the count follows in brackets. */
+export const DELETE_FAILED_LABEL = 'Delete failed';
+
+/** Tooltip of a plain delete: it is sent at once, and the undo window opens with it. */
+export const DELETE_NOW_HINT =
+  'Deletes immediately. The keys stay recoverable for 24 hours, and the Undo button stays ' +
+  'for 8 seconds.';
+
+/** Said when the cleanup found nothing to delete this time. */
+export const NO_FAILED_KEYS = 'No failed keys in this view';
+
+/** One line of the cleanup dialog, from the breakdown the id walk returned. */
+export function describeFailedBreakdown(b: CredentialFailureBreakdown): string {
+  const parts: string[] = [];
+  if (b.invalid > 0) parts.push(`${b.invalid} dead`);
+  if (b.exhausted > 0) parts.push(`${b.exhausted} out of credit`);
+  if (b.error > 0) parts.push(`${b.error} with errors`);
+  return parts.length > 0 ? parts.join(' · ') : 'no failed keys';
+}
+
+/** How many keys of a run had no verdict at all (our own probe request failed). */
+export function describeCouldNotTest(count: number): string {
+  return `${countKeys(count)} could not be tested and are left alone.`;
+}
 
 export const EMPTY_POOL_TITLE = 'No keys yet';
 export const EMPTY_POOL_DESCRIPTION =
@@ -119,6 +158,44 @@ export function describeBulkDone(action: CredentialBulkAction, affected: number)
       return `Expiry cleared for ${subject}`;
     default:
       return `Health reset for ${subject}`;
+  }
+}
+
+export const NOTHING_DELETED_TITLE = 'Nothing was deleted';
+
+/** A delete that removed nothing: the keys were already gone (or someone beat us to it). */
+export function describeNothingDeleted(): string {
+  return 'Nothing was deleted — the keys had already gone. Reloading the list.';
+}
+
+/** How many requested keys were not in the pool any more. */
+export function describeMissing(missing: number): string {
+  return `${countKeys(missing)} had already gone.`;
+}
+
+/** Toast headline of a delete that worked, with the undo window it opens. */
+export function describeDeletedWithUndo(affected: number): string {
+  return `${countKeys(affected)} deleted · Undo within ${UNDO_DELETE_MS / 1000} s`;
+}
+
+/** Toast headline of a successful undo. */
+export function describeRestored(restored: number): string {
+  return `${countKeys(restored)} restored`;
+}
+
+/** Why one key could not come back from the recycle bin. */
+export function describeRestoreFailure(reason: CredentialRestoreFailureReason): string {
+  switch (reason) {
+    case 'expired':
+      return 'The undo window (24 h) has passed.';
+    case 'already_present':
+      return 'That key is already back in the pool.';
+    case 'pool_full':
+      return 'The pool is full, so the key was not restored.';
+    case 'corrupt':
+      return 'The stored copy of that key is unreadable.';
+    default:
+      return 'That key is no longer in the trash.';
   }
 }
 
@@ -217,6 +294,7 @@ export const EVENT_KIND_LABELS: Readonly<Record<CredentialEventKind, string>> = 
   reset_health: 'Health reset',
   made_primary: 'Moved to the front',
   auto_disabled: 'Disabled automatically',
+  restored: 'Restored after a delete',
   alert_sent: 'Alert sent',
   alert_failed: 'Alert not delivered',
 };
@@ -315,12 +393,9 @@ export function deleteConfirmPhrase(count: number): string {
   return `DELETE ${count}`;
 }
 
-export function describeDeferredDelete(count: number, seconds: number): string {
-  return `Deleting ${countKeys(count)} in ${seconds} s`;
-}
-
 export const UNDO_LABEL = 'Undo';
-export const UNDONE_TITLE = 'Delete cancelled';
+/** Toast headline of the undo itself. */
+export const UNDO_FAILED_TITLE = 'The keys could not be restored';
 
 export const IMPORT_FORMAT_LABELS = {
   keys: 'One key per line',

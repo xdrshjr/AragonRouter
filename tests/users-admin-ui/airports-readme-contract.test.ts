@@ -125,7 +125,8 @@ describe('the §14 endpoint table matches the handlers on disk', () => {
       }
     };
     walk('src/app/api');
-    expect(routes).toHaveLength(66);
+    // 66 from the egress work package, plus the key pool restore endpoint.
+    expect(routes).toHaveLength(67);
   });
 });
 

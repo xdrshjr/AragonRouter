@@ -1,6 +1,11 @@
 import { newId, seal } from '@/lib/crypto';
-import { execute, queryAll, queryOne, withTransaction } from '@/lib/db';
-import type { CredentialEventKind, CredentialPublic } from '@/lib/types';
+import { execute, queryAll, queryOne, withTransaction, type SqliteValue } from '@/lib/db';
+import type {
+  CredentialEventKind,
+  CredentialPublic,
+  CredentialRestoreFailureReason,
+  CredentialRestoreReport,
+} from '@/lib/types';
 import { appendCredentialEvent } from './events';
 import { resetCredentialHealth } from './health';
 import {
@@ -18,6 +23,7 @@ import {
   CredentialValidationError,
   DEFAULT_IMPORT_LABEL_PREFIX,
   PROVIDER_CREDENTIALS_MAX,
+  TRASH_RESTORE_MAX,
   fingerprintKey,
   maskKey,
   normalizeCredentialKey,
@@ -26,6 +32,16 @@ import {
   normalizeExpiresAt,
   normalizeRpmLimit,
 } from './validation';
+import {
+  RESTORE_COLUMNS,
+  dropTrash,
+  listTrash,
+  newBatchId,
+  parseTrashRow,
+  purgeExpiredTrash,
+  pushTrash,
+  type TrashRow,
+} from './trash';
 
 /** Knobs for callers that predate the pool's stricter key rules. */
 export interface KeyRuleOptions {
@@ -327,21 +343,39 @@ export function updateCredential(
   });
 }
 
-/** @returns false when the credential does not exist in that provider. */
+/** What one delete did; `batchId` addresses the recycle bin for the undo. */
+export interface DeleteResult {
+  deleted: boolean;
+  /** `null` when nothing was deleted, so there is nothing to restore. */
+  batchId: string | null;
+}
+
+/**
+ * Remove one credential from its provider.
+ *
+ * The snapshot in `credential_trash` is written in the same transaction as the delete, so
+ * a 200 here means the row is gone from every listing *and* recoverable by `batchId`.
+ *
+ * @returns `deleted: false` when the credential does not exist in that provider.
+ */
 export function deleteCredential(
   providerId: string,
   id: string,
   context: ActionContext = DEFAULT_CONTEXT,
-): boolean {
+): DeleteResult {
   return withTransaction(() => {
     const row = queryOne<CredentialRow>(
       'SELECT * FROM provider_credentials WHERE id = ? AND provider_id = ?',
       [id, providerId],
     );
-    if (!row) return false;
+    if (!row) return { deleted: false, batchId: null };
+    const now = context.now ?? Date.now();
+    purgeExpiredTrash(now);
+    const batchId = newBatchId();
+    pushTrash([row], batchId, context.actor, now);
     execute('DELETE FROM provider_credentials WHERE id = ?', [id]);
-    recordEvent(row, 'deleted', context, context.now ?? Date.now());
-    return true;
+    recordEvent(row, 'deleted', context, now);
+    return { deleted: true, batchId };
   });
 }
 
@@ -367,6 +401,8 @@ export interface BulkResult {
   affected: number;
   /** Requested ids that are not in this provider (already deleted, or foreign). */
   missing: string[];
+  /** `action: 'delete'` only: the recycle-bin batch that an undo addresses. */
+  batchId?: string;
 }
 
 function parseIds(value: unknown, max: number): string[] {
@@ -391,16 +427,17 @@ export function normalizeCredentialIds(value: unknown, max: number): string[] {
   return parseIds(value, max);
 }
 
-function existingIds(providerId: string, ids: readonly string[]): Set<string> {
-  const found = new Set<string>();
+/** The whole rows of `ids` that live in this provider, keyed by id (chunked `< 500`). */
+function existingRows(providerId: string, ids: readonly string[]): Map<string, CredentialRow> {
+  const found = new Map<string, CredentialRow>();
   for (let start = 0; start < ids.length; start += BULK_IDS_MAX) {
     const chunk = ids.slice(start, start + BULK_IDS_MAX);
     const marks = chunk.map(() => '?').join(', ');
-    const rows = queryAll<{ id: string }>(
-      `SELECT id FROM provider_credentials WHERE provider_id = ? AND id IN (${marks})`,
+    const rows = queryAll<CredentialRow>(
+      `SELECT * FROM provider_credentials WHERE provider_id = ? AND id IN (${marks})`,
       [providerId, ...chunk],
     );
-    rows.forEach((row) => found.add(row.id));
+    rows.forEach((row) => found.set(row.id, row));
   }
   return found;
 }
@@ -519,6 +556,50 @@ function bulkVerb(action: BulkAction): string {
   return `${action === 'reset-health' ? 'reset health of' : `${action}d`}`;
 }
 
+/** The pool-level summary event of a bulk action (one per action, not one per key). */
+function recordBulkEvent(
+  providerId: string,
+  action: BulkAction,
+  affected: number,
+  context: ActionContext,
+  now: number,
+): void {
+  appendCredentialEvent({
+    providerId,
+    credentialId: '',
+    label: `${affected} keys`,
+    kind: BULK_EVENT_KIND[action],
+    detail: `${bulkVerb(action)} ${affected} credential${affected === 1 ? '' : 's'}`,
+    actor: context.actor,
+    now,
+  });
+}
+
+/**
+ * Delete many rows: snapshot them, then remove them, in the caller's transaction.
+ *
+ * Each deleted key keeps its own `deleted` event so a single key's timeline stays
+ * readable, and the pool gets one summary event like every other bulk action.
+ */
+function deleteMany(
+  providerId: string,
+  scope: Scope,
+  now: number,
+  context: ActionContext,
+): BulkResult {
+  purgeExpiredTrash(now);
+  const rows = existingRows(providerId, scope.ids);
+  const targets = scope.ids.flatMap((id) => rows.get(id) ?? []);
+  const missing = scope.ids.filter((id) => !rows.has(id));
+  if (targets.length === 0) return { affected: 0, missing };
+  const batchId = newBatchId();
+  pushTrash(targets, batchId, context.actor, now);
+  const affected = applyBulk('delete', targets.map((row) => row.id), null, now);
+  targets.forEach((row) => recordEvent(row, 'deleted', context, now));
+  recordBulkEvent(providerId, 'delete', affected, context, now);
+  return { affected, missing, batchId };
+}
+
 /**
  * Apply one action to many credentials in one transaction (ids or a confirmed filter).
  * A bulk action writes one summary event, not one per key.
@@ -541,21 +622,132 @@ export function runBulkAction(
   return withTransaction(() => {
     requireProvider(providerId);
     const scope = resolveScope(providerId, request, now);
-    const present = existingIds(providerId, scope.ids);
+    if (action === 'delete') return deleteMany(providerId, scope, now, context);
+    const present = existingRows(providerId, scope.ids);
     const targets = scope.ids.filter((id) => present.has(id));
     const missing = scope.ids.filter((id) => !present.has(id));
     if (targets.length === 0) return { affected: 0, missing };
     const affected = applyBulk(action, targets, expiresAt ?? null, now);
-    appendCredentialEvent({
-      providerId,
-      credentialId: '',
-      label: `${affected} keys`,
-      kind: BULK_EVENT_KIND[action],
-      detail: `${bulkVerb(action)} ${affected} credential${affected === 1 ? '' : 's'}`,
-      actor: context.actor,
-      now,
-    });
+    recordBulkEvent(providerId, action, affected, context, now);
     return { affected, missing };
+  });
+}
+
+/* ---------------------------------------------------------------- restore */
+
+/** Body of `POST .../credentials/restore`: one addressing mode, never both. */
+export interface RestoreRequest {
+  /** Undo one delete (what the toast button does). */
+  batchId?: unknown;
+  /** Restore explicit rows (scripts / troubleshooting), at most {@link TRASH_RESTORE_MAX}. */
+  ids?: unknown;
+}
+
+interface RestoreScope {
+  batchId?: string;
+  ids?: string[];
+}
+
+const RESTORE_SCOPE_MESSAGE = 'provide exactly one of batchId or ids';
+
+/** One addressing mode, never both: `{batchId}` or `{ids}`. */
+function parseRestoreScope(request: RestoreRequest): RestoreScope {
+  const batchId =
+    typeof request.batchId === 'string' && request.batchId.trim().length > 0
+      ? request.batchId.trim()
+      : null;
+  const hasIds = request.ids !== undefined && request.ids !== null;
+  if (batchId === null && !hasIds) throw new CredentialValidationError(RESTORE_SCOPE_MESSAGE);
+  if (batchId !== null && hasIds) throw new CredentialValidationError(RESTORE_SCOPE_MESSAGE);
+  return batchId === null ? { ids: parseIds(request.ids, TRASH_RESTORE_MAX) } : { batchId };
+}
+
+/** True when the row is already back: same id, or the same key imported again. */
+function credentialPresent(providerId: string, snapshot: TrashRow): boolean {
+  return (
+    queryOne(
+      `SELECT id FROM provider_credentials
+        WHERE provider_id = ? AND (id = ? OR key_fingerprint = ?)`,
+      [providerId, snapshot.id, snapshot.key_fingerprint],
+    ) !== undefined
+  );
+}
+
+function insertRestoredRow(values: readonly SqliteValue[]): void {
+  const marks = RESTORE_COLUMNS.map(() => '?').join(', ');
+  execute(
+    `INSERT INTO provider_credentials (${RESTORE_COLUMNS.join(', ')}) VALUES (${marks})`,
+    [...values],
+  );
+}
+
+/**
+ * Put one snapshot back. `INSERT`, never `INSERT OR REPLACE`: a restore must never
+ * overwrite a row the pool already holds.
+ *
+ * @returns `null` on success, otherwise why this row could not come back.
+ */
+function restoreOne(
+  snapshot: TrashRow,
+  providerId: string,
+  now: number,
+  context: ActionContext,
+): CredentialRestoreFailureReason | null {
+  if (Number(snapshot.expires_at) <= now) return 'expired';
+  const values = parseTrashRow(snapshot);
+  if (values === null) return 'corrupt';
+  if (credentialPresent(providerId, snapshot)) return 'already_present';
+  if (countCredentials(providerId) + 1 > PROVIDER_CREDENTIALS_MAX) return 'pool_full';
+  insertRestoredRow(values);
+  dropTrash([snapshot.id]);
+  appendCredentialEvent({
+    providerId,
+    credentialId: snapshot.id,
+    label: snapshot.label,
+    kind: 'restored',
+    actor: context.actor,
+    now,
+  });
+  return null;
+}
+
+/**
+ * Undo a delete: `{batchId}` for the toast's Undo button, `{ids}` for a script.
+ *
+ * A restore that only partly succeeds is still a success (the operator pressed Undo for
+ * these keys; one of them failing is not a reason to abandon the others), so every row is
+ * reported individually and a failure never rolls the batch back.
+ *
+ * @throws CredentialNotFoundError when the provider does not exist.
+ * @throws CredentialValidationError for a body that names neither or both.
+ */
+export function restoreCredentials(
+  providerId: string,
+  request: RestoreRequest,
+  now: number = Date.now(),
+  context: ActionContext = DEFAULT_CONTEXT,
+): CredentialRestoreReport {
+  return withTransaction(() => {
+    requireProvider(providerId);
+    const scope = parseRestoreScope(request);
+    // Read before the purge: a snapshot whose retention just ran out must be reported as
+    // `expired`, not as a row that never existed.
+    const snapshots = listTrash(providerId, scope);
+    purgeExpiredTrash(now);
+    const byId = new Map(snapshots.map((snapshot) => [snapshot.id, snapshot]));
+    const requested = scope.ids ?? snapshots.map((snapshot) => snapshot.id);
+    const report: CredentialRestoreReport = { restored: 0, failed: [] };
+    for (const id of requested) {
+      const snapshot = byId.get(id);
+      if (snapshot === undefined) {
+        report.failed.push({ id, reason: 'not_found' });
+        continue;
+      }
+      const reason = restoreOne(snapshot, providerId, now, context);
+      if (reason === null) report.restored += 1;
+      else report.failed.push({ id, reason });
+    }
+    return report;
   });
 }
 

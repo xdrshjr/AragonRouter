@@ -45,7 +45,17 @@ export const FILTER_SCOPE_MAX = 2000;
 export const LIST_OFFSET_MAX = 5000;
 export const USAGE_WINDOWS = ['1h', '24h', '7d'] as const;
 export const UNDO_DELETE_MAX = 19;
+/** How long the Undo button stays on screen. The delete itself is immediate. */
 export const UNDO_DELETE_MS = 8000;
+/**
+ * How long a deleted key stays recoverable from `credential_trash`.
+ *
+ * Not an environment variable on purpose: an operator has no reason to tune it, and a
+ * `TRASH_TTL_MS=0` would silently mean "no undo at all".
+ */
+export const TRASH_TTL_MS = 24 * 60 * 60 * 1000;
+/** Most ids one `POST .../credentials/restore` may name. */
+export const TRASH_RESTORE_MAX = 500;
 export const IMPORT_FORMATS = ['keys', 'key-label'] as const;
 export type ImportFormat = (typeof IMPORT_FORMATS)[number];
 

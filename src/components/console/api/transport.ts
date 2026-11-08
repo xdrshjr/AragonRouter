@@ -174,11 +174,6 @@ export interface AdminRequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   signal?: AbortSignal;
-  /**
-   * Let the request finish after the page is gone (a `pagehide` flush). The browser caps a
-   * keepalive body at 64 KiB, so only small payloads may set it.
-   */
-  keepalive?: boolean;
 }
 
 /** Which published surface a request targets; the base path and 401 policy follow it. */
@@ -243,7 +238,7 @@ async function fetchResponse(
   options: AdminRequestOptions,
   accept: string,
 ): Promise<Response> {
-  const { method = 'GET', body, signal, keepalive } = options;
+  const { method = 'GET', body, signal } = options;
   const headers: Record<string, string> = { accept };
   if (body !== undefined) headers['content-type'] = 'application/json';
   try {
@@ -255,7 +250,6 @@ async function fetchResponse(
       credentials: 'same-origin',
       cache: 'no-store',
       signal,
-      ...(keepalive ? { keepalive: true } : {}),
     });
   } catch (error) {
     if (isAbortError(error)) throw error;

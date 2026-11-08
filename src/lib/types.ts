@@ -159,6 +159,30 @@ export interface CredentialPublic {
   updatedAt: string;
 }
 
+/**
+ * How a failed key failed, counted with the same `WHERE` as the `failed` filter.
+ * The three numbers always add up to that filter's `total`.
+ */
+export interface CredentialFailureBreakdown {
+  invalid: number;
+  exhausted: number;
+  error: number;
+}
+
+/** Why one recycle-bin row could not be put back into the pool. */
+export type CredentialRestoreFailureReason =
+  | 'not_found'
+  | 'expired'
+  | 'already_present'
+  | 'pool_full'
+  | 'corrupt';
+
+/** Answer of `POST .../credentials/restore`; a partial success is still a 200. */
+export interface CredentialRestoreReport {
+  restored: number;
+  failed: Array<{ id: string; reason: CredentialRestoreFailureReason }>;
+}
+
 /** `attention` (enabled and invalid/exhausted) may overlap with `cooling`. */
 export interface CredentialSummary {
   total: number;
@@ -226,6 +250,8 @@ export type CredentialEventKind =
   | 'reset_health'
   | 'made_primary'
   | 'auto_disabled'
+  /** A key came back from the recycle bin (`POST .../credentials/restore`). */
+  | 'restored'
   /** Pool-level (`credentialId` is empty): a webhook alert was delivered / given up on. */
   | 'alert_sent'
   | 'alert_failed';

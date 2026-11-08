@@ -183,9 +183,16 @@ describe('writes', () => {
     await updateCredential('prov-1', 'cred-1', { enabled: false, resetHealth: true });
     expect(calls[1]?.init?.method).toBe('PATCH');
     expect(JSON.parse(String(calls[1]?.init?.body))).toEqual({ enabled: false, resetHealth: true });
-    respondWith({ data: { id: 'cred-1' } });
-    await expect(deleteCredential('prov-1', 'cred-1')).resolves.toBeUndefined();
+    respondWith({ data: { id: 'cred-1', batchId: 'batch-9', restorableUntil: '2025-01-02T00:00:00.000Z' } });
+    const removed = await deleteCredential('prov-1', 'cred-1');
+    expect(removed).toEqual({
+      id: 'cred-1',
+      batchId: 'batch-9',
+      restorableUntil: '2025-01-02T00:00:00.000Z',
+    });
     expect(calls[2]?.init?.method).toBe('DELETE');
+    // The transport no longer carries a keepalive option: a delete is not deferred.
+    expect(calls[2]?.init).not.toHaveProperty('keepalive');
   });
 
   it('sends bulk actions as one POST and reads the counts', async () => {
@@ -193,7 +200,7 @@ describe('writes', () => {
     const result = await bulkCredentials('prov-1', 'reset-health', ['a', 'b', 'gone']);
     expect(calls[0]?.url).toBe(`${ADMIN_API_BASE}/providers/prov-1/credentials/bulk`);
     expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ action: 'reset-health', ids: ['a', 'b', 'gone'] });
-    expect(result).toEqual({ affected: 2, missing: ['gone'] });
+    expect(result).toEqual({ affected: 2, missing: ['gone'], batchId: null });
   });
 });
 

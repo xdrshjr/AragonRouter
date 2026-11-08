@@ -42,6 +42,14 @@ export const SEALED_COLUMNS = [
     labelColumn: 'label',
     fingerprint: { column: 'key_fingerprint', prefix: 'credential:' },
   },
+  // The recycle bin behind "Undo": same two columns as provider_credentials, so a rotation
+  // re-encrypts the snapshot and recomputes its fingerprint like the live row.
+  {
+    table: 'credential_trash',
+    column: 'key_enc',
+    labelColumn: 'label',
+    fingerprint: { column: 'key_fingerprint', prefix: 'credential:' },
+  },
   { table: 'airports', column: 'subscription_url_enc', labelColumn: 'name', fingerprint: null },
   { table: 'airport_nodes', column: 'credential_enc', labelColumn: 'name', fingerprint: null },
 ];

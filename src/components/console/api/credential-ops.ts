@@ -3,6 +3,7 @@ import {
   type CredentialEvent,
   type CredentialEventKind,
   type CredentialEventPage,
+  type CredentialFailureBreakdown,
   type CredentialFilter,
   type CredentialHealth,
   type CredentialIdScope,
@@ -40,7 +41,21 @@ export async function listCredentialIds(
     ? record.ids.filter((id): id is string => typeof id === 'string')
     : [];
   const total = Math.max(readCount(record.total), ids.length);
-  return { ids, total, truncated: record.truncated === true };
+  const scope: CredentialIdScope = { ids, total, truncated: record.truncated === true };
+  const breakdown = readBreakdown(record.breakdown);
+  if (breakdown !== null) scope.breakdown = breakdown;
+  return scope;
+}
+
+/** The `failed` breakdown of an id scope; `null` when the server did not send one. */
+function readBreakdown(raw: unknown): CredentialFailureBreakdown | null {
+  if (raw === null || typeof raw !== 'object') return null;
+  const record = raw as Record<string, unknown>;
+  return {
+    invalid: readCount(record.invalid),
+    exhausted: readCount(record.exhausted),
+    error: readCount(record.error),
+  };
 }
 
 const EVENT_KINDS: readonly CredentialEventKind[] = [
@@ -55,6 +70,7 @@ const EVENT_KINDS: readonly CredentialEventKind[] = [
   'reset_health',
   'made_primary',
   'auto_disabled',
+  'restored',
   'alert_sent',
   'alert_failed',
 ];

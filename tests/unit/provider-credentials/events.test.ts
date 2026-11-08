@@ -70,7 +70,9 @@ describe('credential events', () => {
       {},
       { actor: 'admin:u1' },
     );
-    expect(deleteCredential(provider.id, created.id, { actor: 'admin:u2', now: T0 + 5 })).toBe(true);
+    expect(
+      deleteCredential(provider.id, created.id, { actor: 'admin:u2', now: T0 + 5 }).deleted,
+    ).toBe(true);
     const events = listCredentialEvents({ providerId: provider.id, credentialId: created.id });
     expect(events.data.map((event) => [event.kind, event.label, event.actor])).toEqual([
       ['deleted', 'Doomed', 'admin:u2'],

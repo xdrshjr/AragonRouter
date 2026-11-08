@@ -82,6 +82,30 @@ export interface CredentialPublic {
   updatedAt: string | null;
 }
 
+/**
+ * How the `failed` filter breaks down, counted with the same `WHERE` as that filter.
+ * The three numbers always add up to the filter's `total`.
+ */
+export interface CredentialFailureBreakdown {
+  invalid: number;
+  exhausted: number;
+  error: number;
+}
+
+/** Why one recycle-bin row could not be put back into the pool. */
+export type CredentialRestoreFailureReason =
+  | 'not_found'
+  | 'expired'
+  | 'already_present'
+  | 'pool_full'
+  | 'corrupt';
+
+/** Answer of `POST .../credentials/restore`; a partial success is still a 200. */
+export interface CredentialRestoreReport {
+  restored: number;
+  failed: Array<{ id: string; reason: CredentialRestoreFailureReason }>;
+}
+
 /** Pool-wide counters. `attention` (enabled and invalid/exhausted) overlaps `cooling`. */
 export interface CredentialSummary {
   total: number;
@@ -92,13 +116,20 @@ export interface CredentialSummary {
   disabled: number;
 }
 
-/** Server-side filter of `GET .../credentials`. */
+/**
+ * Server-side filter of `GET .../credentials`.
+ *
+ * `problem` is "anything that needs a look" and includes keys that are merely rate
+ * limited; `failed` is "the tests failed" and deliberately excludes them, because it is
+ * the filter whose matches the one-click cleanup deletes.
+ */
 export type CredentialStatusFilter =
   | 'all'
   | 'enabled'
   | 'disabled'
   | 'healthy'
   | 'problem'
+  | 'failed'
   | 'cooling'
   | 'attention'
   | 'expiring'
@@ -110,6 +141,7 @@ export const CREDENTIAL_STATUS_FILTERS: readonly CredentialStatusFilter[] = [
   'enabled',
   'disabled',
   'problem',
+  'failed',
 ];
 
 export type CredentialSortKey =
@@ -137,13 +169,18 @@ export const CREDENTIAL_SORT_KEYS: readonly CredentialSortKey[] = [
 
 export type SortOrder = 'asc' | 'desc';
 
-/** Every filter the gateway accepts (the URL may carry any of them). */
+/**
+ * Every filter the gateway accepts (the URL may carry any of them).
+ * A value missing here is silently read back as `all` by `parsePoolUrl`, which would turn
+ * "clean up the failed keys" into "act on the whole pool", so this list is pinned by a test.
+ */
 export const CREDENTIAL_ALL_STATUS_FILTERS: readonly CredentialStatusFilter[] = [
   'all',
   'enabled',
   'disabled',
   'healthy',
   'problem',
+  'failed',
   'cooling',
   'attention',
   'expiring',
@@ -180,6 +217,8 @@ export interface CredentialIdScope {
   ids: string[];
   total: number;
   truncated: boolean;
+  /** Only for `status=failed`: how those matches break down. */
+  breakdown?: CredentialFailureBreakdown;
 }
 
 export interface CreateCredentialPayload {
@@ -278,6 +317,8 @@ export type CredentialBulkScope =
 export interface CredentialBulkResult {
   affected: number;
   missing: string[];
+  /** `action: 'delete'` only: the recycle-bin batch the Undo button addresses. */
+  batchId: string | null;
 }
 
 export interface CredentialEvent {
@@ -307,6 +348,8 @@ export type CredentialEventKind =
   | 'reset_health'
   | 'made_primary'
   | 'auto_disabled'
+  /** The key came back from the recycle bin (an undo). */
+  | 'restored'
   | 'alert_sent'
   | 'alert_failed';
 
@@ -444,6 +487,7 @@ export const RPM_LIMIT_MIN = 1;
 export const RPM_LIMIT_MAX = 100_000;
 export const FILTER_SCOPE_MAX = 2000;
 export const UNDO_DELETE_MAX = 19;
+/** How long the Undo button stays on screen; the delete itself is immediate. */
 export const UNDO_DELETE_MS = 8000;
 export const PATROL_INTERVAL_MIN = 5;
 export const PATROL_INTERVAL_MAX = 1440;

@@ -170,6 +170,22 @@ export function isProblemCredential(credential: CredentialPublic): boolean {
   );
 }
 
+/**
+ * Whether coming back to the page means the list has to be read again.
+ *
+ * A bfcache restoration (`pageshow` with `persisted`) hands back the DOM as it was, so it
+ * always re-reads. Otherwise only a write since the last read can have made the screen
+ * stale; switching tabs back and forth on an untouched page sends no request at all.
+ */
+export function shouldRereadOnReturn(input: {
+  lastReadAt: number;
+  lastWriteAt: number;
+  persisted: boolean;
+}): boolean {
+  if (input.persisted) return true;
+  return input.lastWriteAt > input.lastReadAt;
+}
+
 /** Summary of a provider row; a server without the pool reads as an empty pool. */
 export function readPoolSummary(provider: Pick<ProviderPublic, 'credentials'>): CredentialSummary {
   return provider.credentials ?? EMPTY_CREDENTIAL_SUMMARY;

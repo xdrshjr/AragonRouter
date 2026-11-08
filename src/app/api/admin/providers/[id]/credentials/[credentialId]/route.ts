@@ -1,5 +1,10 @@
 import { fail, ok, parseJsonBody, withAdmin } from '@/lib/api-helpers';
-import { deleteCredential, getCredential, updateCredential } from '@/lib/provider-credentials';
+import {
+  TRASH_TTL_MS,
+  deleteCredential,
+  getCredential,
+  updateCredential,
+} from '@/lib/provider-credentials';
 import {
   actionContext,
   ensureProvider,
@@ -42,6 +47,11 @@ export async function PATCH(request: Request, context: CredentialsRouteContext):
   });
 }
 
+/**
+ * Delete one key; `batchId` is what `POST .../credentials/restore` takes to undo it, and
+ * `restorableUntil` says how long that window lasts. Computed per request, never a
+ * constant: the window has to be "now + the retention", not a fixed timestamp.
+ */
 export async function DELETE(
   request: Request,
   context: CredentialsRouteContext,
@@ -49,10 +59,13 @@ export async function DELETE(
   return withAdmin(request, async (_request, auth) => {
     const { id, credentialId = '' } = await context.params;
     return guardCredentials(() => {
-      if (!deleteCredential(id, credentialId, actionContext(auth))) {
-        return fail(NOT_FOUND, 404);
-      }
-      return ok({ id: credentialId });
+      const result = deleteCredential(id, credentialId, actionContext(auth));
+      if (!result.deleted) return fail(NOT_FOUND, 404);
+      return ok({
+        id: credentialId,
+        batchId: result.batchId,
+        restorableUntil: new Date(Date.now() + TRASH_TTL_MS).toISOString(),
+      });
     });
   });
 }

@@ -15,6 +15,7 @@ import {
   PowerOff,
   RotateCcw,
   Trash2,
+  Undo2,
   Upload,
   type LucideIcon,
 } from 'lucide-react';
@@ -44,6 +45,7 @@ const EVENT_ICONS: Readonly<Record<CredentialEventKind, LucideIcon>> = {
   reset_health: RotateCcw,
   made_primary: History,
   auto_disabled: Ban,
+  restored: Undo2,
   alert_sent: Bell,
   alert_failed: BellOff,
 };

@@ -4,32 +4,45 @@ import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog, Modal } from '@/components/ui/Modal';
 import {
+  DELETE_FAILED_HINT,
   LAST_KEY_WARNING,
   countKeys,
   describeBulkDelete,
+  describeCouldNotTest,
   describeDeleteOne,
+  describeFailedBreakdown,
   describeSequentialWarning,
 } from '@/components/console/credential-copy';
 import { CredentialFormDialog } from '@/components/console/providers/CredentialFormDialog';
 import { ImportKeysDialog } from '@/components/console/providers/ImportKeysDialog';
-import { deleteGuardPhrase } from '@/components/console/providers/deferred-delete';
+import { deleteGuardPhrase } from '@/components/console/providers/undo-delete';
 import { ExpiryDialog } from '@/components/console/providers/ExpiryDialog';
 import { wouldEmptyPool } from '@/components/console/providers/pool-selection';
 import type { CredentialActions } from '@/components/console/providers/use-credential-actions';
 import type { CredentialPool } from '@/components/console/providers/use-credential-pool';
 import type { TestRunner } from '@/components/console/providers/use-test-runner';
-import type { CredentialPublic } from '@/components/console/types';
+import type {
+  CredentialBulkScope,
+  CredentialFailureBreakdown,
+  CredentialPublic,
+} from '@/components/console/types';
 
 /** A pending destructive choice: remove keys, or switch off the last active ones. */
 export type PoolConfirm =
   | {
       kind: 'delete';
       ids: readonly string[];
+      /** The key's label when exactly one key is deleted (`null` for a set). */
       label: string | null;
-      /** The selection is a whole filter: never deferred, always typed. */
+      /** Where the request came from; `failed-*` explains the failed-key cleanup. */
+      source: 'row' | 'selection' | 'failed-filter' | 'failed-run';
+      /** The scope is a whole filter: the gateway re-resolves it and may answer 409. */
       filterWide: boolean;
-      /** Small enough for the Undo window; the dialog is only the last-key warning. */
-      defer: boolean;
+      scope: CredentialBulkScope | null;
+      /** `failed` only: how those keys fail, when the id walk counted it. */
+      breakdown: CredentialFailureBreakdown | null;
+      /** `failed-run` only: failures with no verdict at all, which are left alone. */
+      untested: number;
     }
   | { kind: 'disable'; ids: readonly string[] };
 
@@ -56,6 +69,27 @@ function Warning({ show }: { show: boolean }): ReactNode {
   ) : null;
 }
 
+/** Why these keys are on the list: the breakdown, and what is deliberately left out. */
+function FailureNotes({
+  breakdown,
+  untested,
+}: {
+  breakdown: CredentialFailureBreakdown | null;
+  untested: number;
+}): ReactNode {
+  return (
+    <>
+      {breakdown ? (
+        <p className="mt-2 text-sm leading-6 text-muted">{describeFailedBreakdown(breakdown)}</p>
+      ) : null}
+      {untested > 0 ? (
+        <p className="mt-2 text-sm leading-6 text-muted">{describeCouldNotTest(untested)}</p>
+      ) : null}
+      <p className="mt-2 text-xs leading-5 text-muted">{DELETE_FAILED_HINT}</p>
+    </>
+  );
+}
+
 /** Delete one key or a selection; warns when it would leave no enabled key. */
 function DeleteConfirm({
   confirm,
@@ -66,9 +100,12 @@ function DeleteConfirm({
   confirm: Extract<PoolConfirm, { kind: 'delete' }>;
   onClose: () => void;
 }): ReactNode {
-  const { ids } = confirm;
+  const { ids, source } = confirm;
   const empties = wouldEmptyPool(pool.state.summary.enabled, pool.state.items, ids);
-  const phrase = confirm.defer ? undefined : deleteGuardPhrase(ids.length, confirm.filterWide);
+  const fromFailures = source === 'failed-filter' || source === 'failed-run';
+  // One to nineteen keys of the current view ask for nothing but a click; everything else
+  // (twenty keys, or a whole filter) has to type the phrase, because no undo covers it.
+  const phrase = deleteGuardPhrase(ids.length, confirm.filterWide);
   return (
     <ConfirmDialog
       open
@@ -77,7 +114,14 @@ function DeleteConfirm({
       title={ids.length === 1 ? 'Delete this key?' : `Delete ${countKeys(ids.length)}?`}
       description={
         <>
-          <p>{confirm.label ? describeDeleteOne(confirm.label) : describeBulkDelete(ids.length)}</p>
+          <p>
+            {confirm.label
+              ? describeDeleteOne(confirm.label)
+              : describeBulkDelete(ids.length)}
+          </p>
+          {fromFailures ? (
+            <FailureNotes breakdown={confirm.breakdown} untested={confirm.untested} />
+          ) : null}
           <Warning show={empties} />
         </>
       }
@@ -86,14 +130,8 @@ function DeleteConfirm({
       error={actions.mutation.error?.message ?? null}
       onCancel={onClose}
       onConfirm={() => {
-        if (confirm.defer) {
-          const rows = pool.state.items.filter((item) => ids.includes(item.id));
-          onClose();
-          actions.deferDelete(rows);
-          return;
-        }
-        void actions.deleteKeys(ids).then((done) => {
-          if (done) onClose();
+        void actions.deleteKeys(ids, confirm.scope).then((done) => {
+          if (done.ok) onClose();
         });
       }}
     />

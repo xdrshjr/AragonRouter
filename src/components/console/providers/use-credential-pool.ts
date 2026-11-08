@@ -18,6 +18,7 @@ import {
   listCredentials,
 } from '@/components/console/api';
 import { collectCredentials } from '@/components/console/providers/collect-credentials';
+import { shouldRereadOnReturn } from '@/components/console/credential-view';
 import {
   INITIAL_FILTERS,
   INITIAL_POOL_STATE,
@@ -90,12 +91,23 @@ interface PoolLoader {
   reload: () => void;
   patch: (credentials: readonly CredentialPublic[]) => void;
   remove: (ids: ReadonlySet<string>) => void;
-  /** Bring rows back after a delete was undone or failed. */
+  /** Bring rows back after a delete was undone. */
   restore: (credentials: readonly CredentialPublic[]) => void;
   refreshSummary: () => Promise<void>;
+  /**
+   * Record that a write landed. Coming back to the page then re-reads the list - but only
+   * if something was written since the last read, so an untouched page sends nothing.
+   */
+  noteWrite: () => void;
 }
 
 type PoolDispatch = Dispatch<PoolAction>;
+
+/** When the list was last read and last written: the input of {@link shouldRereadOnReturn}. */
+interface ReadStamps {
+  lastReadAt: MutableRefObject<number>;
+  lastWriteAt: MutableRefObject<number>;
+}
 
 /** Fetches the first page whenever the provider, the view or `nonce` change. */
 function useFirstPage(
@@ -103,7 +115,7 @@ function useFirstPage(
   filters: PoolFilters,
   sort: PoolSort,
   nonce: number,
-  options: { dispatch: PoolDispatch; initialPages: number },
+  options: { dispatch: PoolDispatch; initialPages: number; onLoaded: () => void },
   moreController: MutableRefObject<AbortController | null>,
 ): void {
   const requestId = useRef(0);
@@ -122,6 +134,7 @@ function useFirstPage(
       .then((page) => {
         if (id !== requestId.current) return;
         pendingPages.current = 1;
+        options.onLoaded();
         dispatch({ type: 'first-page-loaded', page });
       })
       .catch((error: unknown) => {
@@ -133,7 +146,7 @@ function useFirstPage(
       moreController.current?.abort();
       moreController.current = null;
     };
-  }, [providerId, filters.search, filters.status, sort, nonce, dispatch, moreController]);
+  }, [providerId, filters.search, filters.status, sort, nonce, dispatch, moreController, options]);
 }
 
 interface MoreArgs {
@@ -195,6 +208,39 @@ function useSummaryRefresh(providerId: string, dispatch: PoolDispatch): () => Pr
   }, [providerId, dispatch]);
 }
 
+/**
+ * Read the list again when the page comes back to the foreground.
+ *
+ * A bfcache restoration hands back a frozen DOM, so it always re-reads; a plain tab switch
+ * only re-reads when a write happened since the last load. `pageshow` is the necessary
+ * half (a refresh inside the undo window used to show a key that was never deleted).
+ */
+function useRereadOnReturn(reload: () => void, stamps: ReadStamps): void {
+  const { lastReadAt, lastWriteAt } = stamps;
+  useEffect(() => {
+    const reread = (persisted: boolean): void => {
+      const due = shouldRereadOnReturn({
+        lastReadAt: lastReadAt.current,
+        lastWriteAt: lastWriteAt.current,
+        persisted,
+      });
+      if (due) reload();
+    };
+    const onPageShow = (event: PageTransitionEvent): void => {
+      reread(event.persisted === true);
+    };
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'visible') reread(false);
+    };
+    window.addEventListener('pageshow', onPageShow);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pageshow', onPageShow);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [reload, lastReadAt, lastWriteAt]);
+}
+
 /** Pages of the filtered list, local patches, and the counters, behind one reducer. */
 function usePoolLoader(
   providerId: string,
@@ -204,7 +250,15 @@ function usePoolLoader(
   const [state, dispatch] = useReducer(reducePool, INITIAL_POOL_STATE);
   const [nonce, setNonce] = useState(0);
   const moreController = useRef<AbortController | null>(null);
-  const first = { dispatch, initialPages };
+  const lastReadAt = useRef(0);
+  const lastWriteAt = useRef(0);
+  const onLoaded = useCallback(() => {
+    lastReadAt.current = Date.now();
+  }, []);
+  const first = useMemo(
+    () => ({ dispatch, initialPages, onLoaded }),
+    [initialPages, onLoaded],
+  );
   useFirstPage(providerId, view.filters, view.sort, nonce, first, moreController);
   const loadMore = useLoadMore(
     providerId,
@@ -226,8 +280,12 @@ function usePoolLoader(
   const restore = useCallback((credentials: readonly CredentialPublic[]) => {
     dispatch({ type: 'restored', credentials });
   }, []);
+  const noteWrite = useCallback(() => {
+    lastWriteAt.current = Date.now();
+  }, []);
+  useRereadOnReturn(reload, { lastReadAt, lastWriteAt });
 
-  return { state, loadMore, reload, patch, remove, restore, refreshSummary };
+  return { state, loadMore, reload, patch, remove, restore, refreshSummary, noteWrite };
 }
 
 /** Keys picked by "select all N matching": the filter they were found with, and N. */

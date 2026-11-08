@@ -920,8 +920,31 @@ UTF-8（含 BOM）、UTF-16LE（记事本“Unicode”）、CRLF / LF 混合都�
 开关 `CREDENTIAL_PROBE_INFERENCE=off` 之后回到“只测连通性”，每把 5 秒。
 
 **批量操作与撤销**：勾选行 → Enable / Disable / Test selected / Set expiry / Reset health / Delete。筛选后可点 **Select all N matching keys**
-把整个筛选结果选中（服务端按筛选执行；列表在你确认期间变了会返回 `409 scope_changed` 并**零修改**）。删除 ≥ 20 把需要输入
-`DELETE <数量>` 确认；删除 1–19 把后 8 秒内可 **Undo**，撤销后行回到原位。
+把整个筛选结果选中（服务端按筛选执行；列表在你确认期间变了会返回 `409 scope_changed` 并**零修改**）。删除 1–19 把免打字，
+**删除 ≥ 20 把或“按筛选全选”需要输入 `DELETE <数量>` 确认**。
+
+**删除是立即生效的，撤销也不靠“请求还没发”**：删除确认后请求**立刻**发出，界面上说删了，库里就已经删了——刷新、换标签页、
+重新登录都不会再看到那把 Key。删除时服务端在**同一个事务**里把整行快照写进回收站 `credential_trash`，所以
+**Undo** 走的是 `POST /api/admin/providers/<id>/credentials/restore`（`{batchId}`，或脚本用 `{ids}`）：
+按钮只存活 8 秒（`UNDO_DELETE_MS`），而回收站保留 **≤ 24 小时**（`TRASH_TTL_MS`），过期行会在**下一次删除或撤销**时被清掉，
+不做定时任务。快照里的密文放在**真实列** `key_enc` / `key_fingerprint` 上，所以 §6.12 的密钥轮换会一并重加密，
+轮换之后撤销依然有效。撤销是逐行报告（`not_found` / `expired` / `already_present` / `pool_full` / `corrupt`），一把失败不会连累整批。
+
+**一键清掉“测试失败”的 Key**：两个入口，同一个确认框。
+
+1. 刚测完的那一批：检测横幅上 **Retest failed (N)** 右侧的 **Delete failed (N)**。这里的 N 是**本轮真正拿到判定**且判为失败的把数；
+   “我们自己的请求失败”（网络错误、会话过期、同一把还在测）不算判定，会被排除并在确认框里写一行
+   `M keys could not be tested and are left alone.`。
+2. 事后清理：状态筛选切到 **Failed tests**（`?status=failed`），工具栏出现 **Delete failed (N)**，N 取服务端计数，
+   **包含未加载、不在当前页、被巡检自动停用的那些**（走 `/credentials/ids?status=failed` 再按 `{filter, expectedTotal}` 执行）。
+
+`status=failed` = `health IN ('invalid','exhausted','error')`，**故意不含 `rate_limited`**（429 是 30 s–2 h 自愈的限流，
+删掉等于烧掉好 Key），**故意不加 `enabled=1`**（巡检自动停用的死 Key 正是最该清掉的那批）。确认框会显示分项计数
+（`42 dead · 8 out of credit · 3 with errors`），并把 `rate_limited` 永不入列写在提示里。
+
+**写失败不会只闪一下**：开关 / 改元数据 / 删除被服务端拒绝时，除 toast 外那一行会留下 **Not saved** 徽标（`title` 与
+`aria-describedby` 指向失败原因，读屏软件也读得到），并**立刻用服务端真值回读一次**列表；从历史/bfcache 回到页面
+（`pageshow` 的 `persisted`）必定重读，只是切回标签页则仅在“期间写过”时才重读，没写过不发请求。
 
 **自动停用与预警**：Provider 的 **Patrol** 卡片可开启后台巡检与“连续 N 次 invalid 自动停用”；`Pool low` / `Pool depleted` 来自池预警；两者都可以
 通过 §6.13 的 Webhook 推送给你，不必开着页面。
@@ -962,7 +985,8 @@ node scripts/rotate-encryption-key.mjs --db data/aragon.db --new-key-file new.ke
 - **退出码**：0 成功 / 干跑通过；2 参数错误（含缺 `--confirm-gateway-stopped`、新密钥非小写十六进制、使用了 `--new-key` 明文参数）；
   3 存在不可解行；4 数据库被占用或网关端口可连；5 校验失败（已回滚）。
 - **回滚**：停止网关 → 用备份文件覆盖 `DATABASE_PATH` → 把 `ENCRYPTION_KEY` 换回旧值 → 启动。
-- **以后新增加密列**：必须同时登记到脚本顶部的 `SEALED_COLUMNS`；`rotate-key.test.ts` 会静态扫描 `SCHEMA_DDL`，漏登记会让测试失败。
+- **以后新增加密列**：必须同时登记到脚本顶部的 `SEALED_COLUMNS`；`rotate-key.test.ts` 会静态扫描 `SCHEMA_DDL`，漏登记会让测试失败，
+  且它把清单**逐项 pin 死**（当前 5 项，含删除回收站 `credential_trash.key_enc` + `key_fingerprint`）。
 
 ### 6.13 Alert webhooks（告警 Webhook）
 

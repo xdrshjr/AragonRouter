@@ -54,8 +54,39 @@ export interface QueueSummary extends QueueProgress {
   cancelled: boolean;
   /** Set when the run was stopped because the session ended. */
   stoppedBySession: boolean;
+  /** Every key that failed, including the ones that never got a verdict. */
   failedIds: string[];
+  /**
+   * The subset that was actually judged failed by a probe.
+   *
+   * This - and only this - is the scope of "delete the failed keys". A key whose probe
+   * request failed (network error, a probe already running, an expired session) lands in
+   * `failedIds` without a verdict, and deleting it would throw away a key nobody tested.
+   */
+  decisiveFailedIds: string[];
   skippedIds: string[];
+}
+
+/**
+ * True when the event carries a verdict, i.e. the probe really said "this key is bad".
+ *
+ * The verdict is only visible where the queue settles an item (`event.result`), which is
+ * why the failed set has to be reduced during the run and never from a map of "latest
+ * results" that outlives it.
+ */
+function isDecisiveFailure(event: QueueItemEvent): boolean {
+  return (
+    event.state === 'failed' && event.result !== undefined && !event.result.inconclusive
+  );
+}
+
+/**
+ * Ids of the keys a run judged failed - the only scope "delete failed" may use.
+ *
+ * @param events the events of one run (not of a whole session).
+ */
+export function decisiveFailures(events: readonly QueueItemEvent[]): string[] {
+  return events.filter(isDecisiveFailure).map((event) => event.id);
 }
 
 export interface TestQueueOptions {
@@ -94,6 +125,8 @@ class QueueRun {
   readonly ids: readonly string[];
   readonly progress: QueueProgress;
   readonly failedIds: string[] = [];
+  /** Keys with a verdict; see {@link decisiveFailures}. Accumulated where it is visible. */
+  readonly decisiveFailedIds: string[] = [];
   readonly skippedIds: string[] = [];
   cancelled = false;
   stoppedBySession = false;
@@ -150,6 +183,8 @@ class QueueRun {
     if (event.state === 'failed') {
       this.progress.failed += 1;
       this.failedIds.push(id);
+      // Reduced here, on the spot: a run-scoped set cannot be polluted by an earlier run.
+      if (isDecisiveFailure(event)) this.decisiveFailedIds.push(id);
       // Whichever leg decided, `exhausted` is the reason an operator acts on first.
       if (event.result?.health === 'exhausted') this.progress.noCredit += 1;
     }
@@ -214,6 +249,7 @@ export function createTestQueue(options: TestQueueOptions): TestQueue {
       cancelled: run.cancelled,
       stoppedBySession: run.stoppedBySession,
       failedIds: run.failedIds,
+      decisiveFailedIds: run.decisiveFailedIds,
       skippedIds: run.skippedIds,
     };
   }

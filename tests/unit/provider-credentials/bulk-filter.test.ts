@@ -107,6 +107,27 @@ describe('runBulkAction with a filter', () => {
     ).toThrow(/future/);
   });
 
+  it('deletes the failed filter and keeps the rate-limited keys', () => {
+    const { provider, ids } = makePool({ keyCount: 4 });
+    execute("UPDATE provider_credentials SET health = 'invalid' WHERE id = ?", [ids[0] as string]);
+    execute("UPDATE provider_credentials SET health = 'error' WHERE id = ?", [ids[1] as string]);
+    execute("UPDATE provider_credentials SET health = 'rate_limited' WHERE id = ?", [
+      ids[2] as string,
+    ]);
+    const scope = listCredentialIds(provider.id, { status: 'failed' });
+    expect(scope.ids).toEqual([ids[0], ids[1]]);
+    expect(scope.breakdown).toEqual({ invalid: 1, exhausted: 0, error: 1 });
+
+    const result = runBulkAction(provider.id, {
+      action: 'delete',
+      filter: { status: 'failed' },
+      expectedTotal: scope.total,
+    });
+    expect(result).toMatchObject({ affected: 2, missing: [] });
+    expect(result.batchId).toEqual(expect.any(String));
+    expect(listCredentials(provider.id).data.map((row) => row.id)).toEqual([ids[2], ids[3]]);
+  });
+
   it('re-enabling clears the patrol streak so a second chance is a real one', () => {
     const { provider, ids } = makePool({ keyCount: 1 });
     execute('UPDATE provider_credentials SET enabled = 0, patrol_invalid_streak = 3 WHERE id = ?', [ids[0] as string]);
