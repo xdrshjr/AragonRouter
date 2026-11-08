@@ -4,10 +4,15 @@ import type { ReactNode } from 'react';
 import { Ban, CheckCircle2, CircleDashed, Clock, PauseCircle, TriangleAlert } from 'lucide-react';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { Spinner } from '@/components/ui/Spinner';
+import {
+  CREDIT_UNVERIFIED_BADGE,
+  CREDIT_UNVERIFIED_HINT,
+} from '@/components/console/credential-copy';
 import type { QueueItemState } from '@/components/console/credential-test-queue';
 import {
   describeCooldownNote,
   describeCredentialStatus,
+  describeProbeCoverage,
   isInconclusiveCheck,
   type CredentialGlyph,
   type CredentialTone,
@@ -35,11 +40,11 @@ export interface CredentialStatusProps {
   now: number;
   /** Set while this key is waiting in, or being probed by, the test queue. */
   queueState?: Extract<QueueItemState, 'queued' | 'testing'>;
-  /** The newest probe answer held in this tab, if any. */
-  latest?: Pick<CredentialProbeResult, 'inconclusive'> | null;
+  /** The newest probe answer held in this tab, if any (both legs included). */
+  latest?: Pick<CredentialProbeResult, 'inconclusive' | 'decidedBy' | 'legs'> | null;
 }
 
-/** The status cell: word + glyph + tone, a queue overlay, and the Inconclusive marker. */
+/** The status cell: word + glyph + tone, a queue overlay, and the unverified markers. */
 export function CredentialStatus({
   credential,
   now,
@@ -49,6 +54,9 @@ export function CredentialStatus({
   const status = describeCredentialStatus(credential, now);
   const note = describeCooldownNote(credential, now);
   const inconclusive = isInconclusiveCheck(credential, latest);
+  // The check passed, but nothing in it proved the key can still buy a token.
+  const unverified =
+    !inconclusive && latest !== null && describeProbeCoverage(latest) === 'connectivity';
   return (
     <div className="flex flex-col items-start gap-1">
       <div className="flex flex-wrap items-center gap-1">
@@ -62,6 +70,11 @@ export function CredentialStatus({
             title="This provider does not offer /v1/models, so the key could not be verified."
           >
             Inconclusive
+          </Badge>
+        ) : null}
+        {unverified ? (
+          <Badge tone="neutral" title={CREDIT_UNVERIFIED_HINT}>
+            {CREDIT_UNVERIFIED_BADGE}
           </Badge>
         ) : null}
       </div>

@@ -3,7 +3,7 @@
 import { useCallback, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { describeApiFailure } from '@/components/console/api';
-import { NO_ENABLED_TO_TEST } from '@/components/console/credential-copy';
+import { NO_CREDIT_TOAST_TITLE, NO_ENABLED_TO_TEST } from '@/components/console/credential-copy';
 import {
   TEST_CONCURRENCY_DEFAULT,
   type QueueMode,
@@ -12,7 +12,11 @@ import type { CredentialPool } from '@/components/console/providers/use-credenti
 import type {
   CredentialTestQueueControls,
 } from '@/components/console/providers/use-credential-test-queue';
-import type { CredentialPublic, CredentialTestOutcome } from '@/components/console/types';
+import type {
+  CredentialProbeResult,
+  CredentialPublic,
+  CredentialTestOutcome,
+} from '@/components/console/types';
 
 /** Above this many keys, a one-by-one run asks for confirmation first (RV-14). */
 export const SEQUENTIAL_CONFIRM_THRESHOLD = 100;
@@ -77,7 +81,7 @@ function useSingleTest(probeOne: (id: string) => Promise<CredentialTestOutcome>)
       try {
         const { result } = await probeOne(credential.id);
         toast.push({
-          title: result.ok ? 'Key works' : result.inconclusive ? 'Could not verify' : 'Key failed',
+          title: titleFor(result),
           description: `${credential.label}: ${result.message}`,
           tone: result.ok ? 'success' : result.inconclusive ? 'info' : 'danger',
         });
@@ -91,6 +95,17 @@ function useSingleTest(probeOne: (id: string) => Promise<CredentialTestOutcome>)
     },
     [probeOne, toast],
   );
+}
+
+/**
+ * "Key failed" hides the one failure an operator can act on: a key that is fine but has no
+ * credit left reads as its own headline.
+ */
+function titleFor(result: CredentialProbeResult): string {
+  if (result.ok) return 'Key works';
+  if (result.inconclusive) return 'Could not verify';
+  if (result.health === 'exhausted') return NO_CREDIT_TOAST_TITLE;
+  return 'Key failed';
 }
 
 /**

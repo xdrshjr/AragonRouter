@@ -435,7 +435,7 @@ function view(overrides: Partial<QueueView> = {}): QueueView {
     phase: 'running',
     mode: 'parallel',
     concurrency: 5,
-    progress: { done: 12, total: 40, ok: 9, failed: 2, inconclusive: 1 },
+    progress: { done: 12, total: 40, ok: 9, failed: 2, inconclusive: 1, noCredit: 0 },
     summary: null,
     ...overrides,
   };
@@ -461,6 +461,15 @@ describe('TestQueueBanner', () => {
     expect(describeQueueProgress(view())).toBe('OK 9 · Failed 2 · Inconclusive 1 · Remaining 28');
   });
 
+  it('spells out the keys that ran out of credit, which are part of Failed', () => {
+    const withNoCredit = view({
+      progress: { done: 12, total: 40, ok: 7, failed: 4, inconclusive: 1, noCredit: 3 },
+    });
+    expect(describeQueueProgress(withNoCredit)).toBe(
+      'OK 7 · Failed 4 · No credit 3 · Inconclusive 1 · Remaining 28',
+    );
+  });
+
   it('offers Retest failed and Dismiss once finished, with the count of failures', () => {
     const summary = {
       ...view().progress,
@@ -480,6 +489,7 @@ describe('TestQueueBanner', () => {
       />,
     );
     expect(html).toContain('Test run finished · 40 of 40 tested');
+    expect(html).toContain('Finished: 9 ok · 2 failed · 1 inconclusive');
     expect(html).toContain('Retest failed (2)');
     expect(html).toContain('Dismiss');
     expect(html).not.toContain('>Cancel<');

@@ -35,6 +35,9 @@ function ctx(id: string, credentialId?: string): { params: Promise<{ id: string;
 
 beforeEach(() => {
   prepareTestEnv();
+  // The route-level cases count one upstream call per key: the real-call leg is exercised
+  // by `probe.test.ts` and turned off here unless a case asks for it explicitly.
+  process.env.CREDENTIAL_PROBE_INFERENCE = 'off';
 });
 
 afterEach(() => {
@@ -222,6 +225,39 @@ describe('testing credentials', () => {
     expect(data.credential.health).toBe('invalid');
   });
 
+  it('takes a bodyless POST the node runtime delivers as an empty stream', async () => {
+    const pool = makePool({ keyCount: 1 });
+    vi.stubGlobal('fetch', vi.fn(async () => errorResponse({ error: 'no' }, 401)));
+    const id = pool.ids[0] as string;
+    const path = `/api/admin/providers/${pool.provider.id}/credentials/${id}/test`;
+    // `inference` is optional and the console posts no body, but Next builds the handler's
+    // Request out of the request's `IncomingMessage`: an absent body therefore arrives as an
+    // EMPTY STREAM, not as `body === null`. A parser that trusts `body === null` answers 400
+    // to every "Test" click in production while every unit test (a bodyless WHATWG Request)
+    // still passes - which is exactly why this case exists.
+    const emptyStream = new Request(`${BASE}${path}`, {
+      method: 'POST',
+      headers: adminHeaders(),
+      body: new ReadableStream<Uint8Array>({ start: (controller) => controller.close() }),
+      duplex: 'half',
+    } as RequestInit);
+    const accepted = await testOneRoute.POST(emptyStream, ctx(pool.provider.id, id));
+    expect(accepted.status).toBe(200);
+    const body = await readJson<{ data: { result: { health: string } } }>(accepted);
+    expect(body.data.result.health).toBe('invalid');
+
+    // A body that IS there still has to be honest JSON of an object.
+    const junk = await testOneRoute.POST(
+      new Request(`${BASE}${path}`, {
+        method: 'POST',
+        headers: { ...adminHeaders(), 'content-type': 'application/json' },
+        body: '{not json',
+      }),
+      ctx(pool.provider.id, id),
+    );
+    expect(junk.status).toBe(400);
+  });
+
   it('answers 409 while a test of the same key is still running', async () => {
     const pool = makePool({ keyCount: 1 });
     const id = pool.ids[0] as string;
@@ -248,6 +284,7 @@ describe('testing credentials', () => {
       ok: 3,
       failed: 0,
       inconclusive: 0,
+      exhausted: 0,
     });
     const tooMany = await testBatchRoute.POST(
       admin(path, { body: { ids: Array.from({ length: 26 }, (_, i) => `id${i}`) } }),

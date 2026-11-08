@@ -374,7 +374,73 @@ export function getEgressCoreLanes(): number {
   return readBoundedInteger('AIRPORT_CORE_LANES', DEFAULT_AIRPORT_CORE_LANES, 1, 8);
 }
 
-/** `mark` keeps a vanished node disabled with `missing_since`; `delete` removes the row. */
+/** `AIRPORT_PRUNE_MISSING=delete` removes vanished nodes instead of marking them. */
 export function getAirportPruneMode(): 'mark' | 'delete' {
   return readRaw('AIRPORT_PRUNE_MISSING')?.toLowerCase() === 'delete' ? 'delete' : 'mark';
+}
+
+/* ------------------------------------------------------------------ *
+ * C-PROBE-INFERENCE: the real-call leg of a credential probe.
+ *
+ * All five names below are environment variables, unlike the `PROBE_*` constants in
+ * `provider-credentials/validation.ts` (`PROBE_BATCH_IDS_MAX`, `PROBE_CONCURRENCY_*`),
+ * which are module constants and can never be set from a `.env` file.
+ * ------------------------------------------------------------------ */
+
+/**
+ * `CREDENTIAL_PROBE_INFERENCE=off` puts the probe back to "connectivity only": one
+ * `GET /v1/models` per key and nothing else. Anything else, or nothing, means `on`.
+ *
+ * This is the whole rollback story of the two-leg probe - no migration, no schema change.
+ */
+export function getCredentialProbeInferenceMode(): 'on' | 'off' {
+  return readToggle('CREDENTIAL_PROBE_INFERENCE', 'on');
+}
+
+/**
+ * `CREDENTIAL_PATROL_INFERENCE=off` keeps the *background* patrol on connectivity only,
+ * which is how an operator buys back patrol coverage (a two-leg probe is ~4x slower per
+ * key). The master switch wins: with it off the patrol is off too.
+ */
+export function getCredentialPatrolInferenceMode(): 'on' | 'off' {
+  if (getCredentialProbeInferenceMode() === 'off') return 'off';
+  return readToggle('CREDENTIAL_PATROL_INFERENCE', 'on');
+}
+
+export const DEFAULT_PROBE_INFERENCE_TIMEOUT_MS = 15_000;
+
+/**
+ * Total wall-clock budget of the real-call leg, shared by every `POST` it sends (1-60 s).
+ *
+ * It is *one* deadline for the whole leg, not a per-call timeout: with three calls allowed
+ * a per-call value would multiply the cost of a slow provider by three (`spec.md` §3.3.5).
+ */
+export function getProbeInferenceTimeoutMs(): number {
+  return readBoundedInteger(
+    'PROBE_INFERENCE_TIMEOUT_MS',
+    DEFAULT_PROBE_INFERENCE_TIMEOUT_MS,
+    1_000,
+    60_000,
+  );
+}
+
+export const DEFAULT_PROBE_MODEL_ANTHROPIC = 'claude-3-5-haiku-latest';
+export const DEFAULT_PROBE_MODEL_OPENAI = 'gpt-4o-mini';
+
+/**
+ * Mirrors `MODEL_ID_MAX_LENGTH` (200) from `model-catalog.ts`; that module pulls
+ * `node:sqlite`, and this one must stay importable from anywhere.
+ */
+const PROBE_MODEL_ID_MAX_LENGTH = 200;
+
+/**
+ * The model a probe falls back to when the provider listed none of its own family;
+ * `''`/nonsense/over-long values fall back to the built-in default.
+ */
+export function getProbeDefaultModel(protocol: 'anthropic' | 'openai'): string {
+  const fallback =
+    protocol === 'anthropic' ? DEFAULT_PROBE_MODEL_ANTHROPIC : DEFAULT_PROBE_MODEL_OPENAI;
+  const raw = readRaw(protocol === 'anthropic' ? 'PROBE_MODEL_ANTHROPIC' : 'PROBE_MODEL_OPENAI');
+  if (!raw || raw.length > PROBE_MODEL_ID_MAX_LENGTH) return fallback;
+  return raw;
 }

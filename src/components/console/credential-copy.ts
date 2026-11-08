@@ -8,7 +8,7 @@ import type {
   PoolLevel,
   UsageWindow,
 } from '@/components/console/types';
-import type { QueueMode } from '@/components/console/credential-test-queue';
+import type { QueueMode, QueueSummary } from '@/components/console/credential-test-queue';
 
 /**
  * Every sentence of the key-pool console, in one place.
@@ -136,9 +136,18 @@ export function describeDeleteOne(label: string): string {
   );
 }
 
-/** Rough wall-clock estimate for a one-by-one run (each probe has a 5 s budget). */
+/**
+ * Rough wall-clock estimate for a one-by-one run.
+ *
+ * Each key now costs two legs: `GET /v1/models` (5 s) plus one 1-token real call inside a
+ * 15 s budget, so 20 s is the honest worst case per key. The console must not promise less
+ * than the gateway can take (`spec.md` §4 row 17) - the number is also what the
+ * confirmation dialog shows.
+ */
+export const PROBE_SECONDS_PER_KEY = 20;
+
 export function estimateSequentialMinutes(count: number): number {
-  return Math.max(1, Math.ceil((count * 5) / 60));
+  return Math.max(1, Math.ceil((count * PROBE_SECONDS_PER_KEY) / 60));
 }
 
 export function describeSequentialWarning(count: number): string {
@@ -160,6 +169,25 @@ export const TEST_MODE_HINTS: Readonly<Record<QueueMode, string>> = {
 };
 
 export const NO_ENABLED_TO_TEST = 'There are no enabled keys to test in this view.';
+
+/* ------------------------------------------------------- two-leg probe copy --- */
+
+/** The one sentence that makes a real-call failure actionable. */
+export const NO_CREDIT_TOAST_TITLE = 'Key has no credit left';
+
+export const CREDIT_UNVERIFIED_BADGE = 'Credit unverified';
+
+export const CREDIT_UNVERIFIED_HINT =
+  'The key was not verified with a real call, so its credit is unknown.';
+
+/** `Finished: 8 ok · 4 failed (4 out of credit) · 1 inconclusive`. */
+export function describeBatchOutcome(summary: QueueSummary): string {
+  const credit = summary.noCredit > 0 ? ` (${summary.noCredit} out of credit)` : '';
+  return (
+    `Finished: ${summary.ok} ok · ${summary.failed} failed${credit}` +
+    ` · ${summary.inconclusive} inconclusive`
+  );
+}
 
 export const SESSION_STOPPED_NOTE = 'Stopped: your session expired. Sign in again to continue.';
 
@@ -327,7 +355,8 @@ export function describePatrolCoverage(enabledKeys: number, intervalMin: number)
 }
 
 export const PATROL_COST_WARNING =
-  'Each round sends up to 10 GET /v1/models requests to the provider with your keys. ' +
+  'Each round checks up to 10 of your keys with the provider: a GET /v1/models plus one ' +
+  '1-token real call per key (up to 3 requests when the first model is refused). ' +
   'It stays off until you switch it on.';
 
 export const PATROL_AUTO_DISABLE_HINT =

@@ -152,6 +152,7 @@ describe('probe mapping', () => {
     const pool = makePool({ keyCount: 1 });
     const result = await probeCredential(pool.provider.id, pool.ids[0] as string, {
       fetchImpl: async () => errorResponse(DENIED, 403),
+      inference: false,
     });
     expect(result.inconclusive).toBe(true);
     const row = queryOne<{ health: string }>('SELECT health FROM provider_credentials');

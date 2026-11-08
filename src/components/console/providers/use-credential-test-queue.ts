@@ -33,7 +33,14 @@ export interface QueueView {
   summary: QueueSummary | null;
 }
 
-const EMPTY_PROGRESS: QueueProgress = { done: 0, total: 0, ok: 0, failed: 0, inconclusive: 0 };
+const EMPTY_PROGRESS: QueueProgress = {
+  done: 0,
+  total: 0,
+  ok: 0,
+  failed: 0,
+  inconclusive: 0,
+  noCredit: 0,
+};
 const NO_ACTIVE: ActiveRowStates = new Map();
 
 const IDLE_VIEW: QueueView = {

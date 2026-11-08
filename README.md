@@ -222,7 +222,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1
   上游；上游错误体回传客户端前会做凭证脱敏，避免运维 Key 泄漏给低权限的 `ar-` 持有者。
 - **流式不缓冲**：`stream: true` 走 `TransformStream` 逐块透传，仅旁路解析 SSE 以统计
   input/output tokens；连接断开时也会补写日志。
-- **凭证池不做的事**：不回显或导出 Key 明文；没有按 Key 的用量配额与计费；Key 不能跨 Provider 共享；流式响应中途不会换 Key；池状态（冷却、轮转游标）是单实例的；检测只是 `GET /v1/models`，不做真实对话的深度探测，上游把配额错误放在 200 流里时无法换 Key；
+- **凭证池不做的事**：不回显或导出 Key 明文；没有按 Key 的用量配额与计费；Key 不能跨 Provider 共享；流式响应中途不会换 Key；池状态（冷却、轮转游标）是单实例的；检测是两腿（`GET /v1/models` + 一次 `max_tokens: 1` 的真实调用，默认开，见 §6.9），但仍只是一次 1 token 的探针、不是完整对话的深度探测；上游把配额错误放在**已经开始透传**的 200 流里时仍无法换 Key；
 - **无 Mock 模式**：没有可用 provider 时，转发返回可读的结构化错误 JSON
   （`{"type":"error","error":{"type":...,"message":...}}`），不会假装成功。
 
@@ -769,8 +769,8 @@ HTTP/1.1 401 Unauthorized
 | `POST …/credentials` | 新增一把：`{apiKey, label?, enabled?}`（重复 Key 返回 400） |
 | `PATCH …/credentials/<cid>` | 改 `label` / `apiKey`（换 Key 会清空健康状态）/ `enabled`（启停）/ `makePrimary` / `resetHealth` |
 | `DELETE …/credentials/<cid>` | 删除 |
-| `POST …/credentials/<cid>/test` | 单个检测（`GET /v1/models`，5 秒）；同一把在途再测返回 409 |
-| `POST …/credentials/test` | 脚本用批量检测：`{ids(≤25), mode: sequential\|parallel, concurrency?(1-10)}`；控制台自己按队列逐个调用单个检测 |
+| `POST …/credentials/<cid>/test` | 单个检测：`GET /v1/models`（5 秒）**加一次 1 token 真实调用**（≤15 秒总预算，最多 3 次 POST）。真实调用失败即判失败，欠费会落 `exhausted`；同一把在途再测返回 409。请求体可选 `{inference?: boolean}`，省略 = 按 `CREDENTIAL_PROBE_INFERENCE` 决定 |
+| `POST …/credentials/test` | 脚本用批量检测：`{ids(≤25), mode: sequential\|parallel, concurrency?(1-10), inference?(布尔)}`；响应 `summary` 增加 `exhausted`（这批里有多少把没余额）；控制台自己按队列逐个调用单个检测 |
 | `POST …/credentials/bulk` | `{action: enable\|disable\|delete\|reset-health, ids(≤500)}` |
 | `POST …/credentials/import` | 导入 `.txt`：`{text 或 keys[], labelPrefix?, enabled?, dryRun?}`，请求体 ≤ 2 MiB；`dryRun` 只出报告 |
 | `PATCH /api/admin/providers/<id>` | 池策略：`keyStrategy`（`round-robin`/`failover`/`random`）与 `keyMaxAttempts`（1–10，默认 3） |
@@ -810,7 +810,22 @@ sk-bbbb...\",\"dryRun\":true}"
 约定：只在**拿到响应头之前**换 Key，流式响应一旦开始透传不再切换；客户端中断不记账。路由（§9）的每个目标
 自己带一个池，目标之间与池内换 Key **共用** `RELAY_MAX_UPSTREAM_ATTEMPTS` 预算，并且每个目标开始前会为后面
 尚未尝试的目标各留 1 次，靠前的目标吃不光预算。一个目标整池被拒（401/402/403/无可用 Key）时，路由会换下一个目标。
-探测遇到 404/405/501（Provider 没有 `/v1/models`）记为 **Inconclusive**：既不算健康也不算失败，不改状态、不冷却。
+探测遇到 404/405/501（Provider 没有 `/v1/models`）时腿 A 记为 **Inconclusive**：既不算健康也不算失败，但它只说明这个 Provider 没有 `/v1/models`，**真实调用腿仍会跑**——腿 B 给出结论就以腿 B 为准（余额正常判通过，欠费落 `exhausted`），两条腿都决定不了才真的不改状态、不冷却。
+
+**检测为什么要有第二次调用**：`GET /v1/models` 是**免费元数据**，绝大多数上游（含各类中转站）对"余额为 0 / 额度耗尽"的 Key
+照样回 200 和一份模型列表，于是池子显示全绿、真实请求一打就 402。所以检测是**两条腿**：腿 A 连通性（`GET /v1/models`，5 秒）+
+腿 B 真实调用（发一条 `ping`、`max_tokens: 1` 的最小消息，抓 `GET /v1/models` 拉回的便宜模型前 2 个，没有同族模型时用
+`PROBE_MODEL_ANTHROPIC` / `PROBE_MODEL_OPENAI` 兜底）。两条腿的答案由纯函数合成一个结论、只记一次账，所以健康、冷却、事件、
+巡检连击、池计数、池预警全部沿用既有语义：真实调用判欠费时 Key 落 `exhausted`、冷却 30 分钟 → 2 小时、`usable` 立刻减一。
+
+判定口径（`error` 只能来自状态码或传输层，绝不由 HTTP 200 的正文推出，否则上游把 5xx 包成 200 会误杀好 Key）：
+`2xx` 且真有内容 → 通过；`2xx` 且正文含欠费词（含中文"余额/额度不足"）→ `exhausted`；`2xx` 且正文说 Key 无效 → `invalid`；
+`2xx` 且正文是别的错误（`model overloaded`、`internal error`、空 `{}`）→ **不确定**，不记账；401 → `invalid`；402 → `exhausted`；
+429/403 看欠费词 / 模型权限词；408/5xx/超时/网络 → `error`；模型无权限、参数不被接受、端点不存在 → 换候选，耗尽后**不确定**。
+成本上限：每把 Key 最多 3 次 POST（2 个候选 + 1 次载荷降级）、每次输出 1 token；腿 B 全体共享**一条** 15 秒 deadline，
+所以单把 Key 的墙钟上限是 **20 秒**（腿 A 5 s + 腿 B 15 s），与发了几次 POST 无关。已停用的 Key 手工点 Test 默认**不花钱**
+（只有显式 `{inference:true}` 才跑腿 B）。`CREDENTIAL_PROBE_INFERENCE=off` 一键退回"只测连通性"。
+
 最坏耗时约为 `(尝试数-1) × RELAY_ATTEMPT_HEADERS_TIMEOUT_MS + RELAY_TIMEOUT_MS`。
 
 **升级说明**：首次启动新版本会把每个 Provider 原有的单把 Key 复制为池内第一把（标签 `Primary key`，密文原样复制，
@@ -844,7 +859,7 @@ sk-bbbb...\",\"dryRun\":true}"
 注明 `(+N suppressed)`。保留每个 Provider 最近 5000 条且不超过 30 天。`actor` 是 `admin:<用户 id>` 或
 `system:traffic|probe|patrol|import`；`detail` 写入前一律脱敏并截断到 200 字符。
 
-**后台巡检（默认关闭）**：每个 Provider 单独开关。开启后每隔间隔（默认 30 分钟）用 `GET /v1/models` 检查最多 **10** 把 Key
+**后台巡检（默认关闭）**：每个 Provider 单独开关。开启后每隔间隔（默认 30 分钟）用两腿检测（`GET /v1/models` + 一次 `max_tokens: 1` 的真实调用，默认开，`CREDENTIAL_PATROL_INFERENCE=off` 退回只测连通性）检查最多 **10** 把 Key
 （全局并发 ≤ 3）：其中至多 7 个名额复验“最近为 invalid/exhausted 且冷却已过”的 Key（让它们不必等真实用户来试），保底 3 个名额巡视
 其余 Key（先 `unknown`，再最久未检查的），所以一池死 Key 不会饿死对好 Key 的巡视。冷却中、已禁用、已过期、正在被检测的 Key 不会被选中。
 覆盖整个池约需 `ceil(Key 数 / 10) × 间隔`（1000 把、30 分钟 ≈ 50 小时），想更快请用批量检测。一轮里至少 3 把 Key 全部回 404/405/501
@@ -853,6 +868,19 @@ sk-bbbb...\",\"dryRun\":true}"
 巡检得到的其它失败都会把计数清零，线上流量里的 401 既不累加也不触发（线上 403 可能只是模型权限）。重新启用一把 Key 会清零计数。
 巡检由 `src/instrumentation.ts` 在 Node 服务启动时拉起一个 60 秒心跳（`next build`、Edge、无常驻进程的运行形态不会巡检）；
 多进程同时运行时靠数据库里“先认领再探测”串行化。`CREDENTIAL_PATROL=off` 可整体关闭调度器，“立即巡检”仍可用。
+
+**巡检与真实调用腿的预算**：巡检走同一个两腿检测，所以默认每把 Key 的最坏耗时从 5 秒变成 **20 秒**（5 + 15），
+而 `PATROL_TICK_BUDGET_MS = 45 s` 只在一把 Key **开跑前**判断预算、不打断在途的那一把：
+
+| 配置 | 单把最坏 | 45 s 预算内可**起跑**几把（并发 3） | 一轮 10 把的**最坏时长** | 落到下一拍 |
+| --- | --- | --- | --- | --- |
+| 腿 A + 腿 B（默认） | 5 + 15 = 20 s | 45 / 20 → 2 批 × 3 ≈ **6–7 把** | 10 把 / 并发 3 × 20 s ≈ **67 s** | 约 3 把（`summary.partial = true`） |
+| 只跑腿 A（`CREDENTIAL_PATROL_INFERENCE=off`） | 5 s | **10 把**（≈ 17 s） | ≈ **17 s** | 0 |
+
+所以默认配置下这一拍可能跑到约 60–70 秒（上表最坏 67 秒），而下一次 60 秒心跳会因为该 Provider 已在跑而**直接跳过**，实质上变成约 2 分钟一拍。
+这不是故障：目标排序把 `last_checked_at` 最旧的排在最前，被跳过的下一拍优先，**顺延不丢**。想在同样的心跳里换回覆盖率，
+用 `CREDENTIAL_PATROL_INFERENCE=off`（只影响巡检，不影响手工检测；总开关 `CREDENTIAL_PROBE_INFERENCE=off` 时它也无条件关闭）。
+代价是：关掉之后巡检会把"没余额"的 Key 读回 `ok`，等于让后台悄悄推翻这套修复。
 
 **池预警**：`usable`（启用、未过期、未冷却、最近不是 invalid/exhausted）低于 `min(启用数, max(2, ceil(启用数 × 20%)))` 为 `low`，
 为 0 且仍有启用的 Key 为 `depleted`。只有一把启用 Key 且健康、全未启用（`empty`）、或 Provider 本身被停用，都不告警。概览页顶部显示横幅，
@@ -884,9 +912,12 @@ UTF-8（含 BOM）、UTF-16LE（记事本“Unicode”）、CRLF / LF 混合都�
 “发现 N 把 / 无效 M 把 / 文件内重复 K 把”，无效行只报行号与原因，**不回显行内容**。一次最多 1000 把，整批要么全写要么都不写；
 池上限 2000 把。已在池里的 Key 按指纹去重，不会重复添加。
 
-**批量检测**：`Test all` / `Test selected`。**One by one**（排队逐个）对上游最友好，300 把大约 25 分钟；**At once**（同步并发，默认 5 个并发）
-快得多，但可能触发上游限流。进度条显示“已测 / 总数、OK、Failed、Remaining”，可随时 **Cancel**（取消后不再发请求），结束后可
-**Retry failed**。检测只改健康状态与“最后检测”，不改启用开关。
+**批量检测**：`Test all` / `Test selected`。**One by one**（排队逐个）对上游最友好，也是最慢的：每把 Key 现在是
+“连通性 + 一次真实调用”，单把最坏 **20 秒**，所以顺序模式的耗时约 `把数 × 20 s / 60`（300 把 ≈ 100 分钟，500 把 ≈ 2.8 小时；
+多数上游远快于此，想快点用 **At once** 或调小 `PROBE_INFERENCE_TIMEOUT_MS`）。**At once**（同步并发，默认 5 个并发）快得多，
+但可能触发上游限流。进度条显示“已测 / 总数、OK、Failed、Remaining”，欠费的 Key 会被判 **Failed** 并额外标出 **No credit N**，
+可随时 **Cancel**（取消后不再发请求），结束后可 **Retry failed**。检测只改健康状态与“最后检测”，不改启用开关。
+开关 `CREDENTIAL_PROBE_INFERENCE=off` 之后回到“只测连通性”，每把 5 秒。
 
 **批量操作与撤销**：勾选行 → Enable / Disable / Test selected / Set expiry / Reset health / Delete。筛选后可点 **Select all N matching keys**
 把整个筛选结果选中（服务端按筛选执行；列表在你确认期间变了会返回 `409 scope_changed` 并**零修改**）。删除 ≥ 20 把需要输入
@@ -992,6 +1023,7 @@ IPv4 映射 IPv6 都被拒绝，且只要解析结果里有一个被拒地址就
 | 503 `no_credential` | 池里没有可用 Key：全部停用、全部过期、或池为空 | 消息会区分 `all credentials expired`；Keys 页看 Enabled / Expired 计数 |
 | Overview 横幅 `Pool low` / `Pool depleted` | `usable` 低于 `min(启用数, max(2, ceil(启用数 × 20%)))`（low）或为 0（depleted） | 筛选 Problems 修复 / 补 Key；配置 §6.13 的 Webhook 就不必盯页面 |
 | 巡检不工作 | ① Provider 的 Patrol 开关没开（默认关）；② `CREDENTIAL_PATROL=off`；③ 被标 `unsupported`（上游没有 `/v1/models`）；④ 服务不是常驻 Node 进程 | Patrol 卡片看 “Last run”；“Run patrol now” 可手动触发并给出汇总 |
+| 池里全绿但请求全 402 | 该部署跑了 `CREDENTIAL_PROBE_INFERENCE=off`，或上游对 `/v1/models` 免检（欠费 Key 也回 200）；也可能整池 Key 只被巡检看过连通性 | 去掉 `CREDENTIAL_PROBE_INFERENCE=off` 重启，再 **Test** 一把对照：真实调用欠费会立刻落 `Quota exhausted`（`No credit`）；也检查 `CREDENTIAL_PATROL_INFERENCE` 没被设成 `off` |
 | 告警没收到 | 未配置 / 事件没勾选 / 接收端失败 | **Send test** 看 HTTP 状态与原因（`blocked_address` = 地址不被允许，`timeout`，`http_5xx`…）；池时间线里有 `Alert not delivered` = 已重试 3 次放弃 |
 
 **`model_denied` 的已识别措辞**（只列有 `documented` / `observed` 证据的；其余只是代码路径测试，不代表“覆盖了某厂商”）：

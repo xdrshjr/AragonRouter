@@ -2,6 +2,8 @@ import {
   CREDENTIAL_AVAILABILITIES,
   CREDENTIAL_EXPIRIES,
   CREDENTIAL_HEALTHS,
+  CREDENTIAL_PROBE_DECIDERS,
+  CREDENTIAL_PROBE_LEG_NAMES,
   type CreateCredentialPayload,
   type CredentialAvailability,
   type CredentialBulkAction,
@@ -11,6 +13,7 @@ import {
   type CredentialHealth,
   type CredentialListPage,
   type CredentialListQuery,
+  type CredentialProbeLeg,
   type CredentialProbeResult,
   type CredentialPublic,
   type CredentialSummary,
@@ -131,7 +134,47 @@ export function normalizeCredentialSummary(raw: unknown): CredentialSummary {
   };
 }
 
-/** One probe answer; the message is mandatory for the toast, so a blank one gets a default. */
+/** One probe leg; a leg without a usable name is dropped rather than rendered as blanks. */
+export function normalizeProbeLeg(raw: unknown): CredentialProbeLeg | null {
+  if (raw === null || typeof raw !== 'object') return null;
+  const record = raw as Record<string, unknown>;
+  const name = record.name;
+  if (!(CREDENTIAL_PROBE_LEG_NAMES as readonly unknown[]).includes(name)) return null;
+  return {
+    name: name as CredentialProbeLeg['name'],
+    attempted: record.attempted === true,
+    ok: record.ok === true,
+    inconclusive: record.inconclusive === true,
+    status: readOptionalCount(record.status),
+    latencyMs: readOptionalCount(record.latencyMs),
+    model: readOptionalText(record.model),
+    message: readOptionalText(record.message) ?? '',
+  };
+}
+
+function normalizeProbeLegs(raw: unknown): CredentialProbeLeg[] {
+  if (!Array.isArray(raw)) return [];
+  const legs: CredentialProbeLeg[] = [];
+  for (const entry of raw) {
+    const leg = normalizeProbeLeg(entry);
+    if (leg !== null) legs.push(leg);
+  }
+  return legs;
+}
+
+function readDecider(value: unknown): CredentialProbeResult['decidedBy'] {
+  return (CREDENTIAL_PROBE_DECIDERS as readonly unknown[]).includes(value)
+    ? (value as CredentialProbeResult['decidedBy'])
+    : 'models';
+}
+
+/**
+ * One probe answer; the message is mandatory for the toast, so a blank one gets a default.
+ *
+ * Everything the two-leg probe added degrades to the old reading when the server is older
+ * than this console: a missing `legs` is `[]`, a missing `decidedBy` is `'models'`, and a
+ * malformed leg is dropped instead of throwing (`spec.md` AC-13).
+ */
 export function normalizeProbeResult(raw: unknown): CredentialProbeResult {
   if (raw === null || typeof raw !== 'object') throw protocolShapeError('key test');
   const record = raw as Record<string, unknown>;
@@ -143,6 +186,8 @@ export function normalizeProbeResult(raw: unknown): CredentialProbeResult {
     latencyMs: readOptionalCount(record.latencyMs),
     message: readOptionalText(record.message) ?? 'The key test returned no message.',
     checkedAt: readTimestamp(record.checkedAt),
+    decidedBy: readDecider(record.decidedBy),
+    legs: normalizeProbeLegs(record.legs),
   };
 }
 

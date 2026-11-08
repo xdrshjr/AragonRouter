@@ -1,10 +1,16 @@
 import { EncryptionError } from '@/lib/crypto';
 import { queryOne } from '@/lib/db';
-import { getProviderTestTimeoutMs } from '@/lib/env';
+import { getCredentialProbeInferenceMode, getProviderTestTimeoutMs } from '@/lib/env';
 import { upstreamFetch } from '@/lib/egress/dispatch';
 import { EgressError } from '@/lib/egress/types';
 import { DIRECT_ATTEMPT, type EgressAttempt } from '@/lib/egress/types';
-import type { CredentialHealth, CredentialProbeResult, Protocol } from '@/lib/types';
+import { MODEL_ID_MAX_LENGTH } from '@/lib/model-catalog';
+import type {
+  CredentialHealth,
+  CredentialProbeLeg,
+  CredentialProbeResult,
+  Protocol,
+} from '@/lib/types';
 import { MODELS_PATH, joinUpstreamUrl, redactPreview, upstreamAuthHeaders } from '@/lib/upstream';
 import {
   classifyCredentialStatus,
@@ -12,7 +18,18 @@ import {
   type CredentialOutcomeKind,
   type CredentialVerdict,
 } from './health';
+import { PROBE_MODEL_LIST_MAX } from './inference-payload';
+import { probeInference } from './inference';
 import { clearPatrolUnsupported } from './patrol-state';
+import {
+  combineProbeOutcome,
+  skippedInference,
+  toLeg,
+  type CombinedProbe,
+  type InferenceOutcome,
+  type ModelsLegView,
+} from './probe-combine';
+import type { ProbeLeg } from './probe-legs';
 import {
   findCredentialRow,
   getCredentialRow,
@@ -35,7 +52,7 @@ export interface ProbeTarget {
   apiKey: string;
 }
 
-/** Raw result of one `GET /v1/models`, before it is booked against a credential. */
+/** Raw result of the connectivity leg (`GET /v1/models`), before it is booked. */
 export interface UpstreamProbe {
   ok: boolean;
   inconclusive: boolean;
@@ -44,6 +61,15 @@ export interface UpstreamProbe {
   latencyMs: number;
   message: string;
   verdict: CredentialVerdict;
+  /** Model ids the upstream listed, bounded and de-duplicated: the inference candidates. */
+  models: string[];
+}
+
+/** What one `/v1/models` answer says: the count for the message, the ids for the next leg. */
+interface ModelList {
+  /** `null` when the body is not a JSON list - the key was still accepted. */
+  count: number | null;
+  ids: string[];
 }
 
 const INCONCLUSIVE_STATUSES: ReadonlySet<number> = new Set([404, 405, 501]);
@@ -59,6 +85,7 @@ function egressInconclusive(started: number): UpstreamProbe {
     latencyMs: Math.max(0, Date.now() - started),
     message: 'the egress node could not be dialed, so the key was not tested',
     verdict: { kind: 'error', status: 503, message: null },
+    models: [],
   };
 }
 
@@ -77,6 +104,7 @@ function failedProbe(
     latencyMs: Math.max(0, Date.now() - started),
     message,
     verdict: { kind, status, message, ...extra },
+    models: [],
   };
 }
 
@@ -85,13 +113,30 @@ function successMessage(status: number, count: number | null): string {
   return `upstream reachable: GET /v1/models returned ${count} model${count === 1 ? '' : 's'}`;
 }
 
-async function readModelCount(response: Response): Promise<number | null> {
+/**
+ * Read the model list.
+ *
+ * `count` stays `number | null` on purpose: a null-body status or a non-JSON body still
+ * proves the key was accepted, and the message says "returned <status>" for it. Reporting
+ * `0` there would quietly change two existing sentences.
+ */
+async function readModelList(response: Response): Promise<ModelList> {
   try {
     const payload = (await response.json()) as { data?: unknown[] };
-    return Array.isArray(payload?.data) ? payload.data.length : null;
+    if (!Array.isArray(payload?.data)) return { count: null, ids: [] };
+    const ids: string[] = [];
+    for (const entry of payload.data) {
+      if (ids.length >= PROBE_MODEL_LIST_MAX) break;
+      const id = (entry as { id?: unknown } | null)?.id;
+      if (typeof id !== 'string') continue;
+      const trimmed = id.trim();
+      if (trimmed.length === 0 || trimmed.length > MODEL_ID_MAX_LENGTH) continue;
+      if (!ids.includes(trimmed)) ids.push(trimmed);
+    }
+    return { count: payload.data.length, ids };
   } catch {
     // A null-body status or a non-JSON body still proves the key was accepted.
-    return null;
+    return { count: null, ids: [] };
   }
 }
 
@@ -130,6 +175,7 @@ function classifyFailure(response: Response, preview: string, started: number, a
       latencyMs: Math.max(0, Date.now() - started),
       message,
       verdict: { kind: 'request' as const, status, message },
+      models: [],
     } satisfies UpstreamProbe;
   }
   const message =
@@ -168,7 +214,7 @@ export async function probeUpstream(
       { fetchImpl, egress },
     );
     if (response.ok || response.status === 304) {
-      const count = await readModelCount(response);
+      const list = await readModelList(response);
       const status = response.status;
       return {
         ok: true,
@@ -176,8 +222,9 @@ export async function probeUpstream(
         kind: 'ok',
         status,
         latencyMs: Math.max(0, Date.now() - started),
-        message: successMessage(status, count),
+        message: successMessage(status, list.count),
         verdict: { kind: 'ok', status, message: null },
+        models: list.ids,
       };
     }
     const preview = await readPreview(response, target.apiKey);
@@ -227,6 +274,11 @@ export interface ProbeOptions {
    * expected to leave through an airport node - a very convincing false positive.
    */
   egress?: EgressAttempt;
+  /**
+   * Whether to run the real-call leg. Defaults to `getCredentialProbeInferenceMode()`;
+   * `false` forces the connectivity-only behaviour of earlier releases.
+   */
+  inference?: boolean;
 }
 
 export interface ProbedCredential {
@@ -235,18 +287,21 @@ export interface ProbedCredential {
 }
 
 function resultFor(
-  probe: UpstreamProbe,
+  combined: CombinedProbe,
   health: CredentialHealth,
   checkedAt: number,
+  latencyMs: number,
 ): CredentialProbeResult {
   return {
-    ok: probe.ok,
-    inconclusive: probe.inconclusive,
+    ok: combined.ok,
+    inconclusive: combined.inconclusive,
     health,
-    status: probe.status,
-    latencyMs: probe.latencyMs,
-    message: probe.message,
+    status: combined.status,
+    latencyMs,
+    message: combined.message,
     checkedAt: new Date(checkedAt).toISOString(),
+    decidedBy: combined.decidedBy,
+    legs: combined.legs,
   };
 }
 
@@ -258,6 +313,24 @@ function providerTarget(providerId: string): Omit<ProbeTarget, 'apiKey'> | null 
   return row ? { baseUrl: row.base_url, protocol: row.protocol } : null;
 }
 
+/** A leg that never produced an answer still has to be described on the wire. */
+function modelsLegFor(probe: UpstreamProbe): ProbeLeg {
+  return {
+    name: 'models',
+    attempted: true,
+    ok: probe.ok,
+    inconclusive: probe.inconclusive,
+    status: probe.status,
+    latencyMs: probe.latencyMs,
+    model: null,
+    message: probe.message,
+  };
+}
+
+function modelsView(probe: UpstreamProbe): ModelsLegView {
+  return { leg: modelsLegFor(probe), verdict: probe.verdict };
+}
+
 function undecryptable(credentialId: string, now: number): CredentialProbeResult {
   const message = 'stored key cannot be decrypted; re-save it';
   recordCredentialOutcome({
@@ -267,6 +340,20 @@ function undecryptable(credentialId: string, now: number): CredentialProbeResult
     latencyMs: 0,
     now,
   });
+  const legs: CredentialProbeLeg[] = [
+    {
+      name: 'models',
+      attempted: false,
+      ok: false,
+      inconclusive: false,
+      status: null,
+      latencyMs: 0,
+      model: null,
+      message,
+    },
+    // Nothing was called: an unreadable key was never handed to the upstream.
+    toLeg(skippedInference('switch_off')),
+  ];
   return {
     ok: false,
     inconclusive: false,
@@ -275,14 +362,48 @@ function undecryptable(credentialId: string, now: number): CredentialProbeResult
     latencyMs: 0,
     message: `stored key cannot be decrypted: ${message}`,
     checkedAt: new Date(now).toISOString(),
+    decidedBy: 'models',
+    legs,
   };
+}
+
+/**
+ * The real-call gate (`spec.md` §3.5).
+ *
+ * Order matters only for the wording: a key the connectivity leg already condemned was
+ * never going to be called, a switched-off probe never calls anything, and a disabled key
+ * is only ever tested by hand - firing a paid call at it (or at 200 of them through an
+ * unchecked path) buys nothing.
+ */
+async function runInferenceLeg(
+  modelsLeg: UpstreamProbe,
+  row: { enabled: number },
+  target: ProbeTarget,
+  options: ProbeOptions,
+): Promise<InferenceOutcome> {
+  if (!modelsLeg.ok && !modelsLeg.inconclusive) return skippedInference('models_failed');
+  const wanted = options.inference ?? getCredentialProbeInferenceMode() === 'on';
+  if (!wanted) return skippedInference('switch_off');
+  if (options.inference !== true && Number(row.enabled) !== 1) return skippedInference('disabled');
+  return probeInference({
+    target,
+    listed: modelsLeg.models,
+    fetchImpl: options.fetchImpl,
+    egress: options.egress,
+  });
 }
 
 /**
  * Test one pool credential and book the result (health, cooldown, last-check columns).
  *
- * An inconclusive answer (the provider has no `/v1/models`) leaves `health` and the
- * cooldown untouched: it says nothing about the key.
+ * Two legs answer two different questions: connectivity (`GET /v1/models`) and "can this
+ * key still buy a token" (one real call). They are combined into a single verdict by
+ * `combineProbeOutcome` and booked once, so the cooldown ladder, the timeline and the pool
+ * counters keep working exactly as before - a key that ran out of credit now lands in
+ * `exhausted` instead of looking healthy.
+ *
+ * An inconclusive answer (neither leg could decide) leaves `health` and the cooldown
+ * untouched: it says nothing about the key.
  *
  * @throws CredentialNotFoundError when the credential is not in that provider.
  * @throws CredentialConflictError when a test of the same credential is already running.
@@ -309,26 +430,26 @@ export async function probeCredential(
       return undecryptable(credentialId, Date.now());
     }
     if (!opened) throw new CredentialNotFoundError();
-    const probe = await probeUpstream(
-      { ...target, apiKey: opened.apiKey },
-      options.fetchImpl,
-      options.egress,
-    );
+    const startedAt = Date.now();
+    const apiTarget = { ...target, apiKey: opened.apiKey };
+    const modelsLeg = await probeUpstream(apiTarget, options.fetchImpl, options.egress);
+    const inferenceLeg = await runInferenceLeg(modelsLeg, row, apiTarget, options);
+    const combined = combineProbeOutcome(modelsView(modelsLeg), inferenceLeg);
     const checkedAt = Date.now();
     recordCredentialOutcome({
       credentialId,
-      verdict: probe.verdict,
+      verdict: combined.verdict,
       source: 'probe',
-      latencyMs: probe.latencyMs,
+      latencyMs: checkedAt - startedAt,
       secrets: [opened.apiKey],
-      inconclusive: probe.inconclusive,
+      inconclusive: combined.inconclusive,
       actor: options.actor,
       now: checkedAt,
     });
     // Proof the provider does answer /v1/models: the patrol may stop skipping it.
-    if (!probe.inconclusive) clearPatrolUnsupported(providerId);
+    if (!combined.inconclusive) clearPatrolUnsupported(providerId);
     const current = findCredentialRow(credentialId) ?? row;
-    return resultFor(probe, current.health, checkedAt);
+    return resultFor(combined, current.health, checkedAt, checkedAt - startedAt);
   } finally {
     running.delete(credentialId);
   }
@@ -351,7 +472,11 @@ export interface ProbeBatchOptions extends ProbeOptions {
 
 export interface ProbeBatchResult {
   results: ProbedCredential[];
-  summary: { ok: number; failed: number; inconclusive: number };
+  /**
+   * `exhausted` counts the keys booked as out of credit, whichever leg decided it: the one
+   * number an operator scans a 500-key batch for.
+   */
+  summary: { ok: number; failed: number; inconclusive: number; exhausted: number };
 }
 
 function resolveConcurrency(mode: ProbeMode, raw: unknown): number {
@@ -374,6 +499,20 @@ function failedResult(message: string): CredentialProbeResult {
     latencyMs: 0,
     message,
     checkedAt: new Date().toISOString(),
+    decidedBy: 'none',
+    legs: [
+      {
+        name: 'models',
+        attempted: false,
+        ok: false,
+        inconclusive: false,
+        status: null,
+        latencyMs: 0,
+        model: null,
+        message,
+      },
+      toLeg(skippedInference('switch_off')),
+    ],
   };
 }
 
@@ -388,6 +527,17 @@ async function probeQuietly(
     const message = error instanceof Error ? error.message : 'test failed';
     return { credentialId, result: failedResult(message) };
   }
+}
+
+function summarize(results: readonly ProbedCredential[]): ProbeBatchResult['summary'] {
+  const summary = { ok: 0, failed: 0, inconclusive: 0, exhausted: 0 };
+  for (const { result } of results) {
+    if (result.inconclusive) summary.inconclusive += 1;
+    else if (result.ok) summary.ok += 1;
+    else summary.failed += 1;
+    if (result.health === 'exhausted') summary.exhausted += 1;
+  }
+  return summary;
 }
 
 /**
@@ -417,11 +567,5 @@ export async function runProbeBatch(
     }
   };
   await Promise.all(Array.from({ length: Math.min(width, ids.length) }, worker));
-  const summary = { ok: 0, failed: 0, inconclusive: 0 };
-  for (const { result } of results) {
-    if (result.inconclusive) summary.inconclusive += 1;
-    else if (result.ok) summary.ok += 1;
-    else summary.failed += 1;
-  }
-  return { results, summary };
+  return { results, summary: summarize(results) };
 }

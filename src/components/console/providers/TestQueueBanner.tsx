@@ -5,7 +5,11 @@ import { RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Progress } from '@/components/ui/Progress';
 import { Spinner } from '@/components/ui/Spinner';
-import { SESSION_STOPPED_NOTE, TEST_MODE_LABELS } from '@/components/console/credential-copy';
+import {
+  SESSION_STOPPED_NOTE,
+  TEST_MODE_LABELS,
+  describeBatchOutcome,
+} from '@/components/console/credential-copy';
 import type { QueueView } from '@/components/console/providers/use-credential-test-queue';
 
 export interface TestQueueBannerProps {
@@ -22,7 +26,10 @@ export function describeQueueProgress(view: QueueView): string {
   const inconclusive = progress.inconclusive > 0 ? ` · Inconclusive ${progress.inconclusive}` : '';
   const skippedCount = summary?.skippedIds.length ?? 0;
   const skipped = skippedCount > 0 ? ` · Skipped ${skippedCount}` : '';
-  const head = `OK ${progress.ok} · Failed ${progress.failed}${inconclusive}`;
+  // A subset of `Failed`, spelled out because "no credit" is the only failure an operator
+  // can fix by topping up.
+  const noCredit = progress.noCredit > 0 ? ` · No credit ${progress.noCredit}` : '';
+  const head = `OK ${progress.ok} · Failed ${progress.failed}${noCredit}${inconclusive}`;
   return `${head} · Remaining ${remaining}${skipped}`;
 }
 
@@ -149,6 +156,9 @@ export function TestQueueBanner(props: TestQueueBannerProps): ReactNode {
       />
       {view.summary?.stoppedBySession ? (
         <p className="mt-2 text-xs leading-5 text-warning">{SESSION_STOPPED_NOTE}</p>
+      ) : null}
+      {view.summary && !running ? (
+        <p className="mt-2 text-xs leading-5 text-muted">{describeBatchOutcome(view.summary)}</p>
       ) : null}
     </div>
   );

@@ -4,10 +4,17 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   ConfigurationError,
   DEFAULT_DATABASE_PATH,
+  DEFAULT_PROBE_INFERENCE_TIMEOUT_MS,
+  DEFAULT_PROBE_MODEL_ANTHROPIC,
+  DEFAULT_PROBE_MODEL_OPENAI,
   getAdminPassword,
   getAnthropicDefaultVersion,
+  getCredentialPatrolInferenceMode,
+  getCredentialProbeInferenceMode,
   getDatabasePath,
   getEncryptionKeyHex,
+  getProbeDefaultModel,
+  getProbeInferenceTimeoutMs,
   getProviderTestTimeoutMs,
   getRelayTimeoutMs,
   getSessionSecret,
@@ -156,5 +163,98 @@ describe('env: C1/C11 file contracts', () => {
     for (const pattern of ['.dev-server.pid', '.dev-server.port', '.dev-logs/', '.env.local', 'data/']) {
       expect(gitignore, pattern).toContain(pattern);
     }
+  });
+});
+
+describe('env: the real-call probe leg (C-PROBE-INFERENCE)', () => {
+  it('defaults both switches to on and reads `off` case-insensitively', () => {
+    delete process.env.CREDENTIAL_PROBE_INFERENCE;
+    delete process.env.CREDENTIAL_PATROL_INFERENCE;
+    expect(getCredentialProbeInferenceMode()).toBe('on');
+    expect(getCredentialPatrolInferenceMode()).toBe('on');
+    process.env.CREDENTIAL_PROBE_INFERENCE = 'OFF';
+    expect(getCredentialProbeInferenceMode()).toBe('off');
+    process.env.CREDENTIAL_PROBE_INFERENCE = 'nonsense';
+    expect(getCredentialProbeInferenceMode()).toBe('on');
+  });
+
+  it('lets the master switch win over the patrol switch', () => {
+    process.env.CREDENTIAL_PROBE_INFERENCE = 'off';
+    process.env.CREDENTIAL_PATROL_INFERENCE = 'on';
+    expect(getCredentialPatrolInferenceMode()).toBe('off');
+    delete process.env.CREDENTIAL_PROBE_INFERENCE;
+    process.env.CREDENTIAL_PATROL_INFERENCE = 'off';
+    expect(getCredentialPatrolInferenceMode()).toBe('off');
+  });
+
+  it('bounds PROBE_INFERENCE_TIMEOUT_MS to 1-60 s (it is one shared deadline)', () => {
+    delete process.env.PROBE_INFERENCE_TIMEOUT_MS;
+    expect(getProbeInferenceTimeoutMs()).toBe(DEFAULT_PROBE_INFERENCE_TIMEOUT_MS);
+    process.env.PROBE_INFERENCE_TIMEOUT_MS = '5000';
+    expect(getProbeInferenceTimeoutMs()).toBe(5_000);
+    process.env.PROBE_INFERENCE_TIMEOUT_MS = '10';
+    expect(getProbeInferenceTimeoutMs()).toBe(1_000);
+    process.env.PROBE_INFERENCE_TIMEOUT_MS = '999999';
+    expect(getProbeInferenceTimeoutMs()).toBe(60_000);
+    process.env.PROBE_INFERENCE_TIMEOUT_MS = 'soon';
+    expect(getProbeInferenceTimeoutMs()).toBe(DEFAULT_PROBE_INFERENCE_TIMEOUT_MS);
+  });
+
+  it('falls back to the built-in probe model on an empty or absurd value', () => {
+    delete process.env.PROBE_MODEL_ANTHROPIC;
+    delete process.env.PROBE_MODEL_OPENAI;
+    expect(getProbeDefaultModel('anthropic')).toBe(DEFAULT_PROBE_MODEL_ANTHROPIC);
+    expect(getProbeDefaultModel('openai')).toBe(DEFAULT_PROBE_MODEL_OPENAI);
+    process.env.PROBE_MODEL_OPENAI = 'gpt-4.1-mini';
+    expect(getProbeDefaultModel('openai')).toBe('gpt-4.1-mini');
+    process.env.PROBE_MODEL_OPENAI = 'x'.repeat(201);
+    expect(getProbeDefaultModel('openai')).toBe(DEFAULT_PROBE_MODEL_OPENAI);
+  });
+});
+
+/**
+ * AC-20 of `spec.md`: the five variables are read by `env.ts` through its lazy accessors,
+ * they are documented in `.env.example`, and no other file in `src/` reads them straight
+ * from `process.env` (the same contract `airports-readme-contract.test.ts` enforces).
+ */
+describe('env: the probe contract is one place', () => {
+  const PROBE_ENV_NAMES = [
+    'CREDENTIAL_PROBE_INFERENCE',
+    'CREDENTIAL_PATROL_INFERENCE',
+    'PROBE_INFERENCE_TIMEOUT_MS',
+    'PROBE_MODEL_ANTHROPIC',
+    'PROBE_MODEL_OPENAI',
+  ];
+
+  function sourceFiles(dir: string, found: string[] = []): string[] {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) sourceFiles(full, found);
+      else if (/\.tsx?$/.test(entry.name)) found.push(full);
+    }
+    return found;
+  }
+
+  it('documents every new variable in .env.example', () => {
+    const envExample = fs.readFileSync(path.join(process.cwd(), '.env.example'), 'utf8');
+    for (const name of PROBE_ENV_NAMES) {
+      // Optional variables are shipped commented out, so the `#` prefix is part of the shape.
+      expect(envExample, name).toMatch(new RegExp(`^#\\s*${name}=`, 'm'));
+    }
+  });
+
+  it('reads them only through env.ts', () => {
+    const root = path.join(process.cwd(), 'src');
+    const offenders: string[] = [];
+    for (const file of sourceFiles(root)) {
+      if (file.endsWith(path.join('lib', 'env.ts'))) continue;
+      const text = fs.readFileSync(file, 'utf8');
+      for (const name of PROBE_ENV_NAMES) {
+        if (text.includes(`process.env.${name}`) || text.includes(`process.env['${name}']`)) {
+          offenders.push(`${file}: ${name}`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
   });
 });

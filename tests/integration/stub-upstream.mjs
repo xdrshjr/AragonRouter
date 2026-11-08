@@ -21,7 +21,9 @@
  *      也会因为期望 200 而失败。
  *
  * 演示前缀（Key 以此开头即触发对应应答）：stub-rate-limited-* → 429；stub-invalid-* → 401；
- * stub-exhausted-* → 402；stub-model-denied-* → 403（无该模型权限）；stub-slow-* → 延迟后 200。
+ * stub-exhausted-* → 402；stub-model-denied-* → 403（无该模型权限）；stub-slow-* → 延迟后 200；
+ * stub-chat-exhausted-* → /v1/models 正常，真实调用 402（"Key 没余额"的现场）；
+ * stub-chat-error-body-* → /v1/models 正常，真实调用 200 + 中文欠费正文（中转站包装）。
  *
  * 安全：只绑定 127.0.0.1，请求体大小有上限，不写任何文件，不联网。
  *
@@ -216,6 +218,24 @@ function checkCredentials(request, response) {
         type: 'permission_error',
         message: 'Your API key does not have permission to use the specified model',
       },
+    });
+    return false;
+  }
+  // 元数据免费、真实调用欠费——这就是用户描述的现场：/v1/models 回 200，真的发一条消息就 402。
+  // 只在非 /v1/models 路径上触发，否则连探测的第一条腿都过不去（probe.test 也会受影响）。
+  if (presented.startsWith('stub-chat-exhausted-')) {
+    if (request.url.startsWith(MODELS_PATH)) return true;
+    sendJson(response, 402, {
+      type: 'error',
+      error: { type: 'billing_error', message: 'Your credit balance is too low to access the API' },
+    });
+    return false;
+  }
+  // 中转站高频：HTTP 200 + 中文欠费正文。网关必须据此判定"没余额"，而不是当成成功。
+  if (presented.startsWith('stub-chat-error-body-')) {
+    if (request.url.startsWith(MODELS_PATH)) return true;
+    sendJson(response, 200, {
+      error: { code: 'insufficient_user_quota', message: '用户额度不足，请充值' },
     });
     return false;
   }

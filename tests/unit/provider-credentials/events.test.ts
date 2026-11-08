@@ -156,7 +156,11 @@ describe('credential events', () => {
     expect(EVENT_KINDS as readonly string[]).not.toContain('probe');
     const { provider, ids } = makePool({ keyCount: 1 });
     const fetchImpl = vi.fn(async () => new Response('no', { status: 401 })) as unknown as typeof fetch;
-    await probeCredential(provider.id, ids[0] as string, { fetchImpl, actor: 'admin:u9' });
+    await probeCredential(provider.id, ids[0] as string, {
+      fetchImpl,
+      actor: 'admin:u9',
+      inference: false,
+    });
     const events = listCredentialEvents({ providerId: provider.id }).data;
     expect(events.filter((event) => event.kind === 'health_changed')).toHaveLength(1);
     expect(events[0]).toMatchObject({ actor: 'admin:u9', toHealth: 'invalid' });

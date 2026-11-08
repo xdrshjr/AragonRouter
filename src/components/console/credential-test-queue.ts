@@ -42,6 +42,11 @@ export interface QueueProgress {
   ok: number;
   failed: number;
   inconclusive: number;
+  /**
+   * Keys booked as out of credit. A subset of `failed`: it is the number an operator scans
+   * a batch for ("how many of these keys are broke?"), not another bucket.
+   */
+  noCredit: number;
 }
 
 export interface QueueSummary extends QueueProgress {
@@ -99,7 +104,14 @@ class QueueRun {
     private readonly options: TestQueueOptions,
   ) {
     this.ids = ids;
-    this.progress = { done: 0, total: ids.length, ok: 0, failed: 0, inconclusive: 0 };
+    this.progress = {
+      done: 0,
+      total: ids.length,
+      ok: 0,
+      failed: 0,
+      inconclusive: 0,
+      noCredit: 0,
+    };
   }
 
   get stopped(): boolean {
@@ -138,6 +150,8 @@ class QueueRun {
     if (event.state === 'failed') {
       this.progress.failed += 1;
       this.failedIds.push(id);
+      // Whichever leg decided, `exhausted` is the reason an operator acts on first.
+      if (event.result?.health === 'exhausted') this.progress.noCredit += 1;
     }
     this.progress.done += 1;
     this.emit(event);

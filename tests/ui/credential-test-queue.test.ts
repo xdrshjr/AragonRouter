@@ -26,6 +26,8 @@ function result(overrides: Partial<CredentialProbeResult> = {}): CredentialProbe
     latencyMs: 10,
     message: 'ok',
     checkedAt: '2025-01-01T00:00:00.000Z',
+    decidedBy: 'models',
+    legs: [],
     ...overrides,
   };
 }
@@ -128,7 +130,34 @@ describe('outcomes and progress', () => {
     const states = new Map(events.filter((e) => e.state !== 'queued' && e.state !== 'testing').map((e) => [e.id, e.state]));
     expect(states.get('key-3')).toBe('inconclusive');
     expect(events.find((e) => e.id === 'key-4' && e.state === 'failed')?.error).toBe('boom');
-    expect(progress.at(-1)).toEqual({ total: 5, done: 5, ok: 2, failed: 2, inconclusive: 1 });
+    expect(progress.at(-1)).toEqual({
+      total: 5,
+      done: 5,
+      ok: 2,
+      failed: 2,
+      inconclusive: 1,
+      noCredit: 0,
+    });
+  });
+
+  it('counts an out-of-credit key once, and only out-of-credit ones (No credit N)', async () => {
+    const probe = trackedProbe((id) => {
+      if (id === 'key-1') return result({ ok: false, health: 'exhausted', status: 402 });
+      if (id === 'key-2') return result({ ok: false, health: 'invalid', status: 401 });
+      if (id === 'key-3') return new ApiError('boom', 500, 'http');
+      return result();
+    });
+    const progress: QueueProgress[] = [];
+    const queue = createTestQueue({
+      run: probe.run,
+      mode: 'sequential',
+      onProgress: (value) => progress.push(value),
+    });
+    const summary = await queue.start(ids(4));
+    // `noCredit` is a subset of `failed`, not a fourth bucket: one exhausted, one invalid
+    // and one that never reached the upstream.
+    expect(summary).toMatchObject({ ok: 1, failed: 3, inconclusive: 0, noCredit: 1 });
+    expect(progress.at(-1)).toMatchObject({ done: 4, failed: 3, noCredit: 1 });
   });
 
   it('announces every key as queued before the first probe starts', async () => {

@@ -2,19 +2,30 @@ import { fail, ok, withAdmin } from '@/lib/api-helpers';
 import { resolveEgressPlan } from '@/lib/egress/binding';
 import { EgressError, type EgressAttempt } from '@/lib/egress/types';
 import { getCredential, probeCredential } from '@/lib/provider-credentials';
-import { actionContext, guardCredentials, type CredentialsRouteContext } from '../../_shared';
+import {
+  actionContext,
+  guardCredentials,
+  parseOptionalBody,
+  type CredentialsRouteContext,
+} from '../../_shared';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /**
- * Test one credential against `GET {baseUrl}/v1/models` (5 s budget) and book the
- * result. A test of the same credential already running answers 409. Response:
- * `{credential, result}`; the key is never part of either.
+ * Test one credential: `GET {baseUrl}/v1/models` (5 s) and, unless it is switched off, one
+ * 1-token real call (15 s shared budget) - because a key with an empty balance answers the
+ * first and fails the second. A test of the same credential already running answers 409.
+ * Response: `{credential, result}`; the key is never part of either.
+ *
+ * Body is optional: `{inference?: boolean}`. Omitting it (the console does) leaves the
+ * decision to `CREDENTIAL_PROBE_INFERENCE`; `false` forces connectivity only.
  */
 export async function POST(request: Request, context: CredentialsRouteContext): Promise<Response> {
-  return withAdmin(request, async (_request, auth) => {
+  return withAdmin(request, async (adminRequest, auth) => {
     const { id, credentialId = '' } = await context.params;
+    const parsed = await parseOptionalBody(adminRequest);
+    if (!parsed.ok) return fail(parsed.message, parsed.status);
     return guardCredentials(async () => {
       // The probe leaves where the real traffic leaves: testing a key from the server IP
       // while the provider is bound to an airport would prove nothing.
@@ -23,6 +34,7 @@ export async function POST(request: Request, context: CredentialsRouteContext): 
       const result = await probeCredential(id, credentialId, {
         actor: actionContext(auth).actor,
         egress,
+        inference: typeof parsed.body.inference === 'boolean' ? parsed.body.inference : undefined,
       });
       const credential = getCredential(id, credentialId);
       if (!credential) return fail('credential not found', 404);

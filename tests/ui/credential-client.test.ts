@@ -226,6 +226,36 @@ describe('testCredential', () => {
     expect(result.message).toMatch(/no message/);
   });
 
+  it('fills in the two-leg fields an older server does not send (AC-13)', () => {
+    const result = normalizeProbeResult({
+      ok: true,
+      inconclusive: false,
+      health: 'ok',
+      status: 200,
+      latencyMs: 12,
+      message: 'upstream reachable',
+      checkedAt: '2025-01-01T00:00:00.000Z',
+    });
+    expect(result).toMatchObject({ decidedBy: 'models', legs: [] });
+  });
+
+  it('keeps both legs and drops a malformed one instead of throwing', () => {
+    const result = normalizeProbeResult({
+      ok: false,
+      health: 'exhausted',
+      decidedBy: 'inference',
+      legs: [
+        { name: 'models', attempted: true, ok: true, status: 200, message: 'reachable' },
+        { name: 'inference', attempted: true, ok: false, status: 402, model: 'x', message: 'no credit left' },
+        { name: 'nonsense', attempted: true },
+        null,
+      ],
+    });
+    expect(result.decidedBy).toBe('inference');
+    expect(result.legs.map((leg) => leg.name)).toEqual(['models', 'inference']);
+    expect(result.legs[1]).toMatchObject({ status: 402, model: 'x', latencyMs: null });
+  });
+
   it('surfaces a 409 (a test is already running) as an ApiError with the server wording', async () => {
     respondWith({ error: { message: 'a test for this credential is already running' } }, 409);
     await expect(testCredential('prov-1', 'cred-1')).rejects.toMatchObject({

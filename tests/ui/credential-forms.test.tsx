@@ -333,10 +333,10 @@ describe('copy', () => {
     expect(describeBulkDelete(5)).toMatch(/Request logs that already used them keep their history/);
   });
 
-  it('estimates a one-by-one run at about five seconds a key', () => {
-    expect(estimateSequentialMinutes(120)).toBe(10);
+  it('estimates a one-by-one run at about twenty seconds a key (both legs)', () => {
+    expect(estimateSequentialMinutes(120)).toBe(40);
     expect(estimateSequentialMinutes(1)).toBe(1);
-    expect(describeSequentialWarning(240)).toContain('Testing 240 keys one by one can take up to about 20 minutes');
+    expect(describeSequentialWarning(240)).toContain('Testing 240 keys one by one can take up to about 80 minutes');
     expect(describeSequentialWarning(240)).toContain('test them all at once?');
   });
 });

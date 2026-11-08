@@ -3,6 +3,8 @@
  * and are imported by both the gateway and the console UI.
  */
 
+import type { ProbeDecider, ProbeLeg } from '@/lib/provider-credentials/probe-legs';
+
 export type Protocol = 'anthropic' | 'openai';
 
 /**
@@ -167,16 +169,31 @@ export interface CredentialSummary {
   disabled: number;
 }
 
-/** Outcome of probing one credential against `GET {baseUrl}/v1/models`. */
+/**
+ * Which leg of the two-leg probe decided a verdict, and the two legs themselves.
+ *
+ * The shapes live in `provider-credentials/probe-legs.ts` (a module that imports nothing at
+ * runtime) so that `probe.ts` and `probe-combine.ts` can both use them without importing
+ * each other; these are the names the API and the console speak.
+ */
+export type CredentialProbeDecider = ProbeDecider;
+export type CredentialProbeLegName = ProbeLeg['name'];
+export type CredentialProbeLeg = ProbeLeg;
+
+/** Outcome of probing one credential: `GET {baseUrl}/v1/models` plus one real call. */
 export interface CredentialProbeResult {
   ok: boolean;
-  /** The upstream does not offer the probe endpoint: the key could not be verified. */
+  /** Neither leg could decide: the key could not be verified. */
   inconclusive: boolean;
   health: CredentialHealth;
   status: number | null;
   latencyMs: number;
   message: string;
   checkedAt: string;
+  /** Which leg decided the booked verdict; `none` when the probe stayed inconclusive. */
+  decidedBy: CredentialProbeDecider;
+  /** Always two entries, `models` first; a leg that did not run has `attempted: false`. */
+  legs: CredentialProbeLeg[];
 }
 
 /** Report of a `.txt` / list import; carries line numbers, never key content. */

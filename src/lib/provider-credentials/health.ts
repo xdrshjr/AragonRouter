@@ -52,9 +52,60 @@ export interface CredentialVerdict {
   retryAfterMs?: number | null;
 }
 
-const QUOTA_PATTERN =
-  /insufficient_quota|billing|credit balance|quota (exceeded|exhausted)|exceeded your current quota/i;
-const BAD_KEY_PATTERN = /api[ _-]?key.*(invalid|not valid|incorrect)|invalid.*api[ _-]?key/i;
+/**
+ * "This account has no money left", in every shape an upstream uses for it.
+ *
+ * A branch array joined once, like `MODEL_ACCESS_BRANCHES` below, so a translation can be
+ * added without editing one long literal; every branch is wrapped in `(?:...)` before the
+ * join, because a branch carrying its own anchors or groups would otherwise break the
+ * alternation. Quantifiers are bounded, and ECMAScript has no `/x` flag, so these stay
+ * single-line literals.
+ *
+ * The English branches are the ones this gateway has always used: widening the list must
+ * never reclassify live traffic, so `tests/unit/provider-credentials/inference-payload.test.ts`
+ * pins them one by one. The Chinese branches matter because most of the relay stations this
+ * project is used with answer `{"code":"insufficient_user_quota","message":"用户额度不足"}`.
+ */
+const QUOTA_BRANCHES: readonly RegExp[] = [
+  /insufficient_quota/i,
+  /billing/i,
+  /credit balance/i,
+  /quota (?:exceeded|exhausted)/i,
+  /exceeded your current quota/i,
+  /balance is too low/i,
+  /out of credit/i,
+  /(?:余额|额度|配额|点数|计费|欠费)[^\n]{0,12}(?:不足|用完|耗尽|为 ?0|超限)/,
+  /(?:不足|用完|耗尽)[^\n]{0,12}(?:余额|额度|配额)/,
+];
+const QUOTA_PATTERN = new RegExp(
+  QUOTA_BRANCHES.map((branch) => `(?:${branch.source})`).join('|'),
+  'i',
+);
+const BAD_KEY_BRANCHES: readonly RegExp[] = [
+  /api[ _-]?key.*(?:invalid|not valid|incorrect)/i,
+  /invalid.*api[ _-]?key/i,
+  /(?:密钥|令牌|api ?key)[^\n]{0,12}(?:无效|失效|不正确|已过期|被禁用)/,
+];
+const BAD_KEY_PATTERN = new RegExp(
+  BAD_KEY_BRANCHES.map((branch) => `(?:${branch.source})`).join('|'),
+  'i',
+);
+
+/**
+ * True when a body says the account is out of money or credits.
+ *
+ * Exported so the inference leg (`inference-payload.ts`) reads the same words instead of
+ * keeping a second copy: a probe that classified a body differently from live traffic would
+ * give one key two identities in the pool (`spec.md` INV-2).
+ */
+export function isQuotaOrBillingProblem(text: string): boolean {
+  return QUOTA_PATTERN.test(text);
+}
+
+/** True when a body says the credential itself is invalid, expired or revoked. */
+export function isBadKeyProblem(text: string): boolean {
+  return BAD_KEY_PATTERN.test(text);
+}
 
 /**
  * Wording of "this key may not use this model". Deliberately narrow: a miss falls back to

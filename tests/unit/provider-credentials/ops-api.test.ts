@@ -42,6 +42,8 @@ function ctx(id: string, credentialId?: string): Ctx {
 
 beforeEach(() => {
   prepareTestEnv();
+  // These cases are about the pool operations around a probe, not about the probe itself.
+  process.env.CREDENTIAL_PROBE_INFERENCE = 'off';
 });
 
 afterEach(() => {

@@ -1,4 +1,5 @@
 import { execute, queryAll, queryOne } from '@/lib/db';
+import { getCredentialPatrolInferenceMode } from '@/lib/env';
 import type { PatrolSummary } from '@/lib/types';
 import { redactSecrets } from '@/lib/upstream';
 import { SYSTEM_ACTORS, appendCredentialEvent } from './events';
@@ -176,6 +177,10 @@ async function probeTarget(round: Round, credentialId: string, options: PatrolOp
       fetchImpl: options.fetchImpl,
       actor: SYSTEM_ACTORS.patrol,
       egress,
+      // The patrol keeps the real-call leg by default (without it the patrol would read a
+      // key with an empty balance back as healthy), and this switch is how an operator
+      // trades that for coverage inside the tick budget.
+      inference: getCredentialPatrolInferenceMode() === 'on',
     });
     round.summary.checked += 1;
     if (result.inconclusive) round.summary.inconclusive += 1;

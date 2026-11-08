@@ -204,16 +204,54 @@ export interface UpdateCredentialPayload {
   rpmLimit?: number | null;
 }
 
-/** Answer of one probe (`GET {baseUrl}/v1/models` with a single key). */
+/** Which leg decided a probe's verdict; `none` when neither could decide. */
+export type CredentialProbeDecider = 'models' | 'inference' | 'none';
+
+export const CREDENTIAL_PROBE_DECIDERS: readonly CredentialProbeDecider[] = [
+  'models',
+  'inference',
+  'none',
+];
+
+export type CredentialProbeLegName = 'models' | 'inference';
+
+export const CREDENTIAL_PROBE_LEG_NAMES: readonly CredentialProbeLegName[] = [
+  'models',
+  'inference',
+];
+
+/**
+ * One leg of a probe. Mirror of the server shape, never imported from it: the console is
+ * built and deployed on its own.
+ */
+export interface CredentialProbeLeg {
+  name: CredentialProbeLegName;
+  /** `false` means the leg did not run - not that it failed. */
+  attempted: boolean;
+  ok: boolean;
+  inconclusive: boolean;
+  status: number | null;
+  latencyMs: number | null;
+  /** The model the real call used; `null` for the connectivity leg. */
+  model: string | null;
+  /** Already redacted and clipped by the server. */
+  message: string;
+}
+
+/** Answer of one probe: `GET {baseUrl}/v1/models` plus, usually, one real call. */
 export interface CredentialProbeResult {
   ok: boolean;
-  /** The provider offers no /v1/models: the key could not be verified either way. */
+  /** Neither leg could decide: the key could not be verified either way. */
   inconclusive: boolean;
   health: CredentialHealth;
   status: number | null;
   latencyMs: number | null;
   message: string;
   checkedAt: string | null;
+  /** Which leg decided; `models` when an older server does not say. */
+  decidedBy: CredentialProbeDecider;
+  /** Both legs; `[]` when an older server does not send them. */
+  legs: CredentialProbeLeg[];
 }
 
 export interface CredentialTestOutcome {

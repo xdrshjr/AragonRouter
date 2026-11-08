@@ -9,6 +9,7 @@ import {
   describePoolSegments,
   describeTraffic,
   formatCooldownRemaining,
+  describeProbeCoverage,
   isInconclusiveCheck,
   isProblemCredential,
   keysPageHref,
@@ -139,6 +140,37 @@ describe('isInconclusiveCheck', () => {
     expect(isInconclusiveCheck(credential({ lastStatus: 200 }))).toBe(false);
     expect(isInconclusiveCheck(credential({ lastStatus: null }))).toBe(false);
     expect(isInconclusiveCheck(credential({ health: 'invalid', lastStatus: 404 }))).toBe(false);
+  });
+});
+
+describe('describeProbeCoverage', () => {
+  const leg = (name: 'models' | 'inference', attempted = true) => ({
+    name,
+    attempted,
+    ok: true,
+    inconclusive: false,
+    status: 200,
+    latencyMs: 10,
+    model: name === 'inference' ? 'claude-3-5-haiku-latest' : null,
+    message: 'ok',
+  });
+
+  it('reads a real call that decided the verdict as verified', () => {
+    expect(describeProbeCoverage({ decidedBy: 'inference', legs: [leg('models'), leg('inference')] })).toBe(
+      'verified',
+    );
+  });
+
+  it('reads a connectivity-only answer as connectivity, whatever decided it', () => {
+    const skipped = [leg('models'), leg('inference', false)];
+    expect(describeProbeCoverage({ decidedBy: 'models', legs: skipped })).toBe('connectivity');
+    // An older server sends no legs at all: it never made the call either.
+    expect(describeProbeCoverage({ decidedBy: 'models', legs: [] })).toBe('connectivity');
+  });
+
+  it('says nothing when there is no answer to read', () => {
+    expect(describeProbeCoverage(null)).toBe('unknown');
+    expect(describeProbeCoverage(undefined)).toBe('unknown');
   });
 });
 

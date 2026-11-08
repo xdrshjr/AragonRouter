@@ -41,6 +41,10 @@ function setHealth(ids: string[], health: string, checkedAt: number | null): voi
 
 beforeEach(() => {
   prepareTestEnv();
+  // The patrol's own switch: these cases count upstream calls per key, so they run the
+  // connectivity leg only (option ① of `spec.md` §8.3(c)). The two-leg pairing has its own
+  // case below (AC-12).
+  process.env.CREDENTIAL_PATROL_INFERENCE = 'off';
 });
 
 describe('pickPatrolTargets', () => {
@@ -282,5 +286,33 @@ describe('runPatrolNow', () => {
     release();
     expect(await first).toMatchObject({ checked: 2, ok: 2 });
     await expect(runPatrolNow('missing')).rejects.toThrow(/not found/);
+  });
+});
+
+describe('the real-call leg of a patrol probe', () => {
+  it('makes one upstream call per key when the patrol switch is off, two when it is on (AC-12)', async () => {
+    const { provider } = makePool({ keyCount: 2 });
+    enablePatrol(provider.id);
+
+    const connectivityOnly = answering(200);
+    await runPatrolTick({ now: T0, fetchImpl: connectivityOnly });
+    expect(connectivityOnly).toHaveBeenCalledTimes(2);
+
+    // The master switch has to be on as well: the patrol switch only narrows it.
+    delete process.env.CREDENTIAL_PROBE_INFERENCE;
+    process.env.CREDENTIAL_PATROL_INFERENCE = 'on';
+    const withRealCall = answering(200);
+    await runPatrolTick({ now: T0 + 60 * MIN, fetchImpl: withRealCall });
+    expect(withRealCall).toHaveBeenCalledTimes(4);
+  });
+
+  it('stays on connectivity only while the master switch is off', async () => {
+    const { provider } = makePool({ keyCount: 2 });
+    enablePatrol(provider.id);
+    process.env.CREDENTIAL_PROBE_INFERENCE = 'off';
+    process.env.CREDENTIAL_PATROL_INFERENCE = 'on';
+    const fetchImpl = answering(200);
+    await runPatrolTick({ now: T0, fetchImpl });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 });

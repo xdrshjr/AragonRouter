@@ -80,6 +80,27 @@ function describeInvalid(credential: CredentialPublic): string {
   return status === 401 || status === 403 ? `Invalid (${status})` : 'Invalid';
 }
 
+/** How far the last check actually got: a real call, connectivity only, or nothing. */
+export type ProbeCoverage = 'verified' | 'connectivity' | 'unknown';
+
+/**
+ * Whether the key's credit was really exercised.
+ *
+ * `GET /v1/models` answers for a key with an empty balance, so "the last check passed"
+ * says nothing about credit. This reads the leg the server says decided the verdict: only
+ * a deciding `inference` leg means the real call actually ran - it may have answered, or it
+ * may have come back with a 402, which is the whole point. An older server sends no legs at
+ * all, which reads as `connectivity`: honest, because that server never made the call.
+ */
+export function describeProbeCoverage(
+  latest: Pick<CredentialProbeResult, 'decidedBy' | 'legs'> | null | undefined,
+): ProbeCoverage {
+  if (!latest) return 'unknown';
+  const called = latest.legs.some((leg) => leg.name === 'inference' && leg.attempted);
+  if (!called) return 'connectivity';
+  return latest.decidedBy === 'inference' ? 'verified' : 'unknown';
+}
+
 /** The single status a row shows. A switched-off key reads `Disabled` whatever it last did. */
 export function describeCredentialStatus(
   credential: CredentialPublic,
