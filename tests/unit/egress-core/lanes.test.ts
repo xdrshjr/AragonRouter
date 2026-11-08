@@ -173,15 +173,20 @@ describe('lane lease pool', () => {
 
   it('hands back a lease someone forgot about after 15 s', async () => {
     expect(LANE_LEASE_TIMEOUT_MS).toBe(15_000);
+    // Freeze the clock *before* taking the lease. The sweep compares the mocked now against
+    // `leasedAt`, so building the mock on the live clock adds however many milliseconds this
+    // test already spent and turns "not yet stale" into "already expired" under suite load.
+    const startedAt = Date.now();
+    const frozenClock = vi.spyOn(Date, 'now').mockReturnValue(startedAt);
     const lease = await leaseLane(node('a'));
     expect(laneStates()[lease.index]?.busy).toBe(true);
 
     // Not yet stale: the lane stays busy.
-    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + LANE_LEASE_TIMEOUT_MS - 1);
+    frozenClock.mockReturnValue(startedAt + LANE_LEASE_TIMEOUT_MS - 1);
     expect(laneStates()[lease.index]?.busy).toBe(true);
 
     // Past the timeout the sweep takes it back.
-    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + LANE_LEASE_TIMEOUT_MS + 1);
+    frozenClock.mockReturnValue(startedAt + LANE_LEASE_TIMEOUT_MS + 1);
     expect(laneStates()[lease.index]?.busy).toBe(false);
     lease.release();
     expect(laneStates().every((state) => !state.busy)).toBe(true);
