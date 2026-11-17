@@ -2,6 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getDatabasePath } from '@/lib/env';
 import { migrateLegacyProviderKeys } from '@/lib/provider-credentials/legacy-migration';
+import {
+  MEDIA_ADDITIVE_COLUMNS,
+  MEDIA_ADDITIVE_COLUMN_INDEXES,
+  MEDIA_SCHEMA_DDL,
+} from '@/lib/media/schema';
 
 /**
  * Minimal structural types for `node:sqlite`.
@@ -205,7 +210,12 @@ CREATE TABLE IF NOT EXISTS request_logs (
   egress_airport_id TEXT,
   egress_node_id TEXT,
   egress_node_name TEXT,
-  egress_attempts INTEGER
+  egress_attempts INTEGER,
+  capability TEXT,
+  capability_provider_id TEXT,
+  job_id TEXT,
+  asset_id TEXT,
+  user_id TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_request_logs_created_at ON request_logs (created_at DESC);
@@ -462,7 +472,10 @@ CREATE TABLE IF NOT EXISTS provider_egress_airports (
 
 CREATE INDEX IF NOT EXISTS idx_provider_egress_airports_airport
   ON provider_egress_airports (airport_id);
-`.trim();
+`.trim() +
+  // The media capability plane is a parallel set of tables; its DDL lives in its own file.
+  '\n\n' +
+  MEDIA_SCHEMA_DDL;
 
 /** One column that must exist on an already-deployed table. */
 export interface AdditiveColumn {
@@ -582,6 +595,9 @@ export const ADDITIVE_COLUMNS: readonly AdditiveColumn[] = [
   { table: 'request_logs', column: 'egress_node_id', definition: 'egress_node_id TEXT' },
   { table: 'request_logs', column: 'egress_node_name', definition: 'egress_node_name TEXT' },
   { table: 'request_logs', column: 'egress_attempts', definition: 'egress_attempts INTEGER' },
+  // Media capability plane: which capability / upstream / job / asset / account a call
+  // belongs to. NULL on every older row, which reads as "not a media call".
+  ...MEDIA_ADDITIVE_COLUMNS,
 ];
 
 /**
@@ -623,6 +639,7 @@ const ADDITIVE_COLUMN_INDEXES: readonly { table: string; sql: string }[] = [
       'CREATE INDEX IF NOT EXISTS idx_request_logs_egress_airport ' +
       'ON request_logs (egress_airport_id, created_at DESC)',
   },
+  ...MEDIA_ADDITIVE_COLUMN_INDEXES,
 ];
 
 /**

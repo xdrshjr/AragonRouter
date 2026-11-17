@@ -16,6 +16,8 @@ export type {
   EgressExclusionReason,
   EgressMode,
   EgressNode,
+  EgressOwner,
+  EgressOwnerKind,
   EgressPlan,
   EgressPlanPreview,
   EgressPlanPreviewNode,

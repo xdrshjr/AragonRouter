@@ -444,3 +444,168 @@ export function getProbeDefaultModel(protocol: 'anthropic' | 'openai'): string {
   if (!raw || raw.length > PROBE_MODEL_ID_MAX_LENGTH) return fallback;
   return raw;
 }
+
+/* ------------------------------------------------------------------ *
+ * AI media capability plane (spec appendix C): seventeen variables, every one optional.
+ *
+ * One accessor per variable and each clamps to its documented range, so a typo in
+ * `.env.local` degrades to the default instead of an unbounded disk or an impossible
+ * concurrency limit. The numeric defaults are exported for the tests and the docs.
+ * ------------------------------------------------------------------ */
+
+export const DEFAULT_MEDIA_ASSETS_DIR = './data/media';
+export const DEFAULT_MEDIA_ASSET_MAX_BYTES_MB = 256;
+export const DEFAULT_MEDIA_USER_STORAGE_MB = 2048;
+export const DEFAULT_MEDIA_ASSET_RETENTION_DAYS = 30;
+export const DEFAULT_MEDIA_AUDIO_RETENTION_DAYS = 7;
+export const DEFAULT_MEDIA_PURGE_GRACE_DAYS = 7;
+export const DEFAULT_MEDIA_JOB_RETENTION_DAYS = 30;
+export const DEFAULT_MEDIA_MAX_PROVIDER_ATTEMPTS = 3;
+export const DEFAULT_MEDIA_MAX_INFLIGHT_PER_CALLER = 2;
+export const DEFAULT_MEDIA_MAX_LIVE_JOBS_PER_CALLER = 3;
+export const DEFAULT_MEDIA_TTS_MAX_CHARS = 1000;
+export const DEFAULT_MEDIA_JOB_POLL_INTERVAL_MS = 2000;
+export const DEFAULT_MEDIA_VIDEO_TIMEOUT_MINUTES = 15;
+export const DEFAULT_MEDIA_REQUEST_MAX_BYTES_MB = 8;
+export const DEFAULT_MEDIA_PROBE_THROTTLE_MS = 5000;
+
+const BYTES_PER_MEGABYTE = 1024 * 1024;
+
+/** Root directory of the content-addressed asset store; relative values resolve at use. */
+export function getMediaAssetsDir(): string {
+  return readRaw('MEDIA_ASSETS_DIR') ?? DEFAULT_MEDIA_ASSETS_DIR;
+}
+
+/** Largest single artifact the gateway will store, in bytes (1-2048 MiB). */
+export function getMediaAssetMaxBytes(): number {
+  return (
+    readBoundedInteger('MEDIA_ASSET_MAX_BYTES_MB', DEFAULT_MEDIA_ASSET_MAX_BYTES_MB, 1, 2048) *
+    BYTES_PER_MEGABYTE
+  );
+}
+
+/** Per-account cumulative storage cap in bytes; `0` means unlimited (admins are exempt). */
+export function getMediaUserStorageBytes(): number {
+  return (
+    readBoundedInteger('MEDIA_USER_STORAGE_MB', DEFAULT_MEDIA_USER_STORAGE_MB, 0, 1_048_576) *
+    BYTES_PER_MEGABYTE
+  );
+}
+
+/** Image / video retention in days; `0` keeps them forever. */
+export function getMediaAssetRetentionDays(): number {
+  return readBoundedInteger(
+    'MEDIA_ASSET_RETENTION_DAYS',
+    DEFAULT_MEDIA_ASSET_RETENTION_DAYS,
+    0,
+    3650,
+  );
+}
+
+/** Audio retention in days; `0` keeps it forever. */
+export function getMediaAudioRetentionDays(): number {
+  return readBoundedInteger(
+    'MEDIA_AUDIO_RETENTION_DAYS',
+    DEFAULT_MEDIA_AUDIO_RETENTION_DAYS,
+    0,
+    3650,
+  );
+}
+
+/**
+ * Buffer between a retention-expired asset's soft delete and the removal of its row and file.
+ * An explicit delete does not wait for it: the file goes at once unless another row needs it.
+ */
+export function getMediaPurgeGraceDays(): number {
+  return readBoundedInteger('MEDIA_PURGE_GRACE_DAYS', DEFAULT_MEDIA_PURGE_GRACE_DAYS, 0, 365);
+}
+
+/** How long a finished job row is kept before the hourly prune deletes it. */
+export function getMediaJobRetentionDays(): number {
+  return readBoundedInteger('MEDIA_JOB_RETENTION_DAYS', DEFAULT_MEDIA_JOB_RETENTION_DAYS, 1, 3650);
+}
+
+/** Upstream instances one request may try (1-6). */
+export function getMediaMaxProviderAttempts(): number {
+  return readBoundedInteger(
+    'MEDIA_MAX_PROVIDER_ATTEMPTS',
+    DEFAULT_MEDIA_MAX_PROVIDER_ATTEMPTS,
+    1,
+    6,
+  );
+}
+
+/** Concurrent in-flight image / speech calls per caller (1-10). */
+export function getMediaMaxInflightPerCaller(): number {
+  return readBoundedInteger(
+    'MEDIA_MAX_INFLIGHT_PER_CALLER',
+    DEFAULT_MEDIA_MAX_INFLIGHT_PER_CALLER,
+    1,
+    10,
+  );
+}
+
+/** Active (queued / running / being submitted) video jobs per caller (1-20). */
+export function getMediaMaxLiveJobsPerCaller(): number {
+  return readBoundedInteger(
+    'MEDIA_MAX_LIVE_JOBS_PER_CALLER',
+    DEFAULT_MEDIA_MAX_LIVE_JOBS_PER_CALLER,
+    1,
+    20,
+  );
+}
+
+/** Longest text one speech call may synthesise (50-10000 characters). */
+export function getMediaTtsMaxChars(): number {
+  return readBoundedInteger('MEDIA_TTS_MAX_CHARS', DEFAULT_MEDIA_TTS_MAX_CHARS, 50, 10_000);
+}
+
+/** Scheduler heartbeat while jobs are active (500-30000 ms). */
+export function getMediaJobPollIntervalMs(): number {
+  return readBoundedInteger(
+    'MEDIA_JOB_POLL_INTERVAL_MS',
+    DEFAULT_MEDIA_JOB_POLL_INTERVAL_MS,
+    500,
+    30_000,
+  );
+}
+
+/** Local deadline of a video job, in ms (1-120 minutes). */
+export function getMediaVideoTimeoutMs(): number {
+  return (
+    readBoundedInteger(
+      'MEDIA_VIDEO_TIMEOUT_MINUTES',
+      DEFAULT_MEDIA_VIDEO_TIMEOUT_MINUTES,
+      1,
+      120,
+    ) *
+    60_000
+  );
+}
+
+/** Body cap of a media POST, in bytes (1-32 MiB); it also bounds data-URI reference images. */
+export function getMediaRequestMaxBytes(): number {
+  return (
+    readBoundedInteger('MEDIA_REQUEST_MAX_BYTES_MB', DEFAULT_MEDIA_REQUEST_MAX_BYTES_MB, 1, 32) *
+    BYTES_PER_MEGABYTE
+  );
+}
+
+/**
+ * `MEDIA_ALLOW_PRIVATE_UPSTREAM=on` lets an upstream `base_url` and an artifact URL *an
+ * upstream returned* point at loopback / plain http. It exists for local stubs only and
+ * never relaxes the check on URLs a client submits.
+ */
+export function isMediaPrivateUpstreamAllowed(): boolean {
+  return readToggle('MEDIA_ALLOW_PRIVATE_UPSTREAM', 'off') === 'on';
+}
+
+/** Minimum gap between two probes of the same credential (0-60000 ms). */
+export function getMediaProbeThrottleMs(): number {
+  return readBoundedInteger('MEDIA_PROBE_THROTTLE_MS', DEFAULT_MEDIA_PROBE_THROTTLE_MS, 0, 60_000);
+}
+
+/** `MEDIA_JOBS=off` keeps the job scheduler from starting (a standby host must set it). */
+export function getMediaJobsMode(): 'on' | 'off' {
+  return readToggle('MEDIA_JOBS', 'on');
+}

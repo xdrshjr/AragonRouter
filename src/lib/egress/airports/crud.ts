@@ -234,6 +234,14 @@ export function deleteAirport(id: string): void {
       [Date.now(), id],
     );
     execute('DELETE FROM provider_egress_airports WHERE airport_id = ?', [id]);
+    // The capability plane (media upstreams) binds airports the same way and needs the same
+    // explicit cleanup: its foreign keys are declared, but not relied upon (spec RV-8).
+    execute(
+      `UPDATE capability_provider_egress SET pinned_node_id = NULL, updated_at = ?
+        WHERE pinned_node_id IN (SELECT id FROM airport_nodes WHERE airport_id = ?)`,
+      [Date.now(), id],
+    );
+    execute('DELETE FROM capability_provider_egress_airports WHERE airport_id = ?', [id]);
     execute('DELETE FROM airport_cursor WHERE airport_id = ?', [id]);
     execute('DELETE FROM airport_sync_runs WHERE airport_id = ?', [id]);
     execute('DELETE FROM airport_nodes WHERE airport_id = ?', [id]);

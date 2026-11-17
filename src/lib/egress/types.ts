@@ -71,6 +71,16 @@ export function isAirportProtocol(value: unknown): value is AirportProtocol {
 /** Protocols the built-in (zero dependency) dialer can tunnel. Everything else needs core. */
 export const BUILTIN_PROTOCOLS: readonly AirportProtocol[] = ['socks5', 'http'] as const;
 
+/** The two planes that own an egress binding: the text gateway and the media capabilities. */
+export type EgressOwnerKind = 'llm' | 'capability';
+
+/**
+ * Who a binding belongs to. A bare string is an LLM provider id (the historical form, so
+ * every existing call site keeps compiling and behaving byte for byte); the object form
+ * names another plane. The kind only selects one of two fixed table pairs in `binding.ts`.
+ */
+export type EgressOwner = string | { kind: EgressOwnerKind; id: string };
+
 /** `provider_egress.mode`: straight from the server IP, or through an airport pool. */
 export type EgressMode = 'direct' | 'airport';
 
@@ -144,9 +154,17 @@ export function isNodeAttempt(attempt: EgressAttempt): attempt is NodeAttempt {
  * key's counters must not move.
  */
 export class EgressError extends Error {
-  constructor(message: string) {
+  /**
+   * True when the request had already been handed to the socket before this failure, so the
+   * upstream may have received (and started to bill) it. A caller that must not repeat a paid
+   * call reads this; everyone else may ignore it, which is why the default is `false`.
+   */
+  readonly requestSent: boolean;
+
+  constructor(message: string, options: { requestSent?: boolean } = {}) {
     super(message);
     this.name = 'EgressError';
+    this.requestSent = options.requestSent ?? false;
   }
 }
 

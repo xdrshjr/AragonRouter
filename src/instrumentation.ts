@@ -19,5 +19,16 @@ export async function register(): Promise<void> {
     await bootstrapEgressCore().catch((error: unknown) => {
       console.warn('[egress] core bootstrap failed:', error);
     });
+    // Media capability plane: seed the six capabilities and start the job scheduler
+    // (`MEDIA_JOBS=off` keeps the scheduler down, as a standby host must). A failure only
+    // warns: the media plane must never take the text relay down with it.
+    try {
+      const { ensureCapabilityCatalog } = await import('@/lib/media/catalog');
+      ensureCapabilityCatalog();
+      const { startMediaJobScheduler } = await import('@/lib/media/jobs/scheduler');
+      startMediaJobScheduler();
+    } catch (error: unknown) {
+      console.warn('[media] bootstrap failed:', error);
+    }
   }
 }

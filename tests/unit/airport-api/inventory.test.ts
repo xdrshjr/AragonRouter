@@ -7,10 +7,11 @@ import { describe, expect, it } from 'vitest';
  *
  * The repository-wide inventory (`tests/unit/toolchain.test.ts`) pins the exact set of
  * `route.ts` handlers under `src/app/api`. When this work package landed that total moved from
- * 52 to 66, and a bookkeeping miss would turn the whole suite red without pointing at the
- * handler that moved - so the same fact is asserted from three angles here:
+ * 52 to 66 (and later to 100 with the media plane), and a bookkeeping miss would turn the
+ * whole suite red without pointing at the handler that moved - so the same fact is asserted
+ * from three angles here:
  *
- *  - the discovered total (67) against the filesystem,
+ *  - the discovered total (100) against the filesystem,
  *  - the fourteen handlers this work package owns, as a set,
  *  - the toolchain list itself: every discovered path must appear verbatim in that file, which
  *    fails with the missing path instead of a bare count mismatch.
@@ -18,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 
 const root = process.cwd();
 const apiRoot = path.join(root, 'src/app/api');
-const EXPECTED_TOTAL = 67;
+const EXPECTED_TOTAL = 100;
 
 /** The fourteen `route.ts` files this work package adds, relative to `src/app/api`. */
 const EGRESS_ROUTES = [
@@ -52,9 +53,10 @@ function discoverRoutes(): string[] {
 }
 
 describe('C-EGRESS handler inventory', () => {
-  it('counts 67 route handlers under src/app/api', () => {
+  it('counts 100 route handlers under src/app/api', () => {
     // 52 before this work package, plus the 14 of the airport egress pool, plus the key
-    // pool's restore endpoint (C-CRED-DELETE).
+    // pool's restore endpoint (C-CRED-DELETE) makes 67; the AI media capability plane adds 33
+    // (11 client, 20 administration, 2 member).
     expect(discoverRoutes()).toHaveLength(EXPECTED_TOTAL);
   });
 
@@ -77,12 +79,14 @@ describe('C-EGRESS handler inventory', () => {
     for (const route of discoverRoutes()) {
       expect(source, `${route} is missing from the toolchain inventory`).toContain(`'${route}'`);
     }
-    expect(source).toContain('expect(routes).toHaveLength(67);');
+    expect(source).toContain('expect(routes).toHaveLength(100);');
     expect(source).not.toContain('toHaveLength(52)');
   });
 
   it('adds no handler to the member-facing surface', () => {
-    // The feature is admin-only; a `me/` handler would expose the topology to a member.
-    expect(discoverRoutes().filter((route) => route.startsWith('me/'))).toHaveLength(7);
+    // The feature is admin-only; a `me/` handler would expose the topology to a member. The
+    // member surface is the seven self-service routes plus the two `me/media` listings of
+    // the media plane, which are scoped to the caller's own rows and unrelated to egress.
+    expect(discoverRoutes().filter((route) => route.startsWith('me/'))).toHaveLength(9);
   });
 });

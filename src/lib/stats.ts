@@ -1,6 +1,7 @@
 import { queryAll, queryOne, type SqliteValue } from '@/lib/db';
-import { buildApiKeyScopeFilter } from '@/lib/logs';
+import { buildApiKeyScopeFilter, buildOwnerScopeFilter } from '@/lib/logs';
 import type {
+  StatsByCapability,
   StatsByKey,
   StatsByModel,
   StatsPayload,
@@ -44,6 +45,13 @@ export interface ComputeStatsOptions {
    * nothing and returns an all-zero payload: it must never widen into "every row".
    */
   apiKeyIds?: readonly string[] | null;
+  /**
+   * Also count the rows made for this account without a key: a Studio call carries the
+   * console session, so its row has a `user_id` and no `api_key_id`. Without it a member
+   * who only uses the Studio would see an all-zero usage page. The `byKey` table is not
+   * affected: a session call has no key to list.
+   */
+  ownerUserId?: string | null;
 }
 
 /** A `WHERE` clause plus the values to bind after the window start. */
@@ -62,8 +70,12 @@ function buildStatsWhere(
   timeColumn: string,
   keyColumn: string,
   apiKeyIds: readonly string[] | null | undefined,
+  ownerUserId?: string | null,
 ): ScopedWhere {
-  const scope = buildApiKeyScopeFilter(keyColumn, apiKeyIds);
+  // The owner form always reads `api_key_id`, which is what the unaliased query passes.
+  const scope = ownerUserId
+    ? buildOwnerScopeFilter(apiKeyIds, ownerUserId)
+    : buildApiKeyScopeFilter(keyColumn, apiKeyIds);
   if (!scope.condition) return { sql: `WHERE ${timeColumn} >= ?`, params: [] };
   return { sql: `WHERE ${timeColumn} >= ? AND ${scope.condition}`, params: scope.params };
 }
@@ -130,7 +142,12 @@ export function computeStats(
 ): StatsPayload {
   const window = buildWindow(range, now);
   const { config, startMs, bucketStarts } = window;
-  const where = buildStatsWhere('created_at', 'api_key_id', options.apiKeyIds);
+  const where = buildStatsWhere(
+    'created_at',
+    'api_key_id',
+    options.apiKeyIds,
+    options.ownerUserId,
+  );
   // The `byKey` aggregate joins `api_keys`, so its columns are qualified: an
   // unqualified `api_key_id` would be ambiguous the moment `api_keys` grows one.
   const keyWhere = buildStatsWhere('l.created_at', 'l.api_key_id', options.apiKeyIds);
@@ -202,7 +219,7 @@ export function computeStats(
         COUNT(*) AS requests,
         COALESCE(SUM(input_tokens), 0) AS inputTokens,
         COALESCE(SUM(output_tokens), 0) AS outputTokens
-      FROM request_logs ${where.sql}
+      FROM request_logs ${where.sql} AND protocol <> 'media'
       GROUP BY model ORDER BY requests DESC, model ASC`,
     [startMs, ...where.params],
   ).map<StatsByModel>((row) => ({
@@ -228,5 +245,54 @@ export function computeStats(
     requests: toNumber(row.requests),
   }));
 
-  return { range, totals, series, byModel, byKey };
+  const payload: StatsPayload = { range, totals, series, byModel, byKey };
+  const byCapability = computeCapabilityStats(startMs, where);
+  // Only present once a media call exists in the window: a relay-only gateway keeps the
+  // payload shape it has always had.
+  if (byCapability.length > 0) payload.byCapability = byCapability;
+  return payload;
+}
+
+/**
+ * Usage per media capability: calls, errors and the median latency.
+ *
+ * SQLite has no percentile function, so the median is read with one `OFFSET` per
+ * capability (at most six); that stays exact and never loads the rows into memory.
+ */
+function computeCapabilityStats(startMs: number, where: ScopedWhere): StatsByCapability[] {
+  const rows = queryAll<Record<string, SqliteValue>>(
+    `SELECT capability,
+        COUNT(*) AS requests,
+        COALESCE(SUM(CASE WHEN status >= 400 THEN 1 ELSE 0 END), 0) AS errors
+      FROM request_logs ${where.sql} AND capability IS NOT NULL
+      GROUP BY capability ORDER BY requests DESC, capability ASC`,
+    [startMs, ...where.params],
+  );
+  return rows.flatMap((row) => {
+    if (typeof row.capability !== 'string') return [];
+    const requests = toNumber(row.requests);
+    return [
+      {
+        capability: row.capability,
+        requests,
+        errors: toNumber(row.errors),
+        p50LatencyMs: medianLatency(startMs, where, row.capability, requests),
+      },
+    ];
+  });
+}
+
+function medianLatency(
+  startMs: number,
+  where: ScopedWhere,
+  capability: string,
+  requests: number,
+): number | null {
+  if (requests === 0) return null;
+  const middle = queryOne<Record<string, SqliteValue>>(
+    `SELECT latency_ms AS latency FROM request_logs ${where.sql} AND capability = ?
+      ORDER BY latency_ms ASC LIMIT 1 OFFSET ?`,
+    [startMs, ...where.params, capability, Math.floor((requests - 1) / 2)],
+  );
+  return middle ? toNumber(middle.latency) : null;
 }

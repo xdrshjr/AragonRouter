@@ -50,6 +50,14 @@ export const SEALED_COLUMNS = [
     labelColumn: 'label',
     fingerprint: { column: 'key_fingerprint', prefix: 'credential:' },
   },
+  // The media capability plane's credential pool: same sealing and fingerprint as the LLM pool.
+  // Left out, a rotation would leave every media credential undecryptable (all media 503).
+  {
+    table: 'capability_credentials',
+    column: 'key_enc',
+    labelColumn: 'label',
+    fingerprint: { column: 'key_fingerprint', prefix: 'credential:' },
+  },
   { table: 'airports', column: 'subscription_url_enc', labelColumn: 'name', fingerprint: null },
   { table: 'airport_nodes', column: 'credential_enc', labelColumn: 'name', fingerprint: null },
 ];

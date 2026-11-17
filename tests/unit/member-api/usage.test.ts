@@ -91,6 +91,31 @@ describe('C-ME-API GET /api/me/usage', () => {
     expect(payload.data).toBeUndefined();
   });
 
+  it('counts the Studio calls of a member who owns no key, and no one elses', async () => {
+    const alice = createMemberUser('usage-studio-alice');
+    const bob = createMemberUser('usage-studio-bob');
+    // A Studio call carries the console session: the row has a user and no key.
+    const studioRow = (userId: string): string =>
+      relayRow(null, {
+        protocol: 'media',
+        path: '/api/v1/media/images/generations',
+        model: null,
+        capability: 'ai_image',
+        userId,
+      });
+    studioRow(alice.id);
+    studioRow(alice.id);
+    studioRow(bob.id);
+
+    const aliceStats = await usagePayload('?range=24h', sessionHeadersFor(alice.id));
+
+    expect(aliceStats.totals.requests).toBe(2);
+    expect(aliceStats.byCapability).toEqual([
+      expect.objectContaining({ capability: 'ai_image', requests: 2 }),
+    ]);
+    expect(aliceStats.byKey).toEqual([]);
+  });
+
   it('scopes the aggregate to the caller keys, revoked ones included', async () => {
     const alice = createMemberUser('usage-alice');
     const bob = createMemberUser('usage-bob');

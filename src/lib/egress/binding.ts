@@ -3,6 +3,8 @@ import {
   EgressError,
   type EgressMode,
   type EgressNode,
+  type EgressOwner,
+  type EgressOwnerKind,
   type NodeStrategy,
 } from '@/lib/egress/types';
 
@@ -56,12 +58,55 @@ interface EgressBindingRow {
 
 const DEFAULT_STRATEGY: NodeStrategy = 'round-robin';
 
-export function readProviderEgress(providerId: string): ProviderEgressRow {
-  const row = queryOne<EgressBindingRow>('SELECT * FROM provider_egress WHERE provider_id = ?', [
-    providerId,
-  ]);
+/** The three tables one owner kind reads and writes, plus how its errors name it. */
+interface OwnerTables {
+  binding: string;
+  airports: string;
+  owners: string;
+  subject: string;
+}
+
+/**
+ * Closed map from owner kind to table names. SQL text is only ever assembled from these
+ * constants, never from request data: an unknown kind is refused before a query is built.
+ */
+const OWNER_TABLES: Readonly<Record<EgressOwnerKind, OwnerTables>> = {
+  llm: {
+    binding: 'provider_egress',
+    airports: 'provider_egress_airports',
+    owners: 'providers',
+    subject: 'provider',
+  },
+  capability: {
+    binding: 'capability_provider_egress',
+    airports: 'capability_provider_egress_airports',
+    owners: 'capability_providers',
+    subject: 'capability provider',
+  },
+};
+
+interface ResolvedOwner {
+  id: string;
+  tables: OwnerTables;
+}
+
+/** A bare string is an LLM provider id; the object form names the plane explicitly. */
+function resolveOwner(owner: EgressOwner): ResolvedOwner {
+  if (typeof owner === 'string') return { id: owner, tables: OWNER_TABLES.llm };
+  if (!Object.prototype.hasOwnProperty.call(OWNER_TABLES, owner.kind)) {
+    throw new AirportValidationError('unknown egress owner kind');
+  }
+  return { id: owner.id, tables: OWNER_TABLES[owner.kind] };
+}
+
+export function readProviderEgress(owner: EgressOwner): ProviderEgressRow {
+  const { id: providerId, tables } = resolveOwner(owner);
+  const row = queryOne<EgressBindingRow>(
+    `SELECT * FROM ${tables.binding} WHERE provider_id = ?`,
+    [providerId],
+  );
   const airports = queryAll<{ airport_id: string; position: number }>(
-    `SELECT airport_id, position FROM provider_egress_airports
+    `SELECT airport_id, position FROM ${tables.airports}
       WHERE provider_id = ?
       ORDER BY position ASC, airport_id ASC`,
     [providerId],
@@ -90,10 +135,11 @@ export function readProviderEgress(providerId: string): ProviderEgressRow {
 
 /** The console's view: names and health counts, never a node address. */
 export function getProviderEgressPublic(
-  providerId: string,
+  owner: EgressOwner,
   now: number = Date.now(),
 ): ProviderEgressPublic {
-  const binding = readProviderEgress(providerId);
+  const providerId = resolveOwner(owner).id;
+  const binding = readProviderEgress(owner);
   const airports = binding.airports.map((entry) => {
     const row = queryOne<{ name: string }>('SELECT name FROM airports WHERE id = ?', [entry.id]);
     const counts = nodeCounts(entry.id, now);
@@ -156,18 +202,29 @@ export interface ProviderEgressInput {
  * state looks bound in the console while every request leaves from the server IP.
  */
 export function putProviderEgress(
-  providerId: string,
+  owner: EgressOwner,
   input: ProviderEgressInput,
   now: number = Date.now(),
 ): ProviderEgressPublic {
+  const { id: providerId, tables } = resolveOwner(owner);
   // Queried directly instead of through `providers.ts`: that module reads the egress plan,
   // so importing it here would close a `providers -> binding -> providers` cycle.
-  const exists = queryOne<{ id: string }>('SELECT id FROM providers WHERE id = ?', [providerId]);
-  if (!exists) throw new AirportValidationError('provider not found');
-  const current = readProviderEgress(providerId);
+  const exists = queryOne<{ id: string }>(`SELECT id FROM ${tables.owners} WHERE id = ?`, [
+    providerId,
+  ]);
+  if (!exists) throw new AirportValidationError(`${tables.subject} not found`);
+  const current = readProviderEgress(owner);
   const mode = input.mode ?? current.mode;
   const strategy = input.strategy ?? current.strategy;
   const airportIds = input.airportIds ?? current.airports.map((entry) => entry.id);
+  // The body of an admin route reaches this point as JSON of any shape: a wrong type is the
+  // caller's mistake (a 400), not a database constraint or a TypeError (a 500).
+  if (mode !== 'direct' && mode !== 'airport') {
+    throw new AirportValidationError('mode must be "direct" or "airport"');
+  }
+  if (!Array.isArray(airportIds) || airportIds.some((id) => typeof id !== 'string')) {
+    throw new AirportValidationError('airportIds must be a list of airport ids');
+  }
   if (mode === 'airport' && airportIds.length === 0) {
     throw new AirportValidationError('mode airport needs at least one airport');
   }
@@ -184,7 +241,7 @@ export function putProviderEgress(
   }
   withTransaction(() => {
     execute(
-      `INSERT INTO provider_egress
+      `INSERT INTO ${tables.binding}
          (provider_id, mode, strategy, pinned_node_id, allow_direct_fallback, updated_at)
        VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (provider_id) DO UPDATE SET
@@ -201,15 +258,15 @@ export function putProviderEgress(
         now,
       ],
     );
-    execute('DELETE FROM provider_egress_airports WHERE provider_id = ?', [providerId]);
+    execute(`DELETE FROM ${tables.airports} WHERE provider_id = ?`, [providerId]);
     airportIds.forEach((airportId, index) => {
       execute(
-        'INSERT INTO provider_egress_airports (provider_id, airport_id, position) VALUES (?, ?, ?)',
+        `INSERT INTO ${tables.airports} (provider_id, airport_id, position) VALUES (?, ?, ?)`,
         [providerId, airportId, index],
       );
     });
   });
-  return getProviderEgressPublic(providerId, now);
+  return getProviderEgressPublic(owner, now);
 }
 
 interface AirportExclusion {
@@ -429,8 +486,9 @@ function toStub(node: EgressNode): NodeStub {
  *
  * @throws EgressError from `attemptAt()` when the pool is empty and direct fallback is off.
  */
-export function resolveEgressPlan(providerId: string, now: number = Date.now()): EgressPlan {
-  const binding = readProviderEgress(providerId);
+export function resolveEgressPlan(owner: EgressOwner, now: number = Date.now()): EgressPlan {
+  const { id: providerId, tables } = resolveOwner(owner);
+  const binding = readProviderEgress(owner);
   if (binding.mode !== 'airport') {
     return {
       mode: 'direct',
@@ -450,7 +508,7 @@ export function resolveEgressPlan(providerId: string, now: number = Date.now()):
     attemptAt(callIndex: number) {
       if (nodes.length === 0) {
         if (fallback) return { kind: 'direct' };
-        throw new EgressError(`no healthy egress node for provider "${providerId}"`);
+        throw new EgressError(`no healthy egress node for ${tables.subject} "${providerId}"`);
       }
       const index = ((callIndex % nodes.length) + nodes.length) % nodes.length;
       const node = nodes[index] as EgressNode;
@@ -463,8 +521,9 @@ export function resolveEgressPlan(providerId: string, now: number = Date.now()):
  * Read-only preview for the console: what the next request would try, and why the rest was
  * excluded. Advances no cursor and writes nothing.
  */
-export function previewEgressPlan(providerId: string, now: number = Date.now()): EgressPlanPreview {
-  const binding = readProviderEgress(providerId);
+export function previewEgressPlan(owner: EgressOwner, now: number = Date.now()): EgressPlanPreview {
+  const providerId = resolveOwner(owner).id;
+  const binding = readProviderEgress(owner);
   const built = buildPlanNodes(providerId, binding.strategy, binding, now, false);
   return {
     providerId,

@@ -1,6 +1,6 @@
 import { newId } from '@/lib/crypto';
 import { execute, queryAll, queryOne } from '@/lib/db';
-import type { Protocol, RequestLogPublic } from '@/lib/types';
+import type { Protocol, RequestLogProtocol, RequestLogPublic } from '@/lib/types';
 
 const MODEL_MAX_LENGTH = 200;
 const PATH_MAX_LENGTH = 300;
@@ -12,7 +12,7 @@ export const DEFAULT_LOG_LIMIT = 50;
 export const MAX_LOG_LIMIT = 200;
 
 export interface RequestLogInput {
-  protocol: Protocol;
+  protocol: RequestLogProtocol;
   path: string;
   model?: string | null;
   upstream?: string | null;
@@ -51,12 +51,22 @@ export interface RequestLogInput {
   egressNodeName?: string | null;
   /** Node attempts this request spent (1 or more when a node carried it). */
   egressAttempts?: number | null;
+  /**
+   * Media capability plane columns. They stay `null` on a relay row, which is exactly how
+   * a reader tells the two kinds of row apart.
+   */
+  capability?: string | null;
+  capabilityProviderId?: string | null;
+  jobId?: string | null;
+  assetId?: string | null;
+  /** The account the call was made for (a session call has no `apiKeyId`). */
+  userId?: string | null;
 }
 
 export interface RequestLogRow {
   id: string;
   created_at: number;
-  protocol: Protocol;
+  protocol: RequestLogProtocol;
   path: string;
   model: string | null;
   upstream: string | null;
@@ -80,6 +90,12 @@ export interface RequestLogRow {
   egress_node_id?: string | null;
   egress_node_name?: string | null;
   egress_attempts?: number | null;
+  /** Media plane columns; `null` for relay rows and for rows older than the plane. */
+  capability?: string | null;
+  capability_provider_id?: string | null;
+  job_id?: string | null;
+  asset_id?: string | null;
+  user_id?: string | null;
 }
 
 function clip(value: string, max: number): string {
@@ -121,8 +137,10 @@ export function insertRequestLog(input: RequestLogInput): string {
       (id, created_at, protocol, path, model, upstream, status, latency_ms, input_tokens,
        output_tokens, api_key_id, error, stream, route_id, route_model, upstream_model, attempts,
        credential_id, credential_attempts,
-       egress_airport_id, egress_node_id, egress_node_name, egress_attempts)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       egress_airport_id, egress_node_id, egress_node_name, egress_attempts,
+       capability, capability_provider_id, job_id, asset_id, user_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+             ?, ?, ?, ?, ?)`,
     [
       id,
       Math.trunc(createdAt),
@@ -147,6 +165,11 @@ export function insertRequestLog(input: RequestLogInput): string {
       optionalText(input.egressNodeId, ROUTE_ID_MAX_LENGTH),
       optionalText(input.egressNodeName, MODEL_MAX_LENGTH),
       attemptsOrNull(input.egressAttempts),
+      optionalText(input.capability, ROUTE_ID_MAX_LENGTH),
+      optionalText(input.capabilityProviderId, ROUTE_ID_MAX_LENGTH),
+      optionalText(input.jobId, ROUTE_ID_MAX_LENGTH),
+      optionalText(input.assetId, ROUTE_ID_MAX_LENGTH),
+      optionalText(input.userId, ROUTE_ID_MAX_LENGTH),
     ],
   );
   return id;
@@ -213,6 +236,12 @@ function toPublic(row: RequestLogRow): RequestLogDetail {
     error: row.error,
     stream: Number(row.stream) === 1,
   };
+  if (row.capability) {
+    entry.capability = row.capability;
+    entry.userId = row.user_id ?? null;
+    entry.jobId = row.job_id ?? null;
+    entry.assetId = row.asset_id ?? null;
+  }
   if (row.route_id === null || row.route_id === undefined) return entry;
   entry.routeId = row.route_id;
   entry.routeModel = row.route_model ?? null;
@@ -249,6 +278,15 @@ export interface ListLogsOptions {
    * an unconstrained query (leak) or into `IN ()` (syntax error).
    */
   apiKeyIds?: readonly string[] | null;
+  /** Only rows of this media capability (`ai_image`, ...). */
+  capability?: string | null;
+  /** Only rows logged for this account (media rows carry one even without an API key). */
+  userId?: string | null;
+  /**
+   * Member scope: widen `apiKeyIds` with "or logged for me". A cookie-authenticated media
+   * call has no API key, so without this a member could not see their own Studio usage.
+   */
+  ownerUserId?: string | null;
 }
 
 /** Longest accepted `model` filter; mirrors the budget `insertRequestLog` stores. */
@@ -294,6 +332,26 @@ export function buildApiKeyScopeFilter(
   if (ids.length === 0) return { condition: '1 = 0', params: [] };
   const placeholders = ids.map(() => '?').join(', ');
   return { condition: `${column} IN (${placeholders})`, params: ids };
+}
+
+/**
+ * The member's view of the log: their keys' rows, plus rows logged for their account.
+ *
+ * Without `ownerUserId` this is exactly {@link buildApiKeyScopeFilter}, so every earlier
+ * caller keeps its SQL. With it, the key scope is widened by `OR user_id = ?`; the empty-set
+ * rule still holds because `1 = 0 OR user_id = ?` matches only the account's own rows.
+ */
+export function buildOwnerScopeFilter(
+  apiKeyIds: readonly string[] | null | undefined,
+  ownerUserId: string | null | undefined,
+): ApiKeyScopeFilter {
+  const byKey = buildApiKeyScopeFilter('api_key_id', apiKeyIds);
+  if (!ownerUserId) return byKey;
+  if (byKey.condition === null) return { condition: 'user_id = ?', params: [ownerUserId] };
+  return {
+    condition: `(${byKey.condition} OR user_id = ?)`,
+    params: [...byKey.params, ownerUserId],
+  };
 }
 
 /**
@@ -402,7 +460,17 @@ export function listRequestLogs(options: ListLogsOptions = {}): ListLogsResult {
     params.push(options.egressNodeId);
   }
 
-  const scope = buildApiKeyScopeFilter('api_key_id', options.apiKeyIds);
+  if (options.capability) {
+    conditions.push('capability = ?');
+    params.push(options.capability);
+  }
+
+  if (options.userId) {
+    conditions.push('user_id = ?');
+    params.push(options.userId);
+  }
+
+  const scope = buildOwnerScopeFilter(options.apiKeyIds, options.ownerUserId);
   if (scope.condition) {
     conditions.push(scope.condition);
     params.push(...scope.params);

@@ -81,13 +81,23 @@ function isAbort(error: unknown): boolean {
   );
 }
 
-/** Everything before headers is a tunnel problem: blame the node, never the key. */
-function toEgressError(error: unknown): Error {
-  if (error instanceof EgressError) return error;
+/**
+ * Everything before headers is a tunnel problem: blame the node, never the key.
+ *
+ * `requestSent` records whether the request had already left for the socket. It cannot make
+ * the failure a different one, only tell the caller that the upstream may have seen it.
+ */
+function toEgressError(error: unknown, requestSent: boolean): Error {
+  if (error instanceof EgressError) {
+    // An answer the adapter refused (a compressed body) was built without knowing whether the
+    // request had left; the caller does, and a paid call must not be repeated on that basis.
+    const isUnderstated = requestSent && !error.requestSent;
+    return isUnderstated ? new EgressError(error.message, { requestSent }) : error;
+  }
   if (isAbort(error)) return error as Error;
   const code = (error as NodeJS.ErrnoException | undefined)?.code;
   const message = error instanceof Error ? error.message : String(error);
-  return new EgressError(code ? `${code}: ${message}` : message);
+  return new EgressError(code ? `${code}: ${message}` : message, { requestSent });
 }
 
 function selectAgent(
@@ -128,10 +138,19 @@ function sendOnce(
           resolve(toWebResponse(message));
         } catch (error) {
           message.destroy();
-          reject(toEgressError(error));
+          // Headers arrived, so the upstream has certainly seen the request.
+          reject(toEgressError(error, true));
         }
       },
     );
+    // `finish` fires once the last byte of the request is written to the socket. With a
+    // tunnelling agent the socket only exists after the tunnel is up, so a dial or handshake
+    // failure never gets here - exactly the line between "blame the node, retry" and "the
+    // upstream may already have the request".
+    let requestSent = false;
+    request.once('finish', () => {
+      requestSent = true;
+    });
     const onAbort = (): void => {
       request.destroy(Object.assign(new Error('aborted'), { name: 'AbortError' }));
     };
@@ -139,11 +158,11 @@ function sendOnce(
       input.signal?.removeEventListener('abort', onAbort);
     };
     request.setTimeout(timeoutMs, () => {
-      request.destroy(new EgressError('egress request timed out'));
+      request.destroy(new EgressError('egress request timed out', { requestSent }));
     });
     request.on('error', (error) => {
       cleanup();
-      reject(toEgressError(error));
+      reject(toEgressError(error, requestSent));
     });
     if (input.signal) {
       if (input.signal.aborted) {

@@ -29,7 +29,8 @@ export interface EgressSendResult {
  * whole union instead of a node.
  *
  * @throws EgressError when every node of the attempt failed (the pool then reports an
- *   unavailable egress and does not blame the key), or when the plan has nothing to offer.
+ *   unavailable egress and does not blame the key), when the plan has nothing to offer, or
+ *   when `retryAfterSend` is `false` and the failure came after the request was written.
  * @throws EgressEngineError when the engine itself cannot build a tunnel; that is rethrown
  *   without booking anything against the nodes, because their health is not the problem.
  */
@@ -39,6 +40,13 @@ export async function sendThroughPlan(input: {
   sendOnce: (attempt: EgressAttempt) => Promise<Response>;
   maxNodeAttempts?: number;
   now?: () => number;
+  /**
+   * Whether a failure *after* the request was written may be repeated through the next node.
+   * Defaults to `true` (every LLM call). A paid, non-idempotent call passes `false`: the
+   * upstream may already have started the work, so the failure is thrown at once instead of
+   * being sent again.
+   */
+  retryAfterSend?: boolean;
 }): Promise<EgressSendResult> {
   const limit = Math.max(1, input.maxNodeAttempts ?? getAirportMaxNodeAttempts());
   const now = input.now ?? Date.now;
@@ -55,6 +63,7 @@ export async function sendThroughPlan(input: {
       if (!(error instanceof EgressError)) throw error;
       recordEgressFailure(attempt, error);
       lastError = error;
+      if (input.retryAfterSend === false && error.requestSent) throw error;
     }
   }
   throw lastError ?? new EgressError('no egress attempt available');

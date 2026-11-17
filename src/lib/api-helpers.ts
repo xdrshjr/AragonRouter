@@ -8,6 +8,8 @@ import { isSecureRequest } from '@/lib/auth';
 import { EncryptionError } from '@/lib/crypto';
 import { ConfigurationError, getMaxRequestBodyBytes } from '@/lib/env';
 import { insertRequestLog } from '@/lib/logs';
+import { MediaError } from '@/lib/media/errors';
+import type { MediaCaller } from '@/lib/media/types';
 import { assertModelAllowedFor, resolveKeyAccess } from '@/lib/model-catalog';
 import {
   CredentialConflictError,
@@ -523,6 +525,7 @@ function decideModelAccess(
  * be honoured as made), `UserNotFoundError` (404), `RegistrationClosedError` (403).
  */
 export function mapDomainError(error: unknown): Response | null {
+  if (error instanceof MediaError) return mediaErrorResponse(error);
   if (
     error instanceof ApiKeyValidationError ||
     error instanceof ProviderValidationError ||
@@ -555,4 +558,175 @@ export function mapDomainError(error: unknown): Response | null {
     return fail(error.message, 500);
   }
   return null;
+}
+
+/* ------------------------------------------------------------------ *
+ * Media capability plane (spec 5.2): one caller-authentication entry point.
+ * ------------------------------------------------------------------ */
+
+export type { MediaCaller };
+
+/**
+ * The error envelope of the media plane: `{ error: { message, code } }`, a superset of C4.
+ *
+ * Every media failure carries a stable `code`, so a client never has to parse a message.
+ * `retryAfterSeconds` becomes a `Retry-After` header, `extra` fields (`actual` for a
+ * changed bulk scope) are merged into the error object.
+ */
+export function mediaFail(
+  code: string,
+  message: string,
+  status: number,
+  options: { retryAfterSeconds?: number; extra?: Readonly<Record<string, unknown>> } = {},
+): Response {
+  const headers: Record<string, string> = {};
+  if (options.retryAfterSeconds !== undefined) {
+    headers['retry-after'] = String(Math.max(1, Math.ceil(options.retryAfterSeconds)));
+  }
+  return jsonResponse({ error: { message, code, ...options.extra } }, status, headers);
+}
+
+/** Render a typed media error through the one status table (`MEDIA_ERROR_STATUS`). */
+export function mediaErrorResponse(error: MediaError): Response {
+  return mediaFail(error.code, error.message, error.status, {
+    retryAfterSeconds: error.retryAfterSeconds,
+    extra: error.extra,
+  });
+}
+
+/** Either the resolved caller or the 401 that answers the request. */
+export type MediaAuthorization =
+  | { ok: true; caller: MediaCaller }
+  | { ok: false; response: Response };
+
+/**
+ * The same body for every authentication failure: no key, unknown key, disabled owner, no
+ * session and a refused cross-site request all look alike, so none of them is an oracle.
+ */
+function mediaUnauthorized(): MediaAuthorization {
+  return {
+    ok: false,
+    response: mediaFail('authentication_error', 'invalid or missing credentials', 401),
+  };
+}
+
+/** Methods that cannot change state: the cross-site guard leaves them alone. */
+const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);
+
+/** `Sec-Fetch-Site` values a browser sends for a page of this very origin (or the user typing). */
+const TRUSTED_FETCH_SITES: ReadonlySet<string> = new Set(['same-origin', 'none']);
+
+/**
+ * True when a cookie-only write was not issued by this origin's own pages.
+ *
+ * `SameSite=Lax` and `Sec-Fetch-Site: same-site` share one notion of "site" (the registrable
+ * domain), so a page on a sibling sub-domain is `same-site`, carries the Lax cookie and would
+ * pass a guard that only refuses `cross-site`. Only `same-origin` and `none` are trusted; the
+ * console is served from the API's own origin, so that costs no legitimate caller anything.
+ * A client that sends no header at all (curl, a server) is not a browser being tricked into
+ * acting, so a missing header passes (RV-25, RW-1).
+ */
+function isUntrustedCookieWrite(request: Request): boolean {
+  if (SAFE_METHODS.has(request.method.toUpperCase())) return false;
+  const site = request.headers.get('sec-fetch-site');
+  if (site === null) return false;
+  return !TRUSTED_FETCH_SITES.has(site.trim().toLowerCase());
+}
+
+/**
+ * Whether the request carries a body, judged from its headers alone.
+ *
+ * A client that sends a body announces it: `Content-Length`, or `Transfer-Encoding` when
+ * chunked. A browser `DELETE` without a body sends neither. The body stream is no evidence:
+ * Next hands *every* non-`GET` handler a stream, empty or not, so reading it here would
+ * refuse every body-less cookie `DELETE` the console makes.
+ */
+function hasRequestBody(request: Request): boolean {
+  const length = request.headers.get('content-length');
+  if (length !== null) return Number(length) > 0;
+  return request.headers.has('transfer-encoding');
+}
+
+/**
+ * True when a cookie-only write carries a body that is not declared as JSON.
+ *
+ * A cross-origin `text/plain` or form `POST` is a CORS "simple request": the browser sends
+ * it without a pre-flight, and `parseJsonBody` would accept the text. Demanding
+ * `application/json` turns it into a request the browser must pre-flight, and this server
+ * never answers one affirmatively. Covers browsers that send no `Sec-Fetch-Site` (RW-1).
+ */
+function hasNonJsonCookieBody(request: Request): boolean {
+  if (SAFE_METHODS.has(request.method.toUpperCase())) return false;
+  if (!hasRequestBody(request)) return false;
+  const mediaType = (request.headers.get('content-type') ?? '').split(';')[0] ?? '';
+  return mediaType.trim().toLowerCase() !== 'application/json';
+}
+
+function callerFromKey(apiKey: AuthorizedClientKey): MediaCaller {
+  const access = resolveKeyAccess(apiKey);
+  // `isAdmin` comes from the owner's role and from nothing else. "Not tier limited" is also
+  // true for a system-level key, which is *not* an administrator (lesson L-1).
+  const owner = apiKey.ownerUserId ? getUserById(apiKey.ownerUserId) : null;
+  const userId = apiKey.ownerUserId ?? null;
+  return {
+    via: 'key',
+    userId,
+    apiKeyId: apiKey.id,
+    tier: access.restricted ? access.tier : null,
+    isAdmin: owner?.role === 'admin',
+    isUnscoped: !access.restricted,
+    key: userId ? `user:${userId}` : `key:${apiKey.id}`,
+  };
+}
+
+function callerFromSession(user: UserPublic): MediaCaller {
+  const isAdmin = user.role === 'admin';
+  return {
+    via: 'session',
+    userId: user.id,
+    apiKeyId: null,
+    tier: isAdmin ? null : user.tier,
+    isAdmin,
+    isUnscoped: isAdmin,
+    key: `user:${user.id}`,
+  };
+}
+
+/**
+ * Authenticate a media-plane request: an `ar-` key, or the console session cookie.
+ *
+ * A cookie path exists because `<img>`, `<video>` and `<audio>` cannot attach headers, so
+ * asset bytes must be readable with the session alone (lesson L-8). When both are presented
+ * the key wins, and an invalid key is a 401 even if a valid cookie rides along.
+ */
+export function authorizeMediaCaller(request: Request): MediaAuthorization {
+  if (extractClientApiKey(request)) {
+    const keyed = authorizeClientRequest(request);
+    if (keyed.ok) return { ok: true, caller: callerFromKey(keyed.apiKey) };
+    // A failure to look the key up is the server's, not the key's: a 401 would tell a client
+    // holding a good key to throw it away.
+    if (keyed.response.status >= 500) {
+      const message = 'internal error while verifying the api key';
+      return { ok: false, response: mediaFail('internal_error', message, 500) };
+    }
+    return mediaUnauthorized();
+  }
+  if (isUntrustedCookieWrite(request)) return mediaUnauthorized();
+  const context = resolveActor(request);
+  if (!context) return mediaUnauthorized();
+  // The session carries only identity and role; the tier lives on the account row.
+  const account = getUserById(context.user.id);
+  if (!account || account.status !== 'active') return mediaUnauthorized();
+  // After authentication on purpose: a guest must not learn this rule from a different answer.
+  if (hasNonJsonCookieBody(request)) {
+    return {
+      ok: false,
+      response: mediaFail(
+        'invalid_request',
+        'a request body sent with a session cookie must be application/json',
+        400,
+      ),
+    };
+  }
+  return { ok: true, caller: callerFromSession(account) };
 }

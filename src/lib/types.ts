@@ -8,6 +8,12 @@ import type { ProbeDecider, ProbeLeg } from '@/lib/provider-credentials/probe-le
 export type Protocol = 'anthropic' | 'openai';
 
 /**
+ * What `request_logs.protocol` may hold: a relay protocol, or `media` for a call to the AI
+ * media capability plane. The public `Protocol` stays the two relay protocols on purpose.
+ */
+export type RequestLogProtocol = Protocol | 'media';
+
+/**
  * C5: never contains the plaintext key or its hash.
  *
  * C-OWNERSHIP added the two owner fields. They are additive on purpose: an owner of
@@ -302,7 +308,7 @@ export interface CredentialUsage {
 export interface RequestLogPublic {
   id: string;
   createdAt: string;
-  protocol: Protocol;
+  protocol: RequestLogProtocol;
   path: string;
   model: string | null;
   upstream: string | null;
@@ -313,6 +319,13 @@ export interface RequestLogPublic {
   apiKeyId: string | null;
   error: string | null;
   stream: boolean;
+  /** Media capability that served the call (`ai_image`, ...); absent on a relay row. */
+  capability?: string | null;
+  /** Account the call was made for; absent unless the row carries one. */
+  userId?: string | null;
+  /** Job / asset the call produced, when it produced one. */
+  jobId?: string | null;
+  assetId?: string | null;
 }
 
 /** C7 */
@@ -347,12 +360,23 @@ export interface StatsByKey {
   requests: number;
 }
 
+/** Per-capability usage of the media plane (spec 5.13). */
+export interface StatsByCapability {
+  capability: string;
+  requests: number;
+  errors: number;
+  /** Median latency in ms; `null` when the capability has no rows in the range. */
+  p50LatencyMs: number | null;
+}
+
 export interface StatsPayload {
   range: StatsRange;
   totals: StatsTotals;
   series: StatsSeriesPoint[];
   byModel: StatsByModel[];
   byKey: StatsByKey[];
+  /** Media capability usage; empty when no capability call was logged in the range. */
+  byCapability?: StatsByCapability[];
 }
 
 /** C4: success envelope. */

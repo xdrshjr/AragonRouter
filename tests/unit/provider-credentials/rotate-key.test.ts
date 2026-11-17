@@ -418,6 +418,7 @@ describe('cross-checks with the application code', () => {
     expect([...declared].sort()).toEqual([
       'airport_nodes.credential_enc',
       'airports.subscription_url_enc',
+      'capability_credentials.key_enc',
       'credential_trash.key_enc',
       'provider_credentials.key_enc',
       'providers.api_key_enc',

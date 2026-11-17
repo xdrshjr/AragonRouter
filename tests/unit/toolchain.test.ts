@@ -164,7 +164,7 @@ describe('toolchain: tsconfig.json / vitest.config.ts', () => {
   });
 });
 
-describe('toolchain: API route surface (C-ROUTE-INVENTORY: 67 routes under src/app/api)', () => {
+describe('toolchain: API route surface (C-ROUTE-INVENTORY: 100 routes under src/app/api)', () => {
   /**
    * C-ROUTE-INVENTORY: every documented handler, relative to `src/app/api`, with `/`
    * separators. The list is the contract `auth-api` publishes and `admin-users-api`
@@ -183,7 +183,11 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 67 routes under src/a
    * send), which is the 52 of that release. C-EGRESS added fourteen more - the airport
    * collection/item/sync/nodes/test/runs plus the egress preview, the node item/test/bulk/ids
    * handlers, the engine status/restart pair and the per-provider egress binding - which is
-   * the 66 asserted below.
+   * the 66 asserted below (67 with the key pool restore endpoint). The AI media capability
+   * plane then adds 33 (spec 6.3, 15.2): 11 client routes under `v1/` (capabilities + ten under
+   * `v1/media`), 20 administration routes (`admin/capabilities*`, `admin/capability-*`,
+   * `admin/media-assets*`, the capability-level activity feed included) and the 2 member routes
+   * under `me/media`, which is the 100.
    */
   const EXPECTED_ROUTES = [
     'admin/airports/route.ts',
@@ -197,9 +201,29 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 67 routes under src/a
     'admin/egress/status/route.ts',
     'admin/alerts/webhook/route.ts',
     'admin/alerts/webhook/test/route.ts',
+    'admin/capabilities/route.ts',
+    'admin/capabilities/[id]/route.ts',
+    'admin/capabilities/[id]/events/route.ts',
+    'admin/capabilities/[id]/grants/route.ts',
+    'admin/capability-jobs/route.ts',
+    'admin/capability-jobs/[id]/cancel/route.ts',
+    'admin/capability-presets/route.ts',
+    'admin/capability-providers/route.ts',
+    'admin/capability-providers/[id]/route.ts',
+    'admin/capability-providers/[id]/credentials/route.ts',
+    'admin/capability-providers/[id]/credentials/[credentialId]/route.ts',
+    'admin/capability-providers/[id]/credentials/[credentialId]/test/route.ts',
+    'admin/capability-providers/[id]/credentials/bulk/route.ts',
+    'admin/capability-providers/[id]/egress/route.ts',
+    'admin/capability-providers/[id]/events/route.ts',
+    'admin/capability-providers/[id]/test/route.ts',
+    'admin/capability-quotas/route.ts',
     'admin/keys/route.ts',
     'admin/keys/[id]/route.ts',
     'admin/logs/route.ts',
+    'admin/media-assets/route.ts',
+    'admin/media-assets/[id]/route.ts',
+    'admin/media-assets/purge/route.ts',
     'admin/model-routes/route.ts',
     'admin/model-routes/[id]/route.ts',
     'admin/model-routes/[id]/preview/route.ts',
@@ -246,11 +270,24 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 67 routes under src/a
     'me/keys/route.ts',
     'me/keys/[id]/route.ts',
     'me/logs/route.ts',
+    'me/media/assets/route.ts',
+    'me/media/jobs/route.ts',
     'me/models/route.ts',
     'me/sessions/route.ts',
     'me/sessions/[id]/route.ts',
     'me/usage/route.ts',
+    'v1/capabilities/route.ts',
     'v1/chat/completions/route.ts',
+    'v1/media/assets/[id]/route.ts',
+    'v1/media/audio/speech/route.ts',
+    'v1/media/images/generations/route.ts',
+    'v1/media/ingest/route.ts',
+    'v1/media/jobs/[id]/cancel/route.ts',
+    'v1/media/jobs/[id]/route.ts',
+    'v1/media/search/images/route.ts',
+    'v1/media/search/sounds/route.ts',
+    'v1/media/search/videos/route.ts',
+    'v1/media/videos/generations/route.ts',
     'v1/messages/route.ts',
     'v1/models/route.ts',
   ].sort();
@@ -268,18 +305,18 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 67 routes under src/a
       .sort();
   }
 
-  it('keeps exactly the 67 documented route handlers in place', () => {
+  it('keeps exactly the 100 documented route handlers in place', () => {
     const routes = discoverRoutes();
     // A deleted route (or a stray one) must fail the build, not the console.
     expect(routes).toEqual(EXPECTED_ROUTES);
-    expect(routes).toHaveLength(67);
+    expect(routes).toHaveLength(100);
   });
 
-  it('inventories the five catalog routes and the seven self-service key routes', () => {
+  it('inventories the five catalog routes and the nine member routes', () => {
     // C-MODELS-WIRE: the admin catalog surface (+ upstream sync) and the two-tier grant
     // matrix live under `admin/models`; C-ME-KEYS-WIRE adds exactly the two member
-    // facing key routes and C-ME-API the five member self-service routes. Pinned as a
-    // set so neither half can drift silently.
+    // facing key routes and C-ME-API the five member self-service routes; the media plane
+    // adds the two `me/media` listings. Pinned as a set so neither half can drift silently.
     const routes = discoverRoutes();
     expect(routes.filter((route) => route.startsWith('admin/models/'))).toEqual([
       'admin/models/[id]/grants/route.ts',
@@ -292,6 +329,8 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 67 routes under src/a
       'me/keys/[id]/route.ts',
       'me/keys/route.ts',
       'me/logs/route.ts',
+      'me/media/assets/route.ts',
+      'me/media/jobs/route.ts',
       'me/models/route.ts',
       'me/sessions/[id]/route.ts',
       'me/sessions/route.ts',
@@ -365,6 +404,44 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 67 routes under src/a
       // session answer would show a signed-out user to a signed-in one.
       expect(source, route).toContain("export const runtime = 'nodejs'");
       expect(source, route).toContain("export const dynamic = 'force-dynamic'");
+    }
+  });
+
+  /**
+   * RV-28: the 33 routes of the AI media capability plane (11 client, 20 administration,
+   * 2 member). They use `node:fs` / `node:crypto` / `node:dns`, and an answer must never be
+   * statically rendered or cached (a cached quota or job state is a wrong one), so every one
+   * of them carries both segment-config lines. Found through the directory listing, so a
+   * route added later is covered without touching this list.
+   */
+  const MEDIA_ROUTE_PREFIXES = [
+    'v1/capabilities/',
+    'v1/media/',
+    'admin/capabilities/',
+    'admin/capability-',
+    'admin/media-assets/',
+    'me/media/',
+  ];
+
+  function mediaRoutes(): string[] {
+    return discoverRoutes().filter((route) =>
+      MEDIA_ROUTE_PREFIXES.some((prefix) => route.startsWith(prefix)),
+    );
+  }
+
+  it('finds the 33 media routes: 11 client, 20 administration and 2 member', () => {
+    const routes = mediaRoutes();
+    expect(routes).toHaveLength(33);
+    expect(routes.filter((route) => route.startsWith('v1/'))).toHaveLength(11);
+    expect(routes.filter((route) => route.startsWith('admin/'))).toHaveLength(20);
+    expect(routes.filter((route) => route.startsWith('me/'))).toHaveLength(2);
+  });
+
+  it('declares the shared runtime/segment config on every media route', () => {
+    for (const route of mediaRoutes()) {
+      const source = fs.readFileSync(path.join(root, 'src/app/api', route), 'utf8');
+      expect(source, route).toContain("export const runtime = 'nodejs';");
+      expect(source, route).toContain("export const dynamic = 'force-dynamic';");
     }
   });
 });
