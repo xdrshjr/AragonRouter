@@ -6,7 +6,9 @@ import {
   parseCursor,
   parseLogLimit,
   type ListLogsOptions,
+  type RequestLogDetail,
 } from '@/lib/logs';
+import { CAPABILITY_IDS, isCapabilityId } from '@/lib/media/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -38,9 +40,15 @@ export const dynamic = 'force-dynamic';
  *              patterns so `%`/`_` in a model name stay literal. Longer than
  *              {@link MAX_MODEL_FILTER_LENGTH} characters is a `400`.
  *
+ *  - `capability`  only the rows of one media capability (`ai_image`, `tts`, ...). An
+ *              unknown capability is a `400`, like a malformed `status`.
+ *
  * `protocol`, `path` and `apiKeyId` are deliberately *not* read here: a member has no
  * business filtering by another account's key id, and the endpoints/paths it uses are
  * not a secret worth exposing through a filter oracle.
+ *
+ * "My rows" are the rows of my keys *or* rows logged for my account: a media call made from
+ * the console with the session cookie has no `api_key_id`, only a `user_id`.
  */
 
 /** Accepted `modelMatch` modes; `exact` is the default and the historical behaviour. */
@@ -58,6 +66,13 @@ interface LogQuery {
   cursor: string | null;
   status: number | null;
   model: ModelFilter | null;
+  capability: string | null;
+}
+
+/** Whose rows the page may show: the account's keys, plus rows logged for the account. */
+interface LogOwnerScope {
+  apiKeyIds: readonly string[];
+  ownerUserId: string;
 }
 
 type ParsedQuery = { ok: true; query: LogQuery } | { ok: false; message: string };
@@ -101,6 +116,14 @@ function parseModelFilter(
   return { ok: true, value: { value, mode } };
 }
 
+/** `capability` must be one of the six capability ids, or empty. */
+function parseCapabilityFilter(raw: string | null): ParsedValue<string | null> {
+  const trimmed = raw?.trim() ?? '';
+  if (trimmed.length === 0) return { ok: true, value: null };
+  if (isCapabilityId(trimmed)) return { ok: true, value: trimmed };
+  return { ok: false, message: `capability must be one of ${CAPABILITY_IDS.join(', ')}` };
+}
+
 /** Validate the whole query string once, before anything touches the database. */
 function parseLogQuery(url: URL): ParsedQuery {
   const cursorParam = url.searchParams.get('cursor');
@@ -114,6 +137,9 @@ function parseLogQuery(url: URL): ParsedQuery {
   const model = parseModelFilter(url.searchParams.get('model'), url.searchParams.get('modelMatch'));
   if (!model.ok) return model;
 
+  const capability = parseCapabilityFilter(url.searchParams.get('capability'));
+  if (!capability.ok) return capability;
+
   return {
     ok: true,
     query: {
@@ -121,12 +147,13 @@ function parseLogQuery(url: URL): ParsedQuery {
       cursor: cursorParam !== null && cursorParam.length > 0 ? cursorParam : null,
       status: status.value,
       model: model.value,
+      capability: capability.value,
     },
   };
 }
 
 /** Translate the validated query into the repository options, keeping `model` exclusive. */
-function buildListOptions(query: LogQuery, apiKeyIds: readonly string[]): ListLogsOptions {
+function buildListOptions(query: LogQuery, scope: LogOwnerScope): ListLogsOptions {
   const model = query.model;
   return {
     limit: query.limit,
@@ -135,7 +162,38 @@ function buildListOptions(query: LogQuery, apiKeyIds: readonly string[]): ListLo
     model: model?.mode === 'exact' ? model.value : null,
     modelPrefix: model?.mode === 'prefix' ? model.value : null,
     modelContains: model?.mode === 'contains' ? model.value : null,
-    apiKeyIds,
+    capability: query.capability,
+    apiKeyIds: scope.apiKeyIds,
+    ownerUserId: scope.ownerUserId,
+  };
+}
+
+/**
+ * Failures that are the operator's problem (a rejected key, an empty balance, an account
+ * without the product, a wrong endpoint). The wire tells a member only "temporarily
+ * unavailable"; the log row keeps the precise token for the operator, so the member's copy of
+ * the row must not carry it either.
+ */
+const OPERATOR_ONLY_ERRORS: ReadonlySet<string> = new Set([
+  'invalid_credentials',
+  'quota_exhausted',
+  'not_entitled',
+  'upstream_misconfigured',
+]);
+
+/**
+ * A member sees *that* a media call happened and what it did, never which upstream instance
+ * served it (the instance name is the operator's own wording) and never why the operator's
+ * side failed. The model stays (it is the member's own choice and the Studio lists it).
+ * Relay rows keep every field they always had.
+ */
+function maskMediaOperatorFields(entry: RequestLogDetail): RequestLogDetail {
+  if (entry.protocol !== 'media') return entry;
+  const isOperatorProblem = entry.error !== null && OPERATOR_ONLY_ERRORS.has(entry.error);
+  return {
+    ...entry,
+    upstream: null,
+    error: isOperatorProblem ? 'capability_unavailable' : entry.error,
   };
 }
 
@@ -144,8 +202,11 @@ export async function GET(request: Request): Promise<Response> {
     const parsed = parseLogQuery(new URL(incoming.url));
     if (!parsed.ok) return fail(parsed.message, 400);
 
-    const apiKeyIds = listApiKeyIdsForOwner(context.user.id);
-    const result = listRequestLogs(buildListOptions(parsed.query, apiKeyIds));
-    return okList(result.data, result.nextCursor);
+    const scope: LogOwnerScope = {
+      apiKeyIds: listApiKeyIdsForOwner(context.user.id),
+      ownerUserId: context.user.id,
+    };
+    const result = listRequestLogs(buildListOptions(parsed.query, scope));
+    return okList(result.data.map(maskMediaOperatorFields), result.nextCursor);
   });
 }

@@ -13,10 +13,11 @@ export const dynamic = 'force-dynamic';
  *
  * **Scope.** The payload is `computeStats` restricted to the key ids owned by the
  * authenticated account (`listApiKeyIdsForOwner`, revoked keys included, because their
- * historical rows still belong to that account). The scope is derived from the session
- * and never from a query parameter, so there is no input a caller could craft to widen
- * it. An account that owns no key therefore gets an all-zero payload rather than the
- * instance-wide totals: the empty scope is short-circuited to "matches nothing".
+ * historical rows still belong to that account), plus the rows made for the account itself
+ * without a key (a Studio call carries the console session and no key). The scope is derived
+ * from the session and never from a query parameter, so there is no input a caller could
+ * craft to widen it. An account with neither keys nor own rows therefore gets an all-zero
+ * payload rather than the instance-wide totals: the empty scope matches nothing.
  *
  * `range` follows the admin contract exactly: `24h` / `7d` / `30d`, anything else
  * (including a missing value) falls back to `7d` instead of failing - a console that
@@ -28,6 +29,6 @@ export async function GET(request: Request): Promise<Response> {
     const url = new URL(incoming.url);
     const range = normalizeStatsRange(url.searchParams.get('range'));
     const apiKeyIds = listApiKeyIdsForOwner(context.user.id);
-    return ok(computeStats(range, Date.now(), { apiKeyIds }));
+    return ok(computeStats(range, Date.now(), { apiKeyIds, ownerUserId: context.user.id }));
   });
 }

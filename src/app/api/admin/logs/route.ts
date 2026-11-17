@@ -1,5 +1,6 @@
 import { fail, okList, withAdmin } from '@/lib/api-helpers';
 import { listRequestLogs, parseCursor } from '@/lib/logs';
+import { CAPABILITY_IDS, isCapabilityId } from '@/lib/media/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -8,7 +9,8 @@ export const dynamic = 'force-dynamic';
  * C8: paginated request log.
  * Query: `limit` (default 50, max 200), `cursor=<created_at>|<id>`,
  * `status`, `model` (plus optional `protocol`, `path`, `apiKeyId`, `egressAirportId`,
- * `egressNodeId`).
+ * `egressNodeId`). The media plane adds `capability` (one of the six capability ids; anything
+ * else is a `400`) and `userId` (rows logged for that account, whichever way it called).
  */
 export async function GET(request: Request): Promise<Response> {
   return withAdmin(request, () => {
@@ -16,6 +18,10 @@ export async function GET(request: Request): Promise<Response> {
     const cursorParam = url.searchParams.get('cursor');
     if (cursorParam && !parseCursor(cursorParam)) {
       return fail('cursor must have the form <created_at>|<id>', 400);
+    }
+    const capability = url.searchParams.get('capability')?.trim() || null;
+    if (capability !== null && !isCapabilityId(capability)) {
+      return fail(`capability must be one of ${CAPABILITY_IDS.join(', ')}`, 400);
     }
     const result = listRequestLogs({
       limit: url.searchParams.get('limit'),
@@ -29,6 +35,8 @@ export async function GET(request: Request): Promise<Response> {
       // one node) through the log instead of guessing from the egress node name.
       egressAirportId: url.searchParams.get('egressAirportId'),
       egressNodeId: url.searchParams.get('egressNodeId'),
+      capability,
+      userId: url.searchParams.get('userId'),
       includeCredentials: true,
     });
     return okList(result.data, result.nextCursor);
