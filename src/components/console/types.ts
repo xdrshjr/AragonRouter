@@ -82,11 +82,18 @@ export interface ProviderTestResult {
   attempts?: number;
 }
 
+/**
+ * What `RequestLogPublic.protocol` may hold: a relay protocol, or `media` for a call to the AI
+ * media capability plane. `Protocol` itself stays the two relay protocols (a provider can only
+ * speak one of those).
+ */
+export type RequestLogProtocol = Protocol | 'media';
+
 /** C8: one proxied request row. */
 export interface RequestLogPublic {
   id: string;
   createdAt: string;
-  protocol: Protocol;
+  protocol: RequestLogProtocol;
   path: string;
   model: string | null;
   upstream: string | null;
@@ -114,6 +121,14 @@ export interface RequestLogPublic {
   egressAirportId?: string | null;
   egressNodeId?: string | null;
   egressAttempts?: number | null;
+  /**
+   * Media plane columns. Optional on purpose: a relay row, a server that predates the media
+   * plane and every older log read back as "not a media call", which is what absence means.
+   */
+  capability?: string | null;
+  userId?: string | null;
+  jobId?: string | null;
+  assetId?: string | null;
 }
 
 /** C7: supported dashboard windows. */
@@ -152,6 +167,15 @@ export interface StatsByKey {
   requests: number;
 }
 
+/** Media plane usage of one capability in the stats window. */
+export interface StatsByCapability {
+  capability: string;
+  requests: number;
+  errors: number;
+  /** Median latency; `null` when the window holds no row of the capability. */
+  p50LatencyMs: number | null;
+}
+
 /** C7: `GET /api/admin/stats`. */
 export interface StatsPayload {
   range: StatsRange;
@@ -159,6 +183,8 @@ export interface StatsPayload {
   series: StatsSeriesPoint[];
   byModel: StatsByModel[];
   byKey: StatsByKey[];
+  /** Present only once the window holds a media call; a relay-only gateway never sends it. */
+  byCapability?: StatsByCapability[];
   /** Enabled providers whose key pool is low or depleted; absent on an older server. */
   poolAlerts?: PoolAlert[];
 }
@@ -506,6 +532,8 @@ export interface MyLogsQuery {
   status?: number | null;
   /** Model filter (the endpoint matches it against the stored name); blank is dropped. */
   model?: string | null;
+  /** Media capability filter (`ai_image`, ...); blank is dropped. */
+  capability?: string | null;
 }
 
 /* -------------------------------------------------------------------------- */

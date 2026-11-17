@@ -12,6 +12,7 @@ import { Select } from '@/components/ui/Select';
 import { LoadingBlock } from '@/components/ui/Spinner';
 import { useAuth, useOptionalAuth } from '@/components/auth/auth-context';
 import { LogDetailList, LogTable } from '@/components/console/LogTable';
+import { CapabilityFilterField } from '@/components/console/media/CapabilityFilterField';
 import { useSessionExpiryRedirect } from '@/components/console/AuthGuard';
 import {
   ApiError,
@@ -25,6 +26,7 @@ import {
   STATUS_FILTER_OPTIONS,
   buildLogsQuery,
   mergeLogPages,
+  normalizeCapabilityFilter,
   normalizeModelFilter,
   normalizeStatusFilter,
 } from '@/components/console/log-query';
@@ -77,6 +79,7 @@ export function LogsPanel(): ReactNode {
  */
 function OperatorLogsPanel(): ReactNode {
   const [status, setStatus] = useState('');
+  const [capability, setCapability] = useState('');
   const [modelInput, setModelInput] = useState('');
   const [model, setModel] = useState('');
   const [rows, setRows] = useState<RequestLogPublic[]>([]);
@@ -130,6 +133,7 @@ function OperatorLogsPanel(): ReactNode {
             cursor: mode === 'append' ? cursor : null,
             status: normalizeStatusFilter(filters.status),
             model: normalizeModelFilter(filters.model),
+            capability: normalizeCapabilityFilter(capability),
           },
           signal,
         );
@@ -159,7 +163,7 @@ function OperatorLogsPanel(): ReactNode {
         }
       }
     },
-    [filters],
+    [filters, capability],
   );
 
   // Reset to the first page whenever the filters (or the manual reload) change.
@@ -179,11 +183,13 @@ function OperatorLogsPanel(): ReactNode {
 
   const resetFilters = useCallback(() => {
     setStatus('');
+    setCapability('');
     setModelInput('');
     setModel('');
   }, []);
 
-  const hasFilters = status.length > 0 || model.length > 0 || modelInput.length > 0;
+  const hasFilters =
+    status.length > 0 || capability.length > 0 || model.length > 0 || modelInput.length > 0;
   const firstPageEmpty = rows.length === 0;
   const errorIsAuth = error !== null && isUnauthorized(error);
 
@@ -240,6 +246,7 @@ function OperatorLogsPanel(): ReactNode {
               )}
             </Field>
           </div>
+          <CapabilityFilterField value={capability} onChange={setCapability} />
           <div className="min-w-[14rem] flex-1">
             <Field label="Model" caps>
               {({ id }) => (
@@ -381,7 +388,7 @@ function OperatorLogsPanel(): ReactNode {
       </Card>
 
       <p className="text-[11px] leading-4 text-muted">
-        Query sent to the API: <span className="mono text-text">/api/admin/logs{buildLogsQuery({ limit: LOG_PAGE_SIZE, status, model })}</span>
+        Query sent to the API: <span className="mono text-text">/api/admin/logs{buildLogsQuery({ limit: LOG_PAGE_SIZE, status, model, capability })}</span>
       </p>
 
       <Modal
@@ -430,6 +437,7 @@ type MemberLoadMode = 'replace' | 'append';
  */
 export function MemberLogsPanel(): ReactNode {
   const [status, setStatus] = useState('');
+  const [capability, setCapability] = useState('');
   const [modelInput, setModelInput] = useState('');
   const [model, setModel] = useState('');
   const [rows, setRows] = useState<RequestLogPublic[]>([]);
@@ -482,7 +490,10 @@ export function MemberLogsPanel(): ReactNode {
       setError(null);
       try {
         const page = await getMyLogs(
-          buildMeLogQuery(filters, mode === 'append' ? cursor : null, ME_LOG_PAGE_SIZE),
+          {
+            ...buildMeLogQuery(filters, mode === 'append' ? cursor : null, ME_LOG_PAGE_SIZE),
+            capability: normalizeCapabilityFilter(capability) || null,
+          },
           signal,
         );
         if (!mounted.current || id !== requestId.current) return;
@@ -511,7 +522,7 @@ export function MemberLogsPanel(): ReactNode {
         }
       }
     },
-    [filters],
+    [filters, capability],
   );
 
   // A filter change (or a manual reload) always restarts from the first page.
@@ -531,11 +542,13 @@ export function MemberLogsPanel(): ReactNode {
 
   const resetFilters = useCallback(() => {
     setStatus('');
+    setCapability('');
     setModelInput('');
     setModel('');
   }, []);
 
-  const hasFilters = hasMeLogFilters(filters) || modelInput.length > 0;
+  const hasFilters =
+    hasMeLogFilters(filters) || capability.length > 0 || modelInput.length > 0;
   const firstPageEmpty = rows.length === 0;
   const errorIsAuth = error !== null && isUnauthorized(error);
   // Inside the shell a 401 is the shell's: the transport raised the expiry signal and
@@ -598,6 +611,7 @@ export function MemberLogsPanel(): ReactNode {
               )}
             </Field>
           </div>
+          <CapabilityFilterField value={capability} onChange={setCapability} />
           <div className="min-w-[14rem] flex-1">
             <Field label="Model" caps>
               {({ id }) => (

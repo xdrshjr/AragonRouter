@@ -1,6 +1,6 @@
 import type { nav as EnNav } from '@/i18n/messages/en/nav';
 
-/** Simplified Chinese labels and hints of the ten navigation entries (≤ 5 Han per label). */
+/** Simplified Chinese labels and hints of the twelve navigation entries (≤ 5 Han per label). */
 export const nav: Record<keyof typeof EnNav, string> = {
   'nav.overview.label': '概览',
   'nav.overview.hint': '流量、延迟与错误',
@@ -14,6 +14,10 @@ export const nav: Record<keyof typeof EnNav, string> = {
   'nav.models.hint': '模型目录与档位授权',
   'nav.routes.label': '路由',
   'nav.routes.hint': '虚拟模型与上游目标池',
+  'nav.capabilities.label': '能力管理',
+  'nav.capabilities.hint': '图片、视频、语音与检索的上游',
+  'nav.media.label': '创作室',
+  'nav.media.hint': '生成图片、视频与语音，或检索素材',
   'nav.logs.label': '日志',
   'nav.logs.hint': '每一次转发的请求',
   'nav.users.label': '用户',

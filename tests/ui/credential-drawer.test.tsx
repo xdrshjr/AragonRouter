@@ -121,7 +121,8 @@ describe('details drawer: the contract it shares with the modal (AC2-16)', () =>
       "event.key === 'Escape'",
       "event.key !== 'Tab'",
       'previouslyFocused.current?.focus?.()',
-      "document.body.style.overflow = 'hidden'",
+      'lockPageScroll(document.body)',
+      "target.style.overflow = 'hidden'",
     ]) {
       expect(behaviour).toContain(needle);
     }

@@ -114,6 +114,7 @@
 | [13. 已知限制](#13-已知限制) | 明确不做、自动化覆盖不到的部分 |
 | [14. 机场节点池与出网 Egress](#14-机场节点池与出网-egress) | 订阅导入、机场/节点树、健康体检、出网引擎与同步报告 |
 | [15. 界面语言与中英双语](#15-界面语言与中英双语i18n) | 中文优先的语序、语言 Cookie、Header 三个动作按钮的几何规格、词典结构、如何加一门语言与已知限制 |
+| [16. AI 媒体能力](#16-ai-媒体能力图片--视频--语音--检索) | 六个能力、三级模型与就绪度、三层测试、客户侧 API 速查、28 个错误码、安全模型、17 个环境变量、加一家上游的配方、主备部署 |
 
 ---
 
@@ -1089,7 +1090,7 @@ IPv4 映射 IPv6 都被拒绝，且只要解析结果里有一个被拒地址就
 | 角色 | 怎么来的 | 能做什么 | 不能做什么 |
 | --- | --- | --- | --- |
 | 游客（无会话） | 默认状态，没有登录 | 打开 `/console/**` 的外壳（侧边栏、顶栏、页脚），看到「登录后查看」遮罩；点任意受保护操作会弹出登录弹窗 | 读不到任何面板数据；所有 `/api/admin/**` 一律 `401` |
-| `member` | 自助注册（`POST /api/auth/register`）或被管理员创建 | 登录、看控制台外壳、改自己的口令（`POST /api/auth/password`）、在 `/console/my-keys` 管理**自己**的客户端 key；五个页面读的都是 `/api/me/**`（作用域恒为本人）：`/console`（自己的用量）、`/console/logs`（自己的请求）、`/console/models`（**我能用的模型**，含 `Route / aggregate` 徽标）、`/console/my-keys`、`/console/settings`（只读）；默认 `basic` 档，能调的模型与对外模型名都由档位决定 | 调不动 `/api/admin/**`（`403`）；侧边栏看不到 API keys、Providers、Routes 与 Users 入口，直接访问 `/console/keys`、`/console/providers`、`/console/routes`、`/console/airports`、`/console/users` 会显示「需要管理员权限」遮罩 |
+| `member` | 自助注册（`POST /api/auth/register`）或被管理员创建 | 登录、看控制台外壳、改自己的口令（`POST /api/auth/password`）、在 `/console/my-keys` 管理**自己**的客户端 key；六个页面里五个读的是 `/api/me/**`（作用域恒为本人）：`/console`（自己的用量）、`/console/logs`（自己的请求）、`/console/models`（**我能用的模型**，含 `Route / aggregate` 徽标）、`/console/my-keys`、`/console/settings`（只读）；第六个 `/console/media`（创作室，§16）调用 `/api/v1/capabilities` 与 `/api/v1/media/**`（会话 Cookie 认证）并读 `/api/me/media/**`，同样只见本人的产物与任务；默认 `basic` 档，能调的模型与对外模型名都由档位决定 | 调不动 `/api/admin/**`（`403`）；侧边栏看不到 API keys、Providers、Routes 与 Users 入口，直接访问 `/console/keys`、`/console/providers`、`/console/routes`、`/console/capabilities`、`/console/airports`、`/console/users` 会显示「需要管理员权限」遮罩 |
 | `admin` | 首次启动用 `ADMIN_PASSWORD` 建出的 `admin` 账号，或被另一个管理员提权 | 全部管理动作：账号与注册开关、模型目录与档位矩阵、**模型路由（虚拟模型）与目标池**、上游与 Key；不受档位限制 | 不能停用/降级/删除自己；不能让实例失去最后一个可用管理员（服务端一律 `400`） |
 
 字段规则（服务端是唯一权威，前端只是提前拦一遍）：
@@ -1171,7 +1172,7 @@ IPv4 映射 IPv6 都被拒绝，且只要解析结果里有一个被拒地址就
   账号去发 `/api/admin/settings`、`/api/admin/keys`、`/api/admin/providers` 任何一条请求
   （`summarizeDeployment(false)` 直接返回空摘要）。
 - **仍然被遮罩的是真正管理整个实例的页面**：`/console/keys`、`/console/providers`、
-  `/console/routes`、`/console/airports`、`/console/users`，以及任何未登记的 `/console/**` 路径 —— `AuthGuard` 把主区换成
+  `/console/routes`、`/console/capabilities`、`/console/airports`、`/console/users`，以及任何未登记的 `/console/**` 路径 —— `AuthGuard` 把主区换成
   「需要管理员权限」遮罩（`Administrator access required`），并在遮罩里列出 `member` 自己
   可用的页面（概览、日志、可用模型、我的凭据、设置），所以成员不会撞上一块只讲原因的空白。
   遮罩清单与 `nav.ts` 的 `adminOnly` 标记是同一份真相：`/console/models` 对 `member` 是
@@ -2165,3 +2166,174 @@ HTML（不是先英文再闪一下中文）；Header 最右侧的主题按钮旁
 4. 复核 `pluralSuffix`（有复数变化的语言必须加分支）与 `parseAcceptLanguage` 的权重表，然后跑
    `npx vitest run --config tests/ui/vitest.config.ts`——`i18n-dictionary.test.ts` 会替你查出
    忘译的键、残缺的占位符和超长的标签。
+
+---
+
+## 16. AI 媒体能力（图片 / 视频 / 语音 / 检索）
+
+网关除了转发文本大模型，现在还把另外六类 AI 能力接到同一个入口：**AI 图片生成**（火山方舟 Seedream）、
+**AI 视频生成**（火山方舟 Seedance，异步任务）、**语音合成**（火山引擎 TTS V3）、**图片检索**（Unsplash）、
+**视频检索**（Pexels）、**音效库**（Freesound）。它们与 LLM **平行**：有自己的上游表、凭证池、配额、任务与资产库，
+**复用**账号、档位、`ar-` Key、出网（机场）、日志与加密；LLM 一侧没有任何一个字节被改动。
+
+### 16.1 模型：能力 → 上游实例 → 凭证
+
+| 能力 id | 形态 | 参考上游（预设） | 配额单位 |
+| --- | --- | --- | --- |
+| `ai_image` | 同步生成 | 火山方舟 Seedream（`ark-seedream`） | 张 |
+| `ai_video` | 异步任务（提交 + 轮询） | 火山方舟 Seedance（`ark-seedance`） | 条 |
+| `tts` | 流式 / 落资产 | 火山引擎 TTS V3（`volcano-tts`） | 千字（`ceil(字数/1000)`） |
+| `image_search` | 分页检索 | Unsplash（`unsplash`） | 次 |
+| `video_search` | 分页检索 | Pexels（`pexels`） | 次 |
+| `audio_search` | 分页检索 | Freesound（`freesound`） | 次 |
+
+- **能力**由代码固定（管理员只能开 / 关、设额度、设档位）；**上游实例**由管理员按「预设」创建，同一能力下可建多个并按位置做故障转移；
+  **凭证**挂在上游实例上（图片与视频用**不同**的 ARK Key），每个上游独立的轮换策略、健康、冷却与出网绑定。
+- **就绪度**（`GET /api/v1/capabilities` 与管理台共用一份计算）：`off` 已关闭 → `no_provider` 未配置上游 → `no_credential` 没有可用凭证 →
+  `down` 全部凭证失效且仍在冷却 → `degraded` 部分异常（含「全部失效但冷却已过，等待重新验证」：下一个请求会真的去试它们，充值后自愈）→ `ready`。
+- 上线当天对成员**零可见变化**：能力出厂 `enabled=1` 但没有上游就没有就绪，直到管理员配好第一个上游。
+
+### 16.2 管理员 10 分钟上手（`/console/capabilities`）
+
+1. 打开「能力管理」，首次进入有引导卡：选能力 → 添加上游（按预设渲染表单，不手填端点）→ 贴入 Key → 点「测试」。
+2. **测试有三层**，每层都给出可行动的诊断（结果 + 原因 + 下一步），不是一个 ✓ / ✗：
+   - **凭证探针**（零成本）：只证明「密钥被接受」。七种结果：`ok` / `invalid_credentials` / `not_entitled` / `rate_limited` / `unreachable` / `upstream_error` / `unverifiable`，**绝不返回假的 ok**；
+   - **上游探针**：缺省取排序第一的可服务凭证，结果喂就绪度；
+   - **实测**（Live test）：真的跑一遍最小样例（出一张 1024² 的图、4 秒 480p 的视频、合成一句话、检索 3 条）。计费样例必须勾选确认，否则 `400 confirm_required`。
+     **实测是 ARK 两个预设「模型是否真的开通」的唯一证明**。探针与实测可以作用于**还没启用**的能力 / 上游 / 凭证（先建后测再启用），不占并发槽、不计配额，产物 24 小时后过期。
+3. 档位矩阵、每人日额度（`0` = 不限，UTC 零点重置）、配额覆盖、任务、资产与活动时间线都在同一页的六个页签里。
+   「活动」页签先选能力，再按上游（或「仅能力级」）与事件类型筛选：开关、档位、额度的改动与谁改的（操作人账号名）、各上游的健康 / 凭证 / 测试事件、
+   **已删除上游的历史**都在这一条时间线里，一次请求一条游标（`GET /api/admin/capabilities/{id}/events`）。
+4. Unsplash / Pexels / Freesound 是境外服务，部署在大陆时在上游抽屉的「出网」里绑定机场池（沿用 §14，**池空不会悄悄回落直连**）。
+
+### 16.3 客户侧 API 速查
+
+认证：`x-api-key: ar-…` / `Authorization: Bearer ar-…`，**或**控制台会话 Cookie（`<img>` / `<video>` 不能带头，所以资产读取必须能用 Cookie）。
+成功 `{data}`，失败 `{error:{message,code}}`，时间一律 epoch 毫秒，资产 URL 是相对路径 `/api/v1/media/assets/{id}`。
+
+```bash
+KEY=ar-xxxxxxxx
+
+# 能力清单：可用性、limits（表单枚举的唯一来源，客户端不要硬编码）、自己的配额
+curl -s http://localhost:3000/api/v1/capabilities -H "x-api-key: $KEY"
+
+# 图片（count 1-4，部分成功是 200 + failed>0）；referenceImage 可以是 URL、data: URI，或自己资产的 /api/v1/media/assets/{id}
+curl -s http://localhost:3000/api/v1/media/images/generations -H "x-api-key: $KEY" -H "content-type: application/json" \
+  -d '{"prompt":"a red apple on a white table","size":"1024x1024","count":2}'
+
+# 视频：202 + job；轮询 GET /media/jobs/{id}；firstFrameUrl 同样接受自己资产的引用（图生视频）
+curl -s http://localhost:3000/api/v1/media/videos/generations -H "x-api-key: $KEY" -H "content-type: application/json" \
+  -d '{"prompt":"a calm lake at sunrise","duration":5,"resolution":"720p","aspectRatio":"16:9"}'
+curl -s http://localhost:3000/api/v1/media/jobs/JOB_ID -H "x-api-key: $KEY"
+curl -s -X POST http://localhost:3000/api/v1/media/jobs/JOB_ID/cancel -H "x-api-key: $KEY"   # 只是本地取消，见 16.5
+
+# 语音：response=url（默认，落资产）或 stream（audio/mpeg 分块）
+curl -s http://localhost:3000/api/v1/media/audio/speech -H "x-api-key: $KEY" -H "content-type: application/json" \
+  -d '{"text":"你好，世界","speed":1.0}'
+
+# 检索（images / videos / sounds）；续页用返回的 nextCursor，它绑定产出该页的上游；结果带必填的 attribution
+curl -s http://localhost:3000/api/v1/media/search/images -H "x-api-key: $KEY" -H "content-type: application/json" \
+  -d '{"query":"ocean","perPage":20}'
+# 把检索结果存进「我的产物」（sourceUrl 必须来自已启用检索上游的素材 CDN）
+curl -s http://localhost:3000/api/v1/media/ingest -H "x-api-key: $KEY" -H "content-type: application/json" \
+  -d '{"sourceUrl":"https://images.unsplash.com/photo-…","attribution":{"text":"Photo by …","url":"https://unsplash.com/@…"}}'
+
+# 读取 / 删除资产（支持 Range、ETag；越权一律 404，包括 DELETE）
+curl -s -H "x-api-key: $KEY" -H "Range: bytes=0-1023" http://localhost:3000/api/v1/media/assets/ASSET_ID -o part.bin
+curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets/ASSET_ID
+```
+
+### 16.4 错误码（28 个，只增不改）
+
+| 状态 | `code` |
+| --- | --- |
+| 400 | `invalid_request`、`text_too_long`、`invalid_cursor`、`no_credential`、`confirm_required` |
+| 401 | `authentication_error` |
+| 403 | `capability_disabled`、`tier_denied` |
+| 404 | `not_found`（不存在**或不属于你**，不做存在性预言机） |
+| 409 | `job_already_finished`、`scope_changed`、`conflict` |
+| 413 | `request_too_large`、`asset_too_large`、`storage_quota_exceeded` |
+| 415 | `unsupported_media` |
+| 422 | `content_rejected` |
+| 429 | `quota_exceeded`、`too_many_inflight`、`too_many_jobs`、`upstream_rate_limited`、`probe_throttled`（均带 `Retry-After`） |
+| 502 | `upstream_unavailable`、`invalid_provider_response` |
+| 503 | `capability_not_configured`、`capability_unavailable`、`egress_unavailable` |
+| 504 | `upstream_timeout` |
+
+视频任务另有 6 个**任务级**错误码（写在 `job.error.code`）：`submission_unknown`、`upstream_generation_failed`、`upstream_task_expired`、
+`local_deadline_exceeded`、`asset_download_failed`、`invalid_provider_response`。
+
+### 16.5 任务、资产与配额的语义
+
+- **取消视频是本地取消**：上游没有取消接口，任务继续运行并**继续计费**；响应与控制台确认框都明说，取消也不退额度。
+- **提交结果未知**（创建请求已发出、响应没回来，包括网关层的 502 / 504）：**绝不换 Key 重试**（会重复扣费），任务直接 `failed` + `submission_unknown`。
+- **资产内容寻址**（`sha256`），同一张图两个人各生成一次 = 两行、一个文件；成员或管理员**显式删除**会立即回收文件（同 sha 还有别的行引用时保留，等最后一个引用走后才删）；
+  只有「保留期到期」的软删才走 `MEDIA_PURGE_GRACE_DAYS` 宽限期。
+  保留期：图片 / 视频 30 天、音频 7 天、管理员实测 24 小时；每用户累计存储上限 `MEDIA_USER_STORAGE_MB`（管理员免）。
+- **配额窗口是 UTC 自然日**，预占原子、失败回滚、跨零点不回退（Studio 按成员**本地时区**写「今日额度将于 08:00 重置」，UTC 零点只是悬停说明）；管理员免配额，**系统级 Key 不免**；「恢复继承」只是把覆盖值置空，**不会重置当天已用量**。
+- **视频的首帧 / 尾帧 / 参考图若是本站资产**，提交前先按 Seedance 的约束预检（每边 300–6000 px、宽高比 0.4–2.5），不合规直接 `400 invalid_request` 并说明尺寸，
+  不会先扣费再被上游拒绝；外部 URL 的尺寸无法预知，仍交给上游。
+- 检索结果**不落资产库**（版权与成本）；要保存走 `ingest`，且必须带署名。音效只提供预览音质（Freesound 原文件需要 OAuth2）。
+
+### 16.6 安全模型
+
+- **SSRF 守卫**覆盖五类 URL：上游返回的产物 URL、`ingest.sourceUrl`、客户端传的参考图 / 首尾帧、管理员填的 `base_url`、`ingest.downloadLocation`。
+  私网 / 回环 / 链路本地 / 元数据地址一律拒绝；**带凭证的请求只会发往该上游 `base_url` 的同源地址**，且不跟随重定向。
+  `MEDIA_ALLOW_PRIVATE_UPSTREAM=on` 只放开管理员配置的 `base_url` 与上游返回的 URL，**从不放开客户端提交的 URL**。
+- **归属单一判定**：资产与任务共用 `ownsRecord`；系统级 Key 不是管理员，只能读 / 查 / 取消自己产生的记录；id 都是 `randomUUID()`。
+- 会话 Cookie 能调用付费 `POST` 与 `DELETE`，所以**仅 Cookie 的非 GET / HEAD 请求**只放行 `Sec-Fetch-Site` 为 `same-origin` / `none`（或不带该头的非浏览器客户端）；
+  `same-site`（兄弟子域页面发出的就是它）、`cross-site` 与未知取值同样得到 401。仅 Cookie 且**带请求体**的写请求还须声明 `Content-Type: application/json`，否则 `400 invalid_request`
+  （`text/plain` 的跨源 `POST` 是不触发预检的「简单请求」）。带 `ar-` Key 的调用不受这两条影响。
+- 凭证 `AES-256-GCM` 入库，列表只回掩码；`scripts/rotate-encryption-key.mjs` 已覆盖 `capability_credentials.key_enc`；
+  任何响应、事件、`last_error`、`params_json` 都不含明文 Key；管理台任务列表**不回显提示词原文**（只有长度）。
+
+### 16.7 环境变量（17 条，全部可缺省）
+
+| 变量 | 默认 | 范围 / 语义 |
+| --- | --- | --- |
+| `MEDIA_ASSETS_DIR` | `./data/media` | 资产根目录（建议放在有足够空间的盘） |
+| `MEDIA_ASSET_MAX_BYTES_MB` | `256` | 1–2048，单个产物上限（按实际写入字节判定，不信 `Content-Length`） |
+| `MEDIA_USER_STORAGE_MB` | `2048` | 0–1048576，每用户累计存储上限；`0` 不限；管理员免 |
+| `MEDIA_ASSET_RETENTION_DAYS` | `30` | 0–3650，图片 / 视频保留期；`0` 永久 |
+| `MEDIA_AUDIO_RETENTION_DAYS` | `7` | 0–3650，音频保留期 |
+| `MEDIA_PURGE_GRACE_DAYS` | `7` | 0–365，**保留期到期**的软删到物理删除的缓冲窗口；显式删除不经过它 |
+| `MEDIA_JOB_RETENTION_DAYS` | `30` | 1–3650，终态任务行保留期 |
+| `MEDIA_MAX_PROVIDER_ATTEMPTS` | `3` | 1–6，一次请求最多尝试几个上游实例 |
+| `MEDIA_MAX_INFLIGHT_PER_CALLER` | `2` | 1–10，图片 / 语音的并发在飞上限 |
+| `MEDIA_MAX_LIVE_JOBS_PER_CALLER` | `3` | 1–20，视频活跃任务上限（含「提交中」） |
+| `MEDIA_TTS_MAX_CHARS` | `1000` | 50–10000，单次合成字数上限（默认 1000 使一次调用恰好一个配额单位） |
+| `MEDIA_JOB_POLL_INTERVAL_MS` | `2000` | 500–30000，有活跃任务时的调度心跳 |
+| `MEDIA_VIDEO_TIMEOUT_MINUTES` | `15` | 1–120，视频任务本地期限 |
+| `MEDIA_REQUEST_MAX_BYTES_MB` | `8` | 1–32，媒体 POST 体上限（含 data URI 参考图） |
+| `MEDIA_ALLOW_PRIVATE_UPSTREAM` | `off` | `on` 放开 `base_url` 与上游返回 URL 的私网 / `http`，仅供本地桩 |
+| `MEDIA_PROBE_THROTTLE_MS` | `5000` | 0–60000，同一凭证两次测试的最小间隔 |
+| `MEDIA_JOBS` | `on` | `off` 不启动任务调度器；**主备部署的备机必须设为 `off`** |
+
+### 16.8 怎么再加一家上游（配方）
+
+1. 新建 `src/lib/media/adapters/<vendor>-<capability>.ts`，实现 `CapabilityAdapter`（纯函数：只翻译报文，不碰数据库 / 网络 / 时钟 / 环境）；
+2. 在 `adapters/registry.ts` 与 `presets.ts` 各加一行，在预设里写好端点、认证形态、参数字段、探针配方与 `assetHostSuffixes`；
+3. 补 `tests/unit/media/adapters/<vendor>.test.ts`（用真实响应样本做契约夹具）与两个语言的 `capability.preset.*` 词条。
+
+**不改数据库、不改网关、不改控制台**：预设表驱动的表单与探针自动覆盖。
+
+### 16.9 迁移、回滚与主备部署
+
+- **迁移**纯增量：10 张新表 `CREATE TABLE IF NOT EXISTS`，`request_logs` 五个可空列（`capability`、`capability_provider_id`、`job_id`、`asset_id`、`user_id`）走 `ADDITIVE_COLUMNS`；对外没有任何既有端点、信封或字段语义改变。
+- **回滚**：把六个能力全部关掉 → 媒体门面立即 `403 capability_disabled`，LLM 路径不受影响。**回滚前先设 `MEDIA_JOBS=off`**。
+  清理：先 `DELETE FROM media_jobs; DELETE FROM media_assets;`，再删 `data/media/`。
+- **主备部署**（`deploy/ha/` 只同步 `aragon.db` 快照）：① 备机的 `standby.env` 必须带 `MEDIA_JOBS=off`，提升（promote）时与 `CREDENTIAL_PATROL` / `AIRPORT_PATROL` 一同翻成 `on`；
+  ② **快照不含资产文件**：推荐在同步脚本里追加 `rsync -a --ignore-existing <MEDIA_ASSETS_DIR>/ <备机>:<同路径>/`（文件名即 sha256，只增不改，**不加 `--delete`**），
+  或在 RPO 里写明「已生成产物不在保证内」；应用侧对「行在、文件缺失」回 `404 not_found`，不会 500。
+- 反向代理的读超时需大于 `RELAY_TIMEOUT_MS`（默认 10 分钟），足以覆盖 `count=4` 的同步出图。
+
+### 16.10 已知限制
+
+- 不做：协议转换、客户端直连上游、视频合成 / 剪辑 / 抽帧、`custom-http` 声明式上游、价格表与成本看板（只记用量）、`asr` 与声音复刻（二期）。
+- DNS rebinding 的 TOCTOU 窗口是已登记的残留风险（校验时解析 + 手工重定向逐跳重检 + 经机场时在节点侧解析）。
+- 提交类端点没有幂等键：网络重试可能重复扣一次额度，客户端应自己防重。
+- 凭证没有回收站：删除即时生效，控制台用二次确认、「清理失败」与探针覆盖主要场景。
+- Seedream 的多参考图不是上游的能力（只接受一个 `image`）；多图请先自行合成。
+- 经机场节点的付费 POST：请求体写完后节点断连，**不会**换节点或换上游重发，调用按「提交结果未知」落 `submission_unknown`（该节点照常记失败）；幂等的检索 / 轮询不受影响，仍会换节点。
+- TTS 流式模式不窥探首帧：对「HTTP 200 + 失败帧」的 Key 仍先记为健康（登记为 D-21）。
+- 调度器一拍内等待完整下载，大文件下载期间其他任务延后轮询（登记为 D-22）。

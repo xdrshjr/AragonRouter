@@ -8,7 +8,9 @@
 import type { MessageKey } from '@/i18n/messages/en';
 import { api } from '@/i18n/messages/zh-CN/api';
 import { auth } from '@/i18n/messages/zh-CN/auth';
+import { capability } from '@/i18n/messages/zh-CN/capability';
 import { common } from '@/i18n/messages/zh-CN/common';
+import { media } from '@/i18n/messages/zh-CN/media';
 import { meta } from '@/i18n/messages/zh-CN/meta';
 import { nav } from '@/i18n/messages/zh-CN/nav';
 import { shell } from '@/i18n/messages/zh-CN/shell';
@@ -20,4 +22,6 @@ export const zhCN: Record<MessageKey, string> = {
   ...auth,
   ...api,
   ...meta,
+  ...capability,
+  ...media,
 };

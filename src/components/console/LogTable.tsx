@@ -6,6 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableMessage, Tabl
 import { formatDateTimeShort, formatLatency, formatTokens, statusTone, truncateEnd } from '@/components/console/format';
 import { describeLogCredential } from '@/components/console/credential-view';
 import { describeLogEgress, hasEgressFields } from '@/components/console/airports/airport-copy';
+import { CapabilityBadge } from '@/components/console/media/CapabilityBadge';
 import type { RequestLogPublic } from '@/components/console/types';
 
 export interface LogTableProps {
@@ -92,6 +93,11 @@ export function LogTable({
                   ) : null}
                 </TableCell>
                 <TableCell className="whitespace-nowrap">
+                  {row.capability ? (
+                    <span className="mr-1.5 inline-block align-middle">
+                      <CapabilityBadge capability={row.capability} />
+                    </span>
+                  ) : null}
                   <span className="mono text-xs text-text" title={row.model ?? undefined}>
                     {row.model ? truncateEnd(row.model, 32) : '—'}
                   </span>
@@ -152,6 +158,12 @@ function CredentialValue({ row }: { row: RequestLogPublic }): ReactNode {
 }
 
 type DetailEntry = readonly [string, ReactNode];
+
+/** The capability row of a media call; a relay row has none. */
+function capabilityEntries(row: RequestLogPublic): DetailEntry[] {
+  if (!row.capability) return [];
+  return [['Capability', <CapabilityBadge key="capability" capability={row.capability} />]];
+}
 
 /** The two extra rows of the administrator view. */
 function credentialEntries(row: RequestLogPublic): DetailEntry[] {
@@ -215,6 +227,7 @@ export function LogDetailList({
     ['Path', <span key="path" className="mono text-xs">{row.path}</span>],
     ['Upstream', row.upstream ? <span key="up" className="mono text-xs">{row.upstream}</span> : '—'],
     ['Model', row.model ?? '—'],
+    ...capabilityEntries(row),
     ['Status', <Badge key="status" tone={statusTone(row.status)} mono>{row.status}</Badge>],
     ['Latency', formatLatency(row.latencyMs)],
     ['Input tokens', row.inputTokens === null ? '—' : String(row.inputTokens)],

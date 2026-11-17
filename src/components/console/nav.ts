@@ -1,6 +1,8 @@
 import type { MessageKey } from '@/i18n/types';
 import {
+  Blocks,
   Boxes,
+  Clapperboard,
   Globe2,
   KeyRound,
   KeySquare,
@@ -109,10 +111,27 @@ export const NAV_ITEMS: readonly NavItem[] = [
     requiresAuth: true,
   },
   {
+    href: `${CONSOLE_BASE_PATH}/media`,
+    labelKey: 'nav.media.label',
+    hintKey: 'nav.media.hint',
+    icon: Clapperboard,
+    exact: false,
+    requiresAuth: true,
+  },
+  {
     href: `${CONSOLE_BASE_PATH}/routes`,
     labelKey: 'nav.routes.label',
     hintKey: 'nav.routes.hint',
     icon: Route,
+    exact: false,
+    adminOnly: true,
+  },
+  {
+    /** The media counterpart of `Routes`: which upstreams serve image, video, speech, search. */
+    href: `${CONSOLE_BASE_PATH}/capabilities`,
+    labelKey: 'nav.capabilities.label',
+    hintKey: 'nav.capabilities.hint',
+    icon: Blocks,
     exact: false,
     adminOnly: true,
   },

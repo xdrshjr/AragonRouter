@@ -97,6 +97,7 @@ const ADMIN_ONLY_HREFS = [
   `${CONSOLE_BASE_PATH}/providers`,
   `${CONSOLE_BASE_PATH}/airports`,
   `${CONSOLE_BASE_PATH}/routes`,
+  `${CONSOLE_BASE_PATH}/capabilities`,
   `${CONSOLE_BASE_PATH}/users`,
 ];
 
@@ -104,6 +105,7 @@ const ADMIN_ONLY_HREFS = [
 const MEMBER_HREFS = [
   CONSOLE_BASE_PATH,
   `${CONSOLE_BASE_PATH}/models`,
+  `${CONSOLE_BASE_PATH}/media`,
   `${CONSOLE_BASE_PATH}/logs`,
   `${CONSOLE_BASE_PATH}/my-keys`,
   `${CONSOLE_BASE_PATH}/settings`,

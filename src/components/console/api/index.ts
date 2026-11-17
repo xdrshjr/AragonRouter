@@ -27,6 +27,7 @@
 export {
   ADMIN_API_BASE,
   AUTH_API_BASE,
+  CAPABILITY_API_BASE,
   ME_API_BASE,
   SESSION_COOKIE_NAME,
   SESSION_EXPIRED_MESSAGE,
@@ -179,3 +180,77 @@ export type { MyLogsQuery } from '@/components/console/types';
 
 export { getWebhook, putWebhook, deleteWebhook, testWebhook } from './alerts';
 export type { WebhookInput } from './alerts';
+
+/**
+ * The member Studio's client (`/api/v1/capabilities`, `/api/v1/media/**`, `/api/me/media/**`).
+ * Its request and result shapes are re-exported with it: the Studio imports functions and
+ * types from here like every other panel.
+ */
+export {
+  cancelMediaJob,
+  deleteMyMediaAsset,
+  generateMediaImages,
+  getMediaJob,
+  ingestMediaAsset,
+  listMediaCapabilities,
+  listMyMediaAssets,
+  listMyMediaJobs,
+  searchMedia,
+  submitMediaVideo,
+  synthesizeMediaSpeech,
+} from './media';
+export type {
+  ImageGenerationRequest,
+  ImageGenerationResult,
+  IngestRequest,
+  JobCancelResult,
+  MyAssetsQuery,
+  MyJobsQuery,
+  SearchItemDto,
+  SearchKind,
+  SearchPageDto,
+  SearchRequest,
+  SpeechRequest,
+  SpeechResult,
+  VideoGenerationRequest,
+} from './media-types';
+
+/**
+ * The media plane's admin surface (`/api/admin/capab*`, `/api/admin/media-assets*`): the
+ * capability matrix, upstreams, credential pools, tests, jobs, quotas and assets.
+ */
+export {
+  addCapabilityCredentials,
+  bulkCapabilityCredentials,
+  createCapabilityProvider,
+  deleteCapabilityCredential,
+  deleteCapabilityProvider,
+  getCapabilityGrants,
+  getCapabilityProvider,
+  getCapabilityProviderEgress,
+  listCapabilities,
+  listCapabilityActivity,
+  listCapabilityCredentials,
+  listCapabilityEvents,
+  listCapabilityPresets,
+  listCapabilityProviders,
+  liveTestCapabilityProvider,
+  probeCapabilityProvider,
+  putCapabilityGrants,
+  putCapabilityProviderEgress,
+  testCapabilityCredential,
+  updateCapability,
+  updateCapabilityCredential,
+  updateCapabilityProvider,
+} from './capability';
+export {
+  cancelCapabilityJob,
+  deleteAdminMediaAsset,
+  deleteCapabilityQuota,
+  listAdminMediaAssets,
+  listCapabilityJobs,
+  listCapabilityQuotas,
+  mediaAssetUrl,
+  purgeAdminMediaAssets,
+  putCapabilityQuota,
+} from './capability-media';

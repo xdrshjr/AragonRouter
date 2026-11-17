@@ -1,4 +1,4 @@
-/** The ten navigation entries: one label for the rail and topbar, one hint underneath. */
+/** The twelve navigation entries: one label for the rail and topbar, one hint underneath. */
 export const nav = {
   'nav.overview.label': 'Overview',
   'nav.overview.hint': 'Traffic, latency and errors',
@@ -12,6 +12,10 @@ export const nav = {
   'nav.models.hint': 'Model catalog and tier grants',
   'nav.routes.label': 'Routes',
   'nav.routes.hint': 'Virtual models and their upstream pools',
+  'nav.capabilities.label': 'Capabilities',
+  'nav.capabilities.hint': 'Image, video, speech and search upstreams',
+  'nav.media.label': 'Studio',
+  'nav.media.hint': 'Generate images, video and speech, or search stock media',
   'nav.logs.label': 'Logs',
   'nav.logs.hint': 'Every proxied request',
   'nav.users.label': 'Users',

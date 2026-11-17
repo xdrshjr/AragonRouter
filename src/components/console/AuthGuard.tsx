@@ -155,9 +155,11 @@ export function AuthGuard({ children }: AuthGuardProps): ReactNode {
           aria-modal={navOpen || undefined}
           aria-label={t('shell.drawer.label')}
           className={cn(
-            'absolute inset-y-0 left-0 w-64 border-r border-border bg-surface shadow-pop',
-            'transition-transform duration-200 ease-console',
-            navOpen ? 'translate-x-0' : '-translate-x-full',
+            'absolute inset-y-0 left-0 w-64 border-r border-border bg-surface',
+            'transition-[transform,box-shadow] duration-200 ease-console',
+            // The shadow belongs to an open drawer: on a closed one it would bleed past the
+            // screen edge as a grey band down every page.
+            navOpen ? 'translate-x-0 shadow-pop' : '-translate-x-full',
           )}
         >
           <div onClick={guardNavigation}>

@@ -69,17 +69,23 @@ import {
 const PANEL = 'data-testid="member-panel-mounted"';
 const PANEL_CHILD = <div data-testid="member-panel-mounted">member page</div>;
 
-/** C-SHELL: the five pages a signed-in member enters (spelled out, not derived). */
+/** C-SHELL: the six pages a signed-in member enters (spelled out, not derived). */
 const MEMBER_PAGES = [
   '/console',
   '/console/logs',
   '/console/models',
+  '/console/media',
   '/console/settings',
   '/console/my-keys',
 ];
 
-/** C-SHELL: the three pages that manage the whole instance. */
-const ADMIN_ONLY_PAGES = ['/console/keys', '/console/providers', '/console/users'];
+/** C-SHELL: the pages that manage the whole instance (the capability admin included). */
+const ADMIN_ONLY_PAGES = [
+  '/console/keys',
+  '/console/providers',
+  '/console/capabilities',
+  '/console/users',
+];
 
 /** A console path no nav item registers. */
 const UNKNOWN_PAGE = '/console/not-a-page';
@@ -214,7 +220,8 @@ describe('acceptance: the rail and the gate agree, item by item', () => {
     const memberHrefs = visibleNavItems({ isAdmin: false, isAuthenticated: true }).map(
       (item) => item.href,
     );
-    expect(memberHrefs).toHaveLength(5);
+    expect(memberHrefs).toHaveLength(6);
+    expect(memberHrefs).toContain('/console/media');
     for (const href of memberHrefs) {
       expect(hrefs, href).toContain(href);
     }

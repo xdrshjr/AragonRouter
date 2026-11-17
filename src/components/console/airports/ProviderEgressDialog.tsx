@@ -13,7 +13,7 @@ import { useAdminQuery } from '@/components/console/use-admin-query';
 import { getProviderEgress, listAirports, putProviderEgress } from '@/components/console/api';
 import {
   EGRESS_MODES, NODE_STRATEGIES, type AirportPublic, type EgressMode, type NodeStrategy,
-  type ProviderEgressPublic, type ProviderPublic,
+  type ProviderEgressInput, type ProviderEgressPublic, type ProviderPublic,
 } from '@/components/console/types';
 import {
   DIRECT_FALLBACK_LABEL, DIRECT_FALLBACK_WARNING, EGRESS_MODE_HINTS, EGRESS_MODE_LABELS,
@@ -21,9 +21,13 @@ import {
 } from '@/components/console/airports/airport-copy';
 
 export interface ProviderEgressDialogProps {
-  provider: ProviderPublic;
+  provider: Pick<ProviderPublic, 'id' | 'name'>;
   onClose: () => void;
   onSaved: (binding: ProviderEgressPublic) => void;
+  /** Reader, writer and title name; each defaults to the text provider's (spec 5.12). */
+  load?: (providerId: string, signal: AbortSignal) => Promise<ProviderEgressPublic>;
+  save?: (providerId: string, input: ProviderEgressInput) => Promise<ProviderEgressPublic>;
+  subjectName?: string;
 }
 
 /** The airport picker: a checkbox per airport plus the order that becomes the failover order. */
@@ -119,9 +123,12 @@ export function ProviderEgressDialog({
   provider,
   onClose,
   onSaved,
+  load = getProviderEgress,
+  save: persist = putProviderEgress,
+  subjectName,
 }: ProviderEgressDialogProps): ReactNode {
   const binding = useAdminQuery(
-    useCallback((signal: AbortSignal) => getProviderEgress(provider.id, signal), [provider.id]),
+    useCallback((signal: AbortSignal) => load(provider.id, signal), [load, provider.id]),
     [provider.id],
   );
   const airports = useAdminQuery(useCallback((signal: AbortSignal) => listAirports({}, signal), []), []);
@@ -170,7 +177,7 @@ export function ProviderEgressDialog({
     setSaving(true);
     setError(null);
     try {
-      const saved = await putProviderEgress(provider.id, {
+      const saved = await persist(provider.id, {
         mode,
         strategy,
         ...(mode === 'airport' ? { airportIds: selected } : {}),
@@ -183,13 +190,13 @@ export function ProviderEgressDialog({
     } finally {
       setSaving(false);
     }
-  }, [allowFallback, mode, onSaved, pinnedNodeId, provider.id, selected, strategy]);
+  }, [allowFallback, mode, onSaved, persist, pinnedNodeId, provider.id, selected, strategy]);
 
   return (
     <Modal
       open
       onClose={onClose}
-      title={`Egress of ${provider.name}`}
+      title={`Egress of ${subjectName ?? provider.name}`}
       description="Which network position this provider's calls leave from."
       size="lg"
       busy={saving}

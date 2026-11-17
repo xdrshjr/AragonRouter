@@ -1,4 +1,4 @@
-import { buildStatsQuery } from '@/components/console/log-query';
+import { buildStatsQuery, normalizeCapabilityFilter } from '@/components/console/log-query';
 import {
   ROUTE_CATALOG_PROVIDER,
   STATS_RANGES,
@@ -159,6 +159,8 @@ function buildMyLogsQuery(input: MyLogsQuery = {}): string {
   if (status !== null) params.set('status', String(status));
   const model = normalizeMyLogModel(input.model);
   if (model.length > 0) params.set('model', model);
+  const capability = normalizeCapabilityFilter(input.capability);
+  if (capability.length > 0) params.set('capability', capability);
   const query = params.toString();
   return query.length > 0 ? `?${query}` : '';
 }
@@ -190,7 +192,10 @@ function normalizeMyLogRow(raw: unknown): RequestLogPublic {
   if (raw === null || typeof raw !== 'object') throw protocolShapeError('request log');
   const record = raw as Record<string, unknown>;
   const protocol = record.protocol;
-  if (protocol !== 'anthropic' && protocol !== 'openai') throw protocolShapeError('request log');
+  if (protocol !== 'anthropic' && protocol !== 'openai' && protocol !== 'media') {
+    throw protocolShapeError('request log');
+  }
+  const capability = readOptionalText(record.capability);
   return {
     id: readIdentifier(record.id, 'request log'),
     createdAt: readOptionalText(record.createdAt) ?? '',
@@ -205,6 +210,14 @@ function normalizeMyLogRow(raw: unknown): RequestLogPublic {
     apiKeyId: readOptionalText(record.apiKeyId),
     error: readOptionalText(record.error),
     stream: record.stream === true,
+    // A media row says which capability it was; a relay row keeps exactly the shape it had.
+    ...(capability === null
+      ? {}
+      : {
+          capability,
+          jobId: readOptionalText(record.jobId),
+          assetId: readOptionalText(record.assetId),
+        }),
   };
 }
 

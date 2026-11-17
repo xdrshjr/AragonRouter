@@ -12,6 +12,7 @@ import { useAuth } from '@/components/auth/auth-context';
 import { LogTable } from '@/components/console/LogTable';
 import { StatCard, StatCardSkeleton } from '@/components/console/StatCard';
 import { UsageChart } from '@/components/console/UsageChart';
+import { CapabilityUsageCard } from '@/components/console/media/CapabilityUsageCard';
 import { MeUsagePanel } from '@/components/console/me/MeUsagePanel';
 import { PoolAlertBanner } from '@/components/console/providers/PoolAlertBanner';
 import { useAdminQuery } from '@/components/console/use-admin-query';
@@ -171,6 +172,8 @@ function OperatorOverviewPanel(): ReactNode {
           <LoadingBlock label="Loading usage" />
         </Card>
       ) : null}
+
+      <CapabilityUsageCard rows={stats.data?.byCapability} />
 
       <Card flush className="overflow-hidden">
         <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border p-4">

@@ -176,7 +176,14 @@ interface RouteModule {
 
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 
-/** Parse every `curl` invocation in the README, honouring cmd.exe `^` continuations. */
+/** A line that goes on below: a cmd.exe `^` or a bash `\` at the end. */
+const LINE_CONTINUATION = /[\^\\]\s*$/;
+
+/**
+ * Parse every `curl` invocation in the README, honouring cmd.exe `^` and bash `\`
+ * continuations (the media chapter writes its examples in bash form, and the body flag that
+ * makes a call a POST sits on the continuation line).
+ */
 function readmeCurlCalls(): DocumentedCall[] {
   const lines = readFileSync(join(projectRoot, 'README.md'), 'utf8').split(/\r?\n/);
   const calls: DocumentedCall[] = [];
@@ -186,9 +193,9 @@ function readmeCurlCalls(): DocumentedCall[] {
     if (line === undefined || !/\bcurl\b/.test(line)) continue;
     let invocation = line;
     let cursor = index;
-    while (/\^\s*$/.test(invocation) && cursor + 1 < lines.length) {
+    while (LINE_CONTINUATION.test(invocation) && cursor + 1 < lines.length) {
       cursor += 1;
-      invocation = `${invocation.replace(/\^\s*$/, ' ')} ${lines[cursor] ?? ''}`;
+      invocation = `${invocation.replace(LINE_CONTINUATION, ' ')} ${lines[cursor] ?? ''}`;
     }
     const url = /https?:\/\/[^\s"']+/.exec(invocation);
     if (!url) continue;

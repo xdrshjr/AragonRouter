@@ -44,6 +44,17 @@ export function normalizeModelFilter(value: string | null | undefined): string {
   return value.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 128);
 }
 
+/**
+ * Normalise the capability filter to either '' (no filter) or a capability id. The server
+ * ignores a value that is not one of its six ids, so anything else is dropped here instead of
+ * producing a confusing "no rows" table.
+ */
+export function normalizeCapabilityFilter(value: string | null | undefined): string {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  return /^[a-z][a-z_]{0,31}$/.test(trimmed) ? trimmed : '';
+}
+
 /** Clamp a page size into the range the API accepts (1-200). */
 export function normalizePageSize(value: unknown): number {
   const parsed = typeof value === 'number' ? value : Number.parseInt(String(value ?? ''), 10);
@@ -56,6 +67,8 @@ export interface LogsQueryInput {
   cursor?: string | null;
   status?: string | null;
   model?: string | null;
+  /** Media capability id (`ai_image`, ...); empty means "any". */
+  capability?: string | null;
 }
 
 /**
@@ -74,6 +87,8 @@ export function buildLogsQuery(input: LogsQueryInput = {}): string {
   if (status.length > 0) params.set('status', status);
   const model = normalizeModelFilter(input.model ?? '');
   if (model.length > 0) params.set('model', model);
+  const capability = normalizeCapabilityFilter(input.capability);
+  if (capability.length > 0) params.set('capability', capability);
   const query = params.toString();
   return query.length > 0 ? `?${query}` : '';
 }
@@ -120,8 +135,12 @@ export function mergeLogPages(
  * with, i.e. the table must reset instead of appending.
  */
 export function filtersChanged(
-  previous: { status: string; model: string },
-  next: { status: string; model: string },
+  previous: { status: string; model: string; capability?: string },
+  next: { status: string; model: string; capability?: string },
 ): boolean {
-  return previous.status !== next.status || previous.model !== next.model;
+  return (
+    previous.status !== next.status ||
+    previous.model !== next.model ||
+    (previous.capability ?? '') !== (next.capability ?? '')
+  );
 }

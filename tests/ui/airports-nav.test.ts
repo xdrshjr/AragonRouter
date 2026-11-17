@@ -36,7 +36,8 @@ describe('C-EGRESS: /console/airports is an administrator page', () => {
     // "which upstream" and "which socket does the call leave from" are read together.
     expect(hrefs.indexOf(AIRPORTS_HREF)).toBe(hrefs.indexOf(PROVIDERS_HREF) + 1);
     expect(hrefs.indexOf(MODELS_HREF)).toBe(hrefs.indexOf(AIRPORTS_HREF) + 1);
-    expect(NAV_ITEMS).toHaveLength(10);
+    // Ten entries before the media plane added the Studio and the capability admin page.
+    expect(NAV_ITEMS).toHaveLength(12);
   });
 
   it('marks it adminOnly and nothing else, like the other instance-wide pages', () => {

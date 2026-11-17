@@ -125,8 +125,9 @@ describe('the §14 endpoint table matches the handlers on disk', () => {
       }
     };
     walk('src/app/api');
-    // 66 from the egress work package, plus the key pool restore endpoint.
-    expect(routes).toHaveLength(67);
+    // 66 from the egress work package, plus the key pool restore endpoint (67), plus the 33
+    // routes of the AI media capability plane.
+    expect(routes).toHaveLength(100);
   });
 });
 

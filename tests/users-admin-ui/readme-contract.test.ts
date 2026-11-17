@@ -61,6 +61,7 @@ const INDEX = readFileSync(join(REPO_ROOT, '.claude-index/index.md'), 'utf8');
 const LOG_COLUMNS = [
   'route_id', 'route_model', 'upstream_model', 'attempts', 'credential_id', 'credential_attempts',
 ];
+const MEDIA_LOG_COLUMNS = ['capability', 'capability_provider_id', 'job_id', 'asset_id', 'user_id'];
 const INDEX_CONFIG = readFileSync(join(REPO_ROOT, '.claude-index/config.md'), 'utf8');
 
 /** The text of one heading block, up to the next heading of the same or a higher level. */
@@ -416,7 +417,7 @@ describe('§9 documents model routing as the code implements it (acceptance 4)',
       expect(routing, `§9 does not document ${table}`).toContain(`\`${table}\``);
     }
     const logColumns = ADDITIVE_COLUMNS.filter((c) => c.table === 'request_logs')
-      .filter((c) => !c.column.startsWith('egress_')); // §14 documents those
+      .filter((c) => !c.column.startsWith('egress_') && !MEDIA_LOG_COLUMNS.includes(c.column));
     expect(logColumns.map((column) => column.column)).toEqual(LOG_COLUMNS);
     for (const column of logColumns) {
       expect(routing, `§9 does not document request_logs.${column.column}`).toContain(
@@ -648,13 +649,11 @@ describe('the project index describes the repository it lives in (acceptance 6)'
   });
 
   it('names the additive request_logs columns the migration adds', () => {
-    const all = ADDITIVE_COLUMNS.filter((c) => c.table === 'request_logs');
-    const columns = all.filter((c) => !c.column.startsWith('egress')).map((c) => c.column);
+    const all = ADDITIVE_COLUMNS.filter((c) => c.table === 'request_logs').map((c) => c.column);
+    const columns = all.filter((c) => !c.startsWith('egress') && !MEDIA_LOG_COLUMNS.includes(c));
     expect(columns).toEqual(LOG_COLUMNS);
-    for (const column of columns) {
-      expect(INDEX, `the data model does not document request_logs.${column}`).toContain(
-        `\`${column}\``,
-      );
+    for (const column of [...columns, ...MEDIA_LOG_COLUMNS]) {
+      expect(INDEX, `index lacks request_logs.${column}`).toContain(`\`${column}\``);
     }
   });
 
@@ -761,7 +760,7 @@ describe('the project index describes the repository it lives in (acceptance 6)'
  * `session-expiry`. (2) `config.md` counted lines two ways.
  */
 const CLIENT_DIR = 'src/components/console/api';
-const CLIENT_MODULES = ['log-query', 'session-expiry', 'types'];
+const CLIENT_MODULES = ['capability-types', 'log-query', 'session-expiry', 'types'];
 const CLIENT_FILES = readdirSync(join(REPO_ROOT, CLIENT_DIR)).filter((e) => e.endsWith('.ts'));
 
 /** The one convention both index documents register: lines of text, i.e. the newline count. */

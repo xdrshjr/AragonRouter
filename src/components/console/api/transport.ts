@@ -28,6 +28,13 @@ export const AUTH_API_BASE = '/api/auth';
  */
 export const ME_API_BASE = '/api/me';
 
+/**
+ * The client surface of the media capability plane (`/api/v1/capabilities`, `/api/v1/media/**`).
+ * The Studio calls it with the session cookie, exactly like the other scopes; a 401 here means
+ * the session is gone.
+ */
+export const CAPABILITY_API_BASE = '/api/v1';
+
 /** Cookie name from C3 (the browser owns it; used only for documentation/UI copy). */
 export const SESSION_COOKIE_NAME = 'aragon_session';
 
@@ -177,13 +184,14 @@ export interface AdminRequestOptions {
 }
 
 /** Which published surface a request targets; the base path and 401 policy follow it. */
-type RequestScope = 'admin' | 'auth' | 'me';
+type RequestScope = 'admin' | 'auth' | 'me' | 'capability';
 
 /** The prefix each scope appends its path to. */
 const SCOPE_BASES: Readonly<Record<RequestScope, string>> = {
   admin: ADMIN_API_BASE,
   auth: AUTH_API_BASE,
   me: ME_API_BASE,
+  capability: CAPABILITY_API_BASE,
 };
 
 /**
@@ -364,4 +372,15 @@ export async function meRequest(
   options: AdminRequestOptions = {},
 ): Promise<unknown> {
   return sendRequest('me', path, options);
+}
+
+/**
+ * Media client request (`/api/v1/**` with the session cookie): same transport, envelopes and
+ * 401 policy as the other scopes, only the prefix differs.
+ */
+export async function capabilityRequest(
+  path: string,
+  options: AdminRequestOptions = {},
+): Promise<unknown> {
+  return sendRequest('capability', path, options);
 }

@@ -7,7 +7,9 @@
  */
 import { api } from '@/i18n/messages/en/api';
 import { auth } from '@/i18n/messages/en/auth';
+import { capability } from '@/i18n/messages/en/capability';
 import { common } from '@/i18n/messages/en/common';
+import { media } from '@/i18n/messages/en/media';
 import { meta } from '@/i18n/messages/en/meta';
 import { nav } from '@/i18n/messages/en/nav';
 import { shell } from '@/i18n/messages/en/shell';
@@ -19,6 +21,8 @@ export const en = {
   ...auth,
   ...api,
   ...meta,
+  ...capability,
+  ...media,
 };
 
 /** Every key the console can translate. Chinese must define exactly the same set. */

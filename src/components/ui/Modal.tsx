@@ -94,7 +94,11 @@ export function Modal({
       >
         <div className="flex items-start justify-between gap-4 border-b border-border px-4 py-3">
           <div className="min-w-0">
-            <h2 id={titleId} className="text-base font-semibold leading-6 text-text">
+            {/* A confirmation names its target, and a name has no spaces to break at. */}
+            <h2
+              id={titleId}
+              className="break-words text-base font-semibold leading-6 text-text"
+            >
               {title}
             </h2>
             {description ? (

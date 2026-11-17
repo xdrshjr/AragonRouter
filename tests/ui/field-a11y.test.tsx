@@ -125,3 +125,45 @@ describe('Field error is a real live region', () => {
     expect(read('components/ui/Modal.tsx')).toMatch(/<p role="alert"/);
   });
 });
+
+describe('a control passed to Field without the render prop', () => {
+  /** What most console forms write: the control as the only child. */
+  function lone(props: { hint?: string; error?: string | null; id?: string }): string {
+    return renderToStaticMarkup(
+      <Field label="Label" hint={props.hint} error={props.error ?? null}>
+        <Input id={props.id} value="" onChange={() => undefined} />
+      </Field>,
+    );
+  }
+
+  it('is named by its label: the label points at the control it sits above', () => {
+    const html = lone({});
+    const labelFor = /<label for="([^"]+)"/.exec(html)?.[1];
+
+    expect(labelFor).toBeDefined();
+    expect(html).toMatch(new RegExp(`<input [^>]*id="${labelFor}"`));
+  });
+
+  it('is described by its hint and its error', () => {
+    const html = lone({ hint: 'Optional', error: 'Too long' });
+    const labelFor = /<label for="([^"]+)"/.exec(html)?.[1];
+
+    expect(html).toContain(`aria-describedby="${labelFor}-error ${labelFor}-hint"`);
+  });
+
+  it('keeps an id its author chose', () => {
+    const html = lone({ id: 'my-own-id' });
+
+    expect(html).toMatch(/<input [^>]*id="my-own-id"/);
+  });
+
+  it('leaves a plain wrapper element alone: an id on it would name nothing', () => {
+    const html = renderToStaticMarkup(
+      <Field label="Label">
+        <div className="row" />
+      </Field>,
+    );
+
+    expect(html).toContain('<div class="row"></div>');
+  });
+});

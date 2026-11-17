@@ -1,4 +1,12 @@
-import { forwardRef, useId, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import {
+  cloneElement,
+  forwardRef,
+  isValidElement,
+  useId,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type TextareaHTMLAttributes,
+} from 'react';
 import { cn } from '@/components/ui/cn';
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
@@ -88,9 +96,30 @@ export interface FieldProps {
   caps?: boolean;
 }
 
+interface ControlWiring {
+  id?: string;
+  'aria-describedby'?: string;
+}
+
+/**
+ * Give a lone control component (an `Input`, a `Select`) the id its label points at and the
+ * description it is described by, unless its author already set them. A plain DOM element is
+ * left alone: it is a layout wrapper (several controls in a row), and an id on it would name
+ * nothing the label can describe.
+ */
+function wireControl(child: ReactNode, id: string, describedBy: string | undefined): ReactNode {
+  if (!isValidElement<ControlWiring>(child) || typeof child.type === 'string') return child;
+  if (child.props.id !== undefined) return child;
+  return cloneElement(child, {
+    id,
+    'aria-describedby': child.props['aria-describedby'] ?? describedBy,
+  });
+}
+
 /**
  * Label + control + hint/error composition with correct `aria-describedby`.
- * `children` may be a render prop when the control needs the generated id.
+ * `children` may be a render prop when the control needs the generated id; a lone control
+ * component passed directly is wired to the label and the hint / error for you.
  */
 export function Field({ label, htmlFor, hint, error, required = false, children, className, caps = false }: FieldProps): ReactNode {
   const generated = useId();
@@ -109,7 +138,9 @@ export function Field({ label, htmlFor, hint, error, required = false, children,
           </span>
         ) : null}
       </label>
-      {typeof children === 'function' ? children({ id, describedBy }) : children}
+      {typeof children === 'function'
+        ? children({ id, describedBy })
+        : wireControl(children, id, describedBy)}
       {error ? (
         // `role="alert"` is an assertive live region: the message is announced
         // when it appears (wrong password, failed validation), while
