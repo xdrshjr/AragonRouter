@@ -414,7 +414,9 @@ describe('enforcement: ESC-1, the account status gate lives in authentication', 
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('fails closed to the lowest tier when the owning account was deleted', async () => {
+  // RT-1: deleting an account revokes its keys, and a key whose owner is gone is refused by the
+  // authentication layer. It used to authenticate and be held to the lowest tier (403 + audit).
+  it('refuses the key of a deleted account like an unknown key', async () => {
     seedGatedCatalog();
     seedProviders();
     const member = createMember('premium', 'deleted-owner');
@@ -425,9 +427,25 @@ describe('enforcement: ESC-1, the account status gate lives in authentication', 
       relayRequest(PROTOCOLS[0]!, member.apiKey, { model: 'gate-basic' }),
     );
 
-    expect(response.status).toBe(403);
+    expect(response.status).toBe(401);
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(logRows()[0]?.error).toBe('tier_denied');
+    expect(logRows()).toHaveLength(0);
+  });
+
+  it('refuses a key whose owner row is gone although the key was never revoked', async () => {
+    seedGatedCatalog();
+    seedProviders();
+    const member = createMember('premium', 'dangling-owner');
+    const fetchMock = stubRelayFetch();
+    execute('DELETE FROM user_sessions WHERE user_id = ?', [member.userId]);
+    execute('DELETE FROM users WHERE id = ?', [member.userId]);
+
+    const response = await messagesRoute.POST(
+      relayRequest(PROTOCOLS[0]!, member.apiKey, { model: 'gate-basic' }),
+    );
+
+    expect(response.status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

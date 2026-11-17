@@ -331,6 +331,8 @@ describe('runLiveTest', () => {
         api_key_id: null,
         status: 200,
         error: null,
+        // A live test is not metered: NULL, not a 0 that would claim a refunded call.
+        capability_units: null,
         created_at: NOW,
       });
       expect(countRows('capability_quotas')).toBe(0);

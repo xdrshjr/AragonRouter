@@ -3,8 +3,11 @@
 import type { ReactNode } from 'react';
 import { Languages } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { cn } from '@/components/ui/cn';
 import {
+  HEADER_ACTION_COMPACT_CLASS,
   HEADER_ACTION_ICON_SIZE,
+  HEADER_ACTION_LABEL_CLASS,
   HEADER_ACTION_SIZE,
   HEADER_ACTION_VARIANT,
 } from '@/components/console/header-actions';
@@ -39,7 +42,7 @@ export function LocaleToggle({ className }: LocaleToggleProps): ReactNode {
     <Button
       variant={HEADER_ACTION_VARIANT}
       size={HEADER_ACTION_SIZE}
-      className={className}
+      className={cn(HEADER_ACTION_COMPACT_CLASS, className)}
       aria-label={action}
       title={action}
       leftIcon={<Languages size={HEADER_ACTION_ICON_SIZE} aria-hidden="true" />}
@@ -47,7 +50,9 @@ export function LocaleToggle({ className }: LocaleToggleProps): ReactNode {
         setLocale(target);
       }}
     >
-      <span lang={target}>{label}</span>
+      <span lang={target} className={HEADER_ACTION_LABEL_CLASS}>
+        {label}
+      </span>
     </Button>
   );
 }

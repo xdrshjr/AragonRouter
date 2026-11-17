@@ -15,6 +15,7 @@ import {
   SearchResultGrid,
   type SaveState,
 } from '@/components/console/media/SearchResultGrid';
+import { saveKeyOf } from '@/components/console/media/save-states';
 import { SearchTab } from '@/components/console/media/SearchTab';
 import { readSearchLimits } from '@/components/console/media/studio-limits';
 import { en, renderZh } from '../support/i18n';
@@ -208,9 +209,20 @@ describe('saving and loading more', () => {
   });
 
   it('draws a saved result as saved and the others as savable', () => {
-    const html = grid('images', [item(), item({ id: 'r2' })], { saveStates: { r1: 'saved' } });
+    const html = grid('images', [item(), item({ id: 'r2' })], {
+      saveStates: { [saveKeyOf('image_search', 'r1')]: 'saved' },
+    });
     expect(textOf(html).match(/Saved/g)).toHaveLength(1);
     expect(textOf(html).match(/Save to my assets/g)).toHaveLength(1);
+  });
+
+  it('does not draw a clip as saved because a photo with the same id was', () => {
+    const saveStates = { [saveKeyOf('image_search', 'r1')]: 'saved' } as const;
+
+    const html = grid('videos', [item()], { saveStates });
+
+    expect(textOf(html)).not.toMatch(/Saved/);
+    expect(textOf(html)).toContain(en('media.search.save'));
   });
 
   it('offers "load more" only while there is a next page', () => {

@@ -124,6 +124,35 @@ describe('the media log row', () => {
     });
   });
 
+  it.each([
+    ['units_a_call_consumed', 3, 3],
+    ['zero_units_for_a_refunded_call', 0, 0],
+    ['no_units_for_a_call_that_is_not_metered', null, null],
+  ])('writes_%s', (_name, units, stored) => {
+    logMediaRequest({
+      path: '/api/v1/media/images/generations',
+      capability: 'ai_image',
+      caller: memberCaller(),
+      status: 200,
+      latencyMs: 5,
+      units,
+    });
+
+    expect(readLogRows()[0]).toMatchObject({ capability_units: stored });
+  });
+
+  it('leaves_the_units_null_when_the_caller_of_the_writer_reports_none', () => {
+    logMediaRequest({
+      path: '/api/v1/media/images/generations',
+      capability: 'ai_image',
+      caller: memberCaller(),
+      status: 200,
+      latencyMs: 5,
+    });
+
+    expect(readLogRows()[0]).toMatchObject({ capability_units: null });
+  });
+
   it('flags_only_a_streamed_response_as_a_stream', () => {
     const base = {
       path: '/p',

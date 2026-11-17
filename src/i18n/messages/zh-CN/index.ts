@@ -10,9 +10,11 @@ import { api } from '@/i18n/messages/zh-CN/api';
 import { auth } from '@/i18n/messages/zh-CN/auth';
 import { capability } from '@/i18n/messages/zh-CN/capability';
 import { common } from '@/i18n/messages/zh-CN/common';
+import { egress } from '@/i18n/messages/zh-CN/egress';
 import { media } from '@/i18n/messages/zh-CN/media';
 import { meta } from '@/i18n/messages/zh-CN/meta';
 import { nav } from '@/i18n/messages/zh-CN/nav';
+import { overview } from '@/i18n/messages/zh-CN/overview';
 import { shell } from '@/i18n/messages/zh-CN/shell';
 
 export const zhCN: Record<MessageKey, string> = {
@@ -24,4 +26,6 @@ export const zhCN: Record<MessageKey, string> = {
   ...meta,
   ...capability,
   ...media,
+  ...egress,
+  ...overview,
 };

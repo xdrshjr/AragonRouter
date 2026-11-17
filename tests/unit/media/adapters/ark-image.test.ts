@@ -61,9 +61,44 @@ describe('ark-seedream request', () => {
     expect(body.watermark).toBe(false);
   });
 
-  it('serves_every_request_it_can_normalise', () => {
+  it('serves_a_request_that_names_no_model', () => {
     const { input } = build({ prompt: 'x' });
     expect(arkImageAdapter.supports(input, CONTEXT)).toBe(true);
+  });
+});
+
+describe('ark-seedream supports (RT-8): the request model is the instance model', () => {
+  const OTHER_MODEL = 'doubao-seedream-4-0-250828';
+
+  function supported(raw: unknown, ctx = CONTEXT): boolean {
+    return arkImageAdapter.supports(arkImageAdapter.normalize(raw, ctx), ctx);
+  }
+
+  it('refuses_a_model_other_than_the_default_one_of_an_unconfigured_instance', () => {
+    expect(supported({ prompt: 'x', model: 'ep-20260101-abc' })).toBe(false);
+    expect(supported({ prompt: 'x', model: OTHER_MODEL })).toBe(false);
+  });
+
+  it('serves_the_default_model_when_it_is_named_outright', () => {
+    expect(supported({ prompt: 'x', model: 'doubao-seedream-5-0-260128' })).toBe(true);
+  });
+
+  it('judges_against_the_model_the_instance_is_configured_for', () => {
+    const ctx = makeContext({ params: { defaultModel: OTHER_MODEL } });
+    expect(supported({ prompt: 'x' }, ctx)).toBe(true);
+    expect(supported({ prompt: 'x', model: OTHER_MODEL }, ctx)).toBe(true);
+    expect(supported({ prompt: 'x', model: 'doubao-seedream-5-0-260128' }, ctx)).toBe(false);
+  });
+
+  it.each([
+    ['an_empty_string', ''],
+    ['a_number', 42],
+    ['null', null],
+  ])('reads_%s_as_no_configured_model_the_same_way_normalize_does', (_name, defaultModel) => {
+    const ctx = makeContext({ params: { defaultModel } });
+    expect(build({ prompt: 'x' }, ctx).input.model).toBe('doubao-seedream-5-0-260128');
+    expect(supported({ prompt: 'x' }, ctx)).toBe(true);
+    expect(supported({ prompt: 'x', model: OTHER_MODEL }, ctx)).toBe(false);
   });
 });
 

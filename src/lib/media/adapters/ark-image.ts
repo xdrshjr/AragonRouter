@@ -46,10 +46,19 @@ export const ARK_IMAGE_PATH = '/api/v3/images/generations';
 
 const MODEL_ID_REGEXP = new RegExp(MODEL_ID_PATTERN);
 
+/**
+ * The model this instance is set up for: its `defaultModel`, else the preset's default. The one
+ * reader both `resolveModel` and `supports` use, so what an instance sends when no model is
+ * named and what it accepts when one is named cannot drift apart.
+ */
+function configuredImageModel(ctx: AdapterContext): string {
+  const configured = typeof ctx.params.defaultModel === 'string' ? ctx.params.defaultModel : '';
+  return configured || DEFAULT_IMAGE_MODEL;
+}
+
 function resolveModel(body: JsonRecord, ctx: AdapterContext): string {
   const requested = readTextField(body, 'model', { maxLength: 128, required: false });
-  const configured = typeof ctx.params.defaultModel === 'string' ? ctx.params.defaultModel : '';
-  const model = requested ?? (configured || DEFAULT_IMAGE_MODEL);
+  const model = requested ?? configuredImageModel(ctx);
   if (!MODEL_ID_REGEXP.test(model)) {
     throw invalidRequest('model has an unsupported format', 'model');
   }
@@ -95,7 +104,10 @@ function readImageUrl(res: AdapterResponse): string {
 export const arkImageAdapter: CapabilityAdapter<ImageGenerationInput, ImageGenerationOutput> = {
   presetId: ARK_IMAGE_PRESET_ID,
   normalize: normalizeImageRequest,
-  supports: () => true,
+  // An instance serves only the model it is configured for: with several instances on
+  // different models this is what routes a named model to the one that serves it, and a model
+  // nobody is configured for ends as `invalid_request` before any upstream is contacted.
+  supports: (input, ctx) => input.model === configuredImageModel(ctx),
   buildRequest(input: ImageGenerationInput, ctx: AdapterContext): BuiltRequest {
     const preset = requirePreset(ARK_IMAGE_PRESET_ID);
     return {

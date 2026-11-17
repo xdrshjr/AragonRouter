@@ -218,17 +218,17 @@ describe('models filter: unrestricted credentials still see everything', () => {
     expect(ids).toEqual(UPSTREAM_MODELS);
   });
 
-  it('treats a key whose owner was deleted as the lowest tier', async () => {
+  // RT-1: the key of a deleted account is refused outright instead of listing the lowest tier.
+  it('refuses the key of a deleted account with the plain 401', async () => {
     seedCatalog();
     seedProviders();
     stubUpstream();
     const member = memberKey('premium', 'list-orphan');
     expect(deleteUser(member.userId)).toBe(true);
 
-    const { response, ids } = await listModels(member.apiKey);
+    const { response } = await listModels(member.apiKey);
 
-    expect(response.status).toBe(200);
-    expect(ids).toEqual(['open-model', 'not-in-catalog']);
+    expect(response.status).toBe(401);
   });
 
   it('refuses the key of a disabled owner with the plain 401', async () => {

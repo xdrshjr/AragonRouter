@@ -18,6 +18,8 @@ export interface WebhookPayload {
   event: string;
   createdAt: string;
   provider?: { id: string; name: string };
+  /** Present only for an upstream of the media capability plane: the capability id. */
+  capability?: string;
   pool?: Record<string, unknown>;
   text: string;
 }

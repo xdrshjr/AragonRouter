@@ -126,7 +126,9 @@ function buildWindow(range: StatsRange, now: number): Window {
  * Aggregate request logs for the console dashboard (C7).
  *
  * `totals.requests` is a plain `COUNT(*)` over the same window as the series, so
- * it always equals the number of `request_logs` rows in the range.
+ * it always equals the number of `request_logs` rows in the range. `totals.avgLatencyMs` is
+ * the one figure that skips rows: a media call is measured in seconds (a generated image, a
+ * synthesised paragraph) and would swamp the relay latency this number is read as.
  * Buckets are aligned to UTC hours (`24h`) or UTC days (`7d` / `30d`) and the
  * series is dense (empty buckets are zero-filled).
  *
@@ -158,7 +160,7 @@ export function computeStats(
         COALESCE(SUM(input_tokens), 0) AS inputTokens,
         COALESCE(SUM(output_tokens), 0) AS outputTokens,
         COALESCE(SUM(CASE WHEN status >= 400 THEN 1 ELSE 0 END), 0) AS errors,
-        COALESCE(AVG(latency_ms), 0) AS avgLatencyMs
+        COALESCE(AVG(CASE WHEN protocol <> 'media' THEN latency_ms END), 0) AS avgLatencyMs
       FROM request_logs ${where.sql}`,
     [startMs, ...where.params],
   );
@@ -254,7 +256,11 @@ export function computeStats(
 }
 
 /**
- * Usage per media capability: calls, errors and the median latency.
+ * Usage per media capability: calls, errors, quota units and the median latency.
+ *
+ * `units` is a bare `SUM`, which SQLite leaves NULL when every row of the group is from before
+ * the column existed: that stays `null` so the console can show "no figure" instead of a 0
+ * that would read as "nothing was used".
  *
  * SQLite has no percentile function, so the median is read with one `OFFSET` per
  * capability (at most six); that stays exact and never loads the rows into memory.
@@ -263,7 +269,8 @@ function computeCapabilityStats(startMs: number, where: ScopedWhere): StatsByCap
   const rows = queryAll<Record<string, SqliteValue>>(
     `SELECT capability,
         COUNT(*) AS requests,
-        COALESCE(SUM(CASE WHEN status >= 400 THEN 1 ELSE 0 END), 0) AS errors
+        COALESCE(SUM(CASE WHEN status >= 400 THEN 1 ELSE 0 END), 0) AS errors,
+        SUM(capability_units) AS units
       FROM request_logs ${where.sql} AND capability IS NOT NULL
       GROUP BY capability ORDER BY requests DESC, capability ASC`,
     [startMs, ...where.params],
@@ -276,6 +283,7 @@ function computeCapabilityStats(startMs: number, where: ScopedWhere): StatsByCap
         capability: row.capability,
         requests,
         errors: toNumber(row.errors),
+        units: row.units === null ? null : toNumber(row.units),
         p50LatencyMs: medianLatency(startMs, where, row.capability, requests),
       },
     ];

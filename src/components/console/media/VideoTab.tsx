@@ -9,6 +9,8 @@ import type { CapabilityQuotaDto, JobDto } from '@/components/console/capability
 import type { AssetActions } from '@/components/console/media/AssetActionBar';
 import { JobCard } from '@/components/console/media/JobCard';
 import { QuotaNote } from '@/components/console/media/QuotaMeter';
+import { SnippetPanel } from '@/components/console/media/snippets/SnippetPanel';
+import { videoSnippetRequest } from '@/components/console/media/snippets/snippet-builders';
 import { FailureAlert, StudioLayout } from '@/components/console/media/StudioLayout';
 import { UnavailableNotice } from '@/components/console/media/UnavailableNotice';
 import { VideoFormFields } from '@/components/console/media/VideoFormFields';
@@ -80,6 +82,18 @@ function VideoFormPanel(props: VideoFormPanelProps): ReactNode {
   );
 }
 
+/** The form column: the form, and under it the submit and the poll it would lead to. */
+function VideoFormColumn(props: VideoFormPanelProps): ReactNode {
+  return (
+    <>
+      <VideoFormPanel {...props} />
+      {props.isUnavailable ? null : (
+        <SnippetPanel request={videoSnippetRequest(props.form, props.limits)} hasJobPoll />
+      )}
+    </>
+  );
+}
+
 interface VideoCanvasProps {
   jobs: readonly JobDto[];
   failure: string | null;
@@ -142,7 +156,7 @@ export function VideoTab({ capability, onSpent, handoff }: GenerationTabProps): 
       <StudioLayout
         formLabel={t('media.video.formLabel')}
         form={
-          <VideoFormPanel
+          <VideoFormColumn
             form={form}
             limits={limits}
             issues={issues}

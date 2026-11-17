@@ -245,7 +245,7 @@ describe('GET /api/admin/stats and the media plane', () => {
     const stats = await readStats();
 
     expect(stats.byCapability).toEqual([
-      { capability: 'ai_image', requests: 1, errors: 0, p50LatencyMs: 120 },
+      { capability: 'ai_image', requests: 1, errors: 0, units: null, p50LatencyMs: 120 },
     ]);
   });
 });

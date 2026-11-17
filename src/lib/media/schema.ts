@@ -47,7 +47,10 @@ CREATE TABLE IF NOT EXISTS capability_providers (
   last_live_ok INTEGER,
   last_live_at INTEGER,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  alert_level TEXT NOT NULL DEFAULT 'ok',
+  alert_notified_at INTEGER,
+  alert_failures INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_capability_providers_name
@@ -209,8 +212,11 @@ export interface MediaAdditiveColumn {
 }
 
 /**
- * Five nullable columns on `request_logs`: NULL on an old row means "not a media call".
+ * Six nullable columns on `request_logs` (then the three alert columns of
+ * `capability_providers`). NULL on an old log row in the first five means "not a media call".
  * `user_id` ships in the first tranche so "what did this account spend" is queryable.
+ * `capability_units` is the quota units the call finally consumed; it is only ever summed, so
+ * it has no index, and NULL (a row from before the column) must stay distinguishable from 0.
  */
 export const MEDIA_ADDITIVE_COLUMNS: readonly MediaAdditiveColumn[] = [
   { table: 'request_logs', column: 'capability', definition: 'capability TEXT' },
@@ -222,6 +228,27 @@ export const MEDIA_ADDITIVE_COLUMNS: readonly MediaAdditiveColumn[] = [
   { table: 'request_logs', column: 'job_id', definition: 'job_id TEXT' },
   { table: 'request_logs', column: 'asset_id', definition: 'asset_id TEXT' },
   { table: 'request_logs', column: 'user_id', definition: 'user_id TEXT' },
+  {
+    table: 'request_logs',
+    column: 'capability_units',
+    definition: 'capability_units INTEGER',
+  },
+  // The pool-alert state machine of an upstream, column for column the one `providers` has.
+  {
+    table: 'capability_providers',
+    column: 'alert_level',
+    definition: "alert_level TEXT NOT NULL DEFAULT 'ok'",
+  },
+  {
+    table: 'capability_providers',
+    column: 'alert_notified_at',
+    definition: 'alert_notified_at INTEGER',
+  },
+  {
+    table: 'capability_providers',
+    column: 'alert_failures',
+    definition: 'alert_failures INTEGER NOT NULL DEFAULT 0',
+  },
 ];
 
 /**

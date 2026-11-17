@@ -9,7 +9,13 @@
 import { DENIAL_SPECS, authorizeCapabilityAccess } from '../access';
 import { CapabilityRequestError, MediaError, StorageQuotaExceededError } from '../errors';
 import { releaseQuota, type QuotaReservation } from '../quota';
-import type { CapabilityFailure, CapabilityId, DenialReason, MediaCaller } from '../types';
+import type {
+  CapabilityFailure,
+  CapabilityId,
+  CapabilityKind,
+  DenialReason,
+  MediaCaller,
+} from '../types';
 
 /** Client-facing wording of each refusal; neutral, never naming an upstream. */
 const DENIAL_MESSAGES: Readonly<Record<DenialReason, string>> = {
@@ -64,18 +70,37 @@ export interface Admission {
   release(): void;
   /** Give quota units back (a failed submission, or the unused part of a batch). */
   refund(units?: number): void;
+  /**
+   * The units this call has used up so far: what it reserved minus what it handed back, never
+   * below 0. This is what the log row records, so it is read after the refunds of a call.
+   */
+  consumedUnits(): number;
   readonly reservation: QuotaReservation | null;
+}
+
+/** How a call is admitted when its own capability's slot rule is not the one it should obey. */
+export interface AdmitOptions {
+  /** Take this kind's slot instead of the capability's own (ingest counts as `generate`). */
+  slot?: CapabilityKind;
 }
 
 /**
  * Admit a call or refuse it.
  *
+ * The admission keeps its own count of the units rather than reading the reservation: an
+ * administrator is exempt from quota (no reservation) yet their calls are still usage.
+ *
  * @param units quota units this call will consume (images, `ceil(chars / 1000)`, 1).
  * @throws MediaError with the documented code and `Retry-After` when refused; a refused call
  *   consumed nothing and holds no slot.
  */
-export function admit(caller: MediaCaller, capabilityId: CapabilityId, units: number): Admission {
-  const verdict = authorizeCapabilityAccess(caller, capabilityId, { units });
+export function admit(
+  caller: MediaCaller,
+  capabilityId: CapabilityId,
+  units: number,
+  options: AdmitOptions = {},
+): Admission {
+  const verdict = authorizeCapabilityAccess(caller, capabilityId, { units, slot: options.slot });
   if (!verdict.ok) {
     const spec = DENIAL_SPECS[verdict.reason];
     throw new MediaError(spec.code, DENIAL_MESSAGES[verdict.reason], {
@@ -83,11 +108,17 @@ export function admit(caller: MediaCaller, capabilityId: CapabilityId, units: nu
     });
   }
   const { reservation } = verdict;
+  let refunded = 0;
   return {
     release: verdict.release,
     reservation,
+    consumedUnits: () => units - refunded,
     refund: (count) => {
-      if (reservation) releaseQuota(reservation, count === undefined ? {} : { units: count });
+      const held = units - refunded;
+      const given = Math.min(count ?? held, held);
+      if (given < 1) return;
+      refunded += given;
+      if (reservation) releaseQuota(reservation, { units: given });
     },
   };
 }

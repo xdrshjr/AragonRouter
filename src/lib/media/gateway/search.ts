@@ -97,6 +97,8 @@ function readContinuation(cursor: unknown, capabilityId: CapabilityId): Continua
 interface SearchLog {
   request: SearchRequest;
   startedAt: number;
+  /** Units the search used up once its refund was made. */
+  units: number;
   won?: AttemptSuccess<unknown>;
   failure?: unknown;
 }
@@ -117,6 +119,7 @@ function logSearch(entry: SearchLog): void {
     attempts: won?.providerAttempts ?? null,
     credentialAttempts: won?.credentialAttempts ?? null,
     egress: won?.egress ? { ...won.egress, attempts: won.nodeAttempts } : null,
+    units: entry.units,
   });
 }
 
@@ -166,11 +169,11 @@ export async function searchCapability(request: SearchRequest): Promise<SearchRe
       fetchImpl: request.fetchImpl,
     });
     if (!won.output) throw new MediaValidationError('the upstream returned no page');
-    logSearch({ request, startedAt, won });
+    logSearch({ request, startedAt, won, units: admission.consumedUnits() });
     return toSearchResult(won.output, won.provider.id);
   } catch (error) {
     admission.refund();
-    logSearch({ request, startedAt, failure: error });
+    logSearch({ request, startedAt, units: admission.consumedUnits(), failure: error });
     throw error;
   } finally {
     admission.release();

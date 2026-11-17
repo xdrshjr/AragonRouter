@@ -9,6 +9,7 @@ import { Tabs } from '@/components/ui/Tabs';
 import { isUnauthorized, listMediaCapabilities } from '@/components/console/api';
 import type { AssetDto, CapabilityClientDto } from '@/components/console/capability-types';
 import { useSessionExpiryRedirect } from '@/components/console/AuthGuard';
+import { AssetEventsProvider } from '@/components/console/media/asset-events';
 import { ImageTab } from '@/components/console/media/ImageTab';
 import { LibraryTab } from '@/components/console/media/LibraryTab';
 import { describeMediaFailure } from '@/components/console/media/media-error-copy';
@@ -148,13 +149,7 @@ function useStudioNavigation(): Navigation {
   return { tab, visited, handoff, libraryKey, openTab, onSaved, onHandoff };
 }
 
-/**
- * `/console/media`: where members make things. Image, video, voice, search and "my assets" in
- * one page, with today's quota in the header. Every form option comes from
- * `GET /api/v1/capabilities`; a capability that is off, not in the member's tier or not set up
- * shows a plain notice instead of a working form.
- */
-export function MediaStudio(): ReactNode {
+function StudioContent(): ReactNode {
   const { t } = useI18n();
   const capabilities = useAdminQuery(listMediaCapabilities, []);
   const navigation = useStudioNavigation();
@@ -203,5 +198,20 @@ export function MediaStudio(): ReactNode {
         <StudioPanels {...navigation} capabilities={capabilities.data} onSpent={onSpent} />
       ) : null}
     </div>
+  );
+}
+
+/**
+ * `/console/media`: where members make things. Image, video, voice, search and "my assets" in
+ * one page, with today's quota in the header. Every form option comes from
+ * `GET /api/v1/capabilities`; a capability that is off, not in the member's tier or not set up
+ * shows a plain notice instead of a working form. The tabs share one channel for asset
+ * deletions, so a file deleted in one is gone from all of them.
+ */
+export function MediaStudio(): ReactNode {
+  return (
+    <AssetEventsProvider>
+      <StudioContent />
+    </AssetEventsProvider>
   );
 }

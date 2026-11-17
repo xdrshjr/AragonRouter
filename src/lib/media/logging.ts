@@ -31,6 +31,11 @@ export interface MediaLogEntry {
   assetId?: string | null;
   /** Stable error token (`tier_denied`, `stream_truncated`, a failure code); `null` on success. */
   error?: string | null;
+  /**
+   * Quota units the call finally consumed (`Admission.consumedUnits()`): 0 for a refused or
+   * refunded call. `null` for a call that is not metered, e.g. an administrator's live test.
+   */
+  units?: number | null;
   /** True only for a streamed TTS response. */
   stream?: boolean;
   /** Upstream provider attempts / credential attempts / node attempts of this call. */
@@ -76,6 +81,7 @@ export function logMediaRequest(entry: MediaLogEntry): string | null {
       jobId: entry.jobId ?? null,
       assetId: entry.assetId ?? null,
       userId: entry.caller.userId,
+      capabilityUnits: entry.units ?? null,
       createdAt: entry.now,
     });
   } catch (error) {

@@ -9,7 +9,9 @@ import { Spinner } from '@/components/ui/Spinner';
 import { ThemeToggle } from '@/components/console/ThemeToggle';
 import { LocaleToggle } from '@/components/console/LocaleToggle';
 import {
+  HEADER_ACTION_COMPACT_CLASS,
   HEADER_ACTION_ICON_SIZE,
+  HEADER_ACTION_LABEL_CLASS,
   HEADER_ACTION_SIZE,
   HEADER_ACTION_VARIANT,
   HEADER_DIVIDER_CLASS,
@@ -135,16 +137,7 @@ export function Topbar({ pathname, onOpenNav }: TopbarProps): React.ReactNode {
                 {t(ROLE_LABEL_KEYS[auth.user.role])}
               </Badge>
             </div>
-            <Button
-              variant={HEADER_ACTION_VARIANT}
-              size={HEADER_ACTION_SIZE}
-              onClick={handleSignOut}
-              loading={signingOut}
-              loadingLabel={t('shell.signingOut')}
-              leftIcon={<LogOut size={HEADER_ACTION_ICON_SIZE} aria-hidden="true" />}
-            >
-              {t('shell.signOut')}
-            </Button>
+            <SignOutButton isBusy={signingOut} onSignOut={handleSignOut} />
           </>
         ) : (
           <Button
@@ -160,5 +153,35 @@ export function Topbar({ pathname, onOpenNav }: TopbarProps): React.ReactNode {
         )}
       </div>
     </header>
+  );
+}
+
+interface SignOutButtonProps {
+  isBusy: boolean;
+  onSignOut: () => void;
+}
+
+/**
+ * Sign out. Below `sm` it is the icon alone (`HEADER_ACTION_LABEL_CLASS`), so the account area
+ * leaves the page title its width; `aria-label` and `title` carry the name the hidden word no
+ * longer provides, and follow the request while it runs.
+ */
+function SignOutButton({ isBusy, onSignOut }: SignOutButtonProps): React.ReactNode {
+  const { t } = useI18n();
+  const name = isBusy ? t('shell.signingOut') : t('shell.signOut');
+  return (
+    <Button
+      variant={HEADER_ACTION_VARIANT}
+      size={HEADER_ACTION_SIZE}
+      className={HEADER_ACTION_COMPACT_CLASS}
+      onClick={onSignOut}
+      loading={isBusy}
+      loadingLabel={t('shell.signingOut')}
+      aria-label={name}
+      title={name}
+      leftIcon={<LogOut size={HEADER_ACTION_ICON_SIZE} aria-hidden="true" />}
+    >
+      <span className={HEADER_ACTION_LABEL_CLASS}>{t('shell.signOut')}</span>
+    </Button>
   );
 }

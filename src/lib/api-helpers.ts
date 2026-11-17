@@ -18,7 +18,7 @@ import {
   CredentialValidationError,
 } from '@/lib/provider-credentials/validation';
 import { ProviderValidationError } from '@/lib/providers';
-import { authenticateRequest } from '@/lib/sessions';
+import { authenticateRequest, readSessionCredential } from '@/lib/sessions';
 import { RegistrationClosedError } from '@/lib/settings';
 import { RELAY_PATHS } from '@/lib/upstream';
 import {
@@ -153,9 +153,11 @@ export async function withAdmin(
   request: Request,
   handler: AuthHandler,
 ): Promise<Response> {
+  if (isUntrustedCookieWrite(request)) return unauthorized();
   const context = resolveActor(request);
   if (!context) return unauthorized();
   if (context.user.role !== 'admin' || context.user.status !== 'active') return forbidden();
+  if (hasNonJsonCookieBody(request)) return nonJsonCookieBody();
   try {
     return await handler(request, context);
   } catch (error) {
@@ -171,8 +173,10 @@ export async function withAdmin(
  * A `member` is welcome here: role checks belong to `withAdmin`.
  */
 export async function withAuth(request: Request, handler: AuthHandler): Promise<Response> {
+  if (isUntrustedCookieWrite(request)) return unauthorized();
   const context = resolveActor(request);
   if (!context) return unauthorized();
+  if (hasNonJsonCookieBody(request)) return nonJsonCookieBody();
   try {
     return await handler(request, context);
   } catch (error) {
@@ -348,8 +352,9 @@ function resolvePresentedKey(
   try {
     const record = findActiveApiKeyRecord(presented);
     if (!record) return { ok: false, response: clientAuthenticationError() };
-    // A system level key has no owner to check; a dangling owner id is left to
-    // C-ACCESS, which fails it closed to the lowest tier.
+    // A system level key has no owner to check. A key whose owner id points at no account is
+    // refused by the caller (RT-1); C-ACCESS still fails it closed to the lowest tier as a
+    // second line of defence.
     const owner = record.ownerUserId ? getUserById(record.ownerUserId) : null;
     return { ok: true, key: { record, owner } };
   } catch (error) {
@@ -367,9 +372,10 @@ function resolvePresentedKey(
  * `401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`.
  *
  * ESC-1: the account status of the key's owner is decided *here*, in the
- * authentication layer. A key whose owner is no longer active is refused with exactly
- * the same 401 an unknown key gets, so the answer cannot be used to probe which keys
- * exist. Tier resolution (C-ACCESS) therefore never sees a disabled owner.
+ * authentication layer. A key whose owner is no longer active, or no longer exists, is
+ * refused with exactly the same 401 an unknown key gets, so the answer cannot be used to
+ * probe which keys exist. Tier resolution (C-ACCESS) therefore never sees a disabled or
+ * deleted owner (RT-1: a deleted account's keys used to authenticate as the lowest tier).
  *
  * On success the result carries `ownerUserId`, which `resolveKeyAccess` needs: without
  * it every key would read as system level and the tier check would silently vanish.
@@ -381,7 +387,8 @@ export function authorizeClientRequest(request: Request): ClientAuthorization {
   const resolved = resolvePresentedKey(presented);
   if (!resolved.ok) return resolved;
   const { record, owner } = resolved.key;
-  if (owner && owner.status !== 'active') {
+  const hasOwner = record.ownerUserId !== null;
+  if (hasOwner && (owner === null || owner.status !== 'active')) {
     return { ok: false, response: clientAuthenticationError() };
   }
 
@@ -617,7 +624,20 @@ const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);
 const TRUSTED_FETCH_SITES: ReadonlySet<string> = new Set(['same-origin', 'none']);
 
 /**
- * True when a cookie-only write was not issued by this origin's own pages.
+ * True for a state-changing request whose session token rode in on a cookie.
+ *
+ * A browser attaches the cookie to whatever a page asks it to send, so only this kind of
+ * request can be forged from another site. A session token presented in `Authorization: Bearer`
+ * cannot be attached by a cross-site page without a pre-flight, which this server never
+ * grants; scripts that use it (the PowerShell tooling) are therefore not guarded.
+ */
+function isCookieCarriedWrite(request: Request): boolean {
+  if (SAFE_METHODS.has(request.method.toUpperCase())) return false;
+  return readSessionCredential(request)?.via === 'cookie';
+}
+
+/**
+ * True when a cookie-carried write was not issued by this origin's own pages.
  *
  * `SameSite=Lax` and `Sec-Fetch-Site: same-site` share one notion of "site" (the registrable
  * domain), so a page on a sibling sub-domain is `same-site`, carries the Lax cookie and would
@@ -625,9 +645,11 @@ const TRUSTED_FETCH_SITES: ReadonlySet<string> = new Set(['same-origin', 'none']
  * console is served from the API's own origin, so that costs no legitimate caller anything.
  * A client that sends no header at all (curl, a server) is not a browser being tricked into
  * acting, so a missing header passes (RV-25, RW-1).
+ *
+ * Applied by the wrappers every console route goes through, not by individual routes (L-20).
  */
-function isUntrustedCookieWrite(request: Request): boolean {
-  if (SAFE_METHODS.has(request.method.toUpperCase())) return false;
+export function isUntrustedCookieWrite(request: Request): boolean {
+  if (!isCookieCarriedWrite(request)) return false;
   const site = request.headers.get('sec-fetch-site');
   if (site === null) return false;
   return !TRUSTED_FETCH_SITES.has(site.trim().toLowerCase());
@@ -648,18 +670,25 @@ function hasRequestBody(request: Request): boolean {
 }
 
 /**
- * True when a cookie-only write carries a body that is not declared as JSON.
+ * True when a cookie-carried write has a body that is not declared as JSON.
  *
  * A cross-origin `text/plain` or form `POST` is a CORS "simple request": the browser sends
  * it without a pre-flight, and `parseJsonBody` would accept the text. Demanding
  * `application/json` turns it into a request the browser must pre-flight, and this server
- * never answers one affirmatively. Covers browsers that send no `Sec-Fetch-Site` (RW-1).
+ * never answers one affirmatively. Covers browsers that send no `Sec-Fetch-Site` (RW-1), but
+ * only for requests that carry a body: a body-less `POST` (an empty form) has no type to
+ * demand, so on such a browser it relies on `Sec-Fetch-Site` alone (registered as D-44).
  */
 function hasNonJsonCookieBody(request: Request): boolean {
-  if (SAFE_METHODS.has(request.method.toUpperCase())) return false;
+  if (!isCookieCarriedWrite(request)) return false;
   if (!hasRequestBody(request)) return false;
   const mediaType = (request.headers.get('content-type') ?? '').split(';')[0] ?? '';
   return mediaType.trim().toLowerCase() !== 'application/json';
+}
+
+/** The answer of `withAdmin` / `withAuth` to {@link hasNonJsonCookieBody}, sent after auth. */
+function nonJsonCookieBody(): Response {
+  return fail('a request body sent with a session cookie must be application/json', 400);
 }
 
 function callerFromKey(apiKey: AuthorizedClientKey): MediaCaller {

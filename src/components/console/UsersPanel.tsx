@@ -427,7 +427,8 @@ function UsersAdminPanel({ currentUserId }: UsersAdminPanelProps): ReactNode {
 
       <p className="text-[11px] leading-4 text-muted">
         Passwords are hashed with scrypt on the server and never leave it. Deleting an account also
-        deletes its sessions; disabling one ends them immediately.
+        revokes its API keys and deletes its sessions and media; disabling one ends access
+        immediately and can be undone.
       </p>
 
       <CreateUserDialog
@@ -462,7 +463,9 @@ function UsersAdminPanel({ currentUserId }: UsersAdminPanelProps): ReactNode {
           deleteTarget ? (
             <>
               <span className="mono text-text">{deleteTarget.username}</span> loses access
-              immediately and every session of the account is revoked. This cannot be undone.
+              immediately: every session is revoked, every API key stops working, and the
+              media files and video jobs of the account are deleted. This cannot be undone;
+              disabling the account instead ends access without deleting anything.
             </>
           ) : null
         }

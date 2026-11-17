@@ -3,6 +3,7 @@ import { execute, queryAll, withTransaction } from '@/lib/db';
 import { ProviderValidationError } from '@/lib/media/errors';
 import {
   CAPABILITY_EVENT_KINDS,
+  CAPABILITY_SYSTEM_ACTORS,
   EVENT_PRUNE_EVERY_WRITES,
   appendCapabilityEvent,
   listCapabilityEvents,
@@ -127,7 +128,7 @@ describe('appendCapabilityEvent', () => {
     }
   });
 
-  it('accepts_exactly_the_twelve_documented_kinds', () => {
+  it('accepts_exactly_the_fourteen_documented_kinds', () => {
     expect([...CAPABILITY_EVENT_KINDS].sort()).toEqual(
       [
         'health_changed',
@@ -142,8 +143,35 @@ describe('appendCapabilityEvent', () => {
         'capability_toggled',
         'grant_changed',
         'quota_changed',
+        'alert_sent',
+        'alert_failed',
       ].sort(),
     );
+  });
+
+  it('names_the_alerting_subsystem_as_a_system_actor', () => {
+    expect(CAPABILITY_SYSTEM_ACTORS.alerts).toBe('system:alerts');
+  });
+
+  it('lists_the_two_alert_kinds_through_the_kind_filter_and_refuses_unknown_ones', () => {
+    resetMediaPool();
+    for (const kind of ['alert_sent', 'alert_failed'] as const) {
+      appendCapabilityEvent({
+        capabilityId: 'ai_image',
+        providerId: 'p1',
+        kind,
+        actor: CAPABILITY_SYSTEM_ACTORS.alerts,
+        detail: 'pool.low HTTP 200',
+        now: NOW,
+      });
+    }
+
+    const sent = listCapabilityEvents({ providerId: 'p1', kind: 'alert_sent' }).data;
+    expect(sent.map((event) => [event.kind, event.actor])).toEqual([
+      ['alert_sent', 'system:alerts'],
+    ]);
+    expect(listCapabilityEvents({ kind: 'alert_failed' }).data).toHaveLength(1);
+    expect(() => listCapabilityEvents({ kind: 'alert_skipped' })).toThrow(ProviderValidationError);
   });
 });
 

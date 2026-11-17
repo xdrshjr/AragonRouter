@@ -215,3 +215,75 @@ describe('wiring', () => {
     expect(readFileSync(join(SRC, 'components/ui/Drawer.tsx'), 'utf8')).toContain('useDialogBehavior(');
   });
 });
+
+describe('paint order of a modal opened over a drawer', () => {
+  const zOf = (file: string): number => {
+    const source = readFileSync(join(SRC, file), 'utf8');
+    const root = /createPortal\(\s*<div className="fixed inset-0 (z-(?:\[(\d+)\]|(\d+)))/.exec(source);
+    expect(root, `${file} must open its portal with a z-index`).not.toBeNull();
+    return Number(root?.[2] ?? root?.[3]);
+  };
+
+  it('paints the modal above the drawer even when it was mounted first', () => {
+    // Both portals are `fixed inset-0`, so with one z-index the later DOM node wins. A modal
+    // that opens together with its drawer (the "add the first key" dialog after creating an
+    // upstream) mounts first and was drawn *behind* the drawer, while holding the focus.
+    expect(zOf('components/ui/Modal.tsx')).toBeGreaterThan(zOf('components/ui/Drawer.tsx'));
+  });
+
+  it('keeps toasts above a modal, so a failure raised by the dialog stays readable', () => {
+    const toast = /fixed bottom-4 right-4 z-\[(\d+)\]/.exec(
+      readFileSync(join(SRC, 'components/ui/Toast.tsx'), 'utf8'),
+    );
+    expect(Number(toast?.[1])).toBeGreaterThan(zOf('components/ui/Modal.tsx'));
+  });
+});
+
+describe('Tab when the focus was lost from inside an open panel', () => {
+  interface FakeFocusable {
+    offsetParent: object;
+    focus: ReturnType<typeof vi.fn>;
+  }
+
+  function fakePanel(): { panel: HTMLElement; first: FakeFocusable; last: FakeFocusable } {
+    const first: FakeFocusable = { offsetParent: {}, focus: vi.fn() };
+    const last: FakeFocusable = { offsetParent: {}, focus: vi.fn() };
+    const panel = {
+      querySelectorAll: () => [first, last],
+      contains: () => false,
+      focus: vi.fn(),
+    } as unknown as HTMLElement;
+    return { panel, first, last };
+  }
+
+  it('pulls a forward Tab back to the first control instead of leaving the modal', () => {
+    // A button that unmounts or is disabled mid-flow (the "Add" button of the add-keys dialog
+    // turns into the result view) leaves `document.activeElement` on <body>. The natural next
+    // stop is then the page *behind* the modal, so a keyboard user landed on the drawer's close
+    // button with the modal still open.
+    vi.stubGlobal('document', { activeElement: {} });
+    try {
+      const { panel, first } = fakePanel();
+      const tab = key('Tab');
+      handleDialogKeyDown(tab.event, panel, vi.fn(), true);
+      expect(tab.preventDefault).toHaveBeenCalledTimes(1);
+      expect(first.focus).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('still lets a forward Tab move on between two controls inside the panel', () => {
+    const { panel, first, last } = fakePanel();
+    (panel as unknown as { contains: () => boolean }).contains = () => true;
+    vi.stubGlobal('document', { activeElement: first });
+    try {
+      const tab = key('Tab');
+      handleDialogKeyDown(tab.event, panel, vi.fn(), true);
+      expect(tab.preventDefault).not.toHaveBeenCalled();
+      expect(last.focus).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

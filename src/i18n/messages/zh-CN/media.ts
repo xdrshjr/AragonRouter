@@ -365,15 +365,35 @@ export const media: Record<keyof typeof EnMedia, string> = {
   'media.jobError.assetDownloadFailed': '视频已生成，但保存失败。请重新提交。',
   'media.jobError.invalidProviderResponse': '服务返回了无法使用的结果。请重新提交任务。',
 
+  // Code examples under each form
+  'media.snippet.title': '代码示例',
+  'media.snippet.description': '这个表单此刻会发出的请求，可直接在终端或脚本里运行。',
+  'media.snippet.languageLabel': '示例语言',
+  'media.snippet.codeLabel': '{language} 示例',
+  'media.snippet.copy': '复制',
+  'media.snippet.copyExample': '复制 {language} 示例',
+  'media.snippet.toastCopied': '示例已复制',
+  'media.snippet.toastCopyFailed': '无法复制，请选中示例后手动复制。',
+  'media.snippet.stepSubmit': '第一步：提交任务',
+  'media.snippet.stepPoll': '第二步：轮询任务直到结束',
+  'media.snippet.omittedNote':
+    '过长的内联图片（data: URI，例如上传的参考图）会显示为「<omitted N chars>」，请换成你自己的链接或数据。',
+  'media.snippet.keyNote': '把 {variable} 换成你在「{link}」里创建的 Key。',
+
   // Logs and overview integration
   'media.logs.capabilityLabel': '能力',
   'media.logs.capabilityAny': '全部能力',
   'media.logs.capabilityAria': '按媒体能力筛选',
   'media.logs.badgeTitle': '媒体能力：{name}',
   'media.overview.title': '媒体能力',
-  'media.overview.description': '所选时间范围内各能力的调用数、错误数和延迟中位数。',
+  'media.overview.description': '所选时间范围内各能力的调用数、错误数、消耗额度和延迟中位数。',
   'media.overview.calls': '调用',
   'media.overview.errors': '错误',
   'media.overview.latency': '延迟中位数',
+  'media.overview.units': '用量',
+  'media.overview.unitsImage': '张图片',
+  'media.overview.unitsVideo': '条视频',
+  'media.overview.unitsThousandChars': '千字',
+  'media.overview.unitsSearch': '次检索',
   'media.overview.tableLabel': '媒体能力用量',
 };

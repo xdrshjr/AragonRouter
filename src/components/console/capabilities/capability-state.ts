@@ -22,6 +22,7 @@ import type {
   PresetDto,
   ProbeOutcome,
   ProviderDto,
+  PurgeReportDto,
   Readiness,
   ReadinessState,
 } from '@/components/console/capability-types';
@@ -535,6 +536,28 @@ export function canRunLiveTest(capabilityId: CapabilityId, hasConfirmedBilling: 
   return !isBilledCapability(capabilityId) || hasConfirmedBilling;
 }
 
+/**
+ * Whether "clear expired" may be confirmed: only once the dry run has said what it would do.
+ * While the preview is loading, or failed, the button would have done nothing.
+ */
+export function canConfirmPurge(preview: PurgeReportDto | null): boolean {
+  return preview !== null;
+}
+
+/**
+ * The capability the activity tab opens on: the first one that is switched on but not fully
+ * ready, which is where an operator who opens "activity" is usually headed. A switched-off
+ * capability is a decision, not a problem. All healthy (or nothing loaded yet) -> the first.
+ */
+export function firstCapabilityNeedingAttention(
+  capabilities: readonly CapabilityAdminDto[],
+): CapabilityId {
+  const needsAttention = capabilities.find(
+    (capability) => capability.readiness.state !== 'ready' && capability.readiness.state !== 'off',
+  );
+  return needsAttention?.id ?? CAPABILITY_IDS[0] ?? 'ai_image';
+}
+
 /* ------------------------------------------------------------------ probes */
 
 const PROBE_TONES: Readonly<Record<ProbeOutcome, StatusTone>> = {
@@ -637,13 +660,14 @@ export function activitySourceKey(source: ActivitySource): string {
   return `capability:${source.capabilityId}:${scope}`;
 }
 
-export type ActorKind = 'traffic' | 'probe' | 'scheduler' | 'user' | 'unknown';
+export type ActorKind = 'traffic' | 'probe' | 'scheduler' | 'alerts' | 'user' | 'unknown';
 
 /** Who did it, from the `actor` token the server writes (`user:<id>`, `system:<part>`). */
 export function describeActor(actor: string): ActorKind {
   if (actor === 'system:traffic') return 'traffic';
   if (actor === 'system:probe') return 'probe';
   if (actor === 'system:scheduler') return 'scheduler';
+  if (actor === 'system:alerts') return 'alerts';
   return actor.startsWith('user:') ? 'user' : 'unknown';
 }
 

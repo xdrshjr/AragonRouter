@@ -41,7 +41,7 @@ export function TierBadges({ grants, capabilityName, onOpen }: TierBadgesProps):
             key={tier}
             tone={isOpen ? 'brand' : 'neutral'}
             mono
-            className={isOpen ? 'font-semibold' : 'opacity-60'}
+            className={isOpen ? 'font-semibold' : 'line-through'}
             title={`${t(TIER_KEYS[tier])}: ${verdict}`}
           >
             <span aria-hidden="true">{t(TIER_SHORT_KEYS[tier])}</span>

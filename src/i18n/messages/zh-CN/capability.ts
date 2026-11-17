@@ -558,6 +558,7 @@ export const capability: Record<keyof typeof EnCapability, string> = {
   'capability.activity.actorTraffic': '真实流量',
   'capability.activity.actorProbe': '探针',
   'capability.activity.actorScheduler': '调度器',
+  'capability.activity.actorAlerts': '告警通知',
   'capability.activity.actorAdmin': '管理员',
   'capability.activity.actorUnknown': '未知',
   'capability.event.healthChanged': '健康状态变化',
@@ -572,6 +573,8 @@ export const capability: Record<keyof typeof EnCapability, string> = {
   'capability.event.capabilityToggled': '切换能力开关',
   'capability.event.grantChanged': '调整档位',
   'capability.event.quotaChanged': '调整额度',
+  'capability.event.alertSent': '已发送告警',
+  'capability.event.alertFailed': '告警发送失败',
 
   'capability.strategy.failover': '故障转移',
   'capability.strategy.roundRobin': '轮询',

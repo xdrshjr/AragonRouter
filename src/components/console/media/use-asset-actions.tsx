@@ -2,17 +2,22 @@
 
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { ConfirmDialog } from '@/components/ui/Modal';
-import { useToast } from '@/components/ui/Toast';
+import { useToast, type ToastInput } from '@/components/ui/Toast';
 import { deleteMyMediaAsset } from '@/components/console/api';
 import type { AssetDto } from '@/components/console/capability-types';
 import type { AssetActions } from '@/components/console/media/AssetActionBar';
+import { useAssetDeletions } from '@/components/console/media/asset-events';
 import { describeMediaFailure } from '@/components/console/media/media-error-copy';
 import { assetFileName, type HandoffTarget } from '@/components/console/media/studio-state';
 import { useAsyncAction } from '@/components/console/use-admin-query';
 import { useI18n } from '@/i18n/LocaleProvider';
+import type { Translate } from '@/i18n/types';
 
 export interface UseAssetActionsOptions {
-  /** Called after the server confirmed the delete, so the caller can drop the asset. */
+  /**
+   * Called once the server confirmed that an asset is gone, whichever tab deleted it, so the
+   * caller can drop it from what it shows.
+   */
   onDeleted: (asset: AssetDto) => void;
   /** Present when the tab can send a picture to another form. */
   onHandoff?: (target: HandoffTarget, asset: AssetDto) => void;
@@ -24,16 +29,25 @@ export interface UseAssetActions {
   deleteDialog: ReactNode;
 }
 
+/** The toast that answers "copy link": what happened to the clipboard. */
+function copyToastOf(t: Translate, isCopied: boolean): ToastInput {
+  return isCopied
+    ? { title: t('media.asset.toastCopied'), tone: 'success' }
+    : { title: t('media.asset.toastCopyFailed'), tone: 'warning' };
+}
+
 /**
  * The asset actions every tab shares: copy link with a toast, "use as" hand-offs, and delete
  * behind a confirmation that says it cannot be undone. Deleting waits for the server before the
- * asset leaves the screen, so a failed delete never makes a file look gone.
+ * asset leaves the screen, so a failed delete never makes a file look gone; once it did, every
+ * tab of the Studio hears it, so the file is gone from all of them at once.
  */
 export function useAssetActions({ onDeleted, onHandoff }: UseAssetActionsOptions): UseAssetActions {
   const { t } = useI18n();
   const toast = useToast();
   const remove = useAsyncAction();
   const [target, setTarget] = useState<AssetDto | null>(null);
+  const publishDeleted = useAssetDeletions(onDeleted);
 
   const confirmDelete = useCallback(async () => {
     if (target === null) return;
@@ -44,9 +58,9 @@ export function useAssetActions({ onDeleted, onHandoff }: UseAssetActionsOptions
       return;
     }
     setTarget(null);
-    onDeleted(target);
+    publishDeleted(target);
     toast.push({ title: t('media.asset.toastDeleted'), tone: 'success' });
-  }, [onDeleted, remove, t, target, toast]);
+  }, [publishDeleted, remove, t, target, toast]);
 
   const actions = useMemo<AssetActions>(
     () => ({
@@ -55,11 +69,7 @@ export function useAssetActions({ onDeleted, onHandoff }: UseAssetActionsOptions
         setTarget(asset);
       },
       onCopied: (isCopied) => {
-        toast.push(
-          isCopied
-            ? { title: t('media.asset.toastCopied'), tone: 'success' }
-            : { title: t('media.asset.toastCopyFailed'), tone: 'warning' },
-        );
+        toast.push(copyToastOf(t, isCopied));
       },
       ...(onHandoff
         ? {

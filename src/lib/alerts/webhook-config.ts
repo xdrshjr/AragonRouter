@@ -145,7 +145,8 @@ export function readWebhookPublic(): AlertWebhookConfig {
 
 /**
  * Save the webhook. `secret` undefined keeps the stored one (an error on the first save).
- * New settings deserve a fresh start, so every provider's failure streak is cleared.
+ * New settings deserve a fresh start, so every provider's and every media upstream's
+ * failure streak is cleared.
  *
  * @throws WebhookConfigError
  */
@@ -160,6 +161,7 @@ export function saveWebhook(input: Record<string, unknown>): void {
   writeSetting(EVENTS_KEY, events.join(','));
   if (secret !== undefined) writeSetting(SECRET_KEY, seal(secret));
   execute('UPDATE providers SET alert_failures = 0');
+  execute('UPDATE capability_providers SET alert_failures = 0');
 }
 
 export function clearWebhook(): void {

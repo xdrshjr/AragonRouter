@@ -9,6 +9,7 @@ import {
   type ProviderDto,
 } from '@/components/console/capability-types';
 import {
+  firstCapabilityNeedingAttention,
   sortProviders,
   type ActivitySource,
 } from '@/components/console/capabilities/capability-state';
@@ -112,8 +113,8 @@ function ActivityFilters({
  * that were deleted. It is the first place to look when a capability turns amber.
  */
 export function ActivityTab({ capabilities, providers }: ActivityTabProps): ReactNode {
-  const [capabilityId, setCapabilityId] = useState<CapabilityAdminDto['id']>(
-    CAPABILITY_IDS[0] ?? 'ai_image',
+  const [capabilityId, setCapabilityId] = useState<CapabilityAdminDto['id']>(() =>
+    firstCapabilityNeedingAttention(capabilities),
   );
   const [upstream, setUpstream] = useState('');
   const [kind, setKind] = useState('');

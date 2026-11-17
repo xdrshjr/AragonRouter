@@ -33,6 +33,8 @@ export const CAPABILITY_EVENT_KINDS = [
   'capability_toggled',
   'grant_changed',
   'quota_changed',
+  'alert_sent',
+  'alert_failed',
 ] as const;
 
 /** One of {@link CAPABILITY_EVENT_KINDS}. */
@@ -50,6 +52,7 @@ export const CAPABILITY_SYSTEM_ACTORS = {
   traffic: 'system:traffic',
   probe: 'system:probe',
   scheduler: 'system:scheduler',
+  alerts: 'system:alerts',
 } as const;
 
 /** Prune once per this many writes: invisible per call, often enough to stay bounded. */
@@ -162,6 +165,27 @@ export function pruneCapabilityEvents(scope: EventPruneScope, now: number = Date
     [scope.providerId, scope.capabilityId, EVENTS_PER_PROVIDER_MAX],
   );
   return aged.changes + excess.changes;
+}
+
+/**
+ * Apply the retention rules to every scope that holds events, the scopes of a deleted upstream
+ * and of one nothing writes to any more included. The prune on write only visits the scope it
+ * just wrote, so without this sweep those scopes would keep their rows for ever.
+ *
+ * @returns how many rows went in all.
+ */
+export function pruneAllCapabilityEvents(now: number = Date.now()): number {
+  const scopes = queryAll<{ provider_id: string; capability_id: string }>(
+    'SELECT DISTINCT provider_id, capability_id FROM capability_events',
+  );
+  let removed = 0;
+  for (const scope of scopes) {
+    removed += pruneCapabilityEvents(
+      { providerId: scope.provider_id, capabilityId: scope.capability_id },
+      now,
+    );
+  }
+  return removed;
 }
 
 /* ------------------------------------------------------------------ reading */

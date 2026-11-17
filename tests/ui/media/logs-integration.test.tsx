@@ -141,9 +141,18 @@ describe('the capability filter field', () => {
 
 describe('the overview usage card', () => {
   const rows: StatsByCapability[] = [
-    { capability: 'ai_image', requests: 1200, errors: 3, p50LatencyMs: 4200 },
-    { capability: 'tts', requests: 9, errors: 0, p50LatencyMs: null },
+    { capability: 'ai_image', requests: 1200, errors: 3, units: 2400, p50LatencyMs: 4200 },
+    { capability: 'tts', requests: 9, errors: 0, units: null, p50LatencyMs: null },
   ];
+
+  /** The cells of the row headed by `name`, in column order. */
+  function cellsOf(html: string, name: string): string[] {
+    const body = html.slice(html.indexOf('<tbody'));
+    const line = body.split('</tr>').find((chunk) => textOf(chunk).trim().startsWith(name)) ?? '';
+    return [...line.matchAll(/<(?:td|th)[^>]*>(.*?)<\/(?:td|th)>/g)].map((cell) =>
+      textOf(cell[1] ?? '').trim(),
+    );
+  }
 
   it('is hidden when the payload has no byCapability, or an empty one', () => {
     expect(renderToStaticMarkup(<CapabilityUsageCard rows={undefined} />)).toBe('');
@@ -165,6 +174,52 @@ describe('the overview usage card', () => {
     expect(html).toContain('scope="row"');
     expect(textOf(html)).toContain('媒体能力');
     expect(textOf(html)).toContain('延迟中位数');
+  });
+
+  describe('the usage column (W3-5 a)', () => {
+    it('shows the consumed units with the unit of the capability, and a dash when unknown', () => {
+      const html = renderToStaticMarkup(<CapabilityUsageCard rows={rows} />);
+
+      expect(textOf(html)).toContain(en('media.overview.units'));
+      expect(cellsOf(html, 'Images')).toEqual(['Images', '1,200', '3', '2,400 images', '4.20 s']);
+      expect(cellsOf(html, 'Speech')).toEqual(['Speech', '9', '0', '—', '—']);
+    });
+
+    it('names the unit in Chinese too', () => {
+      const html = renderZh(<CapabilityUsageCard rows={rows} />);
+
+      expect(textOf(html)).toContain('用量');
+      expect(textOf(html)).toContain('2,400 张图片');
+    });
+
+    it.each([
+      ['ai_image', 'media.overview.unitsImage', 'images', '张图片'],
+      ['ai_video', 'media.overview.unitsVideo', 'videos', '条视频'],
+      ['tts', 'media.overview.unitsThousandChars', 'k chars', '千字'],
+      ['image_search', 'media.overview.unitsSearch', 'searches', '次检索'],
+      ['video_search', 'media.overview.unitsSearch', 'searches', '次检索'],
+      ['audio_search', 'media.overview.unitsSearch', 'searches', '次检索'],
+    ] as const)('names the unit of %s in both languages', (capability, key, english, chinese) => {
+      const one: StatsByCapability[] = [
+        { capability, requests: 1, errors: 0, units: 7, p50LatencyMs: 10 },
+      ];
+
+      expect(en(key)).toBe(english);
+      expect(textOf(renderToStaticMarkup(<CapabilityUsageCard rows={one} />))).toContain(
+        `7 ${english}`,
+      );
+      expect(textOf(renderZh(<CapabilityUsageCard rows={one} />))).toContain(`7 ${chinese}`);
+    });
+
+    it('shows a bare number for a capability this console has no unit name for', () => {
+      const unknown: StatsByCapability[] = [
+        { capability: 'future_cap', requests: 1, errors: 0, units: 5, p50LatencyMs: 10 },
+      ];
+
+      const html = renderToStaticMarkup(<CapabilityUsageCard rows={unknown} />);
+
+      expect(cellsOf(html, 'future_cap')).toEqual(['future_cap', '1', '0', '5', '10 ms']);
+    });
   });
 });
 

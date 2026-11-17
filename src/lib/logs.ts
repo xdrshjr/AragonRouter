@@ -61,6 +61,11 @@ export interface RequestLogInput {
   assetId?: string | null;
   /** The account the call was made for (a session call has no `apiKeyId`). */
   userId?: string | null;
+  /**
+   * Quota units the call finally consumed (a refunded failure is 0). Left out, the column
+   * stays NULL, which is how a reader tells "not reported" from "nothing consumed".
+   */
+  capabilityUnits?: number | null;
 }
 
 export interface RequestLogRow {
@@ -138,9 +143,9 @@ export function insertRequestLog(input: RequestLogInput): string {
        output_tokens, api_key_id, error, stream, route_id, route_model, upstream_model, attempts,
        credential_id, credential_attempts,
        egress_airport_id, egress_node_id, egress_node_name, egress_attempts,
-       capability, capability_provider_id, job_id, asset_id, user_id)
+       capability, capability_provider_id, job_id, asset_id, user_id, capability_units)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-             ?, ?, ?, ?, ?)`,
+             ?, ?, ?, ?, ?, ?)`,
     [
       id,
       Math.trunc(createdAt),
@@ -170,6 +175,7 @@ export function insertRequestLog(input: RequestLogInput): string {
       optionalText(input.jobId, ROUTE_ID_MAX_LENGTH),
       optionalText(input.assetId, ROUTE_ID_MAX_LENGTH),
       optionalText(input.userId, ROUTE_ID_MAX_LENGTH),
+      optionalTokenCount(input.capabilityUnits),
     ],
   );
   return id;

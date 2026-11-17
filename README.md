@@ -1010,6 +1010,16 @@ node scripts/rotate-encryption-key.mjs --db data/aragon.db --new-key-file new.ke
   "text": "[AragonRouter] Anthropic main pool is low: 7 of 40 keys usable." }
 ```
 
+**媒体能力池（图片 / 视频 / 语音 / 检索的上游）共用同一个 Webhook、同一个密钥、同一组 `pool.*` 事件名**，订阅过「池告警」的接收端无需改配置。
+区别只有三点：① 载荷多一个**可选**字段 `capability`（能力 id，如 `ai_image`），LLM 池的载荷没有它，`provider` / `pool` 形状不变，`text` 形如
+`[AragonRouter] Seedream main (ai_image) pool is depleted: 0 of 1 keys usable.`；② 评估对象是**已启用的上游**且其能力也已启用（管理员有意关掉的不告警；还没有任何启用凭证的池是「未配置」状态，静默）；
+③ **「可用」的口径与 LLM 池不同**：媒体池的 `usable` 把冷却中的 `rate_limited` Key 仍算可用，只把持久失效的 `invalid` / `exhausted` 排除。预设出厂都是**单 Key 池**，
+Unsplash 演示档每小时只有 50 次，若限流也算「不可用」，每次 429 都会变成一条 `depleted` 加一条 `recovered`；限流会自愈，真正需要人处理的是失效与欠费。
+重试退避、15 分钟抑制（含 `recovered`）、每拍 3 次投递的预算与 LLM 池**共用**；两类池的状态各存各的（`capability_providers.alert_*` 三列），互不影响。
+同样的告警也显示在管理总览的横幅里（**不依赖 Webhook 是否配置**）。升级后的**第一拍**，已处于 `low` / `depleted` 的媒体池会各通知一次，这是预期行为。
+**如实说明的限制**：LLM 面有 `runPatrolTick` 定时探活，**媒体池没有**——凭证健康只来自真实调用与管理员的手动探针 / 实测，所以「Key 失效」要等**第一次失败的调用**才会进入告警，
+一个闲置的上游即使 Key 早已过期也不会提醒（登记为 D-41）。
+
 **验签**：请求头 `X-Aragon-Signature: t=<unix 秒>,v1=<hex>`，其中 `v1 = HMAC-SHA256(签名密钥, t + "." + 原始请求体)`。接收方应校验并拒绝过旧的 `t`（防重放）：
 
 ```js
@@ -1111,7 +1121,7 @@ IPv4 映射 IPv6 都被拒绝，且只要解析结果里有一个被拒地址就
 | `GET` | `/api/auth/session` | 读身份：`{data:{user, registration:{enabled}}}`；**游客也是 200**（`user:null`），不是 401 |
 | `POST` | `/api/auth/login` | `{username,password,challengeId,captchaAnswer}` → `200 {data:{user}}` + `Set-Cookie: aragon_session`；错误 `400`/`401`/`429` |
 | `POST` | `/api/auth/register` | `{username,password,displayName?,challengeId,captchaAnswer}` → `201 {data:{user}}`；注册被关闭时 `403` |
-| `POST` | `/api/auth/logout` | `200 {data:{ok:true}}` 并清 Cookie |
+| `POST` | `/api/auth/logout` | `200 {data:{ok:true}}` 并清 Cookie；游客同样 `200`。**唯一例外**：带着会话 Cookie、但 `Sec-Fetch-Site` 不是 `same-origin` / `none` 的请求得 `401`，会话**不会**被吊销（防止被兄弟子域页面登出），见 §16.6 |
 | `POST` | `/api/auth/password` | `{currentPassword,newPassword}` → `200 {data:{ok:true}}` |
 
 **`/api/admin/users/**` 与注册开关（仅 `admin`）**
@@ -1122,7 +1132,7 @@ IPv4 映射 IPv6 都被拒绝，且只要解析结果里有一个被拒地址就
 | `POST` | `/api/admin/users` | `{username,password,role?,displayName?}` → `201 {data:UserPublic}` |
 | `GET` | `/api/admin/users/[id]` | 账号详情 + 在线会话：`{data:UserDetailPublic}` |
 | `PATCH` | `/api/admin/users/[id]` | `{displayName?,role?,status?}` → `{data:UserPublic}`；`displayName:null` 表示清空 |
-| `DELETE` | `/api/admin/users/[id]` | `{data:{ok:true}}`，该账号会话一并删除 |
+| `DELETE` | `/api/admin/users/[id]` | `{data:{ok:true}}`；该账号的会话一并删除，**它名下的 `ar-` Key 立即撤销**（行保留，日志仍能看到 Key 名），其媒体文件、视频任务与配额覆盖同步回收（见 §16.5）。要可逆地收回权限，用 `PATCH` 把 `status` 置为 `disabled` |
 | `POST` | `/api/admin/users/[id]/password` | `{password}` → `{data:{ok:true}}`，同时吊销该账号其它设备会话 |
 | `DELETE` | `/api/admin/users/[id]/sessions/[sessionId]` | 吊销某个设备会话 |
 | `GET` | `/api/admin/settings` | `{data:{registration:{enabled}}}` |
@@ -2205,6 +2215,9 @@ HTML（不是先英文再闪一下中文）；Header 最右侧的主题按钮旁
    「活动」页签先选能力，再按上游（或「仅能力级」）与事件类型筛选：开关、档位、额度的改动与谁改的（操作人账号名）、各上游的健康 / 凭证 / 测试事件、
    **已删除上游的历史**都在这一条时间线里，一次请求一条游标（`GET /api/admin/capabilities/{id}/events`）。
 4. Unsplash / Pexels / Freesound 是境外服务，部署在大陆时在上游抽屉的「出网」里绑定机场池（沿用 §14，**池空不会悄悄回落直连**）。
+5. **接入示例**：成员在 Studio 的图片 / 视频 / 语音 / 检索四个页签表单下方都有可折叠的「代码示例」（curl · Python · Node.js，带复制按钮），内容是**该表单当前取值对应的真实请求**，
+   由 Studio 自己的请求构造器生成（示例与真实调用不会漂移）；认证头固定写 `Authorization: Bearer $ARAGON_API_KEY`，示例里**永远没有真实密钥**，超过 200 字符的内联 `data:` URI（例如参考图）折叠成 `<omitted N chars>`，**提示词与朗读文本永远原样完整写出**（占位符会被服务端当成提示词收下并白白扣一次额度）；
+   提示词里的引号 / `$(…)` / 反引号 / 换行经 heredoc、`json.loads(r"""…""")` 与 JSON 字面量安全处理，可原样粘进终端。视频示例含「提交 + 轮询」两步。
 
 ### 16.3 客户侧 API 速查
 
@@ -2273,7 +2286,19 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 - **配额窗口是 UTC 自然日**，预占原子、失败回滚、跨零点不回退（Studio 按成员**本地时区**写「今日额度将于 08:00 重置」，UTC 零点只是悬停说明）；管理员免配额，**系统级 Key 不免**；「恢复继承」只是把覆盖值置空，**不会重置当天已用量**。
 - **视频的首帧 / 尾帧 / 参考图若是本站资产**，提交前先按 Seedance 的约束预检（每边 300–6000 px、宽高比 0.4–2.5），不合规直接 `400 invalid_request` 并说明尺寸，
   不会先扣费再被上游拒绝；外部 URL 的尺寸无法预知，仍交给上游。
+- **ingest 与生成共用并发槽**：`ingest` 最多流式下载 256 MiB 到临时文件，所以它占一个 `generate` 类并发槽（`MEDIA_MAX_INFLIGHT_PER_CALLER`，出厂 2），满槽得 `429 too_many_inflight` 且额度已退回。
+  槽是**按调用方**的计数、不分能力，一个调用方同时下载与生成的总量受同一个上限约束，这是有意的取舍。Studio 的「保存」因此是**串行**提交的（一次一条，失败不拖住后面的），连点多条不会撞 429，保存期间仍能出图；
+  脚本若并发 `ingest` 会收到 `429 + Retry-After`，属预期。
+- **流式语音有总时限**：`response:'stream'` 的流最长 300 秒（代码常量 `TTS_STREAM_BUDGET_MS`，不是环境变量），并响应调用方中止；超时或中止后流出错、日志 `error='stream_truncated'`、并发槽释放。`url` 模式不变。
+- **Seedream 的模型被收口**：图片请求里的 `model` 必须等于被选中上游实例配置的模型（实例必填 `defaultModel`），不符得既有的 `400 invalid_request` 且不会连上游；不传 `model` 行为不变；
+  同一能力下多个实例配了不同模型时，请求按 `model` 路由到服务该模型的实例。成员因此不能指向运营方在 ARK 上开通的其它模型而被按那个模型计费。
+- **用量单位入日志**：每次媒体调用最终消耗的配额单位写进 `request_logs.capability_units`（成功 = 预占、可退的失败 = 0、不可退的失败 = 预占、批量 = 成功项数、TTS = `ceil(字数/1000)`、管理员免配额也计），
+  管理总览的「用量」列按能力取单位名（张 / 条 / 千字 / 次）；窗口内全是旧行（升级前）显示「—」而不是一个误导的 0。该列是**运营口径**，日志列表与成员接口都不暴露。管理总览的「平均延迟」只算 LLM 行，媒体延迟看各能力的 P50。
+  小时拍同时裁剪事件时间线（30 天 / 5000 行，含已删除上游与安静范围）。
 - 检索结果**不落资产库**（版权与成本）；要保存走 `ingest`，且必须带署名。音效只提供预览音质（Freesound 原文件需要 OAuth2）。
+- **账号被删后的产物与任务**：管理员删除账号时，路由在返回前回收它的媒体——每条存活资产走与「成员自己删除」同一条路径（同 sha 还有别的账号引用就保留文件），存活任务本地取消后连同该账号的全部任务行删除（提示词原文也就不再留存），账号与其 Key 的配额覆盖行清空。
+  一次请求内最多处理 500 条资产（`INLINE_RECLAIM_ASSET_LIMIT`），余下的与**历史遗留的孤儿**一并由每小时的小时拍回收：小时拍对「库里不存在的账号」只做**软删**并沿用 `MEDIA_PURGE_GRACE_DAYS` 的宽限期
+  （「还原了一份较旧的 `users` 表」不应把用户文件一次扫光），`users` 表为空时不扫，每拍最多 20 个账号并打日志，只在 `MEDIA_JOBS=on` 的主机上运行。回收失败不会让删除账号的响应变成 500。
 
 ### 16.6 安全模型
 
@@ -2281,9 +2306,16 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
   私网 / 回环 / 链路本地 / 元数据地址一律拒绝；**带凭证的请求只会发往该上游 `base_url` 的同源地址**，且不跟随重定向。
   `MEDIA_ALLOW_PRIVATE_UPSTREAM=on` 只放开管理员配置的 `base_url` 与上游返回的 URL，**从不放开客户端提交的 URL**。
 - **归属单一判定**：资产与任务共用 `ownsRecord`；系统级 Key 不是管理员，只能读 / 查 / 取消自己产生的记录；id 都是 `randomUUID()`。
-- 会话 Cookie 能调用付费 `POST` 与 `DELETE`，所以**仅 Cookie 的非 GET / HEAD 请求**只放行 `Sec-Fetch-Site` 为 `same-origin` / `none`（或不带该头的非浏览器客户端）；
-  `same-site`（兄弟子域页面发出的就是它）、`cross-site` 与未知取值同样得到 401。仅 Cookie 且**带请求体**的写请求还须声明 `Content-Type: application/json`，否则 `400 invalid_request`
-  （`text/plain` 的跨源 `POST` 是不触发预检的「简单请求」）。带 `ar-` Key 的调用不受这两条影响。
+- **账号删除会收回一切它能花钱的东西**：删除账号时，它名下的 `ar-` Key 在同一个事务里先被撤销（行保留，日志仍能 `JOIN` 出 Key 名）；
+  认证层同时把「Key 有 owner id 但账号不存在」判成与未知 Key 同一个 `401`，所以**更早之前**删除账号留下的悬空 Key 也一并失效（LLM 中转与媒体面同受益）。
+  这是一处**有意的行为收紧**：悬空 owner 的 Key 过去按最低档放行，现在是 `401`。要可逆地收回权限，把账号置为 `disabled`（Key 同样立即 `401`，恢复即可用）。
+- **跨站写防线在包装器里，覆盖全站**：`withAdmin`（`/api/admin/**`）与 `withAuth`（`/api/me/**`）以及媒体客户侧的 `authorizeMediaCaller` 共用同一个判定。
+  会话令牌取自 **Cookie** 的非 GET / HEAD 请求，只放行 `Sec-Fetch-Site` 为 `same-origin` / `none`（或不带该头的非浏览器客户端）；
+  `same-site`（兄弟子域页面发出的就是它）、`cross-site` 与未知取值得到 `401`，状态不变。**带请求体**的 Cookie 写请求还须声明 `Content-Type: application/json`，否则 `400`
+  （`text/plain` 的跨源 `POST` 是不触发预检的「简单请求」；管理 / 成员侧信封是 `{error:{message}}`，媒体客户侧是 `invalid_request`）；该判定在认证之后，游客只会得到 `401`。
+  `Authorization: Bearer` 携带的会话令牌与 `ar-` Key **不受影响**（跨站页面无法在不预检的情况下夹带请求头，PowerShell / curl 脚本照常）。
+  新增路由忘了包装器会让 `tests/unit/api-guard/route-guards.test.ts` 变红（`admin` / `me` 下每个导出非 `GET` 处理器的路由都必须经由包装器）。
+  登录 / 注册是未认证端点，不在此列（登录 CSRF 登记为 D-40）。
 - 凭证 `AES-256-GCM` 入库，列表只回掩码；`scripts/rotate-encryption-key.mjs` 已覆盖 `capability_credentials.key_enc`；
   任何响应、事件、`last_error`、`params_json` 都不含明文 Key；管理台任务列表**不回显提示词原文**（只有长度）。
 
@@ -2319,7 +2351,8 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 
 ### 16.9 迁移、回滚与主备部署
 
-- **迁移**纯增量：10 张新表 `CREATE TABLE IF NOT EXISTS`，`request_logs` 五个可空列（`capability`、`capability_provider_id`、`job_id`、`asset_id`、`user_id`）走 `ADDITIVE_COLUMNS`；对外没有任何既有端点、信封或字段语义改变。
+- **迁移**纯增量：10 张新表 `CREATE TABLE IF NOT EXISTS`，`request_logs` 六个可空列（`capability`、`capability_provider_id`、`job_id`、`asset_id`、`user_id`、`capability_units`）走 `ADDITIVE_COLUMNS`；
+  `capability_providers` 另有三列告警状态（`alert_level` 默认 `ok`、`alert_notified_at`、`alert_failures` 默认 `0`，见 §6.13），同样在旧库上自动补齐、二次启动不报 `duplicate column`；对外没有任何既有端点、信封或字段语义改变。
 - **回滚**：把六个能力全部关掉 → 媒体门面立即 `403 capability_disabled`，LLM 路径不受影响。**回滚前先设 `MEDIA_JOBS=off`**。
   清理：先 `DELETE FROM media_jobs; DELETE FROM media_assets;`，再删 `data/media/`。
 - **主备部署**（`deploy/ha/` 只同步 `aragon.db` 快照）：① 备机的 `standby.env` 必须带 `MEDIA_JOBS=off`，提升（promote）时与 `CREDENTIAL_PATROL` / `AIRPORT_PATROL` 一同翻成 `on`；
@@ -2337,3 +2370,6 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 - 经机场节点的付费 POST：请求体写完后节点断连，**不会**换节点或换上游重发，调用按「提交结果未知」落 `submission_unknown`（该节点照常记失败）；幂等的检索 / 轮询不受影响，仍会换节点。
 - TTS 流式模式不窥探首帧：对「HTTP 200 + 失败帧」的 Key 仍先记为健康（登记为 D-21）。
 - 调度器一拍内等待完整下载，大文件下载期间其他任务延后轮询（登记为 D-22）。
+- **媒体池没有定时探活**：凭证健康只来自真实调用与手动探针 / 实测，闲置上游的 Key 失效要等第一次失败的调用才会进入告警（登记为 D-41，见 §6.13）。
+- 登录 / 注册没有跨站写防线（未认证端点，已有验证码；登记为 D-40）；无请求体的 Cookie `POST`（如「立即同步」「清理过期」）在**不发 `Sec-Fetch-Site` 的旧浏览器**上只能靠该头，兄弟子域威胁在那类浏览器上仍有残余（登记为 D-44）；`asr`、`voice_clone`、`custom-http`、幂等键、价格与成本、任务完成回调、签名资产直链都不在本期（有重启条件，见设计文档 §16.6）。
+- 本期所有结论只在**桩上游**上验证过：Seedream / Seedance / 火山 TTS / Unsplash / Pexels / Freesound 六个真实上游的行为（`n > 1`、轮询换 Key 的状态码、Freesound 预览直链、TTS 非 `mp3` 格式、Seedance 参考图尺寸线）需要上线后按 §10.3 的手工验收用真实凭证确认。

@@ -171,6 +171,8 @@ interface IngestLog {
   request: IngestRequest;
   source: Source;
   startedAt: number;
+  /** Units the save used up once its refund, if any, was made. */
+  units: number;
   asset?: MediaAssetRow;
   failure?: unknown;
 }
@@ -188,6 +190,7 @@ function logIngest(entry: IngestLog): void {
     upstream: source.provider.name,
     providerId: source.provider.id,
     assetId: asset?.id ?? null,
+    units: entry.units,
   });
 }
 
@@ -216,7 +219,9 @@ export async function ingestAsset(request: IngestRequest): Promise<MediaAssetRow
   }
   const attribution = readAttribution(body.attribution, source.preset);
   const downloadLocation = readDownloadLocation(body.downloadLocation, source);
-  const admission = admit(caller, source.provider.capability_id, 1);
+  // A save downloads and stores a file like a generation does, so it shares that budget: one
+  // caller's total of downloads plus generations stays under a single limit (spec 16, RT-6).
+  const admission = admit(caller, source.provider.capability_id, 1, { slot: 'generate' });
   const startedAt = (request.now ?? Date.now)();
   try {
     const asset = await storeAssetFromRemote({
@@ -237,12 +242,13 @@ export async function ingestAsset(request: IngestRequest): Promise<MediaAssetRow
       lookup: request.lookup,
     });
     if (!asset) throw new MediaValidationError('the file could not be stored');
-    logIngest({ request, source, startedAt, asset });
+    logIngest({ request, source, startedAt, units: admission.consumedUnits(), asset });
     if (downloadLocation) await pingDownloadLocation(downloadLocation, source, request);
     return asset;
   } catch (error) {
     admission.refund();
-    logIngest({ request, source, startedAt, failure: error });
+    const units = admission.consumedUnits();
+    logIngest({ request, source, startedAt, units, failure: error });
     throw error;
   } finally {
     admission.release();

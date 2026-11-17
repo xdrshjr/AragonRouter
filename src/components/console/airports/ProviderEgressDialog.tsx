@@ -1,24 +1,20 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp } from 'lucide-react';
-import { Badge } from '@/components/ui/Badge';
+import { useCallback, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
-import { Checkbox } from '@/components/ui/Checkbox';
 import { Modal } from '@/components/ui/Modal';
-import { Select } from '@/components/ui/Select';
 import { LoadingBlock } from '@/components/ui/Spinner';
-import { Switch } from '@/components/ui/Switch';
 import { useAdminQuery } from '@/components/console/use-admin-query';
 import { getProviderEgress, listAirports, putProviderEgress } from '@/components/console/api';
-import {
-  EGRESS_MODES, NODE_STRATEGIES, type AirportPublic, type EgressMode, type NodeStrategy,
-  type ProviderEgressInput, type ProviderEgressPublic, type ProviderPublic,
+import { localizeApiError } from '@/components/console/api-error-copy';
+import type {
+  ProviderEgressInput, ProviderEgressPublic, ProviderPublic,
 } from '@/components/console/types';
-import {
-  DIRECT_FALLBACK_LABEL, DIRECT_FALLBACK_WARNING, EGRESS_MODE_HINTS, EGRESS_MODE_LABELS,
-  NODE_STRATEGY_HINTS, NODE_STRATEGY_LABELS, describeAirportSummary, describeAirportFailure,
-} from '@/components/console/airports/airport-copy';
+import { EgressFields } from '@/components/console/airports/EgressFields';
+import { describeAirportFailure } from '@/components/console/airports/airport-copy';
+import { useEgressDraft, type EgressDraft } from '@/components/console/airports/egress-draft';
+import { useI18n } from '@/i18n/LocaleProvider';
+import type { MessageKey, Translate } from '@/i18n/types';
 
 export interface ProviderEgressDialogProps {
   provider: Pick<ProviderPublic, 'id' | 'name'>;
@@ -30,84 +26,92 @@ export interface ProviderEgressDialogProps {
   subjectName?: string;
 }
 
-/** The airport picker: a checkbox per airport plus the order that becomes the failover order. */
-function AirportPicker(props: {
-  airports: readonly AirportPublic[];
-  selected: readonly string[];
-  disabled: boolean;
-  onToggle: (airportId: string, selected: boolean) => void;
-  onMove: (airportId: string, delta: number) => void;
-}): ReactNode {
-  const { airports, selected, disabled, onToggle, onMove } = props;
-  const byId = useMemo(() => new Map(airports.map((entry) => [entry.id, entry])), [airports]);
+/**
+ * Operator text for a failed request. A server message stays as the server wrote it (the
+ * API does not negotiate a language); the two transport notices are ours, and so is the
+ * sentence for a failure that carries no message at all (the transport would say it in
+ * English there).
+ */
+export function describeEgressFailure(
+  t: Translate,
+  cause: unknown,
+  fallbackKey: MessageKey,
+): string {
+  const hasMessage = cause instanceof Error && cause.message.trim().length > 0;
+  if (!hasMessage) return t(fallbackKey);
+  return localizeApiError(t, describeAirportFailure(cause));
+}
+
+interface SaveControls {
+  isSaving: boolean;
+  error: string | null;
+  save: () => void;
+}
+
+/** Writes the draft as one whole-binding PUT; a failure stays inside the dialog. */
+function useEgressSave(
+  providerId: string,
+  persist: NonNullable<ProviderEgressDialogProps['save']>,
+  draft: EgressDraft,
+  onSaved: (binding: ProviderEgressPublic) => void,
+): SaveControls {
+  const { t } = useI18n();
+  const [isSaving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(): Promise<void> {
+    setSaving(true);
+    setError(null);
+    try {
+      const saved = await persist(providerId, {
+        mode: draft.mode,
+        strategy: draft.strategy,
+        ...(draft.mode === 'airport' ? { airportIds: draft.selected } : {}),
+        pinnedNodeId: draft.pinnedNodeId,
+        allowDirectFallback: draft.isDirectFallbackAllowed,
+      });
+      onSaved(saved);
+    } catch (cause) {
+      setError(describeEgressFailure(t, cause, 'egress.error.save'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return {
+    isSaving,
+    error,
+    save: () => {
+      void submit();
+    },
+  };
+}
+
+interface FooterProps {
+  isSaving: boolean;
+  isSaveDisabled: boolean;
+  onClose: () => void;
+  onSave: () => void;
+}
+
+function EgressFooter({ isSaving, isSaveDisabled, onClose, onSave }: FooterProps): ReactNode {
+  const { t } = useI18n();
   return (
-    <div className="space-y-2">
-      <p className="label-caps">Airports (order = failover priority)</p>
-      {airports.length === 0 ? (
-        <p className="text-xs leading-5 text-muted">
-          There is no airport yet. Add one on the Airports page first.
-        </p>
-      ) : (
-        <ul className="space-y-1.5">
-          {airports.map((airport) => {
-            const position = selected.indexOf(airport.id);
-            return (
-              <li
-                key={airport.id}
-                className="flex flex-wrap items-center gap-2 rounded-md border border-border px-2 py-1.5"
-              >
-                <Checkbox
-                  checked={position >= 0}
-                  disabled={disabled}
-                  label={`Bind ${airport.name}`}
-                  onCheckedChange={(checked) => {
-                    onToggle(airport.id, checked);
-                  }}
-                />
-                <span className="min-w-0 flex-1 truncate text-xs text-text" title={airport.name}>
-                  {airport.name}
-                </span>
-                <Badge tone="neutral">{describeAirportSummary(airport)}</Badge>
-                {position >= 0 ? (
-                  <span className="tabular text-[11px] text-muted">{`#${position + 1}`}</span>
-                ) : null}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={disabled || position <= 0}
-                  aria-label={`Move ${airport.name} up`}
-                  onClick={() => {
-                    onMove(airport.id, -1);
-                  }}
-                  leftIcon={<ArrowUp size={12} aria-hidden="true" />}
-                >
-                  Up
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={disabled || position < 0 || position === selected.length - 1}
-                  aria-label={`Move ${airport.name} down`}
-                  onClick={() => {
-                    onMove(airport.id, 1);
-                  }}
-                  leftIcon={<ArrowDown size={12} aria-hidden="true" />}
-                >
-                  Down
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {selected.length > 0 ? (
-        <p className="text-[11px] leading-4 text-muted">
-          {selected
-            .map((id, index) => `${index + 1}. ${byId.get(id)?.name ?? id}`)
-            .join(' · ')}
-        </p>
-      ) : null}
-    </div>
+    <>
+      <Button variant="secondary" size="sm" onClick={onClose} disabled={isSaving}>
+        {t('common.actions.cancel')}
+      </Button>
+      <Button
+        variant="primary"
+        size="sm"
+        loading={isSaving}
+        loadingLabel={t('egress.saving')}
+        disabled={isSaveDisabled}
+        onClick={onSave}
+      >
+        {t('egress.save')}
+      </Button>
+    </>
   );
 }
 
@@ -127,173 +131,54 @@ export function ProviderEgressDialog({
   save: persist = putProviderEgress,
   subjectName,
 }: ProviderEgressDialogProps): ReactNode {
+  const { t } = useI18n();
   const binding = useAdminQuery(
     useCallback((signal: AbortSignal) => load(provider.id, signal), [load, provider.id]),
     [provider.id],
   );
-  const airports = useAdminQuery(useCallback((signal: AbortSignal) => listAirports({}, signal), []), []);
-  const [mode, setMode] = useState<EgressMode>('direct');
-  const [strategy, setStrategy] = useState<NodeStrategy>('failover');
-  const [selected, setSelected] = useState<string[]>([]);
-  const [allowFallback, setAllowFallback] = useState(false);
-  // Kept, not edited: this dialog owns mode/pool/strategy, but a pin set elsewhere (or through
-  // the API) must survive a save instead of being cleared by the whole-binding PUT.
-  const [pinnedNodeId, setPinnedNodeId] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const loaded = binding.data;
-    if (loaded === null) return;
-    setMode(loaded.mode);
-    setStrategy(loaded.strategy);
-    setSelected(loaded.airports.map((airport) => airport.id));
-    setAllowFallback(loaded.allowDirectFallback);
-    setPinnedNodeId(loaded.pinnedNodeId);
-  }, [binding.data]);
-
-  const toggle = useCallback((airportId: string, checked: boolean) => {
-    setSelected((current) =>
-      checked ? [...current, airportId] : current.filter((id) => id !== airportId),
-    );
-  }, []);
-
-  const move = useCallback((airportId: string, delta: number) => {
-    setSelected((current) => {
-      const index = current.indexOf(airportId);
-      const next = index + delta;
-      if (index < 0 || next < 0 || next >= current.length) return current;
-      const copy = [...current];
-      copy.splice(index, 1);
-      copy.splice(next, 0, airportId);
-      return copy;
-    });
-  }, []);
+  const loadAirports = useCallback((signal: AbortSignal) => listAirports({}, signal), []);
+  const airports = useAdminQuery(loadAirports, []);
+  const draft = useEgressDraft(binding.data);
+  const saver = useEgressSave(provider.id, persist, draft, onSaved);
 
   const pinnedName =
-    pinnedNodeId === null ? null : binding.data?.pinnedNodeName ?? 'a node that no longer exists';
-
-  const save = useCallback(async () => {
-    setSaving(true);
-    setError(null);
-    try {
-      const saved = await persist(provider.id, {
-        mode,
-        strategy,
-        ...(mode === 'airport' ? { airportIds: selected } : {}),
-        pinnedNodeId,
-        allowDirectFallback: allowFallback,
-      });
-      onSaved(saved);
-    } catch (cause) {
-      setError(describeAirportFailure(cause, 'The egress binding could not be saved.'));
-    } finally {
-      setSaving(false);
-    }
-  }, [allowFallback, mode, onSaved, persist, pinnedNodeId, provider.id, selected, strategy]);
+    draft.pinnedNodeId === null
+      ? null
+      : (binding.data?.pinnedNodeName ?? t('egress.pinnedMissing'));
+  // A binding or airport list that failed to load leaves the draft at its defaults, and the
+  // save is a whole-binding PUT: letting it through would overwrite the stored binding.
+  const loadFailure = binding.error ?? airports.error;
+  const loadError = loadFailure === null ? null : describeEgressFailure(t, loadFailure, 'egress.error.load');
+  const isLoading = binding.loading || airports.loading;
+  const hasEmptyPool = draft.mode === 'airport' && draft.selected.length === 0;
 
   return (
     <Modal
       open
       onClose={onClose}
-      title={`Egress of ${subjectName ?? provider.name}`}
-      description="Which network position this provider's calls leave from."
+      title={t('egress.title', { name: subjectName ?? provider.name })}
+      description={t('egress.description')}
       size="lg"
-      busy={saving}
-      error={error ?? (binding.error === null ? null : describeAirportFailure(binding.error))}
+      busy={saver.isSaving}
+      error={saver.error ?? loadError}
       footer={
-        <>
-          <Button variant="secondary" size="sm" onClick={onClose} disabled={saving}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            loading={saving}
-            loadingLabel="Saving"
-            disabled={binding.loading || (mode === 'airport' && selected.length === 0)}
-            onClick={() => {
-              void save();
-            }}
-          >
-            Save binding
-          </Button>
-        </>
+        <EgressFooter
+          isSaving={saver.isSaving}
+          isSaveDisabled={isLoading || loadFailure !== null || hasEmptyPool}
+          onClose={onClose}
+          onSave={saver.save}
+        />
       }
     >
-      {binding.loading ? (
-        <LoadingBlock label="Reading the binding" />
+      {isLoading ? (
+        <LoadingBlock label={t('egress.loading')} />
       ) : (
-        <div className="space-y-3">
-          <div>
-            <label className="label-caps" htmlFor="egress-mode">
-              Mode
-            </label>
-            <Select
-              id="egress-mode"
-              value={mode}
-              disabled={saving}
-              options={EGRESS_MODES.map((value) => ({ value, label: EGRESS_MODE_LABELS[value] }))}
-              onChange={(event) => {
-                setMode(event.target.value === 'airport' ? 'airport' : 'direct');
-              }}
-            />
-            <p className="mt-1 text-[11px] leading-4 text-muted">{EGRESS_MODE_HINTS[mode]}</p>
-          </div>
-
-          {mode === 'airport' ? (
-            <>
-              {pinnedName === null ? null : (
-                <p className="text-[11px] leading-4 text-muted">
-                  Pinned node: {pinnedName}. A pin wins over the pool while it stays healthy.
-                </p>
-              )}
-              <AirportPicker
-                airports={airports.data ?? []}
-                selected={selected}
-                disabled={saving}
-                onToggle={toggle}
-                onMove={move}
-              />
-              <div>
-                <label className="label-caps" htmlFor="egress-strategy">
-                  Strategy
-                </label>
-                <Select
-                  id="egress-strategy"
-                  value={strategy}
-                  disabled={saving}
-                  options={NODE_STRATEGIES.map((value) => ({
-                    value,
-                    label: NODE_STRATEGY_LABELS[value],
-                  }))}
-                  onChange={(event) => {
-                    const next = event.target.value;
-                    setStrategy(next === 'round-robin' || next === 'random' ? next : 'failover');
-                  }}
-                />
-                <p className="mt-1 text-[11px] leading-4 text-muted">
-                  {NODE_STRATEGY_HINTS[strategy]}
-                </p>
-              </div>
-              <div className="space-y-1">
-                <Switch
-                  checked={allowFallback}
-                  disabled={saving}
-                  label={DIRECT_FALLBACK_LABEL}
-                  description={DIRECT_FALLBACK_LABEL}
-                  onCheckedChange={setAllowFallback}
-                />
-                <p className="text-[11px] leading-4 text-warning">{DIRECT_FALLBACK_WARNING}</p>
-              </div>
-            </>
-          ) : (
-            <p className="text-xs leading-5 text-muted">
-              The provider keeps leaving from the server IP; no airport is used and no node is
-              dialled.
-            </p>
-          )}
-        </div>
+        <EgressFields
+          draft={draft}
+          airports={airports.data ?? []}
+          pinnedName={pinnedName}
+          disabled={saver.isSaving}
+        />
       )}
     </Modal>
   );

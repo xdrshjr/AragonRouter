@@ -20,7 +20,7 @@ import { insertFailedJob, insertJob, getJob } from '../jobs/repository';
 import { failureLogFields, logMediaRequest } from '../logging';
 import type { MediaCaller, MediaJobRow } from '../types';
 import { assertCallerHasStorageRoom } from '../assets/storage-quota';
-import { admit, isRefundableFailure } from './admission';
+import { admit, isRefundableFailure, type Admission } from './admission';
 import { runAttempts, type AttemptSuccess } from './attempt';
 import { planCandidates } from './candidates';
 import {
@@ -108,6 +108,8 @@ function paramsJsonOf(input: VideoGenerationInput, stored: ResolvedFrames['store
 interface LogContext {
   request: VideoRequest;
   startedAt: number;
+  /** Units the submission used up once its refund, if any, was made. */
+  units: number;
   won?: AttemptSuccess<VideoSubmission>;
   jobId?: string;
   model?: string;
@@ -134,6 +136,7 @@ function logSubmission(context: LogContext): void {
     attempts: won?.providerAttempts ?? null,
     credentialAttempts: won?.credentialAttempts ?? null,
     egress: won?.egress ? { ...won.egress, attempts: won.nodeAttempts } : null,
+    units: context.units,
   });
 }
 
@@ -169,16 +172,16 @@ export async function submitVideo(request: VideoRequest): Promise<MediaJobRow> {
         now: request.now,
         fetchImpl: request.fetchImpl,
       });
-      return recordJob({ request, plan, won, stored, startedAt });
+      return recordJob({ request, plan, won, stored, startedAt, admission });
     } catch (error) {
       if (error instanceof CapabilityRequestError && error.failure === 'submission_unknown') {
-        return recordUnknownSubmission({ request, plan, stored, startedAt, error });
+        return recordUnknownSubmission({ request, plan, stored, startedAt, admission, error });
       }
       throw error;
     }
   } catch (error) {
     if (isRefundableFailure(error, request.signal)) admission.refund();
-    logSubmission({ request, startedAt, failure: error });
+    logSubmission({ request, startedAt, units: admission.consumedUnits(), failure: error });
     throw error;
   } finally {
     admission.release();
@@ -190,10 +193,11 @@ interface RecordInput {
   plan: ReturnType<typeof planCandidates<VideoGenerationInput, VideoSubmission>>;
   stored: ResolvedFrames['stored'];
   startedAt: number;
+  admission: Admission;
 }
 
 function recordJob(input: RecordInput & { won: AttemptSuccess<VideoSubmission> }): MediaJobRow {
-  const { request, plan, won, stored, startedAt } = input;
+  const { request, plan, won, stored, startedAt, admission } = input;
   const spec = plan.inputFor(won.provider);
   const taskId = won.output?.taskId;
   if (!taskId) throw new CapabilityRequestError('invalid_provider_response', 'no task id returned');
@@ -210,7 +214,8 @@ function recordJob(input: RecordInput & { won: AttemptSuccess<VideoSubmission> }
     deadlineAt: now + getMediaVideoTimeoutMs(),
     now,
   });
-  logSubmission({ request, startedAt, won, jobId: id, model: spec.model });
+  const units = admission.consumedUnits();
+  logSubmission({ request, startedAt, units, won, jobId: id, model: spec.model });
   const job = getJob(id);
   if (!job) throw new Error(`job ${id} vanished right after it was written`);
   return job;
@@ -219,7 +224,7 @@ function recordJob(input: RecordInput & { won: AttemptSuccess<VideoSubmission> }
 function recordUnknownSubmission(
   input: RecordInput & { error: CapabilityRequestError },
 ): MediaJobRow {
-  const { request, plan, stored, startedAt, error } = input;
+  const { request, plan, stored, startedAt, admission, error } = input;
   // The job names the upstream and key that actually received the create call: that is where
   // the operator has to look for a task nobody has an id for.
   const provider = plan.providers.find((candidate) => candidate.id === error.providerId);
@@ -239,7 +244,14 @@ function recordUnknownSubmission(
     errorMessage: 'the submission may or may not have reached the upstream',
     now,
   });
-  logSubmission({ request, startedAt, jobId: id, model: spec.model, note: 'submission_unknown' });
+  logSubmission({
+    request,
+    startedAt,
+    units: admission.consumedUnits(),
+    jobId: id,
+    model: spec.model,
+    note: 'submission_unknown',
+  });
   const job = getJob(id);
   if (!job) throw new Error(`job ${id} vanished right after it was written`);
   return job;

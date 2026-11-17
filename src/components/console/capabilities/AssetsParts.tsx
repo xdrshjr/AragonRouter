@@ -24,6 +24,7 @@ import type {
 } from '@/components/console/capability-types';
 import {
   assetDisplayName,
+  canConfirmPurge,
   describeTimeUntil,
   formatBytes,
 } from '@/components/console/capabilities/capability-state';
@@ -371,8 +372,8 @@ export function PurgeDialog({ open, onClose, onPurged }: PurgeDialogProps): Reac
       destructive
       busy={isRunning}
       error={failure}
+      isConfirmDisabled={!canConfirmPurge(preview)}
       onConfirm={() => {
-        if (preview === null) return;
         if (isEmpty) onClose();
         else void confirm();
       }}

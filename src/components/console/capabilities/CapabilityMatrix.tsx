@@ -25,7 +25,26 @@ import { ReadinessBadge } from '@/components/console/capabilities/ReadinessBadge
 import { SetupChecklist } from '@/components/console/capabilities/SetupChecklist';
 import { TierBadges } from '@/components/console/capabilities/TierBadges';
 import { formatNumber } from '@/components/console/format';
+import { useMediaQuery } from '@/components/console/use-media-query';
 import { useI18n } from '@/i18n/LocaleProvider';
+
+/** The table's own minimum width: in a container narrower than this it scrolls sideways. */
+export const MATRIX_TABLE_MIN_WIDTH = 900;
+
+/** Page padding of the console frame at `sm` and up (`sm:px-6`, both sides). */
+const FRAME_PADDING = 48;
+/** The navigation rail the console shows from `lg` (`w-56`); it narrows every page by this. */
+const FRAME_RAIL = 224;
+
+/**
+ * Below this viewport width the matrix is cards. The table needs MATRIX_TABLE_MIN_WIDTH of
+ * room and the frame takes the padding and, from `lg`, the rail: 900 + 48 + 224 = 1172 px
+ * before the last two columns ("Today", the daily limit) stay in view. A 768 px screen has
+ * 720 px, and a 1024 px one 752 px, so both draw cards, which carry the same facts stacked.
+ * `matrix-width.test.tsx` re-derives the number from the frame's own classes.
+ */
+const TABLE_FITS_FROM = MATRIX_TABLE_MIN_WIDTH + FRAME_PADDING + FRAME_RAIL;
+export const MATRIX_CARD_QUERY = `(max-width: ${TABLE_FITS_FROM - 1}px)`;
 
 /** What a matrix row can do; the panel wires each one to the typed client. */
 export interface MatrixActions {
@@ -38,7 +57,10 @@ export interface MatrixActions {
 
 export interface CapabilityMatrixProps {
   capabilities: readonly CapabilityAdminDto[];
-  /** Render cards instead of a table (narrow screens). */
+  /**
+   * Render cards instead of a table (a phone). A tablet is decided inside, by
+   * `MATRIX_CARD_QUERY`, because the table's room depends on the frame around it.
+   */
   narrow: boolean;
   /** Rows whose switch is mid-write. */
   pendingIds: ReadonlySet<string>;
@@ -216,7 +238,9 @@ function MatrixCard(props: RowProps): ReactNode {
 /**
  * The capability matrix: one row per capability with its switch, readiness, setup checklist,
  * tiers, today's traffic and the daily limit each member gets (spec 9.2). It renders a table
- * from 640 px up and a stack of cards below, so 320 px never scrolls sideways.
+ * wherever the table fits (`MATRIX_CARD_QUERY`) and a stack of cards everywhere else, so
+ * neither a phone nor a tablet ever scrolls a column out of view. The first frame is the table,
+ * like every other layout switch here, so the server markup and hydration agree.
  */
 export function CapabilityMatrix({
   capabilities,
@@ -226,6 +250,7 @@ export function CapabilityMatrix({
   actions,
 }: CapabilityMatrixProps): ReactNode {
   const { t } = useI18n();
+  const isTooNarrowForTable = useMediaQuery(MATRIX_CARD_QUERY);
   const rows = capabilities.map((capability) => ({
     key: capability.id,
     capability,
@@ -233,7 +258,7 @@ export function CapabilityMatrix({
     isPending: pendingIds.has(capability.id),
     actions,
   }));
-  if (narrow) {
+  if (narrow || isTooNarrowForTable) {
     return (
       <ul className="space-y-3" aria-label={t('capability.matrix.caption')}>
         {rows.map(({ key, ...row }) => (
@@ -246,7 +271,7 @@ export function CapabilityMatrix({
   }
   return (
     <Card flush className="overflow-hidden">
-      <Table minWidth={900} caption={t('capability.matrix.caption')}>
+      <Table minWidth={MATRIX_TABLE_MIN_WIDTH} caption={t('capability.matrix.caption')}>
         <TableHeader>
           <TableRow>
             <TableHead>{t('capability.matrix.capability')}</TableHead>

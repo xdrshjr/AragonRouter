@@ -426,6 +426,8 @@ export interface PoolAlert {
   level: 'low' | 'depleted';
   usable: number;
   enabled: number;
+  /** Set for an upstream of the media capability plane: the capability it belongs to. */
+  capabilityId?: string;
 }
 
 /** `POST .../credentials/import`: `text` or `keys`, never both. */

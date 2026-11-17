@@ -77,7 +77,7 @@ describe('pool alert banner (AC2-6, console half)', () => {
     expect(html).toContain('Claude has no usable key left.');
     expect(html).toContain('href="/console/providers/p1"');
     expect(html).toContain('href="/console/providers/p%2F2"');
-    expect(html).toContain('aria-label="Open the keys of Claude"');
+    expect(html).toContain('aria-label="Manage keys of Claude"');
   });
 
   it('renders nothing when no pool needs attention - or the server sends no alerts at all', () => {
@@ -245,7 +245,8 @@ describe('toast action and typed confirmation wiring', () => {
   it('disables the confirm button until the phrase is typed', () => {
     const modal = read('components/ui/Modal.tsx');
     expect(modal).toContain('requireText?: string');
-    expect(modal).toContain('disabled={!matches}');
+    // W3-6 e: a caller may also hold the button off (the purge preview is still loading).
+    expect(modal).toContain('disabled={!matches || isConfirmDisabled}');
     expect(modal).toContain('aria-describedby={hintId}');
   });
 });

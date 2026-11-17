@@ -108,6 +108,8 @@ export interface PoolAlert {
   level: 'low' | 'depleted';
   usable: number;
   enabled: number;
+  /** Set for an upstream of the media capability plane: the capability it belongs to. */
+  capabilityId?: string;
 }
 
 export type KeyStrategy = 'failover' | 'round-robin' | 'random';
@@ -365,6 +367,11 @@ export interface StatsByCapability {
   capability: string;
   requests: number;
   errors: number;
+  /**
+   * Quota units the calls consumed; `null` while the range holds only rows written before the
+   * column existed (an unknown total, not a zero one).
+   */
+  units: number | null;
   /** Median latency in ms; `null` when the capability has no rows in the range. */
   p50LatencyMs: number | null;
 }

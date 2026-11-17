@@ -406,6 +406,7 @@ function recordLiveTest(record: LiveRecord): void {
     upstream: provider.name,
     providerId: provider.id,
     credentialId,
+    units: null,
     now,
   });
   appendCapabilityEvent({

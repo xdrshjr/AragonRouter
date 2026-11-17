@@ -61,7 +61,9 @@ const INDEX = readFileSync(join(REPO_ROOT, '.claude-index/index.md'), 'utf8');
 const LOG_COLUMNS = [
   'route_id', 'route_model', 'upstream_model', 'attempts', 'credential_id', 'credential_attempts',
 ];
-const MEDIA_LOG_COLUMNS = ['capability', 'capability_provider_id', 'job_id', 'asset_id', 'user_id'];
+const MEDIA_LOG_COLUMNS = [
+  'capability', 'capability_provider_id', 'job_id', 'asset_id', 'user_id', 'capability_units',
+];
 const INDEX_CONFIG = readFileSync(join(REPO_ROOT, '.claude-index/config.md'), 'utf8');
 
 /** The text of one heading block, up to the next heading of the same or a higher level. */

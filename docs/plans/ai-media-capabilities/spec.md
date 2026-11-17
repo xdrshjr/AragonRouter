@@ -1,9 +1,9 @@
 # 设计文档 · AI 多媒体能力面（AI Media Capability Plane）· 一期重建
 
 - **Slug**：`ai-media-capabilities`
-- **版本**：**v3**（v1 = Iteration 1/3 的设计产物；**v2** = Iteration 1 方案评审后的修订；**v3** = Iteration 2/3 的方案评审修订：本轮 RW-1 … RW-14 见紧随其后的第一个 `## 评审记录`，第二轮实施范围见新增的 **§15**；v1 → v2 的第一轮评审记录原样保留在其后。二、三期功能只在 §14 登记路线与接缝，不在本轮实施）
-- **状态**：一期代码已在工作树落地但**尚未提交**（`git status` 为 89 条修改 / 未跟踪记录，HEAD 仍是 `1938e9d`）；v3 评审**有条件通过**，条件见文末最后一个 `## 评审结论（第二轮 · v3 · Iteration 2/3）`。第二轮（§15）已在工作树落地——W2-1 … W2-4、W2-6 … W2-10 与走查 W2-5，逐项对账见 §15.8，实施中发现的缺陷见文末「五」；**W2-0 检查点提交未做**（本节点被禁止提交，改为开工前备份，见 IM-37），二期与第二轮产物**仍未入库**，由 Review 节点提交。读者是下游的「代码开发」「代码 Review」两个节点与日后的维护者
-- **阅读规则（v3 增）**：§1–§14 是评审后的设计；代码落地后发现的偏差记在文末「实施过程发现的方案缺陷」（IM-n / D-n），**与正文冲突时 IM 条目优先**；v3 评审对正文做的修订都就地标了 `RW-n`，这些是**文档先于代码**的差异（代码尚未实现），清单、验收与数字口径见 §15
+- **版本**：**v5**（**v5** = Iteration 3/3 的方案评审修订：文件最上方新增 `## 评审记录（Review Notes · v4 → v5 · Iteration 3/3）`，意见编号 `RX-1` … `RX-14`（1 条 P1、7 条 P2、6 条 P3），P1 与全部 P2 已就地修进 §16 并在正文标 `RX-n`，结论见文末「评审结论（第三轮 · v5）」；评审流程模板里的「v2」是相对第一次修订的写法，本文的版本号沿用既有谱系，**v2 标记仍保留在本行之内**（见下文「**v2** = Iteration 1 方案评审后的修订」），与第二轮的处理一致；v1 = Iteration 1/3 的设计产物；**v2** = Iteration 1 方案评审后的修订；**v3** = Iteration 2/3 的方案评审修订（`RW-1` … `RW-14` 见紧随其后的第一个 `## 评审记录`，第二轮范围见 **§15**）；**v4** = Iteration 3/3 的设计增补：**§16**（第三轮 · 运营就绪与终局稳固），由**设计节点自己**写成——缺陷编号 `RT-1` … `RT-12`，工作包 `W3-0` … `W3-8`，验收 `AC-39` … `AC-51`。v1 → v2 与 v2 → v3 的两轮评审记录原样保留在其后。二期功能（`asr` / `voice_clone` / `custom-http` / 幂等键 / 价格）**仍不实施**，理由见 §16.1）
+- **状态**：一、二期产物**已入库**（`5b6d674` · `379ef03` · `87ea7a3`；`git status` 只剩与本需求无关的未跟踪 `deploy/`，不得入库）。第二轮的 W2-0 … W2-10 已全部落地（§15.8 全为「已落地」，实施发现见文末「五」「六」）。**第三轮（§16）已设计、经 v5 评审，并已由「代码开发」节点实施（工作树内，**未提交**，待 Review 节点；实施发现见文末「七」）**；第二轮评审所附的条件已满足，第三轮的硬性条件见 §16.12。读者是下游的「代码开发」「代码 Review」两个节点与日后的维护者
+- **阅读规则（v3 增）**：§1–§14 是评审后的设计；代码落地后发现的偏差记在文末「实施过程发现的方案缺陷」（IM-n / D-n），**与正文冲突时 IM 条目优先**；v3 评审对正文做的修订都就地标了 `RW-n`，这些是**文档先于代码**的差异（代码尚未实现），清单、验收与数字口径见 §15；**（v4 增）** §16 是第三轮**要实现**的范围：带 `RT-n` 的条目是设计节点在 HEAD `87ea7a3` 上读码核实的缺陷，属「文档先于代码」，对账见 §16.10；第三轮实施中发现的偏差记在文末「七」（`IM-55` 起、债务 `D-40` 起），同样 **IM 优先于正文**；**（v5 增）** §16 里带 `RX-n` 的句子是方案评审对设计节点原稿的就地修订（意见与证据见最上方 v4 → v5 的评审记录），同样属「文档先于代码」，对账见 §16.10
 - **参考实现**：`M:/takoAI/Ecliptrix`（Python / FastAPI，`backend-services/basic-service/app/services/`）。
   本文所有上游契约都回到该目录逐文件核对过（§4 每节标了出处），**不凭记忆**
 - **先读哪一段**：赶时间的人读 §1（为什么）→ §3（产品模型）→ §5.1（六条铁律）→ §10（验收标准）；
@@ -26,6 +26,61 @@
 > 另有一处现存的不一致需要实施者顺手校正：`.claude-index/index.md` 的文件索引里仍写着
 > `credentials-core/` 3 个文件，磁盘上并不存在该目录（回退时没清干净）。本轮**不**创建它（§5.3 说明为什么），
 > 并在 WP-14 重新生成索引时一并更正。
+
+---
+
+## 评审记录（Review Notes · v4 → v5 · Iteration 3/3）
+
+> 评审人：方案评审节点（Iteration 3/3）。方法同前两轮：逐节读完 §16（原稿 483 行）及其引用的 §5.2 / §5.8 / §8.7 / §8.10 / §14 / 附录 D 条目，再**回到 HEAD `87ea7a3` 的代码与测试逐条核实断言**，不采信文档自述。
+> 与第二轮不同：**这一次设计节点自己把 §16 写进了 `spec.md`**（可用 `grep -n "^## 16\." spec.md` 核对），所以本节点不必补位，评审的对象就是 §16 本身。
+> 结果：共 **14 条**意见——**0 条 P0、1 条 P1、7 条 P2、6 条 P3**。**P1 与全部 P2 均已在正文就地修订并标注 `RX-n`**，P3 中涉及文档准确性的也已就地改，**没有遗留的未解决 P0 / P1**。仅修改了 `spec.md`，未碰源码、未提交（按本节点约束）。
+> 设计节点标出的三条 P1（RT-1 / RT-2 / RT-3）与 RT-4 … RT-9 的代码事实，**读码后全部成立**；RT-10（走查所见的窄屏挤压）、RT-11（计费路径缺交叉积测试）、RT-12（Studio 无接入说明）属走查 / 覆盖面的观察——本评审核对了它们引用的文件与符号（RT-12 已确认 Studio 里没有任何示例代码；RT-10 的机制与原稿描述有出入，见 RX-11），**没有重做走查**。本轮的问题不在「它找到的缺陷对不对」，而在「它给出的修法与既有调用方、既有状态机的交界处」。
+
+### 〇、本轮的输入事实（逐条核实过）
+
+| 项 | 事实 | 出处 |
+|---|---|---|
+| §16 是否落盘 | **是**。§16 在 `spec.md` 的 1966–2448 行（设计节点写成）；工作树里只有 `spec.md` 被改、`deploy/` 未跟踪，HEAD `87ea7a3` | `git status --short`、`grep -n "^## 16\."` |
+| 类型检查 | `npx tsc --noEmit` **退出码 0**（本节点复跑，12 s，增量缓存命中）。unit 219 / 4646、UI 104 / 2149、integration 18 / 273、`next build`、运行时冒烟 24 / 24 沿用第二轮 Review 节点的记录，**本节点未复跑** | 本节点 |
+| 数字口径 | 路由 **100**（`find src/app/api -name route.ts`）· `src/lib/media` **70** 个文件 · `request_logs` DDL 逐列数得 **28** · `capability_providers` **20** 列 · `CAPABILITY_EVENT_KINDS` **12** · `src/lib/alerts` **6** 个文件——与 §16.0 / §16.3 全部一致；`attempt.test.ts` 741 行、`jobs.test.ts` 998 行、`ProviderEgressDialog.tsx` 300 行也与 §16 所写一致 | `find` / `wc -l` / DDL |
+| 工具链 | 本机 Node 22.18（`AbortSignal.any` 可用，`package.json` 无 `engines` 字段）；`node:sqlite` 的 `withTransaction` 同步、可嵌套 | `node -v`、`db.ts:888` |
+
+### 一、已核实、**无问题**的断言（不再复述）
+
+| 项 | 核实结果 |
+|---|---|
+| RT-1 四步证据链 | `deleteUser`（`users.ts:608-628`）只删 `user_sessions` 与 `users`；`findActiveApiKeyRecord` 只判 `revoked_at`；`authorizeClientRequest` 的 `owner && owner.status !== 'active'` 对 `owner === null` 为假；`resolveKeyAccess` 悬空 owner → `basic`；`callerFromKey` 以 `user:<已删id>` 计量。**媒体面的 Key 分支经由 `authorizeClientRequest`**，所以 W3-1 的一处修复同时覆盖 LLM 与媒体 |
+| RT-2 的复用接缝 | `deleteAssetNow` 在 `withShaLock` 内「软删 + 无其他引用才 `unlink`」；`cancelJob` 只做本地状态迁移；`media_assets` / `media_jobs` 的 `user_id` 无外键；`capability_quotas` 主键 `(scope_type, scope_id, capability_id)`；小时拍 `runHousekeeping` 只在 `MEDIA_JOBS≠off` 的进程里跑（R-31 ③ 成立） |
+| RT-3 的范围 | `/api/admin`、`/api/me`、`/api/auth` 下导出非 `GET` 处理器的 `route.ts` 共 59 个（admin 52、me 3、auth 4）中，**admin / me 的 55 个全部都经 `withAdmin` / `withAuth` / `withMediaAdmin` / `withMediaMember`**——结构性测试「白名单为空」是可达的；不经包装器的只有 `auth/login` · `register` · `logout`（W3-2 第 3 条已单独处理）。控制台只有 `transport.ts` 一处 `fetch(`，有体时必设 `content-type: application/json`；测试夹具 `admin-harness.ts` / `test-helpers.ts` 有体时默认 JSON；取会话令牌的顺序是 Cookie 优先于 Bearer，与 `readSessionCredential` 的设计一致；`hasRequestBody` 只看 `Content-Length` / `Transfer-Encoding`（与「Next 给每个非 GET 处理器一个流」的既有教训一致） |
+| RT-5 … RT-8 的前提 | `byModel` 已排除 `protocol <> 'media'`（`stats.ts:222`）、`request_logs.protocol` 为 `NOT NULL`、媒体行恒为 `'media'`；`SLOT_TAKERS.search = NO_SLOT_NEEDED`；`pipeAudio` 无总时限、不读 `request.signal`；`ark-image.ts:98` 的 `supports: () => true`，`supports(input, ctx)` 签名与 `candidates.ts` 的逐实例调用成立；Studio 的 `buildImageRequest` **不发 `model`**，所以 RT-8 的收口不伤 Studio |
+| 数据层可行性 | `capability_events.kind` 是无 `CHECK` 的 `TEXT`（新增两个事件类型无需迁移）；`applyAdditiveColumnMigrations` 对不存在的表与已存在的列都幂等跳过（给 `capability_providers` 追加 `ADDITIVE` 列可行，这是它第一次落在 `request_logs` 之外，需要 L-15 式的升级用例——§16.4.3 已要求） |
+| 告警常量 | `ALERT_MIN_GAP_MS` = 15 分钟、`ALERTS_PER_BEAT` = 3、`ALERT_MAX_FAILURES` = 3、重试 1 / 5 / 15 分钟、心跳 60 s、`shouldStartPatrol` 是**析取**（`POOL_ALERTS` 默认 on 即起）——与 W3-3 的表一致；`AlertWebhookEvent` 四个值、`WebhookPayload.provider` / `pool` 已是可选字段，新增可选 `capability` 无兼容问题 |
+
+### 二、意见清单（P1 → P2 → P3）
+
+| id | 级别 | 维度 | 位置 | 问题（含证据） | 处置（落点） |
+|---|---|---|---|---|---|
+| RX-1 | **P1** | 一致性 / 完整性（体验回归） | W3-5 c · RT-6 · AC-44 ② | **设计把「ingest 占 `generate` 槽」放进了「不裁」清单，却没核对它最主要的调用方——Studio 的「保存」。** 证据：`access.ts` 的 `inflight` 是**按调用方 key 的计数、不分能力**，上限 `MEDIA_MAX_INFLIGHT_PER_CALLER`（出厂 2）；`use-result-save.ts` 的注释写明 “one state per entry so several can be in flight”，`save()` 没有任何排队。改后：成员在检索结果里连点三条「保存」→ 第三条 `429 too_many_inflight`（按钮转 `failed`、红色 toast），**保存期间出图 / 配音也拿不到槽**（同一个计数）。AC-44 ② 只验服务端（满槽 → 429、额度退回、槽释放），**会绿着放行这个回归**。级别说明：按 §16.2 的口径这是「用户可见的错」（P2）；升为 P1 是因为设计与验收**共同**漏掉它、又被标为不裁——照写必然落地一个回归（与 RW-1 同型：对策要和**所有调用方**核对） | **正文**：W3-5 c 增 Studio 串行保存队列（一次一条，失败不拖住后面的）；服务端不另设独立计数，共用是有意的取舍并写进 README；RT-6 行、§16.4.2 接口表、文件表、AC-44 ②（先红后绿的 UI 用例）、新增 R-34、§16.12 第 10 条同步 |
+| RX-2 | P2 | 完整性 / 稳健 | W3-1 · `listOrphanAccountIds` · AC-40 ③ | `listOrphanAccountIds` 把 `media_jobs.user_id` **不加状态过滤**地并进孤儿线索；而 `grace` 模式只取消存活任务，终态行按 `ACCOUNT_REFERENCES` 留给既有的 30 天保留期（`pruneOldJobs`）。于是回收过的账号会因残留的终态任务行**每小时被再选中一次、最长 30 天**；`ORDER BY` 未定、`LIMIT 20`，这批「已处理完」的账号会反复占满名额，排在后面的真孤儿被饿死（例：一次清理 25 个测试账号）。AC-40 ③ 的「第二次运行是空操作」按字面能过（计数为 0），意图却落空 | **正文**：只数存活资产 / 存活任务 / 用户配额行，固定排序；AC-40 ③ 加「已回收账号不再被列出」与「孤儿数 > 批量时分批不饿死」 |
+| RX-3 | P2 | 稳健（运营噪声） | W3-3 第 2 条 | 池等级的 `usable` 取 `healthy`——它**排除一切冷却中的 Key，含 `rate_limited`**。六个预设出厂都是**单 Key 池**，Unsplash 演示档每小时仅 50 次：一旦限流 → `enabled=1, usable=0` → `depleted` 通知，冷却过后又 `recovered`（受 15 分钟抑制，约每次限流两条）。`rate_limited` 会自愈（`failed` 集合与 `repository.ts` 的注释都特意把它排除在「坏」之外）；把它算进「不可用」只会教运维忽略 webhook，反而漏掉真正的 `invalid` / `exhausted`。LLM 面同样的语义没出问题，是因为 LLM 池通常多 Key | **正文**：媒体池 `usable = serviceable − downCooling − awaitingRecheck`（即「非持久坏」，冷却中的 `rate_limited` 仍算可用），注释写明与 LLM 的差异及理由；AC-42 ① 加两条单 Key 用例；§16.12 第 11 条 |
+| RX-4 | P2 | 一致性 / 可行性 | W3-3 第 1 / 4 条 · L-21 · AC-42 | ① `common.ts` 的搬迁清单（`safeName` / `newEventId` / `bookDelivery` / `globalSlot` / 常量）**漏了状态机本体**：`isDue` / `retryNotDue` / `resetFailures` / `notifyLevelChange` 都写死 `UPDATE providers`，重试时钟 Map 以 provider id 为键——媒体版必然是**一份面向 `capability_providers` 的对应实现**，而不是「同一台状态机」；设计没承认这一点，`约 150 行` 的估算也偏小（约 170）。② 状态机表第 3 行写「`recovered` 仅当此前确实通知过，由 `alert_level` 非 `ok` 保证」与代码不符：未订阅 `pool.low` / `pool.depleted` 时等级是**静默**记下的（`notifyLevelChange` 的第一个分支），之后回到 `ok` 仍会发 `recovered`。③ 表里只有第一行提了 15 分钟抑制，读者会以为 `recovered` 可以绕开它（`isDue` 对一切等级变化一视同仁） | **正文**：明确「复制并互指」而非共享（不为共享去动 LLM 的既有路径，R-21 式回归面）；独立的重试时钟符号并让 `resetAlertStateForTests` 清两张；用**同一张场景表分别驱动两个评估器**的对拍用例防漂移（AC-42 ①）；更正表第 3 行并补一句通则 |
+| RX-5 | P2 | 完整性 / 一致性 | W3-3 第 6 条 · §16.4.1 | 「同步点（已核实）」的清单**写错一处、漏了两处**：`view.ts` 的 `describeEvent` 只有 `(event, actorLabel)` 两参与「`user:` 前缀 → 账号名」的解析，**没有动词表，也不认系统操作者**；真正把 `system:*` 渲染成「实时流量 / 探针 / 调度器」的是 `capability-state.ts` 的 `describeActor`（硬编码三个）与 `EventList.tsx` 的 `ACTOR_KEYS`。照原清单实施，`system:alerts` 在「活动」页签里会显示成「未知」（F-3 的同型缺陷），`view.ts` 还被无谓地列入修改 | **正文**：清单按代码重列（含三处测试），`view.ts` 移出文件表，新增 `capability-state.ts` / `EventList.tsx` / `capability-copy.ts` 一行 |
+| RX-6 | P2 | 稳健 | W3-1 第 3 / 5 条 · 管理员删账号路由 | 路由里 `await reclaimAccountMedia(id, { mode: 'now' })` 对账号**每一条**存活资产逐条持 `withShaLock`、`unlink`——重度成员有成千上万条时，这个 `DELETE` 请求会被拖到反向代理的超时（`withAdmin` 没有请求级超时）。「回收失败只 warn」是对的，「慢」却没人兜 | **正文**：`INLINE_RECLAIM_ASSET_LIMIT = 500`，余数记入 `ReclaimReport.deferred`，交小时拍（账号已不存在 → 被识别为孤儿，`grace` 模式）；AC-40 ⑥ |
+| RX-7 | P2 | 安全 / 完整性 | W3-7 · AC-49 | 示例的请求体含**成员自己输入的提示词**（`'`、`"`、`$(…)`、反引号、换行）。设计只规定了「永不含密钥」「长串截断」，**没有规定引号怎么处理**：朴素的 `-d '…'` 拼接遇到一个撇号就断，遇到从别处粘来的文本就是命令注入——而这个面板的全部用途就是「复制到终端」。Python 还有 `true` / `false` / `null` 不是字面量的坑 | **正文**：新增规则 2b，钉定三种语言的定式（curl 用带引号分隔符的 heredoc、Python 用 `json.loads(r"""…""")`、Node 直接用 JSON 字面量）；AC-49 增引号往返用例 |
+| RX-8 | P2 | 完整性 | R-26 · W3-1 · AC-39 ⑥ | R-26 正确地预告「悬空 owner 的用例会变」，却没给开发节点一份清单。读码可圈出：`enforcement.test.ts` 约 419–431 行（403 + `tier_denied` 审计行 → 401、无审计行）、`boundary.test.ts` 约 376–386 行（`decide()` 走 Key 查找，其注释 “The key still authenticates” 描述的恰是缺陷本身）、`models-filter.test.ts` 约 220–232 行（`/models` 200 → 401）；`access.test.ts` 与 `qa-hardening.test.ts` 只调 `resolveKeyAccess(created.public)`，**不变**。AC-39 ⑥ 只写了「不变」的那一半 | **正文**：R-26 列出上述清单（读码所得，以跑出的红灯为准，多出来的照样逐条列入汇报） |
+| RX-9 | P3 | 一致性 | W3-1 第 3 条 · `ownership.test.ts`（AC-29） | AC-29 的静态扫描只放行 `ownership.ts` 里唯一的 `ownsRecord`，凡在 `src/lib/media/**` 里写 `row.user_id === userId` 这类比较都会变红。`orphans.ts` 按账号取行若在 TS 里过滤就会撞上它 | **正文**：写法约束——按账号取行一律在 SQL 里过滤，取消任务经 `cancelJob(<isAdmin: true 的内部调用方>)` 由 `ownsRecord` 放行 |
+| RX-10 | P3 | 可测性 | AC-39 ⑤ · W3-4 | ① AC-39 ⑤ 要「注入失败」却又禁止 mock 数据库——没说怎么注入；② W3-4「只加测试、不加产品代码」与 I3（槽计数回 0）看似冲突，并发计数在 `access.ts` 里是模块私有的；③ `tests/unit/egress-stub.ts` 与 `gateway-fixtures.ts` 已存在，`harness.ts` 不该再起一份桩出网层 | **正文**：① 真实库上建 `BEFORE DELETE ON users` 触发器 `RAISE(ABORT)`；② 计数挂在 `globalThis[Symbol.for('aragon-router.media.concurrency')]`，测试可直接读，无需新增导出；③ 复用既有夹具 |
+| RX-11 | P3 | 一致性（文档） | §16.4.1 · AC-44 / AC-45 · W3-6 b | 文档引用的东西与代码对不上两处：① 写的是 `tests/unit/media/logs-stats.test.ts`，该文件不存在——实际是 `tests/unit/logs-stats.test.ts`；钉着 28 列的是 `tests/unit/media/schema.test.ts` 约 101–103 行。② W3-6 b 要改 `CapabilityMatrix.tsx` 里的「响应式隐藏类」，该文件**没有**这种类：真实机制是 `narrow`（< 640 px）切卡片、否则 `<Table minWidth={900}>`，768 px 下表格横向滚动、最右两列被滚出视野 | **已修**：①三处路径；② W3-6 b 改按真实机制描述（降 `minWidth` 或抬卡片断点，仍以走查截图为判据） |
+| RX-12 | P3 | 一致性（文档） | R-29 · W3-6 f · AC-48 · W3-8 · AC-51 | ① 债务编号：W3-6 f 与 AC-48 写「`D-41` 起」、R-29 写「`D-42` 起」，两处各自从相邻的号开始会撞号；② 冒烟「沿用 24 项，加四类，合计 ≥ 30」算式含糊（24 + 4 = 28） | **已修**：`D-40` / `D-41` 已占用，其余自 `D-42` 起**顺序续编**、走查与矩阵共用一个序列；冒烟改为逐项计数 ≥ 39（24 + 2 + 8 + 1 + 4） |
+| RX-13 | P3 | 完整性（如实告知） | W3-3 · RT-4 · §16.12 | RT-4 把「Key 全部失效时运营者不开控制台就不知道」当作要解决的缺口，但**媒体凭证的健康只来自真实流量与手动探针 / 实测，没有定时探活**（LLM 面有 `runPatrolTick`）。告警只能在**第一次失败的真实调用**之后触发，闲置上游的 Key 早已过期也不会提醒。这是合理的边界（付费探针本身就是花钱），但文档没说 | **正文**：README 与 §16.12「已知限制」如实写明；登记 `D-41`（重启条件见 §16.6） |
+| RX-14 | P3 | 一致性 | W3-2 第 2 / 3 条 | ① 「`authorizeMediaCaller` 的 Cookie 分支改为调用同一函数，**行为不变**」不精确：媒体面的守卫此前不看令牌来源，`Bearer <会话令牌>` 也被拦，改后只管 Cookie 来源（与 admin / me 一致，不是缺口，但是可观察的差异）；② `logout` 对访客原本答 `200`（文档化的幂等契约），W3-2 的 401 是对它的有意例外，需要写明边界 | **正文**：措辞更正，AC-41 加一行钉住 ①，②写明「只落在带会话 Cookie 且 `Sec-Fetch-Site` 不可信」并加三条用例 |
+
+### 三、四个维度的总体判断
+
+- **可行性：通过。** 三条 P1 的修法都落在已存在的接缝上：`deleteUser` 是同步函数、`withTransaction` 可嵌套；`withAdmin` / `withAuth` 是单一入口；`deleteAssetNow` / `cancelJob` / `purgeExpiredAssets` 可原样复用；`ADDITIVE_COLUMNS` 对缺表与已有列都幂等；`capability_events.kind` 无 `CHECK`。W3-3 是体量最大的新代码（媒体版状态机约 170 行 + 同步点），但镜像的是已被验证过的状态机，且 RX-4 把「镜像」的边界与防漂移的办法写清了。
+- **完整性：本轮问题最集中的维度（RX-1 / 2 / 3 / 5 / 6 / 7）。** 与前两轮同构——**正常路径写得透，新规则与既有调用方的交界处没写**：Studio 的多选保存（RX-1）、孤儿扫描与终态任务行（RX-2）、单 Key 池与 429（RX-3）、系统操作者的渲染落点（RX-5）、提示词进入终端的引号（RX-7）。
+- **一致性：** RT-3 的结论经读码确认（admin / me 的 55 个非 `GET` 路由文件全部经包装器）；L-19 … L-23 与附录 A 口径一致。需要改的是措辞：W3-3 的「同一台状态机」应是「镜像 + 对拍」（RX-4），W3-2 的「行为不变」应是「有意的、可观察的差异」（RX-14）。
+- **体量：偏大但可控，我同意设计节点的裁剪顺序与「不裁」清单。** 9 个工作包、13 条验收，且设计自己说明了为什么不做 `asr` / `voice_clone` / `custom-http` / 幂等键 / 价格——这个取舍是对的：最后一轮不该去碰计费核心。本轮评审把 RX-1 并进 W3-5 c（本就不裁），**没有新增工作包、路由、表、环境变量、错误码或依赖**。
 
 ---
 
@@ -1963,6 +2018,509 @@ R-21 / R-22 / R-23 已登记在 §11。另有两条只属于第二轮：
 
 ---
 
+## 16. 第三轮（Iteration 3/3）范围 —— 运营就绪与终局稳固（v4 增）
+
+> **定位说明（请先读）**：本节由**第三轮的设计节点自己写成**（与 §15 不同——§15 是评审节点代为补写，见 RW-6；这一次设计节点先于评审节点把增补落盘，可用 `grep -n "^## 16\." spec.md` 核对）。
+> 写作前已在 HEAD `87ea7a3` 上重新核实代码（16.0），下文每条缺陷都带可复查的代码位置；本节点**只改了本文，未碰任何源码、未提交**。
+> 第三轮是最后一轮，目标不是再扩张能力，而是回答三个问题：
+> ① 现在的产品有没有**会出安全 / 数据事故**的洞（RT-1 … RT-3，三条都是读码核实的 P1）；
+> ② 运营者**不开控制台**时能不能知道出事了（RT-4）；
+> ③ 我们对「稳健」的信心是来自**系统性的证据**，还是来自逐条用例的碰运气（RT-11）。
+> 其余是把前两轮登记的债务与走查所见收口，并把交付物整理成「可以放心交出去」的状态（16.12）。
+
+**概述（Overview）**
+
+前两轮已把六个 AI 能力（AI 图片 / AI 视频 / 语音合成 / 图片检索 / 视频检索 / 音效库）接进网关，并入库了管理台 `/console/capabilities` 与成员 Studio `/console/media`：能力 → 上游实例 → 凭证池三级模型、探针与实测、配额与并发护栏、资产库、异步任务、出网绑定、双语界面都已闭环（HEAD `87ea7a3`）。第三轮是**最后一轮**，它不再扩张能力面，而是处理三类「放出去之前必须收口」的风险：**会出事故的洞**（删除账号后其 Key 仍可用且产物成孤儿；跨站写防线只装在了媒体客户侧路由）、**运营者不开控制台就不知道出事了**（媒体凭证池没有主动通知）、以及**「稳健」缺少系统性证据**（计费路径的缺陷此前都靠评审读码发现，没有交叉积测试）。
+
+具体交付九个工作包：账号生命周期收口（W3-1）与全站 Cookie 写防线（W3-2）两条 P1 安全 / 数据修复；复用 LLM 面同一台状态机的媒体池告警（W3-3，含 webhook 与总览横幅）；一套带独立预言机的计费不变量矩阵（W3-4）；用量单位入日志与四处小硬化（W3-5）；控制台终局打磨与带仪器化对比度的第二次真浏览器走查（W3-6）；成员 Studio 的「代码示例」（W3-7）；以及文档、数字、门与终局交付清单（W3-0 / W3-8）。**不新增路由、表、环境变量、错误码或依赖**；schema 只加四个可空 / 带默认值的列。
+
+为什么不在最后一轮做 `asr` / `voice_clone` / `custom-http` / 幂等键 / 价格表：用户点名的六个能力已闭环，再叠几个同样无法在本地证实的火山上游，是在放大「未经验证」的面积；幂等键与价格会触及前两轮评审**两次**找出真实计费缺陷的核心路径，最后一轮没有足够的浸泡期。本轮选择把力气花在「已经做出来的东西够不够稳、出事时能不能知道、交出去时是否诚实」上（16.1、16.12）。**本轮同样只有桩上游、没有真实凭证**，哪些结论没有被真实环境证实，16.12 逐条写明。
+
+### 16.0 本轮的输入事实（逐条核实过）
+
+| 项 | 事实 | 出处 |
+|---|---|---|
+| 工作树 | HEAD `87ea7a3`；`git status` 只剩未跟踪的 `deploy/`（主备部署目录，**不是本需求的产物**，不得入库）。一、二期产物已入库（`5b6d674` · `379ef03` · `87ea7a3`），AC-31 已满足 | `git status --short`、`git log` |
+| 类型检查 | `npx tsc --noEmit` **退出码 0**（本节点复跑）。unit 219 / 4646、UI 104 / 2149、integration 18 / 273、`next build`、运行时冒烟 24 / 24 沿用第二轮 Review 节点的记录，**本节点未复跑**，开发节点以自己跑出的结果为准（W3-0） | 本节点 |
+| 数字口径 | 路由 **100**（`find src/app/api -name route.ts`）· 表 **22 + 10 = 32**（`db.ts` 22 张、`media/schema.ts` 10 张，已按表名逐个列出）· `request_logs` **28 列**（DDL 逐列数过）· `capability_providers` **20 列** · `src/lib/media` **70** 个文件 · `src/lib/alerts` 6 个文件 · `MEDIA_*` 环境变量 17 | `find` / `grep` / DDL |
+| 上游覆盖 | 回 Ecliptrix 再核：`integration_registry.py` 里**每个能力恰好一个上游**（Seedream / Seedance / 火山 TTS / Unsplash / Pexels / Freesound），另有 `volcano_asr` 与 `volcano_voice_clone` 两个**不在用户清单里**的集成；六个上游的主机名与 `presets.ts` 的六条预设一一对应。用户的「每一种能力支持多种上游，暂时只有 Ecliptrix 里那些」由「能力 → 上游实例 → 凭证」三级模型满足（同一预设可建多个实例并 failover，加第二家 = 一个适配器 + 一行预设，§5.6） | `ls services/`、`grep` 主机名 |
+| 账号删除 | `users.ts:608 deleteUser` **只删 `user_sessions` 与 `users` 两处**；`media_assets.user_id` / `media_jobs.user_id` / `capability_quotas.scope_id` / `api_keys.owner_user_id` 均**无外键**（`schema.ts`、`apikeys.ts:296` 的注释自己写明了） | 读码（→ RT-1 / RT-2） |
+| 守卫分布 | `isUntrustedCookieWrite` / `hasNonJsonCookieBody` 只在 `authorizeMediaCaller` 里被调用；`withAdmin` / `withAuth`（`api-helpers.ts:152 / 173`）不调用；会话令牌可来自 Cookie **也可来自 `Authorization: Bearer`**（`sessions.ts:164`，PowerShell 脚本靠它） | 读码（→ RT-3） |
+| 告警 | `evaluateAlerts()` 由 60 s 的巡检心跳驱动（`patrol-scheduler.ts:59`），**只读 `providers` 表**；`AlertWebhookEvent` 四个值；`PoolAlertBanner` 只显示 LLM 池；媒体凭证池没有任何通知路径 | 读码（→ RT-4） |
+| 统计口径 | `computeStats` 的 `totals.avgLatencyMs` 对全部行取 `AVG`（含生成图片的几秒到几十秒）；`byModel` 排除了媒体行；`requests` 的文档承诺「等于窗口内 `request_logs` 行数」 | `stats.ts:150-170`（→ RT-5） |
+| i18n 护栏 | `tests/ui/i18n-coverage.test.ts` 的债务白名单里仍有 `airports/ProviderEgressDialog.tsx`（嵌在**双语**抽屉里）与 `providers/PoolAlertBanner.tsx`（管理总览） | 读码（→ RT-9） |
+
+### 16.1 设计结论
+
+**主题：运营就绪 + 终局稳固。** 第三轮**不加能力、不加表、不加环境变量、不加错误码、不加依赖、不加路由**；允许的 schema 变更只有**四个可空 / 带默认值的列**（`capability_providers` 三列、`request_logs` 一列，走 `ADDITIVE_COLUMNS`，旧库自动补齐）。
+
+**为什么不在最后一轮做 `asr` / `voice_clone` / `custom-http` / 幂等键 / 价格表**——这是一个明确的取舍，不是遗漏：
+
+1. 用户点名的六个能力已闭环；`asr` 与 `voice_clone` 需要**第二个凭证字段**、通用上传通道和新的任务形态，而三个火山契约（TTS V3 / Seedream / Seedance）至今只在桩上验证过，再叠两个**同样无法本地证实**的上游，是在放大「未经验证」的面积，与「稳健、可靠」相悖。
+2. 幂等键（D-5）需要「键 → 响应快照」的新表和一张失败分类矩阵（哪类失败可复用同一个键重试、哪类必须回放同一个未知结果），触及的恰是**计费核心**——前两轮的评审在这条路径上**两次**找到了真实的计费缺陷（IM-38 / IM-39 / IM-40）。最后一轮没有足够的浸泡期去验证一次对计费核心的改造；把力气花在 **W3-4 的计费不变量矩阵**上，是对同一目标（不重复扣费）更稳的做法。
+3. 价格 / 成本（D-7）需要先有真实用量。W3-5 先把**用量单位**记进日志（一列），把「花了多少」变得**可查**，这是 D-7 的前提而不是它本身。
+
+**需求原话对照（终局版；状态均已核实）**
+
+| 需求原话 | 状态 | 在哪里 / 第三轮补什么 |
+|---|---|---|
+| 适配 音频生成 / 视频检索 / 图片检索 / AI 图片生成 / AI 视频生成 / 音效库 | ✅ 六个能力闭环，契约与 Ecliptrix 逐条核对 | §4；第三轮不动契约，只补**钱路径的系统性验证**（W3-4）与 Seedream 的模型收口（W3-5 e） |
+| 每种能力支持多种上游，暂时只有 Ecliptrix 里那些 | ✅ 三级模型 + failover + 加一家的配方 | §3.1 / §5.6；16.0 已再核一遍上游清单 |
+| 管理员能启用 / 关闭 | ✅ 四层开关 + 就绪度 | §3.2 |
+| 管理员能分别为不同能力、不同提供商配凭证 | ✅ 凭证池挂在上游实例上 | §5.11 |
+| 管理员、用户各有显示与配置界面 | ✅ `/console/capabilities` + `/console/media` | §9；第三轮补**成员接入示例**（W3-7）与走查收口（W3-6） |
+| 管理与配置界面要合理，要有测试功能 | ✅ 探针 / 实测 / 凭证级测试 | §5.10；第三轮补**运营者不开控制台也能知道出事**（W3-3） |
+| 没考虑到的你来完善 | ✅ 配额、资产库、SSRF、出网、双语……；第三轮补**账号生命周期**（W3-1）、**全站写防线**（W3-2）、**用量口径**（W3-5） | 本节 |
+| Anthropic 级顶级产品、Supabase 式界面 | 🔶 两轮走查只逐张目视了 18 / 74 张，没测对比度、没走键盘路径 | W3-6 f：仪器化对比度 + 键盘 + 减弱动效 + 目视 ≥ 36 张 |
+
+### 16.2 本轮设计阶段发现的缺陷（`RT-n`；全部读码核实）
+
+> 级别口径同前两轮的评审：P1 = 安全 / 数据 / 计费事故或交付承诺落空；P2 = 用户可见的错或明确的运营缺口；P3 = 打磨。
+> **RT-1 与 RT-3 的证据链是读码得出的，没有在运行的实例上复现**；开发节点必须**先写红灯用例再改码**（本项目 `CLAUDE.md` 第七节：修 bug 先写复现用例），把「读码结论」变成「运行证据」，并在汇报里写明红灯输出。
+
+| id | 级别 | 位置 | 问题（含证据） | 处置（落点） |
+|---|---|---|---|---|
+| RT-1 | **P1（安全）** | `users.ts:608` · `api-helpers.ts:353 / 384` · `apikeys.ts:218` · `model-catalog.ts:421` | **删除账号不会撤销它的 `ar-` Key。** 证据链四步：① `deleteUser` 只删会话与用户行，不碰 `api_keys`；② `findActiveApiKeyRecord` 只判 `revoked_at`，被删账号的 Key 照样命中；③ `authorizeClientRequest` 的账号状态门是 `owner && owner.status !== 'active'`，`owner` 为 `null`（账号已删）时**整个条件为假**，Key 通过认证；④ `resolveKeyAccess` 对悬空 owner「按最低档 `basic` 放行」（注释写的是「fail closed」，但它闭合的是**档位**而不是**认证**）。结果：被管理员删除的成员，其 Key 继续可用——LLM 中转按 `basic` 档，**媒体面按 `basic` 档放行并以 `user:<已删id>` 名下的全新默认额度计量**，消耗运营方的上游预算，且在任何账号名下都查不到这笔用量。媒体面放大了这个旧缺陷（真金白银），但缺陷本身在共享层 | **W3-1**：`deleteUser` 在同一事务内先撤销其全部 Key（保留行，日志仍可 `JOIN`）；认证层把「Key 有 owner id 但账号不存在」判为与未知 Key **同一个 401**（覆盖已经存在的历史悬空 Key，LLM 与媒体同时受益）；`resolveKeyAccess` 的 `failClosed` **保持不变**（纵深防御，既有测试钉着）。AC-39 |
+| RT-2 | **P1（数据）** | `users.ts:621-624` · `schema.ts`（`media_assets.user_id` 等无外键） | **删除账号留下孤儿数据，且没有任何东西会回收。** 该账号的资产文件永远留在磁盘（占用**磁盘配额之外**的空间，因为 `sumUserBytes` 按用户算，用户没了就没人算）；活跃的视频任务继续被调度器轮询、下载、写入属于不存在账号的资产；`capability_quotas` 的覆盖行永不清理（§8.10 规定带覆盖的行永不清理）。**已经被删过的账号（第一、二轮期间）留下的孤儿同样没人管** | **W3-1**：新增 `assets/orphans.ts`：账号被管理员删除时**当场**回收（`mode: 'now'`）；每小时的小时拍再**扫一遍孤儿**（`mode: 'grace'`——只软删并沿用既有的宽限期，防止「还原了一份较旧的 `users` 表」这类事故被一次扫描永久删掉用户文件，见 R-31）。附一条**结构性测试**：遍历 `sqlite_master`，凡含 `user_id` / `owner_user_id` 列的表都必须在 `ACCOUNT_REFERENCES` 里登记处置方式，新增表忘了登记即红灯（L-19）。AC-40 |
+| RT-3 | **P1（安全）** | `api-helpers.ts:152 / 173 / 629 / 658`（守卫只被 `authorizeMediaCaller` 调用）· `api-helpers.ts:261`（`parseJsonBody` 不看 `Content-Type`）· D-26 | **RW-1 的跨站写防线只装在媒体面，而最危险的写操作在 `/api/admin/**` 与 `/api/me/**`。** 同一个威胁模型（兄弟子域页面发出 `same-site` 请求，携带 `SameSite=Lax` 的会话 Cookie；`text/plain` 的 POST 是 CORS 简单请求，无需预检就能到达处理器，`parseJsonBody` 照单全收）可以：新建一把系统级 Key（`POST /api/admin/keys`）、删除账号（`DELETE /api/admin/users/{id}`）、把告警 webhook 指向攻击者（`PUT /api/admin/alerts/webhook`）、改上游 Base URL 或凭证（`PATCH /api/admin/providers/{id}`）。第二轮把它登记为 D-26「不属于本需求范围」；但这是同一个守卫、同一个包装器（`withAdmin` / `withAuth` 是单一入口），**漏装比补装更贵**。**连本需求自己的管理端点也没有这道守卫**：`withMediaAdmin` 直接委托 `withAdmin`、`withMediaMember` 委托 `withAuth`（`admin/capabilities/_shared.ts:50 / 55`，已核实），于是开关能力、删凭证、改配额覆盖、改档位这些媒体面管理写操作，同样处在守卫之外——RW-1 / AC-22 只覆盖了经 `authorizeMediaCaller` 的**客户侧**路由 | **W3-2**：把两个判定上移到 `withAdmin` / `withAuth`，**只在会话令牌取自 Cookie 时生效**（`Authorization: Bearer` 携带的会话令牌无法被跨站表单 / `fetch` 夹带，不受影响，脚本照常）。附一条**结构性测试**：`/api/admin` 与 `/api/me` 下每个导出非 `GET` 处理器的 `route.ts` 都必须经由 `withAdmin` / `withAuth` / `withMediaAdmin`（新路由忘了包装即红灯，L-20）。AC-41 |
+| RT-4 | P2（运营） | `evaluator.ts:194-215` · `webhook-config.ts:10` · `PoolAlertBanner.tsx` · D-25 / RW-8 | **媒体凭证池没有任何主动通知。** Seedream 欠费、一个能力的 Key 全部失效时，管理员只有打开 `/console/capabilities` 才知道；LLM 面有池告警（`low` / `depleted` / `recovered` + 巡检心跳 + 15 分钟抑制抖动 + 重试退避），媒体面完全没有——「稳健、可靠」的运营预期落空。**默认部署通常没配 webhook**，所以光有 webhook 还不够，管理总览也要有同一份提示 | **W3-3**：复用同一个 webhook、同一个密钥、同一组**事件名**（`pool.low` / `pool.depleted` / `pool.recovered`，订阅者无需改配置）、同一台状态机；状态存 `capability_providers` 的三个可空列（与 `providers` 逐列同形）；负载增加**可选**字段 `capability`；管理总览的 `PoolAlertBanner` 合并显示。AC-42 |
+| RT-5 | P2 | `stats.ts:150-170` · D-35 | 管理总览的「平均延迟」把媒体行（生成图片动辄数秒到数十秒）一起取平均，**会随 Studio 的使用而波动**，与中转面的延迟无关；而 `totals.requests` 的文档承诺是「等于窗口内行数」，不能为此改口径 | **W3-5 b**：只让 `avgLatencyMs` 排除媒体行（`protocol <> 'media'`），计数口径不变；媒体的延迟继续由 `byCapability.p50LatencyMs` 呈现。AC-44 |
+| RT-6 | P2（资源） | `access.ts:211-217` · `gateway/ingest.ts:219` · D-30 | `ingest` 属 `search` 类，`SLOT_TAKERS.search` 不占并发槽，而它最多流式下载 256 MiB 到 `.part`。**D-30 的原表述偏重**：落库时的「写行事务内复判」（§5.8.4）保证**已提交的字节**永不超账户上限；真实暴露面是**瞬时磁盘与带宽**：N 个并发 ingest 同时占用 `.part`，最坏 N × 256 MiB。并发槽直接把 N 限回 `MEDIA_MAX_INFLIGHT_PER_CALLER`（出厂 2） | **W3-5 c**：`admit()` 增可选的槽位覆盖，ingest 声明占 `generate` 类槽；无需「在途 `.part` 字节记账」。**（v5 · RX-1）槽是「按调用方」的计数，不分能力，而 Studio 的「保存」本来就允许多条并发**（`use-result-save.ts` 的注释写明 “so several can be in flight”）：只改服务端，成员连点三条保存就会撞 `429 too_many_inflight`，且保存期间生成也被挤占——所以本条**同时**包含 Studio 侧的串行保存队列（见 W3-5 c）。AC-44 |
+| RT-7 | P2（资源） | `gateway/speak.ts:168-206`（`pipeAudio`）· D-31 | 流式 TTS 没有总时限：拨号器在响应头到达后撤掉了中止监听，节点每隔 `timeout_ms - 1` 涓流一个字节即可**无限占着调用方的并发槽**；调用方断开时 `cancel()` 能收尾，但**不读取 `request.signal`**，客户端没断、上游慢则永不结束 | **W3-5 d**：`pipeAudio` 增总时限（常量 `TTS_STREAM_BUDGET_MS = 300 000`）与调用方信号两个出口，任一触发 → 取消 reader、`controller.error`、`finish('stream_truncated')`。不加环境变量。AC-44 |
+| RT-8 | P2（计费面） | `adapters/ark-image.ts:98`（`supports: () => true`）· `resolveModel` · D-32 | 成员可传任意合法模型名，按运营方在 ARK 上激活的**其它模型**计费。**Ecliptrix 里图片模型是单一配置常量（`ARK_IMAGE_MODEL`），调用方根本不能选**；视频适配器则限定在实例的规格表内——图片是唯一没有收口的 | **W3-5 e**：`supports: (input, ctx) => input.model === 该实例配置的 defaultModel`。**不新增参数**：实例本来就有必填的 `defaultModel`；多个 Seedream 实例各配不同模型时，请求里的 `model` 会被路由到「服务该模型」的实例（`planCandidates` 对每个实例各自 `normalize` + `supports`，已核实），都不支持 → 既有的 `400 invalid_request`。AC-44 |
+| RT-9 | P2（i18n） | `i18n-coverage.test.ts` 白名单 · `ProviderEgressDialog.tsx`（300 行）· `PoolAlertBanner.tsx` | **中文首帧的管理台里有两处整块英文**：能力抽屉里「出网」对话框（由 `CapabilityOverlays` 嵌入，属本需求的可达路径）与总览的池告警横幅（W3-3 要扩展它）。其余白名单行是 LLM 时代的页面（airports / providers / keys / users 等，WP-4 … WP-7），**不属于本需求** | **W3-6 c / W3-3**：只翻译这两处并**删除对应白名单行**（该测试规定条目只能减不能增）。其余行原样保留 |
+| RT-10 | P3 | 走查 D-27 / D-28 | 360 px 顶栏标题被三个带文字的按钮挤成「C.」「能.」；768 px 下总览矩阵隐藏「今日」与「每人日额度」两列 | **W3-6 a / b** |
+| RT-11 | P1（质量门） | `tests/unit/media/gateway/*` · IM-38 / IM-39 / IM-40 | **钱的路径没有系统性证据。** 前两轮的 Review 在 `attempt` / `admission` 上**两次**找到真实计费缺陷（压缩应答丢「已发出」标记 → 重复计费；上游已交付后存储满额 → 额度被退回；参考图在准入前读盘），**都是评审读码发现的，不是测试发现的**——现有 4646 个用例是逐条的，而这类缺陷藏在**「失败点 × 出网形态 × 能力」的交叉积**里。交叉积没有人系统地跑过 | **W3-4**：计费不变量矩阵（≥ 100 个生成用例，独立于实现的**判决表**作预言机，6 条不变量）。AC-43 |
+| RT-12 | P3（体验缺口） | `MyKeysPanel.tsx:154`、Studio 各页签 | Studio 是「做东西的地方」，但 `ar-` Key 的**真正用途是编程调用**：成员创建了 Key 却没有任何地方告诉他六个端点怎么调（README 在仓库里，不在产品里）。这是产品的**上手断点**，不是缺陷 | **W3-7**：每个 Studio 页签下的「代码示例」（curl / Python / Node），请求体与 Studio 自己发出的同源。AC-49 |
+
+**已核实、无问题（不再复述）**：`tsc` 0 错误；Ecliptrix 六个上游主机名与预设一一对应；`planCandidates` 的「逐实例 normalize + supports」语义（RT-8 的前提）；`deleteAssetNow` 已在 `withShaLock` 内「软删 + 无其他引用才 `unlink`」（W3-1 直接复用，不写第二套）；`purge.ts` 先 `unlink`、成功才删行（IM-48）；`withTransaction`（`db.ts:888`）可嵌套；`Admission.refund` 与 `isRefundableFailure` 的口径与 §5.9 一致。
+
+### 16.3 数字口径（第三轮落地后；前两轮口径见 §8.12 / §15.2 / 附录 C）
+
+| 项 | 第二轮口径 | 第三轮口径 | 说明 |
+|---|---|---|---|
+| 路由处理器 | 100 | **100** | **不新增路由**。W3-1 / W3-3 改既有处理器的行为；**所有钉死 100 的位置一个都不动**（R-24 的雷区本轮不再踩） |
+| 表 | 32 | 32 | 不变 |
+| `request_logs` 列 | 28 | **29** | +`capability_units INTEGER`（W3-5 a）。钉死 28 的测试 / 文档同步（`grep -rn "28" tests` 复核：`schema.test.ts`、日志相关用例、README 第 16 章、本文 §8.12） |
+| `capability_providers` 列 | 20 | **23** | +`alert_level TEXT NOT NULL DEFAULT 'ok'` · `alert_notified_at INTEGER` · `alert_failures INTEGER NOT NULL DEFAULT 0`（W3-3；**同时**写进 DDL 与 `MEDIA_ADDITIVE_COLUMNS`，与 `providers` 同形：新库一步到位，旧库靠 `ALTER`） |
+| 环境变量 · 错误码 · 能力 · 预设 · 适配器 · NAV 项 | 17 · 28 · 6 · 6 · 6 · 12 | 同 | 全部不变（ingest 满槽复用 `too_many_inflight`；Seedream 模型不符复用 `invalid_request`；流式时限是代码常量） |
+| 能力事件类型（`CAPABILITY_EVENT_KINDS`） | 12 | **14** | +`alert_sent` · `alert_failed`，系统操作者 +`system:alerts`（W3-3 第 6 条列了全部同步点） |
+| 验收标准 | 38 | **51** | +AC-39 … AC-51（16.9） |
+| `src/lib/media` 文件 | 70 | **71** | +`assets/orphans.ts`（W3-1） |
+| `src/lib/alerts` 文件 | 6 | **8** | +`common.ts`（从 `evaluator.ts` **原样搬出**共用助手）· `capability-evaluator.ts`（W3-3） |
+| 控制台新文件 | — | 约 3 | `media/snippets/`（W3-7）；其余是既有文件的改动 |
+| i18n 债务白名单行 | — | **−2** | 删 `ProviderEgressDialog.tsx`、`PoolAlertBanner.tsx` 两行；新增词典命名空间 `egress`，以及 `media.snippet.*`、`media.overview.units*`、`overview.poolAlert.*` |
+| 新增债务编号 | 到 D-39 | 从 **D-40** 起 | `D-40` = 登录 CSRF、`D-41` = 媒体池定时探活（均见 16.6，已占用）；其余**从 `D-42` 起顺序续编**，走查与矩阵共用一个序列（v5 · RX-12）。实施缺陷从 **IM-55** 起；设计节点缺陷用 `RT-n`，设计评审用 `RX-n` |
+
+### 16.4 工作包
+
+> 编号 W3-n。**必做**：W3-0 … W3-4、W3-8；**应做**：W3-5、W3-6 的 a / c / d / f、W3-7；**可裁**：见 16.5 的裁剪顺序。
+> 项目规范（`CLAUDE.md`）全部适用：单文件 ≤ 1000 行（`tests/unit/media/gateway/attempt.test.ts` 741 行、`tests/unit/media/jobs/jobs.test.ts` **998** 行，**都不再往里加**；调度器相关的新用例放进已有的 `jobs/scheduler-tick.test.ts` 或新文件）、函数 ≤ 60 行、形参 ≤ 5 个、布尔以 `is` / `has` / `should` / `can` 起头、注释只写「为什么」、**修 bug 先写能稳定复现的红灯用例**。
+
+#### W3-0 · 基线与门（先于一切）
+
+- **做什么**：在**未改动**的工作树上跑一遍五道门（§10.1）并记下数字；本文 16.0 写的 unit 219 / 4646、UI 104 / 2149、integration 18 / 273 是第二轮 Review 节点的记录，**不是**本节点的证据。`npm run build` 前先 `Remove-Item Env:\NODE_ENV`；`next dev` 与 `next build` 不得同时跑（环境陷阱，见 §10.1 与项目记忆）。
+- **已知抖动**：`scripts-runtime` 的两条用例在机器同时跑着十几个 Node 进程时会超时，**单独重跑应 2 / 2 通过**；遇到先单独重跑再判定，不要把它当回归，也不要因此放宽超时。
+- **提交策略**：工作树已干净（只有 `deploy/`，**永不入库**）。若本节点被允许提交，**每个工作包完成后**按职责提交（`feat:` / `fix:`，`git add <具体路径>`，严禁 `-A`）；不被允许时，把改动留给 Review 节点，但**开工前**用 `git stash list` 与 `git status` 记录起点（已入库，无需整树备份）。
+- **验收**：汇报里有「基线」一栏，含五道门各自的数字与耗时。
+
+#### W3-1 · 账号生命周期收口（RT-1 / RT-2，P1，安全 + 数据）
+
+**先写红灯用例**（全部先红后绿，汇报里贴红灯输出）：被删账号的 `ar-` Key 打 `POST /api/v1/media/search/images` 与 `POST /api/v1/messages` 仍得 200 / 非 401 → 修复后 401。
+
+- **文件与规则**
+  1. `src/lib/users.ts`：新增模块内私有函数 `revokeOwnedKeysInline(userId, now)`（`UPDATE api_keys SET revoked_at = ? WHERE owner_user_id = ? AND revoked_at IS NULL`；**不得 `import` `apikeys.ts`**——`apikeys` 已依赖 `users`，会成环，沿用 `revokeUserSessionsInline` 的同一先例）。`deleteUser` 在规则校验（自删 / 最后一个管理员）**之后**，用 `withTransaction` 把「撤销 Key → 删会话 → 删用户」包成一个事务，顺序固定：**先撤销 Key**（即使后两步失败，Key 也已死）。`api_keys` 行保留：`request_logs.api_key_id` 的 `LEFT JOIN` 仍能显示 Key 名。
+  2. `src/lib/api-helpers.ts`：`authorizeClientRequest` 增一行判定——`record.ownerUserId !== null` 且 `owner === null` → `clientAuthenticationError()`（与未知 Key **同一个 401**，不泄漏「这把 Key 曾存在」）；改写 351-352 行的注释（旧注释说「悬空 owner 交给 C-ACCESS 按最低档放行」，现在不再成立）。`model-catalog.ts` 的 `resolveKeyAccess` / `failClosed` **一字不改**（纵深防御）。
+  3. `src/lib/media/assets/orphans.ts`（新，约 180 行）：
+     ```ts
+     export type ReclaimMode = 'now' | 'grace';
+     export interface ReclaimReport { assets: number; filesRemoved: number; bytesFreed: number;
+       jobsCancelled: number; jobsDeleted: number; quotaRows: number; deferred: number }
+     export const ACCOUNT_REFERENCES: readonly { table: string; column: string;
+       disposition: 'reclaimed' | 'revoked' | 'kept_for_audit' | 'cascade' }[];
+     export async function reclaimAccountMedia(userId: string,
+       options?: { mode?: ReclaimMode; now?: number }): Promise<ReclaimReport>;
+     export function listOrphanAccountIds(limit: number): string[];
+     export async function sweepOrphanedAccounts(now?: number): Promise<ReclaimReport>;
+     ```
+     - `mode: 'now'`（管理员删账号的路由用）：对该账号**每一条存活资产行**调既有的 `deleteAssetNow(row, now)`（`withShaLock` 内「软删 + 无其他引用才 `unlink`」，**不写第二套 unlink 逻辑**）；该账号的存活任务走既有的 `cancelJob`（用 `isAdmin: true` 形状的内部调用方；它只做本地状态迁移，不新增网络调用）再 `DELETE FROM media_jobs WHERE user_id = ?`（`params_json` 里是成员的提示词，账号没了就不应留着）；`DELETE FROM capability_quotas` 删该账号的 `('user', id)` 行与其名下 Key 的 `('key', keyId)` 行。**（v5 · RX-6）内联回收有上限**：路由是在管理员的请求里 `await` 它的，而 `deleteAssetNow` 逐条持 `withShaLock` 并 `unlink`；常量 `INLINE_RECLAIM_ASSET_LIMIT = 500`，超出的资产行**不在请求里处理**（`ReclaimReport` 增 `deferred: number`），账号此刻已不存在，余下部分由小时拍按孤儿以 `grace` 模式回收。任务与配额行不受此限（只是几条 `UPDATE` / `DELETE`）。
+     - `mode: 'grace'`（小时拍的扫描用）：只把资产行**软删**（`deleted_at = now`，之后由既有的 `purgeExpiredAssets` 在 `MEDIA_PURGE_GRACE_DAYS` 后物理删除）、取消存活任务、删配额行；**不立即 `unlink`**。理由见 R-31：把「还原了较旧的 `users` 表」这类事故变成**可恢复**的。
+     - `listOrphanAccountIds(limit)`：`media_assets.user_id`（`deleted_at IS NULL` 的存活行）∪ `media_jobs.user_id`（**仅存活任务**，`status IN LIVE_JOB_STATUSES`）∪ `capability_quotas.scope_id`（`scope_type = 'user'`）中、**`users` 表里不存在**的 id，去重、`ORDER BY` 固定、`LIMIT`。系统级 Key 的 `user_id` 为 `NULL`，天然不入选。**（v5 · RX-2）只数「`mode: 'grace'` 一次就能清掉」的引用**：终态任务行（`succeeded` / `failed` / `expired` / `cancelled`）在 `grace` 模式下按 §8.10 / `ACCOUNT_REFERENCES` 留给既有的 30 天保留期，**不得**再充当孤儿线索——否则回收过的账号会因残留的终态任务行**每小时被再选中一次、持续最长 30 天**，而 `LIMIT 20` 让这批「已处理完」的账号反复占满名额，排在后面的真孤儿被饿死（用例：造 25 个孤儿账号各带一条终态任务，三拍之内必须全部回收，且第 2 拍起 `listOrphanAccountIds` 对已回收的账号返回空）。
+     - **写法约束（v5 · RX-9）**：`orphans.ts` 里按账号取行**一律在 SQL 里过滤**（`WHERE user_id = ?`），**不得**在 TS 里写 `row.user_id === userId` 这类「记录属主 vs 调用方身份」的比较——`tests/unit/media/ownership.test.ts` 的 AC-29 静态扫描（只放行 `ownership.ts` 里唯一的 `ownsRecord`）会把它当成第二份属主判定而变红。取消任务走 `cancelJob(<isAdmin: true 的内部调用方>, …)`，由 `ownsRecord` 放行，不自己比较。
+     - `sweepOrphanedAccounts`：**`users` 表为空时直接返回**（库刚建 / 数据损坏时，把「全部账号都不存在」当成孤儿是灾难）；每拍最多处理 `ORPHAN_SWEEP_BATCH = 20` 个账号；有回收时 `console.info` 一行计数；单个账号失败只 `console.warn` 并继续下一个。
+  4. `src/lib/media/jobs/scheduler.ts`：`runHousekeeping` 的步骤表加 `['reclaim orphaned accounts', () => sweepOrphanedAccounts(now)]`（排在 `purge assets` 之后，让同一拍软删的行下一拍起算宽限期）。
+  5. `src/app/api/admin/users/[id]/route.ts` 的 `DELETE`：`deleteUser` 返回 `true` 后 `await reclaimAccountMedia(id, { mode: 'now' })`，**包在 `try/catch` 里只 `console.warn`**（小时拍会自愈；响应契约 `{data:{ok:true}}` 与状态码一字不改）。
+  6. `src/components/console/UsersPanel.tsx` 的删除确认框：追加一句说明「该账号的 API Key 会立即失效，其产物与任务一并删除，不可恢复」（该文件在 i18n 白名单里是英文页，**沿用英文**；禁用账号才是可逆的做法，文案里指一下）。
+  7. README（账号章与第 16 章）与本文 §5.8 同步：删除账号的语义。
+- **验收 AC-39 / AC-40**（16.9）。
+
+#### W3-2 · 全站 Cookie 写防线（RT-3，P1，安全；D-26 提升）
+
+**先写红灯用例**：带会话 Cookie + `Sec-Fetch-Site: same-site` 的 `DELETE /api/admin/users/{id}`、`POST /api/admin/keys` 目前**会成功** → 修复后 401 且**状态未变**；`text/plain` 带体的 `POST` 目前成功 → 修复后 400。
+
+- **文件与规则**
+  1. `src/lib/sessions.ts`：把 `getSessionTokenFromRequest` 的实现拆成 `readSessionCredential(request): { token: string; via: 'cookie' | 'bearer' } | null`，**旧导出签名与行为不变**（脚本与既有测试靠它）。
+  2. `src/lib/api-helpers.ts`：
+     - `isCookieCarriedWrite(request)`：非 `GET` / `HEAD` 且 `readSessionCredential(...)?.via === 'cookie'`。**Bearer 携带的会话令牌不受守卫**——跨站页面无法在不触发预检的情况下夹带 `Authorization` 头，PowerShell / `curl` 脚本照常。
+     - `withAdmin` 与 `withAuth`：在 `resolveActor` **之前**，`isCookieCarriedWrite(request) && isUntrustedCookieWrite(request)` → `unauthorized()`（与无会话同一个 401）；在认证与角色校验**之后**，`isCookieCarriedWrite(request) && hasNonJsonCookieBody(request)` → `fail('a request body sent with a session cookie must be application/json', 400)`（未认证者拿不到这个差异；信封沿用既有 `fail`，即 `{error:{message}}`，**不是**媒体面的 `invalid_request` 信封）。
+     - `authorizeMediaCaller` 的 Cookie 分支改为调用同一个 `isCookieCarriedWrite`，AC-22 原样通过；两个判定函数仍是单一实现，不复制。**（v5 · RX-14）措辞更正**：原稿写「行为不变」并不精确——媒体面的守卫此前**不看令牌来源**，`Authorization: Bearer <会话令牌>` 也被拦；改后它只管 Cookie 来源，Bearer 会话令牌与 admin / me 一致地**不受**守卫（跨站页面无法夹带 `Authorization` 头，所以不是缺口）。这是一处有意的、可观察的差异：AC-41 的表驱动里加一行「媒体面 + Bearer 会话令牌 + `same-site`」钉住它，并写进 README。
+  3. `src/app/api/auth/logout/route.ts`：Cookie 携带的非安全方法遇 `isUntrustedCookieWrite` → 401 且**不吊销会话、也不下发清 Cookie 的 `Set-Cookie`**（防「被跨站页面登出」的骚扰）。**（v5 · RX-14）这是对该路由文档化契约的有意例外**——它原本对访客也答 `200`（「确保我已登出」是幂等的）；例外只落在「带着会话 Cookie、且 `Sec-Fetch-Site` 不可信」这一种请求上，**无 Cookie 的访客与同源登出一字不变**，用例分别钉住这三种（同源登出 200 + 清 Cookie、无 Cookie 访客 200、`same-site` 带 Cookie 401 且会话仍有效）（登录 / 注册是未认证端点，登录 CSRF 与验证码另议，登记 D-40）。
+  4. 控制台与脚本**无需改动**：`components/console/api/transport.ts` 有请求体时设 `content-type: application/json`、`credentials: 'same-origin'`，浏览器同源请求的 `Sec-Fetch-Site` 为 `same-origin`；`scripts/lib/dev-common.ps1:483` 带 `application/json; charset=utf-8`；`seed-credential-demo.mjs:100` 带 JSON 头；`curl` / PowerShell 不发 `Sec-Fetch-Site`，缺省放行。
+- **结构性测试**（L-20）：`tests/unit/api-guard/route-guards.test.ts` 用 `fs` 枚举 `src/app/api/admin/**` 与 `src/app/api/me/**` 的全部 `route.ts`，凡导出 `POST` / `PUT` / `PATCH` / `DELETE` 的，源码里必须出现 `withAdmin(` / `withAuth(` / `withMediaAdmin(` / `withMediaMember(` 之一（白名单为空）。新增路由忘了包装 → 红灯。
+- **验收 AC-41**（16.9）。**运行时冒烟必须覆盖控制台真实写路径**（R-27）：用 `next start` + 真 Cookie + 浏览器式头（`Sec-Fetch-Site: same-origin`、`Content-Type: application/json`）走一遍「新建 Key / 改用户档位 / 保存上游 / 删除资产」，全部 2xx；再用 `same-site` 头重放同一批请求，全部 401。
+
+#### W3-3 · 媒体池主动告警（RT-4，D-25 / RW-8）
+
+- **状态存哪**：`capability_providers` 三列（16.3），与 `providers` 的 `alert_level` / `alert_notified_at` / `alert_failures` **逐列同形**。理由（相对第二轮 §15.5 设想的 `settings` KV）：重试 / 抑制抖动的状态机是**逐行**的，KV 需要 JSON 往返与「上游删除后的陈旧键」清理，列则随行删除、可直接 `ORDER BY alert_notified_at` 做公平排序，且与 LLM 版是同一套代码形状——**少发明就少出错**。`schema.ts` 的 DDL 与 `MEDIA_ADDITIVE_COLUMNS` 同时登记；旧库升级用例沿用 L-15 的做法。
+- **文件**
+  1. `src/lib/alerts/common.ts`（新）：把 `evaluator.ts` 里的 `safeName`、`newEventId`、`bookDelivery`、`globalSlot` 与四个 `ALERT_*` 常量**原样搬出**；`evaluator.ts` 重新导出这些常量（`tests/unit/alerts/**` 一个断言都不改）。**（v5 · RX-4）边界要说清**：状态机里的 `isDue` / `retryNotDue` / `resetFailures` / `notifyLevelChange` 都**写死了表名 `providers`**，**不在**上面的搬迁清单里，也**不为共享而改动 LLM 路径**（R-21 式回归面）——`capability-evaluator.ts` 里是它们面向 `capability_providers` 的**对应实现**（体量约 170 行，而不是只剩一个循环），各自的头注释互指对方，并遵守两条：① 重试时钟表用**独立的** `Symbol.for('aragon.capabilityAlertAttempts')`（不与 LLM 的 `ATTEMPTS_KEY` 共用一张 Map，免得两个 id 空间碰撞），`resetAlertStateForTests` **同时清空两张**；② 防漂移靠测试而非靠共享：AC-42 ① 的**同一张场景表**（见下面第 4 条）以参数化方式**分别驱动 LLM 评估器与媒体评估器**，两边的发送序列必须一致。
+  2. `src/lib/alerts/capability-evaluator.ts`（新，约 150 行）：
+     ```ts
+     export async function evaluateCapabilityLevels(webhook: StoredWebhook,
+       options: EvaluateOptions, budget: { left: number }): Promise<void>;
+     export function listCapabilityPoolAlerts(now?: number): PoolAlert[];
+     ```
+     池等级 = **复用** `poolLevel({ enabled, usable })`（`provider-credentials/pool-health.ts`，纯函数），其中 `enabled` 取 `CapabilityPoolCounts.enabled`。**`usable`（v5 · RX-3 改）= `serviceable − downCooling − awaitingRecheck`，即「可服务且非持久坏（`invalid` / `exhausted`）」，冷却中的 `rate_limited` 仍算可用**；`awaitingRecheck`（持久坏、冷却已过、等一次真实成功）**不算**可用——宁可早提醒。这与 LLM 面的 `usable`（排除一切冷却中的 Key）**有意不同**，理由：六个预设出厂都是**单 Key 池**，Unsplash 演示档每小时仅 50 次，成员一多就会撞 429；`rate_limited` 是**自愈**的（`failed` 集合里也特意不含它），若算「不可用」，单 Key 池每次限流都是 `depleted` → 15 分钟抑制后又 `recovered`，运维会被「一小时两条」的噪声教会忽略 webhook。注释里写明这条差异与理由。一次 `summarizePools(now)` 聚合查询读全部上游（所需字段 `serviceable` / `downCooling` / `awaitingRecheck` / `enabled` 都已在 `CapabilityPoolCounts` 里，无需新查询）。**参与评估的上游**：`capability_providers.enabled = 1` 且其能力 `capabilities.enabled = 1`（管理员有意关掉的不告警）。`empty`（没有启用的凭证）是配置状态，**静默**。
+  3. `src/lib/alerts/evaluator.ts`：`evaluateAlerts` 里 `evaluateLevels` 之后、`drainAutoDisabled` 之前调用 `evaluateCapabilityLevels(webhook, options, budget)`；`budget.left`（`ALERTS_PER_BEAT = 3`）在 LLM 与媒体之间**共用**，各自按 `COALESCE(alert_notified_at, 0) ASC` 排序保证公平。`POOL_ALERTS=off` 一并关闭（既有开关，不加新变量）。
+  4. **状态机**（与 LLM 版同一张表，不另立规矩）：
+
+     | 库里的 `alert_level` | 当前池等级 | 动作 |
+     |---|---|---|
+     | `ok` | `low` | 订阅了 `pool.low`、距上次通知 ≥ `ALERT_MIN_GAP_MS`（15 分钟）、不在重试退避内 → 发 `pool.low`；成功后记 `low` 与 `alert_notified_at`，失败 `alert_failures + 1` |
+     | `ok` / `low` | `depleted` | 同上，事件 `pool.depleted` |
+     | `low` / `depleted` | `ok`（含 `empty`） | 发 `pool.recovered`（**v5 · RX-4 更正**：条件只是库里记的等级非 `ok` 且已订阅 `pool.recovered`，**不保证**「此前确实通知过」——没订阅 `pool.low` / `pool.depleted` 时等级是静默记下的，见倒数第二行；与 LLM 版一致，不另立规矩）；**受下面的 15 分钟抑制与重试退避约束** |
+     | 与库里相同 | 相同 | 清零 `alert_failures`，不发 |
+     | 任意 | 任意，但**未订阅**该事件 | 只更新 `alert_level` 与清零 `alert_failures`，不发（与 LLM 一致） |
+     | — | 连续失败 `ALERT_MAX_FAILURES`（3）次 | 放弃该等级，写一条 `capability_events`（`alert_failed`）供「活动」页签追溯 |
+
+     **所有**等级变化——含 `recovered`——都先过同一道 `isDue`：距上次通知 < `ALERT_MIN_GAP_MS` 则抑制，处于重试退避（1 / 5 / 15 分钟）则等待；表里只在第一行写了这一点是为了不重复，不是 `recovered` 可以绕开它。
+  5. **负载**（`WebhookPayload`）：沿用 `provider: {id, name}` 与 `pool: {enabled, usable, level}`，**新增可选** `capability: string`（能力 id）。旧接收端忽略未知字段即可；`text` 为英文（与 LLM 版同），形如 `[AragonRouter] Seedream main (ai_image) pool is depleted: 0 of 3 keys usable.`。`name` 经 `safeName`（管理员贴进名称里的密钥形状字符串在出网前被抹掉）。事件名**复用** `pool.*`：订阅过「池告警」的接收端自动覆盖媒体池，无需重新配置。
+  6. 事件审计：发送成功 / 放弃各写一条 `capability_events`。这需要**新增两个事件类型** `alert_sent` / `alert_failed`（`CAPABILITY_EVENT_KINDS` 12 → **14**）与一个系统操作者 `CAPABILITY_SYSTEM_ACTORS.alerts = 'system:alerts'`。**同步点（v5 · RX-5 按代码重核后改写；设计节点原稿把 `view.ts` 的 `describeEvent` 写成了「动词与系统操作者」的落点，它其实只有 `(event, actorLabel)` 一个签名与按 `user:` 前缀解析账号名的逻辑，**无需改动**，而真正渲染系统操作者的两处被漏了——漏一处「活动」页签就会把 `system:alerts` 显示成「未知」或裸 id，F-3 的教训）**：`src/lib/media/credentials/events.ts`（`CAPABILITY_EVENT_KINDS` 常量表与 `CAPABILITY_SYSTEM_ACTORS`）· `components/console/capabilities/capability-state.ts` 的 `ActorKind` 与 `describeActor`（现只认 `system:traffic` / `system:probe` / `system:scheduler`，加 `'alerts'`）· `components/console/capabilities/EventList.tsx` 的 `ACTOR_KEYS`（`Record<ActorKind, MessageKey>`，类型会逼你补，但要补对词条）· `components/console/capabilities/capability-copy.ts`（事件动词表）· `src/i18n/messages/{en,zh-CN}/capability.ts`（`capability.event.alertSent` / `alertFailed`、`capability.activity.actorAlerts`；驼峰、无死词条）· 测试：`tests/ui/capabilities/capability-state.test.ts` 约 411 行的 `describeActor` 用例、`tests/ui/capabilities/copy.test.ts`、`tests/unit/media/credentials/events.test.ts` 约 131 行的类型清单。`src/lib/media/view.ts` **不在**清单里。`GET /api/admin/capabilities/{id}/events` 的 `kind` 过滤由常量表驱动，自动覆盖新类型。
+  7. 总览横幅：`GET /api/admin/stats` 的 `poolAlerts` 合并 `listCapabilityPoolAlerts()`（`PoolAlert` 增**可选**的 `capabilityId`）；`PoolAlertBanner` 对带 `capabilityId` 的条目显示能力名（`capabilityName(t, id)`），链接指向 `/console/capabilities`（该页没有深链，**本轮不加**）。该组件**同时完成 i18n**（RT-9）：新键 `overview.poolAlert.*`，删除白名单行；`POOL_LEVEL_LABELS` / `describePoolAlert` 若此后无生产调用方就**删除**连同其测试期望（不留死代码）。
+  8. README 的 webhook 契约章：新增 `capability` 字段、事件覆盖范围与「升级后第一拍，已处于 `low` / `depleted` 的媒体池会各通知一次」这一**预期行为**；**（v5 · RX-13）如实写明媒体池没有定时巡检**——LLM 面有 `runPatrolTick` 定时探活，媒体面的凭证健康只来自**真实流量**与管理员的**手动探针 / 实测**，所以「Key 失效」要等**第一次失败的真实调用**（或一次手动测试）把它标成 `invalid` / `exhausted` 之后才会进入告警；一个闲置的上游，Key 早已过期也不会提醒。这是已知限制（16.12），不是遗漏：给媒体面补定时探活要决定探针的计费与频率，登记为债务，不在最后一轮做。
+- **验收 AC-42**（16.9）。
+
+#### W3-4 · 计费不变量矩阵（RT-11，P1 质量门）
+
+> **只加测试，不加产品代码**；矩阵若跑红，红的就是真缺陷，修复与回归用例按 `IM-55` 起记录。**这是第三轮里最可能暴露真实问题的一项，要留足时间。**
+
+- **文件**：`tests/unit/media/gateway/invariants/`——`harness.ts`（共用夹具：真 SQLite、真桩出网层 `egress-stub.ts`、可注入的失败点、**独立于实现的判决表**）、`image.test.ts`、`speech.test.ts`、`video.test.ts`、`search.test.ts`、`ingest.test.ts`（每个文件 ≤ 400 行）。**不得 mock `attempt` / `admission` / `quota` / `classify`**（项目规范第七节：高风险路径用真实集成）。
+- **维度**（笛卡尔积，生成用例，**≥ 100 个**）：能力 ∈ {`ai_image`（含 `count:3`）、`tts` url、`tts` stream、`ai_video` 提交、三类检索、`ingest`} × 失败点 ∈ {准入前拒绝（档位 / 额度 / 并发）、规划失败（无上游支持）、发出前失败（拨号 / 隧道拒绝）、发出后断开、上游 401 / 403（换 Key）、上游 429、上游 5xx、上游成功但产物下载失败、上游成功但存储满额、调用方中途中止、流中途断开} × 出网 ∈ {直连、1 个节点、2 个节点}。不适用的组合在表里显式标 `n/a` 并说明原因（表本身就是评审对象）。
+- **判决表（预言机）**：每个（失败点 × 出网）给出**期望的**「上游付费 POST 次数、额度是否退回、是否换节点 / 换上游、对客户端的错误码、日志行数」，**从 §5.9 的分类表与 R-1 / R-20 / AC-32 手写**，不得从 `isRefundableFailure` 等实现里推导——否则是用实现测实现。
+- **六条不变量**（每个用例都断言）：
+  - **I1** 付费 POST 的上游调用数 = 判决表值；「发出后」的失败**从不**重发（含换节点、换上游）；发出前的失败才换。
+  - **I2** 额度：用后 `used_today` = 预占 −（判决表允许的退还）；`canHaveBeenBilled` 的失败**绝不退**；批量只退失败项。
+  - **I3** 并发槽：用例结束后 `inflight` / `submitting` 计数回 0（含流取消与中止），且**恰好释放一次**。
+  - **I4** 磁盘 ↔ 行一致：失败后磁盘上的文件集合 = 存活与待清理行引用的 sha 集合（无孤儿文件、无悬空行、无残留 `.part`）。
+  - **I5** 日志：每次调用**恰好一行** `request_logs`（视频为提交时一行）；`status` / `error` 与 HTTP 响应一致；W3-5 a 落地后 `capability_units` = 实际消耗的额度单位。
+  - **I6** 对客户端的泄漏：响应体与头里**没有**明文 Key、上游 `base_url` 主机、`Authorization` 片段，也没有运营侧专用的错误词（`quota_exhausted` / `invalid_credentials` 等，IM-4 / IM-51）。
+- **运行时间**：整套 < 20 s（桩出网层 + 内存库，不睡眠）；用 `vi.useFakeTimers()` 驱动时限。
+- **夹具与观测手段（v5 · RX-10）**：① 已有可复用的 `tests/unit/egress-stub.ts` 与 `tests/unit/media/gateway/gateway-fixtures.ts`，`harness.ts` 在它们之上加「失败点注入 + 判决表」，**不另起第二份桩出网层**；② 「只加测试、不加产品代码」与 I3（槽计数回 0）看似冲突——并发计数在 `access.ts` 里是模块私有的，但它挂在 `globalThis[Symbol.for('aragon-router.media.concurrency')]` 上（`Symbol.for` 是全局注册表，测试可直接读 `inflight` / `submitting` 两张 Map），**不需要**为它新增任何导出。
+- **验收 AC-43**（16.9）。
+
+#### W3-5 · 用量口径与小硬化（RT-5 … RT-8；D-30 / D-31 / D-32 / D-33 / D-35）
+
+- **a · 用量单位入日志（应做）**：`media/schema.ts` 的 `MEDIA_ADDITIVE_COLUMNS` +`{ table: 'request_logs', column: 'capability_units', definition: 'capability_units INTEGER' }`，**同时**写进 `db.ts` 里 `request_logs` 的 `CREATE TABLE`（紧跟 `user_id TEXT` 之后；前五个媒体列就是「DDL 与 ADDITIVE 两处都写」的先例，新库一步到位、旧库靠 `ALTER`；**不加索引**，该列只被 `SUM` 聚合，L-15 的「索引不进 DDL 字符串」不适用）；`logs.ts` 的 `RequestLogInput` 增可选 `capabilityUnits?: number | null`，`insertRequestLog` 的 `INSERT` **三处一起改**——列清单、占位符个数（现为 28 个，改为 29）、取值数组，漏一处就是运行时的列数不符；`gateway/admission.ts` 的 `Admission` 增 `consumedUnits(): number`（= 预占单位 −已退还单位，下限 0；管理员免配额时 `reservation` 为 `null`，但**用量仍要计**，所以由 `admit()` 自己持有 `units` 与 `refunded`，不读 `reservation`）；`MediaLogEntry` 增 `units?: number | null`，六个调用点（`generate-image` / `speak` / `search` / `submit-video` / `ingest` / `access.ts` 的档位拒绝审计行 = 0）传值；`livetest.ts` 不计配额，传 `null`。`stats.ts` 的 `computeCapabilityStats` 增 `SUM(capability_units)`：**窗口内全是旧行（NULL）→ 返回 `null`**，界面显示「—」而不是一个会误导的 0。`StatsByCapability.units: number | null`（`lib/types.ts` 与 `components/console/types.ts`）。`CapabilityUsageCard` 增一列「用量」，单位名按能力取（张图片 / 条视频 / 千字 / 次检索），新键 `media.overview.units*`，两语言。**日志列表与 DTO 不暴露该列**（运营口径，不给成员）。
+- **b · 延迟口径（应做，RT-5）**：`totals.avgLatencyMs` 改为 `AVG(CASE WHEN protocol <> 'media' THEN latency_ms END)`，**`requests` / `errors` / 序列不变**（文档承诺「等于窗口内行数」）；全是媒体行时 `avgLatencyMs = 0`（与「无数据」同口径，既有行为）。
+- **c · ingest 占并发槽（应做，RT-6）**：`access.ts` 的 `AccessOptions` 增可选 `slot?: CapabilityKind`，`authorizeCapabilityAccess` 取 `SLOT_TAKERS[options.slot ?? 能力的 kind]`；`admission.ts` 的 `admit(caller, capabilityId, units, options?)` 透传；`gateway/ingest.ts:219` 传 `{ slot: 'generate' }`。第 4 步（槽）与第 5 步（额度）的既有顺序与「额度被拒时槽已释放」（RV-26）**自动沿用**，不另写。满槽 → `too_many_inflight`（既有错误码与 `Retry-After`）。**Studio 侧（v5 · RX-1，同属本条、同样不裁）**：`use-result-save.ts` 把保存请求串成**一次只在途一条**的队列（hook 内一个 `useRef` 持有的 Promise 链；排队中的条目照常显示 `saving`，失败只影响该条、队列继续；组件卸载后不再发起未开始的条目）。这样 Studio 自己最多占用成员 2 个槽里的 1 个，保存期间仍能出图 / 配音，连点多条保存也不会 429。`too_many_inflight` 仍可能来自**别的标签页或 API 脚本**，此时沿用既有的错误文案（`media.error.tooManyInflight`）与「按钮保持可重试」。服务端**不另设**独立的 ingest 计数：槽共用是有意的取舍（一个调用方同时下载与生成的总量受同一个上限约束），写进 README 第 16 章。
+- **d · 流式 TTS 总时限（应做，RT-7）**：`speak.ts` 常量 `TTS_STREAM_BUDGET_MS = 300_000`；`pipeAudio` 增第四参数 `{ signal?: AbortSignal; budgetMs?: number }`（形参 ≤ 5），到时或 `request.signal` 中止 → `reader.cancel()`、`controller.error(...)`、`finish('stream_truncated')`；定时器在 `finish` 里清除（防泄漏）。需要组合信号时用 `AbortSignal.any`（先核对 `package.json` 的 `engines`；不满足则手写两个监听）。
+- **e · Seedream 模型收口（应做，RT-8）**：`ark-image.ts` 的 `supports` 改为 `(input, ctx) => input.model === configuredImageModel(ctx)`，其中 `configuredImageModel` 与 `resolveModel` 里读 `ctx.params.defaultModel`（缺省回落 `DEFAULT_IMAGE_MODEL`）的那一行**共用同一个函数**，不复制。`limits.models` 仍只公布默认模型，Studio 不需要改。
+- **f · 事件裁剪全范围扫描（可裁，D-33）**：小时拍加一步 `['prune events', () => pruneAllCapabilityEvents(now)]`：对 `SELECT DISTINCT provider_id, capability_id FROM capability_events`（**含已删上游**）逐个调既有的 `pruneCapabilityEvents`，让「30 天 / 5000 行」的上限对安静范围与已删上游**真的成立**。
+- **验收 AC-44 / AC-45**（16.9）。
+
+#### W3-6 · 控制台终局打磨与第二次走查（RT-9 / RT-10；D-27 / D-28 / D-29 / D-36 子集）
+
+- **a · 窄屏顶栏（应做，D-27）**：`header-actions.ts` 增常量 `HEADER_ACTION_LABEL_CLASS = 'hidden sm:inline'` 与 `HEADER_ACTION_COMPACT_CLASS`（小于 `sm` 时收紧横向内边距）；`ThemeToggle` / `LocaleToggle` / `Topbar` 的退出按钮的**文字 `<span>`** 套前者、按钮套后者；`aria-label` 与 `title` **保持**（图标按钮必须有可访问名称）。`header-actions.test.tsx` 钉住「三个按钮都引用这两个常量」，并新增 360 px 下标题不被截成两个字的断言（用 `matchMedia` 桩或直接断言类名）。
+- **b · 768 px 矩阵（可裁，D-28）**：**（v5 · RX-11 更正）`CapabilityMatrix.tsx` 里并没有「响应式隐藏类」**——原稿描述的机制不存在。真实机制是：`narrow`（< 640 px）时渲染卡片，否则渲染 `<Table minWidth={900}>`；768 px 的容器装不下 900 px，表格在 `Card` 内横向滚动，最右两列（「今日」「每人日额度」）被滚出视野，走查把它记成了「隐藏」。修法二选一，以走查截图定：降低 `minWidth` 并收紧列宽 / 内边距使 768 px 放得下，或把切卡片的断点从 640 抬到 800；**判据**是「768 px 下 1360 px 能看到的信息都在，且无横向溢出」，由走查截图证明，不是由类名证明。
+- **c · `ProviderEgressDialog` 双语（应做，RT-9）**：新增词典命名空间 `egress`（`en` 与 `zh-CN` 各一份，键名驼峰、无死词条）；`ProviderEgressDialog.tsx` 改用 `useI18n`，**组件文件零汉字**；删除 `i18n-coverage.test.ts` 的对应白名单行。该对话框同时被 LLM 的 `ProvidersPanel`（英文页）使用——译完后英文页里弹出中文对话框属于「中文首帧」的既定行为，不是回归。
+- **d · `PoolAlertBanner` 双语**：见 W3-3 第 7 条，不在此重复。
+- **e · 交互债务子集（可裁，D-36）**：只收**用户看得见后果**的六条，每条一个先红后绿的 UI 用例，其余 D-36 仍是债务：① 资料库每次检索 / 保存都重启列表并可能让查看器错位；② 删除不跨列表传播（任务卡与「我的资产」互不知情）；③ `saveStates` 以裸供应商 id 为键、删除后不复位（改键为 `能力 id + 上游 id`，删除时清理）；④ 清理确认键在 dry-run 载入 / 失败时可点却无动作（此时应禁用）；⑤ 实测对话框的「计费已确认」勾选在运行结束后仍有效（每次运行后复位）；⑥ 活动页签默认能力是 `CAPABILITY_IDS[0]` 而不是「第一个需要处理的」（就绪度非 `ready` 的第一个，全部正常时仍取第一个）。
+- **f · 第二次视觉与交互走查（应做，D-29）**：第二轮的走查**诚实地标注了覆盖缺口**（74 张里目视 18 张；没测对比度；没截到载入态 / 错误态；没走键盘路径与减弱动效；抽屉「活动」分区、「实测」对话框、资产查看器的自动化选择器失败）。本轮补齐，**且不得以「无页面错误、无横向溢出」代替**：
+  1. **方法**：生产构建（`next build` + `next start`）+ 桩上游（`tests/integration/media-stub-upstream.mjs`，`MEDIA_ALLOW_PRIVATE_UPSTREAM=on`）+ 真 Edge（`playwright-core` 的 `msedge` 通道，**不新增依赖**）；造数据沿用 W2-5（六种就绪度、含失败 Key 的池、五种任务状态、三种资产、接近用尽的额度），**另外**造 W3-3 的池告警横幅、W3-5 的用量列。
+  2. **补齐的八项**：① **载入态与错误态**（用 `page.route` 延迟 / 失败关键请求，截图并读）；② **键盘全路径**：只用键盘完成「Studio 出图」与「管理员新建上游 → 加凭证 → 探针」，记录焦点顺序与有无焦点陷阱；③ **`prefers-reduced-motion`**：`emulateMedia({ reducedMotion: 'reduce' })` 下无 > 0.01 ms 的过渡 / 动画；④ **仪器化对比度**：脚本遍历可见文本节点，取其计算色与**最近不透明祖先背景**，按 WCAG 2.x 公式求比值，普通文字 < 4.5、大字与界面部件 < 3 记缺陷，两主题 × 两页面，**输出 CSV 到 scratchpad**；⑤ **焦点环**：每个可聚焦元素 `:focus-visible` 下有可见轮廓（不是 `outline: none` 且无替代）；⑥ 补抓抽屉「活动」分区、「实测」对话框、资产查看器（用 `getByRole` + 可访问名称选择，不依赖类名）；⑦ **二次走查后的全量重拍**：≥ 24 张基础（2 页面 × 3 宽度 × 2 主题 × 2 语言）+ 关键浮层；⑧ **逐张目视 ≥ 36 张**（上一轮是 18），汇报里写明**哪些看了、哪些没看**。
+  3. **分级与处置**：P0 / P1（读不清、重叠、溢出、状态错乱、对比度不达标、键盘走不通）就地修并加用例；其余登记 `D-42` 起并附截图出处（与 W3-4 矩阵共用**一个**顺序序列，不按来源分段，免得两处各自从同一个号开始；`D-40` / `D-41` 已被占用，见 16.6，RX-12）。**产出**：截图与 CSV 放 scratchpad，路径写进汇报与「实施过程发现的方案缺陷」。
+- **验收 AC-46 / AC-47 / AC-48**（16.9）。
+
+#### W3-7 · 成员「接入示例」（RT-12，应做）
+
+- **做什么**：Studio 的图片 / 视频 / 语音 / 检索四个页签的表单下方，各加一个可折叠的「代码示例」，三种语言页签（**curl · Python · Node.js**）+ 复制按钮，内容是**该表单当前取值对应的真实请求**；底部一句说明「把 `$ARAGON_API_KEY` 换成你在『我的密钥』里创建的 Key」并链接 `/console/my-keys`。**这是把成员从 Studio 引向 API 的那一步**，也是 README 之外产品内唯一的接入说明。
+- **文件**：`src/components/console/media/snippets/snippet-builders.ts`（纯函数）、`SnippetPanel.tsx`、`snippet-copy.ts`；四个页签各接一行；`src/i18n/messages/{en,zh-CN}/media.ts` 新键 `media.snippet.*`（**只有标签文案**，代码本身是 ASCII，不进词典）。
+  ```ts
+  export type SnippetLanguage = 'curl' | 'python' | 'node';
+  export interface SnippetRequest { method: 'GET' | 'POST'; path: string; body?: Record<string, unknown> }
+  export function buildSnippet(request: SnippetRequest, language: SnippetLanguage, origin: string): string;
+  export function buildVideoPollSnippet(language: SnippetLanguage, origin: string): string;
+  ```
+- **规则**
+  1. `request` **直接取自 Studio 自己用的构造器**（`buildImageRequest` / `buildVideoRequest` / 语音与检索的对应函数），不另写第二份——「示例里的请求体 = Studio 实际发出的请求体」是可被测试的不变量。
+  2. **永不出现真实密钥**：认证头固定写 `Authorization: Bearer $ARAGON_API_KEY`（Python / Node 读 `os.environ` / `process.env`）。**永不内嵌大字符串**：任何长于 200 字符的字符串值（如上传参考图的 `data:` URI）替换为 `"<omitted N chars>"` 并在示例旁提示。
+  2b. **（v5 · RX-7）示例要能原样粘进终端并跑通——引号是第一个会出错、也是唯一带安全味道的地方。** 请求体来自**成员自己输入的提示词**，会含 `'`、`"`、`$(…)`、反引号、反斜杠、换行；朴素的「单引号包 JSON」拼接遇到一个撇号就断，遇到粘贴来的恶意文本就是命令注入。三种语言各有定式（构造器按此实现，`snippet-builders.test.ts` 钉住）：
+     - **curl**：**不**用 `-d '…'`；一律 `curl … --data-binary @- <<'JSON'`、其后是 `JSON.stringify(body, null, 2)`、再单独一行 `JSON` 收尾。分隔符带引号，shell 不做任何展开，提示词里的 `$(rm -rf ~)` 或反引号只是普通字符；缩进后的 JSON 里每个字符串都包在 `"…"` 内，不会出现「一行恰好是 `JSON`」。
+     - **Python**：**不**把 JSON 直接当 Python 字面量（`true` / `false` / `null` 不是 Python）；写成 `payload = json.loads(r"""…""")`，正文是 `JSON.stringify` 的输出。JSON 里的 `"` 一律是 `\"`，原始字符串里它不会提前收尾 `"""`。
+     - **Node.js**：直接把 `JSON.stringify(body, null, 2)` 作为对象字面量（它是合法的 JS）。
+  3. `origin` 来自 `window.location.origin`，首帧（无 `window`）与服务端渲染用占位 `https://your-gateway.example`，挂载后替换（与 `useCardLayout` 同一个水合安全做法）。
+  4. 视频是异步任务：示例包含**提交 + 轮询** `GET /api/v1/media/jobs/{id}` 两步，轮询间隔与上限取自能力的 `limits`。
+  5. 可访问性：`<pre tabIndex={0}>`、复制成功走既有 Toast（`aria-live`）、语言页签用既有的 tab 组件；深色主题无写死的浅色。
+- **验收 AC-49**（16.9）。
+
+#### W3-8 · 收尾与交付清单（必做）
+
+- 同步 16.3 列出的全部数字与文档：README 第 16 章（账号删除语义、Cookie 防线的覆盖范围与「媒体面 Bearer 会话令牌不再受守卫」的差异（RX-14）、告警负载的 `capability` 字段与「媒体池无定时探活」（RX-13）、ingest 与生成共用并发槽、`capability_units`、Seedream 的模型收口、流式 TTS 的总时限、接入示例）、`.claude-index`（说「regenerate index」；索引头部 `credentials-core/` 的陈旧描述若还在一并更正）、两个 README 契约测试（`tests/unit/media/readme-contract.test.ts`、`tests/users-admin-ui/readme-contract.test.ts`）；`.env.example` **不变**。
+- 五道门全绿（§10.1）；`next build` 后跑**运行时冒烟**（沿用第二轮的 24 项，**加**：被删账号的 Key 401（LLM 与媒体各 1 项）、同源写 2xx 与 `same-site` 重放 401（R-27 的四条真实写路径，各 1 项，共 8 项）、本地 webhook 接收端收到带 `capability` 字段的池告警（1 项）、接入示例里的 curl 请求体打桩网关得 2xx（四个页签各 1 项），**合计 ≥ 39 项**；v5 · RX-12 把原稿「24 + 四类 ≥ 30」的含糊算式改成逐项计数，开发节点按此清单列出实际数字）。
+- 16.10 对账表逐条改「已落地」；本轮实施中发现的缺陷追加到「实施过程发现的方案缺陷」的**第七节**（`IM-55` 起，**不改正文**）；16.12 的交付清单逐项填上**实测**结果。
+- 按职责提交（`feat:` / `fix:` / `test:`，`git add <具体路径>`）；`deploy/`、`.agentmesh/`、`data/`、`.next/`、`*.tsbuildinfo` 不入库。
+
+#### 16.4.1 文件 / 模块变更清单（第三轮；每个文件一行）
+
+> 「新建」均为本轮新增；「改」为既有文件。**新建的库 / 控制台文件 6 个**（`orphans.ts`、`common.ts`、`capability-evaluator.ts`、`snippets/` 三个），其余全是既有文件的增量改动。未列出的文件一律**不得顺手改动**。
+
+| 文件 | 动作 | 一句话意图 | WP |
+|---|---|---|---|
+| `src/lib/users.ts` | 改 | `deleteUser` 在事务内先撤销该账号全部 Key，再删会话与用户行；私有 `revokeOwnedKeysInline` | W3-1 |
+| `src/lib/api-helpers.ts` | 改 | 认证层：Key 有 owner id 但账号不存在 → 与未知 Key 同一个 401；新增 `isCookieCarriedWrite`；`withAdmin` / `withAuth` 套上 Cookie 写守卫；`authorizeMediaCaller` 改调同一函数 | W3-1 / W3-2 |
+| `src/lib/sessions.ts` | 改 | 新增 `readSessionCredential`（带 `via`）；`getSessionTokenFromRequest` 签名与行为不变 | W3-2 |
+| `src/app/api/auth/logout/route.ts` | 改 | 不可信的 Cookie 写 → 401 且不吊销会话 | W3-2 |
+| `src/app/api/admin/users/[id]/route.ts` | 改 | `DELETE` 在删除成功后 `await reclaimAccountMedia(id, {mode:'now'})`，失败只 warn | W3-1 |
+| `src/components/console/UsersPanel.tsx` | 改 | 删除确认框追加后果说明（Key 失效、产物与任务删除、可改用停用） | W3-1 |
+| `src/lib/media/assets/orphans.ts` | **新建** | `reclaimAccountMedia` / `listOrphanAccountIds` / `sweepOrphanedAccounts` / `ACCOUNT_REFERENCES` | W3-1 |
+| `src/lib/media/jobs/scheduler.ts` | 改 | 小时拍加「回收孤儿账号」与（可裁）「裁剪事件」两步 | W3-1 / W3-5 f |
+| `src/lib/media/credentials/events.ts` | 改 | `CAPABILITY_EVENT_KINDS` +`alert_sent` / `alert_failed`；`CAPABILITY_SYSTEM_ACTORS` +`alerts`；（可裁）`pruneAllCapabilityEvents` | W3-3 / W3-5 f |
+| `src/components/console/capabilities/{capability-state.ts,EventList.tsx,capability-copy.ts}` | 改（RX-5） | `ActorKind` / `describeActor` / `ACTOR_KEYS` 认得 `system:alerts`；事件动词表加 `alert_sent` / `alert_failed`（`view.ts` 的 `describeEvent` **无需改**，原稿误列） | W3-3 |
+| `src/lib/media/schema.ts` | 改 | `capability_providers` DDL 与 `MEDIA_ADDITIVE_COLUMNS` +3 列；`MEDIA_ADDITIVE_COLUMNS` +`request_logs.capability_units` | W3-3 / W3-5 a |
+| `src/lib/db.ts` | 改 | `request_logs` 的 `CREATE TABLE` 加 `capability_units INTEGER` | W3-5 a |
+| `src/lib/logs.ts` | 改 | `RequestLogInput.capabilityUnits`；`insertRequestLog` 的列清单 / 占位符 / 取值三处同步 | W3-5 a |
+| `src/lib/media/logging.ts` | 改 | `MediaLogEntry.units` 写入 `capabilityUnits` | W3-5 a |
+| `src/lib/media/gateway/admission.ts` | 改 | `Admission.consumedUnits()`；`admit(..., options?)` 透传槽位覆盖 | W3-5 a / c |
+| `src/lib/media/access.ts` | 改 | `AccessOptions.slot` 覆盖：ingest 占 `generate` 类并发槽；`SLOT_TAKERS[options.slot ?? kind]` | W3-5 c |
+| `src/lib/media/gateway/{generate-image,speak,search,submit-video,ingest}.ts` | 改 | 日志写 `units`；ingest 传 `slot: 'generate'`；`speak.ts` 的 `pipeAudio` 总时限与调用方信号 | W3-5 a / c / d |
+| `src/components/console/media/use-result-save.ts` | 改（**不裁**，RX-1） | 保存请求串成一次一条的队列（hook 内 `useRef` 持有的 Promise 链）；配 `tests/ui/media/result-save-queue.test.tsx` | W3-5 c |
+| `src/lib/media/livetest.ts` | 改 | 实测日志 `units: null`（不计配额） | W3-5 a |
+| `src/lib/media/adapters/ark-image.ts` | 改 | `supports` 收口为「请求的 `model` = 该实例配置的模型」，与 `resolveModel` 共用同一读取函数 | W3-5 e |
+| `src/lib/stats.ts` | 改 | `avgLatencyMs` 排除媒体行；`byCapability` 增 `units`（全旧行 → `null`） | W3-5 a / b |
+| `src/lib/types.ts` | 改 | `PoolAlert.capabilityId?`、`StatsByCapability.units`、`WebhookPayload.capability?` | W3-3 / W3-5 |
+| `src/lib/alerts/common.ts` | **新建** | 从 `evaluator.ts` **原样搬出** `safeName` / `newEventId` / `bookDelivery` / `globalSlot` 与四个 `ALERT_*` 常量 | W3-3 |
+| `src/lib/alerts/capability-evaluator.ts` | **新建** | 媒体池的状态机 `evaluateCapabilityLevels` 与 `listCapabilityPoolAlerts` | W3-3 |
+| `src/lib/alerts/evaluator.ts` | 改 | 调用媒体池评估并共用 `budget`；重新导出常量（既有测试零改动） | W3-3 |
+| `src/lib/alerts/webhook-delivery.ts` | 改 | `WebhookPayload` 增可选 `capability` | W3-3 |
+| `src/app/api/admin/stats/route.ts` | 改 | `poolAlerts` 合并媒体池 | W3-3 |
+| `src/components/console/types.ts` | 改 | 控制台侧 `PoolAlert` / `StatsByCapability` 同步 | W3-3 / W3-5 |
+| `src/components/console/providers/PoolAlertBanner.tsx` | 改 | 合并显示媒体池告警；**整体双语化**；删 i18n 白名单行 | W3-3 / W3-6 d |
+| `src/components/console/credential-copy.ts` | 改 | 若 `POOL_LEVEL_LABELS` / `describePoolAlert` 之后无生产调用方则删除（含其测试期望） | W3-3 |
+| `src/components/console/media/CapabilityUsageCard.tsx` | 改 | 新增「用量」列与按能力取的单位名 | W3-5 a |
+| `src/components/console/header-actions.ts` | 改 | 新增 `HEADER_ACTION_LABEL_CLASS` / `HEADER_ACTION_COMPACT_CLASS` | W3-6 a |
+| `src/components/console/{ThemeToggle,LocaleToggle,Topbar}.tsx` | 改 | 窄屏只留图标，保留 `aria-label` / `title` | W3-6 a |
+| `src/components/console/capabilities/CapabilityMatrix.tsx` | 改（可裁） | 768 px 起显示「今日」「每人日额度」 | W3-6 b |
+| `src/components/console/airports/ProviderEgressDialog.tsx` | 改 | 整体双语化（`egress` 命名空间），删 i18n 白名单行 | W3-6 c |
+| `src/components/console/capabilities/{capability-copy,ActivityTab,use-…}.ts(x)`、`media/{use-search-tab,JobCard,LibraryTab,…}.tsx` | 改（可裁） | D-36 子集六条交互修复，每条以先红后绿的 UI 用例为准（具体文件由用例定位，不在此预支） | W3-6 e |
+| `src/components/console/media/snippets/{snippet-builders.ts,SnippetPanel.tsx,snippet-copy.ts}` | **新建** | 接入示例的纯函数构造器、面板与文案键 | W3-7 |
+| `src/components/console/media/{ImageTab,VideoTab,VoiceTab,SearchTab}.tsx` | 改 | 各挂一个 `SnippetPanel`（请求取自各自既有的构造器） | W3-7 |
+| `src/i18n/messages/{en,zh-CN}/egress.ts` | **新建** | `egress` 命名空间（登记在两个 `index.ts`；键名驼峰、无死词条） | W3-6 c |
+| `src/i18n/messages/{en,zh-CN}/overview.ts` | **新建** | `overview.poolAlert.*`（只在首个键落地的那一行登记，避免死命名空间） | W3-3 |
+| `src/i18n/messages/{en,zh-CN}/{capability,media}.ts` | 改 | 新事件类型文案；`media.overview.units*`；`media.snippet.*` | W3-3 / W3-5 / W3-7 |
+| `tests/ui/i18n-coverage.test.ts` | 改 | 白名单**恰好删两行**（`ProviderEgressDialog.tsx`、`PoolAlertBanner.tsx`） | W3-6 |
+| `tests/unit/media/assets/orphans.test.ts` · `tests/unit/media/api/account-deletion.test.ts` | **新建** | AC-39 / AC-40（含 `ACCOUNT_REFERENCES` 的结构性测试） | W3-1 |
+| `tests/unit/api-guard/{cookie-write,route-guards}.test.ts` | **新建** | AC-41（表驱动 + 结构性扫描） | W3-2 |
+| `tests/unit/alerts/capability-evaluator.test.ts` · `tests/ui/pool-alert-banner.test.tsx` | **新建** | AC-42 | W3-3 |
+| `tests/unit/media/gateway/invariants/{harness.ts,image,speech,video,search,ingest}.test.ts` | **新建** | AC-43（每个文件 ≤ 400 行） | W3-4 |
+| `tests/unit/logs-stats.test.ts`（**不在** `media/` 下，RX-11）· `tests/unit/media/{schema,env}.test.ts` 与 `tests/unit/model-tier/*` | 改 | 28 → 29 列、`avgLatencyMs`、`units`；R-26 列出的断言（**逐条列入汇报**） | W3-5 / W3-1 |
+| `tests/ui/media/{snippets.test.tsx,snippet-builders.test.ts}` · `tests/ui/header-actions.test.tsx` | **新建 / 改** | AC-49 / AC-46 | W3-7 / W3-6 |
+| `README.md` · `.claude-index/*` · `tests/unit/media/readme-contract.test.ts` · `tests/users-admin-ui/readme-contract.test.ts` · 本文 | 改 | 文档、数字与对账表同步；索引用「regenerate index」重生成 | W3-8 |
+
+#### 16.4.2 接口变化（**无新路由**；路由总数仍为 100）
+
+| 接口 | 变化 | 契约（含失败形态） |
+|---|---|---|
+| `DELETE /api/admin/users/{id}` | 副作用增加：该账号的 Key 被撤销、其产物 / 任务 / 配额覆盖被回收 | 响应不变：`200 {data:{ok:true}}`；自删 / 最后一个管理员 `400`、未知 id `404` 不变；回收失败**不改变**响应（小时拍自愈） |
+| 任一非 `GET` / `HEAD` 的 `/api/admin/**`、`/api/me/**`（**会话令牌取自 Cookie 时**） | 新增跨站写防线 | `Sec-Fetch-Site` 为 `same-site` / `cross-site` / 未知取值 → `401 {error:{message:'unauthorized'}}`（与无会话同一个）；带体且 `Content-Type` 非 `application/json` → `400 {error:{message}}`（认证之后才判）。缺省 / `same-origin` / `none` 放行；**`Authorization: Bearer` 携带的会话令牌与 `ar-` Key 完全不受影响** |
+| `POST /api/auth/logout` | 同上的不可信 Cookie 写判定 | `401`，会话**不被吊销** |
+| 所有带 `ar-` Key 的 `/api/v1/**`（含 `/api/v1/messages`、`/api/v1/chat/completions`、`/api/v1/media/**`） | Key 的 owner 账号已不存在 → 拒绝 | 与未知 Key **同一个** 401（LLM 面为 `authentication_error` 信封，媒体面为 `{error:{message,code:'authentication_error'}}`） |
+| `POST /api/v1/media/ingest` | 占一个 `generate` 类并发槽 | 满槽 → `429 too_many_inflight`（既有错误码与 `Retry-After`），额度已退回；各路径槽释放一次。Studio 的保存**串行**提交（RX-1），所以多选保存不会撞它 |
+| `POST /api/v1/media/images/generations` | 请求里的 `model` 必须等于被选中实例配置的模型 | 不符 → 既有的 `400 invalid_request`（无实例支持时）；不传 `model` 行为不变；多个实例配不同模型时路由到服务该模型的实例 |
+| `POST /api/v1/media/audio/speech`（`response:'stream'`） | 流有 300 s 总时限，并响应调用方中止 | 超时 → 流出错、日志 `error='stream_truncated'`、并发槽释放；`url` 模式不变 |
+| `GET /api/admin/stats` | `poolAlerts[]` 可含媒体池条目；`byCapability[].units`；`totals.avgLatencyMs` 只算非媒体行 | `PoolAlert` 增可选 `capabilityId`；`units: number \| null`（窗口内全是旧行 → `null`）；`requests` / `errors` / `series` 口径**不变** |
+| `GET /api/admin/capabilities/{id}/events` · `…/capability-providers/{id}/events` | `kind` 多两个取值 | `alert_sent` / `alert_failed`；操作者标签 `system:alerts` 解析为可读名称 |
+| 告警 webhook 负载 | 新增可选字段 | `provider:{id,name}`、`pool:{enabled,usable,level}` **不变**；新增 `capability: string`（仅媒体池）；事件名仍是 `pool.low` / `pool.depleted` / `pool.recovered`；`text` 为英文 |
+| `GET /api/admin/logs` · `GET /api/me/logs` | **无变化** | 不暴露 `capability_units`（运营口径） |
+
+**TypeScript 签名（新增 / 变化；形参 ≤ 5）**
+
+```ts
+// src/lib/media/assets/orphans.ts
+export type ReclaimMode = 'now' | 'grace';
+export function reclaimAccountMedia(userId: string, options?: { mode?: ReclaimMode; now?: number }): Promise<ReclaimReport>;
+export function sweepOrphanedAccounts(now?: number): Promise<ReclaimReport>;   // 每拍 ≤ 20 个账号；users 表为空时不扫
+// src/lib/sessions.ts
+export function readSessionCredential(request: Request): { token: string; via: 'cookie' | 'bearer' } | null;
+// src/lib/alerts/capability-evaluator.ts
+export function evaluateCapabilityLevels(webhook: StoredWebhook, options: EvaluateOptions, budget: { left: number }): Promise<void>;
+export function listCapabilityPoolAlerts(now?: number): PoolAlert[];
+// src/lib/media/gateway/admission.ts
+export interface Admission { release(): void; refund(units?: number): void;
+  consumedUnits(): number; readonly reservation: QuotaReservation | null }
+export function admit(caller: MediaCaller, capabilityId: CapabilityId, units: number,
+  options?: { slot?: CapabilityKind }): Admission;
+// src/components/console/media/snippets/snippet-builders.ts
+export function buildSnippet(request: SnippetRequest, language: SnippetLanguage, origin: string): string;
+```
+
+#### 16.4.3 数据模型变化（**无新表**；表总数仍为 32）
+
+```sql
+-- capability_providers：与 providers 的告警三列逐列同形（DDL 与 MEDIA_ADDITIVE_COLUMNS 两处都写）
+ALTER TABLE capability_providers ADD COLUMN alert_level TEXT NOT NULL DEFAULT 'ok';
+ALTER TABLE capability_providers ADD COLUMN alert_notified_at INTEGER;
+ALTER TABLE capability_providers ADD COLUMN alert_failures INTEGER NOT NULL DEFAULT 0;
+
+-- request_logs：该次调用最终消耗的配额单位（成功 = 预占；可退的失败 = 0；不可退的失败 = 预占；
+-- 批量 = 成功项数；TTS = ceil(字数 / 1000)；管理员免配额也计）。NULL = 旧行或非媒体行
+ALTER TABLE request_logs ADD COLUMN capability_units INTEGER;
+```
+
+- **取值与约束**：`alert_level ∈ {ok, low, depleted}`（沿用 `providers` 的口径，不加 `CHECK`，与其逐列同形）；`alert_notified_at` 为毫秒时间戳；`alert_failures ≥ 0`。三列都**不进** `view.ts` 的 DTO（运营内部状态）。`capability_units` **不加索引**，只被 `SUM` 聚合。
+- **升级**：旧库靠 `ADDITIVE_COLUMNS` 的 `ALTER`，二次启动不报 `duplicate column`（AC-1 / AC-42 ⑧ 的升级用例按 L-15 构造：先用 `loadSqliteModule()` 拿原始连接造旧库，再 `getDb()`）。
+- **`ACCOUNT_REFERENCES`（W3-1，内存常量，不是表）**：登记每一处存着账号 id 的列及其删除处置，AC-40 ⑦ 的结构性测试以它为准——
+
+  | 表 . 列 | 处置 |
+  |---|---|
+  | `user_sessions.user_id` | `cascade`（外键 `ON DELETE CASCADE`，`deleteUser` 也显式删） |
+  | `api_keys.owner_user_id` | `revoked`（撤销、保留行，供日志 `JOIN`） |
+  | `request_logs.user_id` | `kept_for_audit`（日志不含提示词，保留作审计） |
+  | `media_assets.user_id` | `reclaimed` |
+  | `media_jobs.user_id` | `reclaimed`（`'now'` 删行；`'grace'` 只取消存活任务，终态行由既有的 30 天保留期清理） |
+  | `capability_quotas.scope_id`（`scope_type = 'user'`，及其名下 Key 的 `'key'` 行） | `reclaimed` |
+
+### 16.5 顺序与裁剪
+
+**顺序**：W3-0 →（W3-1 ∥ W3-2）→ **检查点 A**（typecheck + 全量 unit + LLM 三套）→ W3-3 → W3-4 → **检查点 B** → W3-5 → W3-6 的 a / c / e → W3-7 → **W3-6 f（走查放在所有界面改动之后，否则白看；它要覆盖接入示例面板与告警横幅）** → W3-8。
+
+**超支时的裁剪顺序（先砍排在前面的）**：W3-5 f → W3-6 e → W3-6 b → W3-7 → W3-5 a（连带 W3-4 的 I5 里 `capability_units` 一项与 AC-45）→ W3-6 f 的第 ⑦⑧ 项（**不得低于**：对比度 CSV、键盘全路径、≥ 24 张基础截图）。
+**不裁**：W3-0、W3-1、W3-2、W3-3、W3-4、W3-8，以及 W3-5 的 b / c / d / e 与 W3-6 的 a / c / d。
+
+### 16.6 明确不做（登记，不实施）
+
+| 项 | 为什么不在第三轮 | 重启条件 / 形状 |
+|---|---|---|
+| `asr` / `voice_clone`（D-1 / D-2） | 见 16.1：需要第二个凭证字段 + 上传通道 + 新任务形态，且无法本地证实；用户清单里没有 | 上线验收（16.12）全部通过、且有真实需求；接缝见 §14.2 |
+| `custom-http`（D-4）、幂等键（D-5）、价格表与预算护栏（D-7）、任务回调（D-8）、签名资产直链（D-13） | 同上，且幂等键 / 价格会触及计费核心 | §14.1 原样有效 |
+| 登录 / 注册 CSRF（D-40，新） | 未认证端点，已有验证码；登录 CSRF 的危害远小于已认证写操作 | 出现「被诱导登入他人账号」的实际事件，或要给 `/api/auth/login` 加 `Sec-Fetch-Site` 守卫时 |
+| 媒体池的**定时探活**（D-41，新；RX-13） | LLM 面有 `runPatrolTick`，媒体面的健康只来自真实流量与手动探针 / 实测，闲置上游的失效不会主动暴露；补它要先定探针的计费与频率（付费能力的探针本身就是花钱） | 出现「Key 过期了没人知道」的实际事件，或有了不计费的探针形态时 |
+| 管理员对**成员数据**的动作审计（D-34） | 要新增事件类型，五个同步点一起动 | 合规要求出现时 |
+| 其余 D-36（视频关键帧交接被拒不提示、实测任务轮询只看最新 50 条、`TestMenu` 渲染函数 63 行） | 无数据 / 安全 / 计费后果 | 下一轮控制台打磨 |
+| D-37（死代码清理）、D-38（`ip-guard` 三类地址）、D-39（`deleted_reason` 列） | 回归面大或要加列，且当前路径不可达 | 原重启条件 |
+| 登录页 / 其余 LLM 时代页面的英文（i18n 白名单其余行） | 不属于本需求（WP-4 … WP-7） | 既有的 i18n 工作包 |
+
+### 16.7 已登记债务的去向（对账）
+
+| 债务 | 第三轮处置 |
+|---|---|
+| D-25（池主动告警） | **W3-3 实现** |
+| D-26（既有 Cookie 路由缺写防线） | **W3-2 实现**，升格为 RT-3（P1） |
+| D-6（账号删除后资产 / 任务成孤儿） | **W3-1 实现**，升格为 RT-2（P1） |
+| D-27 / D-28 | W3-6 a / b |
+| D-29 | W3-6 f（补齐走查覆盖） |
+| D-30 | W3-5 c（且 D-30 的「在途 `.part` 记账」**不再需要**：写行事务内复判已保证已提交字节不超限，见 RT-6） |
+| D-31 | W3-5 d（流式 TTS 总时限；D-21「不窥探首帧」仍是债务） |
+| D-32 | W3-5 e |
+| D-33 | W3-5 f（可裁） |
+| D-35 | W3-5 b |
+| D-36 | W3-6 e 收六条，其余留债 |
+| D-34 / D-37 / D-38 / D-39 / D-21 / D-22 / D-24 | 维持原判（16.6） |
+| D-1 … D-5 · D-7 … D-16 | 维持原判（§14.1） |
+
+### 16.8 风险（R-26 起；R-1 … R-25 见 §11 与 §15.6）
+
+| id | 风险 | 对策 |
+|---|---|---|
+| R-26 | W3-1 的认证层改动**改变了 LLM 中转的既有行为**：悬空 owner 的 Key 过去按 `basic` 档放行，现在是 401。可能有既有测试把「悬空 owner → basic」当作**经由 `authorizeClientRequest`** 的期望 | 这是**有意的安全收紧**，不是回归；开发节点逐个核对 `tests/unit/model-tier/*` 与 `tests/unit/relay*`：只调 `resolveKeyAccess` 的用例**不变**（该函数不改）；经由认证层的用例改成期望 401 并在汇报里**逐条列出被改的断言与理由**（这是 AC-19 唯一的合法例外之一）。**（v5 · RX-8）评审已读码圈出的受影响用例**：① `tests/unit/model-tier/enforcement.test.ts` 约 419–431 行（`deleteUser` 后用其 Key 打 `/messages`：现期望 403 + 一条 `tier_denied` 审计行 → 将是 401、**不写**审计行）；② `tests/unit/model-tier/boundary.test.ts` 约 376–386 行（`decide(key.key, …)` 走 Key 查找，其注释 “The key still authenticates” 描述的正是 RT-1 的缺陷 → 改期望「Key 已不可认证」）；③ `tests/unit/model-tier/models-filter.test.ts` 约 220–232 行（`GET /api/v1/models` 删账号后期望 200 + 最低档 → 401）。**不受影响（一字不改）**：`access.test.ts` 约 116–126 行与 `qa-hardening.test.ts` 约 589–612 行只调 `resolveKeyAccess(created.public)`，不经查找，也不经认证层（AC-39 ⑥）；`tests/unit/member-api/models.test.ts` 开发节点复核。这份清单是读码所得，**以跑出来的红灯为准**，多出来的也照样逐条列出 |
+| R-27 | W3-2 的集中守卫可能误伤某个控制台流程或脚本（例如某处发无 `Content-Type` 的带体请求） | 运行时冒烟用**真 Cookie + 浏览器式头**走完所有控制台写路径（W3-2）；结构性测试保证没有绕过；`scripts/` 三处调用点已核对（16.4 W3-2 第 4 条）；若发现误伤，**修客户端而不是放宽守卫** |
+| R-28 | W3-3 升级后的第一拍对已处于异常的媒体池一次性通知，被误读为「刷屏」 | 属预期行为并写入 README；`ALERT_MIN_GAP_MS`、重试退避与每拍 3 条的预算继续生效；已处于 `low` / `depleted` 且已被运维知悉的池，运维可先在控制台修好或关掉能力 |
+| R-29 | W3-4 矩阵跑出大量真缺陷，吞掉整轮时间 | 只修**钱 / 槽 / 泄漏 / 孤儿文件**四类；其余登记 `D-42` 起（与 W3-6 f 的走查发现共用一个顺序序列，RX-12）并附用例名；矩阵是「证据」，不是要求本轮把它测出的一切都修完 |
+| R-30 | W3-6 f 走查暴露大量视觉缺陷（同 R-25） | 只修 P0 / P1；对比度 CSV 里 < 3:1 的必须修，3–4.5:1 的登记 |
+| R-31 | **孤儿扫描误删用户文件**：还原了较旧的 `users` 表（主备切换、从备份恢复）后，账号「不存在」只是因为快照旧，一次扫描就把其资产物理删光 | ① 扫描用 `mode: 'grace'`——只软删，沿用 `MEDIA_PURGE_GRACE_DAYS`（出厂 7 天）的可恢复窗口；② `users` 表为空时**不扫**；③ 只在 `MEDIA_JOBS=on` 的主机上跑（备机本来就是 `off`，§12 RV-15）；④ 每拍 ≤ 20 个账号并打日志，异常批量回收一眼可见。管理员**显式**删账号走 `mode: 'now'`，是明确的意图 |
+| R-32 | `deleteUser` 撤销 Key 是**不可逆**的 | 这是删除账号的本义；要可逆请用「停用」（`status = 'disabled'`，Key 同样立即 401，恢复即可用）——确认框文案里指出（W3-1 第 6 条） |
+| R-33 | W3-7 的示例与真实 API 漂移（有人改了端点或字段，示例还是旧的） | 示例的请求体由 Studio 自己的构造器生成（不变量可测）；路径取自一个导出常量，并有「路径存在于路由清单」的用例；集成冒烟用示例里的 curl 体打桩网关 |
+| R-34 | **（v5 · RX-1）ingest 占 `generate` 槽改变了 Studio 的保存体验**：槽是按调用方的计数，若 Studio 仍并发提交保存，第 3 条起 `429`，且保存挤占出图 | W3-5 c 的 Studio 侧串行队列 + AC-44 ② 的 UI 用例；服务端槽语义不为迁就 UI 而放宽；API 调用方（脚本）收到 429 + `Retry-After` 是预期行为 |
+
+### 16.9 第三轮验收标准
+
+| id | 验收标准 | 验证方式 |
+|---|---|---|
+| AC-39 | **被删账号的 Key 立即失效（RT-1 / W3-1）**：① 删除成员后，其 `ar-` Key 对 `POST /api/v1/media/search/images` **与** `POST /api/v1/messages` 都是与未知 Key **同一个** 401（红灯用例先红后绿）；② `api_keys` 行保留且 `revoked_at` 非空，`request_logs` 与 `byKey` 的 Key 名不丢；③ **历史悬空 Key**（用裸 SQL 删掉 owner 行、Key 未撤销）经认证层同样 401；④ 删除自己 / 最后一个管理员仍被拒，且**此时 Key 未被撤销**（规则校验先于撤销）；⑤ 事务中途失败不留半截状态（注入失败：Key 撤销与用户删除同进退）——**不 mock 数据库**（项目规范第七节）：在真实库上建一个 `BEFORE DELETE ON users` 的触发器 `RAISE(ABORT, …)` 让第三步失败，断言 Key 的 `revoked_at` 仍为 `NULL`、会话与用户行都在（RX-10）；⑥ `resolveKeyAccess` 的悬空 owner 用例**一字不改仍通过** | `tests/unit/media/api/account-deletion.test.ts` + `tests/unit/model-tier/*` |
+| AC-40 | **账号数据回收（RT-2 / W3-1）**：① `mode: 'now'`：单引用资产文件立即不存在；同 sha 另一账号还在引用 → 文件保留、对方仍可读；存活任务被取消后行删除；配额覆盖行（账号与其 Key）清空；他人数据**一行不动**；② `mode: 'grace'`：只软删、文件仍在、`purgeExpiredAssets` 在宽限期后才物理删；③ 小时拍的扫描找到历史孤儿并回收，**第二次运行是空操作且 `listOrphanAccountIds` 不再返回已回收的账号**（含「只剩终态任务行」的账号，RX-2）；孤儿数 > `ORPHAN_SWEEP_BATCH` 时分批、不饿死；④ `users` 表为空时扫描**什么都不做**；⑤ 单个账号失败不影响其余，`unlink` 失败保留行下一拍重试；⑥ 管理员删账号路由：回收失败**不变成 500**，响应契约不变；账号名下资产 > `INLINE_RECLAIM_ASSET_LIMIT` 时请求内只处理上限内的行、`deferred` 为余数、其余由小时拍回收（RX-6）；⑦ **结构性测试**：遍历 `sqlite_master`，每个含 `user_id` / `owner_user_id` 列的表都在 `ACCOUNT_REFERENCES` 登记了处置方式（至少涵盖 `user_sessions` · `api_keys` · `request_logs` · `media_assets` · `media_jobs`；`capability_quotas.scope_id` 单独登记），新增未登记的表即红灯 | `tests/unit/media/assets/orphans.test.ts` + `tests/unit/media/api/account-deletion.test.ts` |
+| AC-41 | **全站 Cookie 写防线（RT-3 / W3-2）**：表驱动：`Sec-Fetch-Site` ∈ {缺省, same-origin, none, same-site, cross-site, 垃圾值} × 方法 ∈ {GET, POST, PATCH, DELETE} × 令牌来源 ∈ {Cookie, Bearer} × 包装器 ∈ {`withAdmin`, `withAuth`}：只有「Cookie + 非安全方法 + 非可信取值」得 401，且**状态未变**；Bearer 携带的会话令牌**不受影响**（含 PowerShell 脚本用法）；Cookie + 带体 + `Content-Type` ∈ {`text/plain`, 表单, 缺省} → 400，`application/json` 与 `application/json; charset=utf-8` 放行；**未认证者得 401 而拿不到 400 的差异**；`/api/auth/logout` 遇不可信 Cookie 写 → 401 **且会话未被吊销**；结构性测试：`admin` / `me` 下每个非 `GET` 路由都经由包装器；AC-22（媒体面）**原样通过**，两处用的是同一个函数（静态扫描：判定函数只有一份实现）；**媒体面 + `Authorization: Bearer <会话令牌>` + `same-site` 的写请求不再被守卫拦截**（RX-14，有意的、与 admin / me 一致的差异，表驱动里单列一行钉住）；既有的 UI / users-admin-ui / integration 套件一个不红 | `tests/unit/api-guard/*.test.ts` + 三套全量 + 运行时冒烟 |
+| AC-42 | **媒体池告警（RT-4 / W3-3）**：① 状态机逐行覆盖 16.4 W3-3 的表（`ok → low → depleted → ok`、同级不重发、未订阅只更新等级、重试退避 1 / 5 / 15 分钟、第 3 次失败放弃并写事件、重启后失败计数的处理与 LLM 版一致）；**同一张场景表参数化地分别驱动 LLM 评估器与媒体评估器，两边的发送序列必须一致（RX-4，防两份状态机漂移）**；**单 Key 池处于 `rate_limited` 冷却 → 等级 `ok`、不通知；单 Key `invalid` / `exhausted`（冷却中或冷却已过）→ `depleted`、通知（RX-3）**；② 15 分钟抑制抖动（含 `recovered`）；③ `budget` 在 LLM 与媒体之间共用且不饿死（LLM 三个到期时媒体下一拍仍能轮到）；④ 能力被关 / 上游被关 / 池为 `empty` → 静默；⑤ 负载形状：`provider` / `pool` 不变、新增**可选** `capability`；`text` 为英文；名称里的密钥形状字符串被 `safeName` 抹掉；**泄漏扫描**：负载、事件详情、日志里无明文 Key；⑥ `GET /api/admin/stats` 的 `poolAlerts` 含媒体池（带 `capabilityId`），不配 webhook 时横幅照样出现；⑦ `POOL_ALERTS=off` 一并关闭；⑧ 三列在旧库上自动补齐、二次启动不报 `duplicate column`；⑨ `tests/unit/alerts/**` 与 `credential-pool-alert` 既有用例**一个断言都不改** | `tests/unit/alerts/capability-evaluator.test.ts` + `tests/ui/pool-alert-banner.test.tsx` + `schema.test.ts` |
+| AC-43 | **计费不变量矩阵（RT-11 / W3-4）**：≥ 100 个生成用例全部满足 I1 … I6；判决表入库且每个 `n/a` 有理由；**独立性**：判决表的期望值不 `import` `classify.ts` / `admission.ts` 的任何导出（静态扫描）；跑红的用例要么修复（附 `IM-n` 与回归用例），要么登记为债务并写明**为什么不在本轮修**；整套 < 20 s | `tests/unit/media/gateway/invariants/*.test.ts` |
+| AC-44 | **小硬化（RT-5 … RT-8 / W3-5 b … f）**：① `avgLatencyMs` 排除媒体行，`requests` / `errors` / 序列不变，`byModel` 与 `byCapability` 与日志一致；② ingest：满槽 → `too_many_inflight`、**额度已退回**、各路径（成功 / 失败 / 中止）槽都释放一次；**Studio（RX-1）**：对 5 条检索结果连续点「保存」→ 任一时刻在途的 `ingestMediaAsset` ≤ 1、5 条全部成功、**没有** `too_many_inflight` 提示；其中一条失败不拖住队列里后面的条目；保存进行中仍可提交一次出图（先红后绿的 UI 用例，不得靠放宽服务端上限通过）；③ 流式 TTS：假定时器推到 300 s → 流出错、日志 `stream_truncated`、槽释放；调用方信号中止同样；定时器在正常结束时被清除（无泄漏）；④ Seedream：请求的 `model` ≠ 实例配置 → 既有的 `400 invalid_request` 且**金丝雀零连接**；两个实例配不同模型时请求被路由到服务该模型的那个；不传 `model` 行为不变；⑤（若做）事件裁剪对已删上游与安静范围生效 | `tests/unit/media/**` + `logs-stats` |
+| AC-45 | **用量单位（W3-5 a，可裁）**：`capability_units` 在旧库自动补齐；每个调用点写入**实际消耗**（成功 = 预占、可退的失败 = 0、不可退的失败 = 预占、批量 = 成功项数、TTS = `ceil(字数 / 1000)`、管理员免配额也计）；`byCapability.units` 与日志逐行求和一致，窗口内全是旧行 → `null` 且界面显示「—」；`CapabilityUsageCard` 两语言有单位名；日志列表 / DTO 不含该列；`request_logs` 列数 29 的所有钉死处同步 | `tests/unit/logs-stats.test.ts` + `tests/unit/media/schema.test.ts`（约 101–103 行钉着 28 列）+ `tests/ui/media/*` |
+| AC-46 | **窄屏顶栏与矩阵（W3-6 a / b）**：三个顶栏按钮的文字 `span` 都引用 `HEADER_ACTION_LABEL_CLASS`、按钮保留 `aria-label` 与 `title`；360 px 截图里页面标题完整可读（走查证据）；（若做 b）768 px 下矩阵的「今日」「每人日额度」可见且无横向溢出 | `header-actions.test.tsx` + 走查截图 |
+| AC-47 | **i18n 与交互（RT-9 / W3-6 c / d / e）**：`egress` 命名空间两语言键齐全、组件零汉字、无死词条；`PoolAlertBanner` 同；`i18n-coverage.test.ts` 白名单**恰好少两行**且全绿；（若做 e）六条交互修复各有一个先红后绿的 UI 用例 | `i18n-dictionary.test.ts` + `i18n-coverage.test.ts` + `tests/ui/**` |
+| AC-48 | **第二次走查（W3-6 f）**：产出 W3-6 f 第 2 条的八项；**对比度 CSV** 存在且两主题 × 两页面无 < 3:1 的条目（3–4.5:1 的已登记）；键盘全路径无焦点陷阱、焦点顺序合理；`reduced-motion` 下无长动画；目视 ≥ 36 张且汇报里列明哪些看了哪些没看；P0 / P1 已修并有用例，其余已登记 `D-42` 起并附截图出处；**不得**以「无页面错误、无横向溢出」代替 | 汇报 + scratchpad 产物 |
+| AC-49 | **接入示例（RT-12 / W3-7，可裁）**：三种语言 × 四个页签的**黄金字符串**用例；示例里的 JSON 体 = Studio 构造器的输出（不变量）；体内任何长于 200 字符的字符串被替换为 `<omitted N chars>`；**引号用例（RX-7）**：提示词取 `it's`、`say "hi"`、`$(echo pwned)`、反引号、`C:\temp\new`、换行、`'''`、`"""` 各一遍——curl 示例的 heredoc 正文经 `JSON.parse` 与原请求体 deep-equal，且正文里**没有**一行恰为 `JSON`；Python 示例 `r"""…"""` 之间的正文经 `JSON.parse` 与原请求体 deep-equal；Node 示例的对象字面量求值后与原请求体 deep-equal；示例中**不出现**任何形如 `ar-` 的密钥（正则扫描）；视频示例含轮询；首帧用占位 `origin`、挂载后替换；组件文件零汉字、两语言词条齐全；**往返**：把 curl 示例的请求体喂给真实适配器的 `normalize`（或打桩网关）得到合法输入 / 2xx | `tests/ui/media/snippets.test.tsx` + `snippet-builders.test.ts` + 集成冒烟 |
+| AC-50 | **文档与数字（W3-8）**：16.3 的所有数字在 README、`.claude-index`、两个 README 契约测试、本文 §8.12 / 附录 C 同步；路由仍是 **100**（本轮没动它）；`request_logs` 29 列与 `capability_providers` 23 列的钉死处已同步（`grep -rn` 复核）；16.10 对账表逐条改为「已落地」；`IM-55` 起的缺陷已追加到第七节且**正文未改** | `readme-contract` 两个测试 + `grep` |
+| AC-51 | **门（W3-8）**：`tsc --noEmit` 退出码 0；unit / UI / integration 全绿（数字写进汇报，**不引用本文的记录**）；`next build` 成功；运行时冒烟 ≥ 39 项全过（逐项清单见 W3-8，RX-12）；**LLM 面除 R-26 列出的故意改动外零回归**（`tests/unit/egress/**`、`egress-core/**`、LLM 三套不改断言、不变红） | 五道门 + 冒烟输出 |
+
+### 16.10 对账表（文档先于代码的差异；第三轮落地后改为「已落地」）
+
+| 追溯 | 正文位置 | 代码现状（本节点已核实） | 第三轮动作 | 状态 |
+|---|---|---|---|---|
+| RT-1 | §5.2 · §8.4 · README 账号章 | `users.ts:608` 只删会话与用户行；`api-helpers.ts:384` 对 `owner === null` 放行；`apikeys.ts:218` 只判 `revoked_at` | W3-1 | 已落地（第三轮实施节点；证据见文末「七」与 §16.12） |
+| RT-2 | §5.8 · §8.8 · §8.10 | 无外键、无回收；`ACCOUNT_REFERENCES` 不存在 | W3-1 | 已落地（第三轮实施节点；证据见文末「七」与 §16.12） |
+| RT-3 | §5.2（RW-1 段）· AC-22 · D-26 | 守卫只被 `authorizeMediaCaller` 调用；`withAdmin` / `withAuth` 不调用 | W3-2 | 已落地（第三轮实施节点；证据见文末「七」与 §16.12） |
+| RT-4 | §5.14 · §11 · D-25 | `evaluator.ts` 只读 `providers`；`AlertWebhookEvent` 四值；横幅只含 LLM 池 | W3-3 | 已落地（第三轮实施节点；证据见文末「七」与 §16.12） |
+| RT-5 | §5.13 · AC-14 | `stats.ts` 的 `AVG(latency_ms)` 含媒体行 | W3-5 b | 已落地（第三轮实施节点；证据见文末「七」与 §16.12） |
+| RT-6 | §5.4 · D-30 | `SLOT_TAKERS.search` 不占槽；ingest 经 `admit` 但无槽 | W3-5 c | 已落地（第三轮实施节点；证据见文末「七」与 §16.12） |
+| RT-7 | §5.7.C · D-31 | `pipeAudio` 无总时限、不读调用方信号 | W3-5 d | 已落地（第三轮实施节点；证据见文末「七」与 §16.12） |
+| RT-8 | §4.1 · D-32 | `ark-image.ts:98` `supports: () => true` | W3-5 e | 已落地（第三轮实施节点；证据见文末「七」与 §16.12） |
+| RT-9 | §9.4 · i18n 白名单 | `ProviderEgressDialog.tsx` 与 `PoolAlertBanner.tsx` 仍在白名单 | W3-6 c / W3-3 | 已落地（第三轮实施节点；证据见文末「七」与 §16.12） |
+| RT-10 | §9.1 · D-27 / D-28 | 360 px 标题被挤；768 px 隐藏两列 | W3-6 a / b | 已落地（a：顶栏文字 span 与按钮引用两个常量并有用例；b：`CapabilityMatrix` 768 px 用例 `matrix-width.test.tsx`；360 / 768 px 的真实截图在走查产物里，见文末「七」） |
+| RT-11 | §10.2 · AC-24 / 32 | 无「失败点 × 出网 × 能力」的交叉积测试 | W3-4 | 已落地（第三轮实施节点；证据见文末「七」与 §16.12） |
+| RT-12 | §9.3 | Studio 无任何接入说明 | W3-7 | 已落地（第三轮实施节点；证据见文末「七」与 §16.12） |
+| RX-1 | W3-5 c · AC-44 ② · R-34 | `use-result-save.ts` 允许多条保存并发（`saveStates` 逐条、无队列）；`SLOT_TAKERS.search` 不占槽 | W3-5 c 的 Studio 串行队列 + `result-save-queue.test.tsx` | 已落地（第三轮实施节点；证据见文末「七」与 §16.12） |
+| RX-2 | W3-1 · AC-40 ③ | 无 `orphans.ts`；终态任务行按 30 天保留期清理（`pruneOldJobs`） | `listOrphanAccountIds` 只数存活资产 / 存活任务 / 用户配额行 | 已落地（第三轮实施节点；证据见文末「七」与 §16.12） |
+| RX-3 | W3-3 第 2 条 · AC-42 | `CapabilityPoolCounts` 已含 `serviceable` / `downCooling` / `awaitingRecheck`；LLM 的 `usable` 排除一切冷却 | 媒体池 `usable` = `serviceable − downCooling − awaitingRecheck`；单 Key 限流用例 | 已落地（第三轮实施节点；证据见文末「七」与 §16.12） |
+| RX-4 | W3-3 第 1 / 4 条 · AC-42 ① | `isDue` / `retryNotDue` / `notifyLevelChange` 写死 `providers` 表名且不在搬迁清单 | 媒体版独立实现 + 独立重试时钟 + 同一张场景表驱动两个评估器的对拍用例 | 已落地（第三轮实施节点；证据见文末「七」与 §16.12） |
+| RX-5 | W3-3 第 6 条 | `describeActor` 只认 `system:traffic` / `probe` / `scheduler`；`view.ts` 的 `describeEvent` 无动词表 | 改 `capability-state.ts` / `EventList.tsx` / `capability-copy.ts` + 词条；**不**改 `view.ts` | 已落地（第三轮实施节点；证据见文末「七」与 §16.12） |
+| RX-6 · RX-7 | W3-1 路由内联回收 · W3-7 规则 2b | 无内联上限；无示例构造器 | `INLINE_RECLAIM_ASSET_LIMIT` 与 `deferred`；curl / Python / Node 的引号定式与黄金用例 | 已落地（第三轮实施节点；证据见文末「七」与 §16.12） |
+| RX-8 … RX-14 | R-26 · W3-1 / W3-2 / W3-4 / W3-8 的措辞、路径、编号与算式 | 见 v5 评审记录 | 文档与测试清单就地更正，无独立代码动作 | 已在本文落实 |
+
+### 16.11 本轮新增的设计规则（附录 A 的 L-n 续编）
+
+| id | 规则 | 钉在哪条验收 |
+|---|---|---|
+| L-19 | **删除一个主体，要清点「所有存着它 id 的地方」和「所有发给它的凭据」。** 没有外键的时候，清点靠纪律；纪律要变成**会红的测试**：遍历 `sqlite_master`，每个含 `user_id` / `owner_user_id` 列的表必须登记处置方式（回收 / 撤销 / 留作审计 / 级联） | AC-40 ⑦ |
+| L-20 | **安全守卫放在包装器里，不放在路由里；并用结构性测试证明没有路由绕过它。** RW-1 把守卫放进了 `authorizeMediaCaller`（一个路由族的入口），于是另一个路由族（更危险的那个）漏了；对策必须和威胁用**同一个范围**核对（RW-1 的教训「对策要和威胁用同一个坐标系核对」的推论） | AC-41 |
+| L-21 | **要通知人的状态机，镜像一台已经被验证过的，不另发明。** 抑制抖动、退避、预算、订阅过滤这些细节，每一条都是 LLM 版踩过的坑 | AC-42 |
+| L-22 | **钱的路径要有「交叉积 + 独立预言机」的系统性证据，而不是更多的逐条用例。** 逐条用例能证明「我想到的情形对」，交叉积才能回答「我没想到的情形里有没有错」；预言机若从实现里推导，就是用实现测实现 | AC-43 |
+| L-23 | **示例代码是产品的一部分，必须由产品自己的构造器生成并被测试。** 手写的示例与 API 的漂移，从第一次改字段起就开始了 | AC-49 |
+
+### 16.12 给下游节点的硬性条件与终局交付清单
+
+**硬性条件**（下游「代码开发」「代码 Review、修复与提交」节点必须满足，未满足即退回）：
+
+1. **RT-1 / RT-3 先红后绿**：两条的红灯用例先于任何修复，**汇报里贴红灯输出**。本文对它们的结论来自读码，不是运行证据。
+2. **LLM 面零回归，唯一的合法例外是 R-26**：认证层对悬空 owner 的 Key 改判 401。被改的断言必须**逐条列在汇报里**并写明理由；其余断言一个不许改。
+3. **W3-4 的预言机必须独立**（AC-43 的静态扫描）；矩阵跑红**不得**靠改预言机迁就实现。
+4. **走查必须是真浏览器、真截图、仪器化对比度**（W3-6 f），并诚实报告覆盖范围；**不得**把「没截到」写成「没问题」。
+5. **不得声称真实上游已被验证。** 本轮同样只有桩，没有真实凭证；下方「未经验证」一栏原样保留、不许悄悄删。
+6. **实施中发现的方案缺陷沿用既有章节追加**（`IM-55` 起，第七节），**不改正文**；16.10 对账表落地一项改一项。
+7. 数字同步（16.3）以 `grep -rn` 复核，漏一处即整套红灯（R-24 的同类风险）；**路由总数本轮不变，仍是 100**。
+8. 提交只用 `git add <具体路径>`；**不得入库**：`deploy/`、`.agentmesh/`、`data/`、`.next/`、`node_modules/`、`*.tsbuildinfo`、任何含密钥的文件。
+9. 设计与界面沿用既有令牌（Supabase 式的紧凑、Anthropic 式的克制）：**不新增颜色**，深色主题无写死的浅色，所有交互元素有可见焦点环。
+10. **（v5 · RX-1）W3-5 c 的服务端槽改动与 Studio 的串行保存队列必须同批落地**，不得只做前者：只改服务端会让 Studio 的多选保存撞 `429`。对应的 UI 用例先红后绿。
+11. **（v5 · RX-3 / RX-4）媒体池告警的 `usable` 取 `serviceable − downCooling − awaitingRecheck`（冷却中的 `rate_limited` 仍算可用）**，并以「同一张场景表驱动 LLM 与媒体两个评估器」的对拍用例防状态机漂移；不得为了「与 LLM 的 `usable` 逐字一致」而改回去，也不得为了共享代码改动 LLM 评估器的既有路径。
+
+**终局交付清单（Release readiness；W3-8 逐项填上实测结果，第三轮完成后交给产品负责人）**
+
+| 类别 | 内容 |
+|---|---|
+| ✅ 有自动化证据 | 六个能力在**桩上游**上端到端（出图含部分失败、出片排队到下载到 `Range`、TTS 的 url 与流、三路检索翻页、探针七种结果、实测）；账号 / 档位 / 配额 / 并发 / SSRF / 出网 / 资产 / 任务状态机；账号生命周期（W3-1）；全站写防线（W3-2）；池告警（W3-3）；计费不变量矩阵（W3-4） |
+| 🔶 仅桩验证，**须真实凭证确认**（上线验收 §10.3 的十步由人来做） | ① ARK 图片 `n > 1`（本设计恒发 `n:1`，规避）；② 视频轮询时换账号 Key 的状态码形态；③ Freesound 预览直链能否无认证下载；④ TTS 非 `mp3` / `24000` 的格式；⑤ Seedance 参考图的 300–6000 px / 0.4–2.5 阈值是 Ecliptrix 的客户端预检，ARK 官方拒绝线可能更宽（W2-8 只拒明显违规者）；⑥ 兄弟子域威胁是否真实取决于部署的域名结构（W3-2 的收紧不伤任何同源路径，所以无论如何值得做） |
+| ❌ 明确不做（有重启条件，见 16.6） | `asr` · `voice_clone` · `custom-http` · 幂等键 · 价格 / 成本 / 预算 · 任务完成回调 · 签名资产直链 · 登录 CSRF（D-40）· 管理员对成员数据动作的审计 |
+| 📋 已知限制（如实告知） | 单进程部署（并发闸与调度器在进程内，D-11）；**媒体池没有定时探活**——凭证健康只来自真实流量与手动探针 / 实测，闲置上游的 Key 失效要等第一次失败的调用才进入告警（D-41，RX-13）；调度器一拍内 `await` 完整下载（D-22，已有慢拍告警）；流式 TTS 不窥探首帧（D-21）；LLM 时代的页面仍是英文（i18n WP-4 … WP-7） |
+| 🧭 上线前十分钟 | 部署后按 §10.3 的十步走一遍；**再加三步**：⑪ 用一把真 Key 把某个池故意弄到 `low`，确认 webhook 收到带 `capability` 字段的通知且总览出现横幅；⑫ 删除一个测试成员，确认其 Key 立刻 401、其产物从磁盘消失；⑬ 在 Studio 的某个页签点「代码示例」，把 curl 复制到终端换上自己的 Key，确认得 2xx |
+
+---
+
 ## 附录 A · 上一轮的教训（前置成设计规则）
 
 > 「上一轮」= 被硬回退的 `ba66c7b` / `97adf03` / `bdfd544`。下表每条都是**真实发生过**的缺陷（来自当时的设计评审与代码 Review），
@@ -2230,6 +2788,127 @@ R-21 / R-22 / R-23 已登记在 §11。另有两条只属于第二轮：
 
 **提交**：按 §15.3 W2-0 拆为 3 个 `feat:` 提交，每个都逐路径 `git add`（未使用 `-A` / `.`）：① 库与数据层（`src/lib/**`、`src/instrumentation.ts`、`scripts/rotate-encryption-key.mjs`、`tests/unit/**`）；② 路由（`src/app/api/**`）；③ 控制台、词典、文档与其余测试。`deploy/`、`.agentmesh/`、`data/`、`.next/`、`*.tsbuildinfo` 均未入库（`.claude-index/` 与 `CLAUDE.md` 本就在 `.gitignore` 里）。
 
+### 七、第三轮（Iteration 3/3）实施中发现的缺陷与处置（`IM-55` 起；**正文未改**）
+
+> 由第三轮的「代码开发」与「代码 Review」节点追加，格式同「五」「六」（id / 级别 / 位置 / 问题 / 处置；每条修复附一个**修复前会失败**的回归用例）。**设计节点没有在此写任何条目**：设计阶段发现的缺陷在 §16.2 的 `RT-n`。债务从 `D-40` 起编号；§16.10 的对账表落地一项改一项。
+
+| id | 级别 | 位置 | 问题 | 处置 |
+|---|---|---|---|---|
+| IM-55 | P3 | `api-helpers.ts` · RX-14 · AC-41 | **RX-14 描述的「可观察差异」不存在。** 设计称媒体面的守卫此前不看令牌来源、`Authorization: Bearer <会话令牌>` 也被拦，改后不再被拦。读码核实：`extractClientApiKey` 把**任何** `Authorization: Bearer …` 都当作 `ar-` Key 读取，所以媒体面**从来不接受** Bearer 会话令牌（总是 `401 authentication_error`，与 `Sec-Fetch-Site` 无关）；守卫只会碰到 Cookie 携带的会话。 | 正文未改；`tests/unit/api-guard/cookie-write.test.ts` 钉住真实行为（三种站点头 × Bearer 会话令牌 → 均 401，当作未知 Key）；README 不声称该差异。AC-41「媒体面 + Bearer 会话令牌 + `same-site` 不再被拦」按此理解：不被拦 = 它本来就不在这条路径上。 |
+| IM-56 | P2 | `src/lib/alerts/webhook-config.ts` `saveWebhook`（不在 §16.4.1 文件表） | 保存 / 清除 Webhook 时只把 `providers.alert_failures` 清零；媒体行连续 3 次投递失败后「放弃」，管理员修好 Webhook 之后该行仍卡在放弃态，直到池等级再次变化。同型缺陷：新增的状态表没有同步到既有的「重置点」。 | 同一处加上 `capability_providers.alert_failures` 的重置，并有一条先红后绿的用例。 |
+| IM-57 | P3 | §16.4.1 文件表 | 表里写 `WebhookPayload` 在 `types.ts`、控制台 `PoolAlert` 在 `components/console/types.ts`；实际 `WebhookPayload` 定义在 `alerts/webhook-delivery.ts`，控制台的 `PoolAlert` 定义在 `components/console/credential-types.ts`（经 `types.ts` 再导出）。 | 改动落在实际定义处；`src/lib/types.ts` 只加 `PoolAlert.capabilityId?`。 |
+| IM-58 | P3 | `src/lib/alerts/common.ts` | 除表里的四个助手与四个常量外，还把纯类型 / 纯函数 `AlertLevel`、`toAlertLevel`、`eventFor`、`levelText`、`EvaluateOptions` 搬了出来，免得告警文案在两个评估器里各有一份。 | LLM 行为不变：`tests/unit/alerts/evaluator.test.ts` 与 `tests/ui/credential-pool-alert.test.tsx` 零改动、全绿。 |
+| IM-59 | P3 | `src/components/ui/Modal.tsx`（不在文件表）· W3-6 e ④ | 「清理确认键在 dry-run 载入 / 失败时可点却无动作」需要让确认键可被调用方禁用，而共享的 `ConfirmDialog` 没有这个入口。 | `ConfirmDialog` 增**可选**的 `isConfirmDisabled`（缺省 `false`，其余调用方不变）；`tests/ui/credential-pool-alert.test.tsx` 对 `Modal.tsx` 源码文本的钉子由 `disabled={!matches}` 改为 `disabled={!matches \|\| isConfirmDisabled}`（意图不变：「键入口令前确认键禁用」）。 |
+| IM-60 | P3 | W3-6 e 的「先红后绿的 UI 用例」 | UI 套件是 node 环境 + `renderToStaticMarkup`，不能点击，也没有 DOM。六条交互修复不可能写成「点击后断言」。 | 每条都把**决定**抽成纯函数 / reducer，并用它钉住：④⑤⑥ 在 `tests/ui/capabilities/console-polish.test.ts`（`canConfirmPurge`、`reduceLiveTestForm`、`firstCapabilityNeedingAttention`）；①② 在 `tests/ui/media/library-refresh.test.ts`（`merge-refresh.ts`：刷新合并而不丢已加载页、查看器按 id 而非下标）与 `asset-deletion.test.tsx`（`asset-events.tsx`：删除跨任务卡与「我的资产」传播）；③ 在 `result-save-keys.test.tsx`（`save-states.ts`：按 能力 + 上游 + 结果 复合键、删除后复位）。 |
+| IM-61 | P2 | `components/console/media/save-states.ts` ↔ `SearchResultGrid.tsx` | W3-6 e ③ 新增的 `save-states.ts` 为拿到 `SaveState` 类型 `import` 了 `SearchResultGrid.tsx`，而后者又 `import` 它——**类型环**。被 `tests/ui/pages.test.ts` 的「整个源码图无环」用例抓到（门，而不是评审）。 | `SaveState` 的定义移到 `save-states.ts`，`SearchResultGrid.tsx` 再导出同名类型，既有的四处 `import` 一字不改；该用例转绿。 |
+| IM-62 | P3 | `tests/unit/egress/dispatch.test.ts` | 在机器同时跑着多个 vitest 进程 / 浏览器时，「node 路径拨自己的连接」一例曾超时一次（15 s）；**单独重跑 3 / 3 通过**（约 1.7 s），共享出网层源码与该目录测试本轮零改动。 | 判为负载抖动，不改超时、不放宽断言；最终门在机器空闲时全量复跑。 |
+| IM-63 | P3 | W3-8 · 运行时冒烟 | 第二轮的「24 项冒烟」清单没有留存（只存在于当时的临时脚本里），无法「沿用」。另外 `ingest` 的 `sourceUrl` 属**客户端提交的 URL**，`MEDIA_ALLOW_PRIVATE_UPSTREAM` 从不放开它，所以桩上游（回环地址）上无法在运行时走通 `ingest` 的成功路径。 | 本轮重建冒烟脚本（逐项计数 **49**，≥ 39）：基线 25 项（#1–#25：访客 / 外壳、管理员登录、六个上游与 Key、成员与自建 Key、能力清单、出图、Cookie 读资产、Range、视频任务轮询到完成、语音、检索、ingest 拒绝回环、活动流、资产删除及其幂等）+ 四个页签的 curl 体打真实网关 2xx（#26–#29）+ R-27 的四条真实写路径（#30–#33 `same-site` 重放 401 且状态不变；#34–#37 同源 2xx）+ `text/plain` 400、Bearer 不受守卫、登出两例（#38–#41）+ 删号 5 项（#42–#46：含 Key 打媒体面 401、打 LLM 中转 401、文件 / 行核对）+ Webhook 配置、本地接收端收到带 `capability` 的真实投递、总览 `poolAlerts`（#47–#49）。`ingest` 在运行时改为断言「回环 `sourceUrl` 被 SSRF 守卫拒绝（400 `invalid_request`）」；成功路径仍由 `tests/integration/media-*.integration.test.ts`（主机别名）覆盖。 |
+
+
+**第三轮的红灯证据（硬性条件 1：先红后绿，不是读码结论）**
+
+- **RT-1（删账号后 `ar-` Key 仍可用）在运行实例上复现**：`tests/unit/media/api/account-deletion.test.ts` 在未改源码时 6 例中 **4 例红**——删除成员后其 Key 打 `POST /api/v1/media/search/images` 得 `expected 200 to be 401`；`api_keys.revoked_at` 仍为 `NULL`（`expected null not to be null`）；用裸 SQL 删掉 owner 行后同样 `200`；在 `users` 上建 `BEFORE DELETE` 触发器 `RAISE(ABORT)` 后，旧实现**先删光会话再失败**（`expected 0 to be greater than 0`，没有事务）。修复后 9 例全绿。
+- **RT-3（跨站写防线只装在媒体客户侧）在运行实例上复现**：`tests/unit/api-guard/cookie-write.test.ts` 未改源码时 **28 例红、145 例绿**（绿的恰是「应放行」的那一半：同源、`Sec-Fetch-Site` 缺省、Bearer）。红的包括：`DELETE /api/admin/users/{id}` 带 `Sec-Fetch-Site: same-site` 得 `200`（账号真的被删）、`text/plain` 带体的 `POST /api/admin/keys` 得 `200`（Key 被创建）、`same-site` 的登出得 `200`（会话被吊销）。修复后 177 例全绿。
+
+**R-26 逐条清单（硬性条件 2：LLM 面唯一的合法例外）**——跑出来的红灯恰好是 RX-8 读码圈出的三处，没有多也没有少：
+
+| 测试 | 原期望 | 新期望 | 理由 |
+|---|---|---|---|
+| `model-tier/enforcement.test.ts`「fails closed to the lowest tier when the owning account was deleted」 | `403` + 一行 `tier_denied` 审计 | 改名为「refuses the key of a deleted account like an unknown key」：`401`、上游零调用、**无**审计行；另增「owner 行消失但 Key 未撤销」一例（裸 SQL）同样 `401` | 删号即撤销其 Key；认证层对悬空 owner 的 Key 与未知 Key 同一个 401（RT-1） |
+| `model-tier/boundary.test.ts`「fails closed when the owning account disappeared…」 | `deleteUser` 后 `decide()` 仍得 `basic` 受限访问 | 拆成两例：`deleteUser` 后 `decide()` 得 `null`（Key 已不可认证）；**原断言原样保留**给「裸 SQL 删 owner、Key 未撤销」这一历史状态（`resolveKeyAccess` 的纵深防御仍在） | 注释 “The key still authenticates” 描述的正是 RT-1 的缺陷 |
+| `model-tier/models-filter.test.ts`「treats a key whose owner was deleted as the lowest tier」 | `GET /api/v1/models` `200` + 最低档列表 | 改名为「refuses the key of a deleted account with the plain 401」：`401` | 同上 |
+
+`access.test.ts` 与 `qa-hardening.test.ts` 的 `resolveKeyAccess` 悬空 owner 用例**一字未改**、仍绿（AC-39 ⑥）；`member-api/models.test.ts` 复核：不受影响。其余 LLM 面断言（`tests/unit/egress/**`、`egress-core/**`、`tests/unit/alerts/evaluator.test.ts`、`credential-pool-alert.test.tsx`）零改动。
+
+**W3-4 计费不变量矩阵的结果**：判决表 × 失败点 × 出网 × 能力共 **251 个生成用例**（image 76 · speech 75 · search 47 · video 31 · ingest 22）加 17 条判决表自身的结构 / 独立性用例与 15 条管理员免配额用量用例，整套约 6 s，**首次运行即全绿，没有发现新的计费 / 槽 / 泄漏 / 孤儿文件缺陷**。这个结论的分量要如实说：它证明「`attempt` / `admission` / 日志在这个交叉积上与手写判决表一致」，不证明真实上游的行为（那仍只有桩）。判决表不 `import` `classify.ts` / `admission.ts`（静态扫描用例钉着）。
+
+**评审结论里「无法在本地证实的假设」的回写**
+
+- **RT-1 / RT-3**：已在运行实例（`next start` 生产构建 + 真 Cookie + 浏览器式头）上复现并验证修复，见上与冒烟 #30–#45。**「兄弟子域威胁是否真实」仍取决于部署的域名结构**：本轮只证明了「同源路径零影响、`same-site` 被拒」，没有一个真实的兄弟子域去攻击它。
+- **RX-3**：单 Key 池的限流噪声判断仍只基于代码语义，没有用真实上游复现；用例钉住了两侧（`rate_limited` 不通知；`invalid` / `exhausted` 通知）。若上线后单 Key 池在真实限流下仍频繁 `depleted`，回写这里并重估。
+- **RX-6**：`INLINE_RECLAIM_ASSET_LIMIT = 500` 仍是经验值，没有度量 `deleteAssetNow` 的单条耗时（本地盘上桩数据的耗时不能代表网络盘）。
+- **六个上游契约**仍只在桩上验证过（见 §16.12「🔶」一栏，原样保留）。
+
+**债务登记（本轮新增）**：`D-40` 登录 / 注册 CSRF、`D-41` 媒体池定时探活（均已在 §16.6 占用）；走查与矩阵共用的顺序序列自 `D-42` 起，见下一小节。
+
+
+**门（第三轮「代码开发」节点在最终工作树上自己跑出的结果；不引用任何文档里的旧记录）**
+
+| 门 | 开工基线（未改动的 HEAD `87ea7a3`） | 最终工作树 |
+|---|---|---|
+| `tsc --noEmit` | 退出码 0（8 s，增量缓存） | 退出码 **0** |
+| unit（`npm test`） | 219 个文件 / 4646 个用例，52 s | **238 个文件 / 5293 个用例**全绿，约 46 s |
+| UI（`tests/ui/vitest.config.ts`，含 `users-admin-ui`） | 104 / 2149，26 s | **116 个文件 / 2373 个用例**全绿 |
+| integration（`tests/integration/vitest.config.ts`，含 `scripts-*` 全组） | 18 / 273，676 s | **18 / 273**全绿，569 s |
+| `next build`（`rm -rf .next` 后、`NODE_ENV` 未设） | — | 成功（`Compiled successfully`） |
+| 运行时冒烟（`next start` 生产构建 + 桩上游） | — | **49 / 49**（要求 ≥ 39；构成见 IM-63） |
+
+用例数的增量（+647 unit、+224 UI）里，本节点自己写的是 `account-deletion` · `orphans` · `cookie-write` · `route-guards` · `console-polish`，其余来自四个并行工程师的切片（告警、矩阵、用量 / 加固、接入示例）与走查修复。已知抖动一次：`egress/dispatch.test.ts` 在机器同时跑浏览器与多个 vitest 时超时，单独重跑 3 / 3 通过（IM-62）。
+
+**W3-6 f 走查的留痕（真浏览器：`playwright-core` + Edge；生产构建 + 桩上游 + 造好每一种状态的数据）**
+
+- 产物（scratchpad，会话结束后可能被清理）：`…/scratchpad/shots/`（86 张 PNG：基础态、键盘路径逐步、载入态 / 错误态、抽屉「活动」「出网」「空池」、实测对话框、资产查看器、告警横幅、窄屏）；`…/scratchpad/walk/{try.csv,try-light.csv,try360.csv}`（仪器化对比度，每份约 6 100 – 6 700 行：页面 × 主题 × 语言 × 元素类型 × 选择器 × 前景 / 背景 / 比值 / 字号 / 判定）；`kb-admin-dark-en.json`（35 条）与 `kb-studio-dark-en.json`（22 条）键盘全路径记录（二者最后一条 `errors` 均为 `[]`）；`focus-ring-dark+light.json`（40 个场景，焦点环缺失 0）；`reduced-motion.json`（50 个场景，> 0.01 ms 的过渡 / 动画 **0** 个）；`problems.jsonl`（脚本自身的失败记录，如词条键写错，不是产品缺陷）。
+- 走查发现并**已修**的缺陷：① `TierBadges` 里「已关闭的档位」徽标用 `opacity-60` 压暗，11 px 文字对比度只有 2.7:1（深色）/ 2.32:1（浅色）→ 改为删除线（`line-through`），不再靠透明度表达状态；② 嵌套对话框 / 抽屉的行为（`Modal.tsx`、`use-dialog-behavior.ts`，用例 `tests/ui/dialog-nesting.test.ts`、`readiness-and-matrix.test.tsx`）。对应的 UI 套件在最终工作树上全绿。
+- **仍未解决、如实登记**：
+  - `D-42`（P2，设计系统级）：表单控件边框（`input` / `select` / `textarea`）与开关（`switch`）关闭态轨道用的是 `--border-strong`（深色 `#3a3a3a` on `#171717` = **1.58 : 1**；浅色 `#d4d4d4` on `#f8f8f8` = **1.40 : 1**），低于 WCAG 1.4.11 对界面部件的 3 : 1。对比度 CSV 里 `< 3` 的行，除下面的徽标与测量伪影外，**全部**是这一类（`ui-field-edge` + `ui-toggle`：深色 161、浅色 116、360 px 宽 162 行；三份 CSV 的 `FAIL<3` 总行数 172 / 127 / 166，差额是 3 – 4 行文字类徽标与 8 行伪影）。修它要么新增一个更强的边框令牌，要么改全站所有表单的边框——前者违反本轮硬性条件 9（不新增颜色），后者波及 LLM 时代的全部页面（不属于本需求）。**这是 AC-48「两主题 × 两页面无 `< 3:1` 条目」未能满足的原因**，证据 = 上述三份 CSV 的 `FAIL<3` 行；重启条件：下一轮做设计令牌时一并处理（需先定新令牌的值并核对深浅两主题）。
+  - 对比度 CSV 的 `ui-icon-only-control` 8 行 `FAIL<3`（前景 = 背景 = 缩略图遮罩色）判为**测量伪影**：那是覆盖在缩略图上的整张卡片透明点击区（`aria-label="Open: …"`），没有图形字形可测；已用 `aria-label` 与焦点环核对，**不登记为缺陷**。
+  - **三份 CSV 是在 `TierBadges` 修复进入构建之前测的**（CSV 里仍有该徽标的 2.7 / 2.32 : 1；修复的源码改动在 11:19，进入构建的二次构建在 CSV 之后的 11:34）：文字类 `< 3` 在修复后的复测结果**没有在本节点验证到**；走查代理在被要求收尾前没有交出最终报告，所以「逐张目视了多少张」「重拍后的最终计数」**未经本节点核实**，不得当作已满足 AC-48 第 ⑧ 项（目视 ≥ 36 张）。这一项与上面的 `D-42` 一起，是本轮对 AC-48 的**如实保留**。
+
+
+**§16.12「终局交付清单」的实测填写（本轮「代码开发」节点）**
+
+| 类别 | 实测结果 |
+|---|---|
+| ✅ 有自动化证据 | 账号生命周期（W3-1：删号撤销 Key、孤儿回收、路由契约，`account-deletion` 9 例 + `orphans` 全套）；全站写防线（W3-2：表驱动 177 例 + 结构性扫描 + 运行时 `same-site` 重放 401 / 同源 2xx 的八条真实写路径）；媒体池告警（W3-3：状态机、与 LLM 评估器的对拍、真实 Webhook 投递带 `capability`）；计费不变量矩阵（W3-4：251 个生成用例，首次即全绿）；用量单位 / 并发槽 / 流式时限 / Seedream 模型收口（W3-5）；接入示例（W3-7：黄金串 + 引号往返 + 四个页签打真实网关 2xx） |
+| 🔶 仅桩验证，须真实凭证确认 | **原样保留**（本轮没有真实凭证）：① ARK 图片 `n > 1`；② 视频轮询时换账号 Key 的状态码形态；③ Freesound 预览直链能否无认证下载；④ TTS 非 `mp3` / `24000` 的格式；⑤ Seedance 参考图的尺寸阈值；⑥ 兄弟子域威胁是否真实（W3-2 只证明了「同源零影响、`same-site` 被拒」）。另加：⑦ `INLINE_RECLAIM_ASSET_LIMIT = 500` 与 RX-3 的「单 Key 池限流噪声」判断都没有用真实负载 / 真实上游度量 |
+| ❌ 明确不做 | 同 §16.6，未新增 |
+| 📋 已知限制 | 同 §16.12 原文；另加：**对比度 `D-42`**（表单控件边框与开关轨道 1.4 – 1.65 : 1，设计令牌级，未改）；走查代理未交最终报告，目视张数与修复后的复测未经本节点核实 |
+| 🧭 上线前十分钟 | ⑪ 池告警：运行时冒烟里已用真 `next start` + 本地接收端验证过一次（把单 Key 池打成 `depleted`，接收端收到带 `capability` 的投递，`GET /api/admin/stats` 的 `poolAlerts` 含 `capabilityId`）——**上线仍须用真 Key 与真 Webhook 再走一遍**；⑫ 删号：冒烟里验证了 Key 打媒体面与 LLM 中转都 401、行与文件按「同 sha 还有别人引用则文件保留」的规则回收——**上线仍须用真实成员再走一遍**；⑬ 接入示例：四个页签的 curl 体已对生产构建打到 2xx——**上线仍须由人把示例复制到自己的终端、换上自己的 Key 跑一次** |
+
+### 八、第三轮「代码 Review、修复与提交」节点发现并就地修复的缺陷（`IM-64` 起；**正文未改**）
+
+> 方法：节点先在**未改动的待提交树**上自己跑了 `tsc`（退出码 0）、unit（238 / 5293）、UI（116 / 2373），再并行派了四个**只读**评审（账号生命周期与写防线、告警与计费网关、管理台、成员 Studio），**每条发现都回到代码里重读后才处置**：成立的就地修并补**修复前会失败**的用例（凡标「红灯已验」的，都把修复临时撤掉跑过一遍确认变红，再恢复），不成立或属取舍的登记为债务。四个评审**都没有找到会出事故的正确性 / 安全缺陷**——账号删除的原子性、Cookie 守卫的误伤与绕过、孤儿回收对存活账号的安全性、告警状态机与 LLM 面的逐行一致、`capability_units` 无重复计数、Seedream 模型收口与多实例路由，评审逐项核过（结论「checked, none」）。下表是**确实成立**的缺口。
+> **修复后在最终工作树上的结果**见本节末尾的「门」小节。
+
+| id | 级别 | 位置 | 问题 | 处置 |
+|---|---|---|---|---|
+| IM-64 | **P2（资源）** | `gateway/speak.ts` · RT-7 · W3-5 d | **流式 TTS 的时限与调用方信号在「等第一帧」时还没装上。** `readFirstAudio` 在 `watch.arm()` 之前 `await`；经机场节点的上游若发完响应头后只涓流半行 NDJSON（或调用方此时挂断），`speak()` 一直悬着、占着并发槽——这正是 RT-7 要堵的洞，只是堵在了第一帧之后。直连路径因 `fetch` 仍持有信号而不受影响。 | `watchStream` 拆成 `start`（读第一帧**之前**起时限与监听）/ `attach`（流建好后才能 `controller.error`）/ `stop`（调用自己失败时不动日志与槽）三步；第一帧读失败时由 `cutError()` 给出真正原因（`timeout` 或 `aborted`，而不是被取消的 reader 报的「无音频」）。额度口径沿用既有分类：超时先于任何音频 → 退回；调用方挂断 → 不退。新增 3 例（无首帧 → `timeout` + 槽与额度；首帧前挂断 → `aborted` 保留额度；信号已中止 → 不留计时器）。**红灯已验**（去掉 `watch.start()` 后整组变红）。 |
+| IM-65 | **P2（计费）** | `media/snippets/snippet-builders.ts` · W3-7 规则 2 | **接入示例把超过 200 字符的提示词 / 朗读文本也替换成 `"<omitted N chars>"`。** 提示词上限 2000、TTS 文本上限更高，所以一条 201 – 2000 字符的提示词生成的示例会让成员照贴运行后，**服务端把占位符当成合法提示词收下并扣一次额度，换回一张毫无意义的图**。设计原文写的是「任何超过 200 字符的字符串」，字面照做的结果是付费垃圾。 | 只折叠**内联 `data:` URI**（上传的参考图）；提示词与朗读文本永远**原样完整**写出（引号 / `$(…)` / 换行已由 heredoc、`json.loads(r"""…""")` 与 JSON 字面量安全处理）。提示文案（en / zh-CN）、README 第 16 章同步改写；测试把「长字符串一律折叠」改为「只折叠长 `data:` URI」，并新增「长提示词与长朗读文本原样输出」一例。 |
+| IM-66 | **P2（数据）** | `airports/ProviderEgressDialog.tsx` | **读绑定（或机场列表）失败后「保存」仍可点。** 草稿停在默认值（直连 / 无机场池），保存是整份 `PUT`：一个绑了机场池并钉了节点的提供商，GET 一次 500 后运营者点保存，就把真实绑定覆盖成默认值。旧对话框同样如此（带过来的），重写时加了错误行却没拦保存。另：`egress.error.save` / `egress.error.load` 两个兜底文案**不可达**——`describeApiFailure` 永不返回空串，没有消息的失败在中文界面里仍显示英文 `The request failed.`。 | 保存按钮在 `加载中 \|\| 绑定读取失败 \|\| 机场列表读取失败 \|\| 机场池为空` 时禁用；机场列表加载中同样显示加载块（不再闪出「还没有机场」）。`describeEgressFailure` 导出：没有消息的失败走本地化兜底、其余保持服务端原话、两个传输提示走字典。新增 6 例（保存可用 / 读失败禁用 / 加载中禁用 / 三种文案）。**红灯已验**。 |
+| IM-67 | P3（隔离） | `alerts/evaluator.ts` | **媒体池评估的失败会饿死 LLM 的 `credential.auto_disabled` 通知。** `evaluateCapabilityLevels` 夹在 `evaluateLevels` 与 `drainAutoDisabled` 之间、共用一个 `try`：新增的查询 / `UPDATE` 一旦抛错（例如 `SQLITE_BUSY`），同一拍里后面的 LLM 通知被整段跳过。设计里「LLM 路径不为媒体而改动」说的是行为，不是让媒体的故障拖累它。 | 媒体评估放进自己的 `try/catch`（只记日志，经 `redactSecrets`），LLM 的既有路径一字未动。新增 `media-evaluator-isolation.test.ts`（把媒体评估 mock 成抛 `SQLITE_BUSY`，断言 LLM 通知照常送出且错误被记录）。**红灯已验**。 |
+| IM-68 | P3（测试） | `tests/unit/api-guard/route-guards.test.ts` · L-20 · AC-41 | **结构性测试按「整个文件」查包装器，抓不到「同一文件里一个处理器包了、另一个没包」。** `admin/session/route.ts` 就是现成的反例形状：`POST`（登录）有意不包，文件却因 `GET` / `DELETE` 包了而整体通过——以后在任何已有一个包装器的文件里新增裸 `POST` / `DELETE` 都不会变红，而这条测试的全部意义就是防这个。 | 改为**逐个处理器**读（从导出到下一个导出之间的文本里必须出现包装器调用）；唯一豁免是登录 `admin/session POST`（未认证端点，D-40），且有「豁免清单里的条目必须真实存在」一例防过期；另加一条自证用例（`POST` 包、`DELETE` 裸 → 必须被点名）。 |
+| IM-69 | P3（健壮） | `assets/orphans.ts` · `jobs/scheduler.ts` | ① 小时拍里的 `reclaim orphaned accounts` 这一步**没有任何测试**（`orphans.test.ts` 直接调函数）：删掉这一步没有用例会红；② `'now'` 模式先走文件系统（逐条 `stat` + `unlink`）再做纯数据库的收尾（撤任务 / 删任务行 / 清配额覆盖）：`stat` 一旦抛 `EACCES` 就跳过后者，删号成员的提示词原文要留到作业保留期；③ `deleteAssetNow(row)` 没传 `now`，与同一次回收里的其它步骤时钟不一致；④ `reclaimAccountMedia` 的 `mode` 缺省为破坏性的 `'now'`；⑤ 注释说「软删让这种事故可逆」，其实只有**文件**可逆，任务取消与配额清理在 `grace` 下同样不可逆；⑥ 硬编码 `('queued','running')` 而不是 `LIVE_JOB_STATUSES`。 | ① 新增 `housekeeping-orphans.test.ts`（真调度一拍：缺失账号的资产被软删、存活任务被取消；存活账号不动），**红灯已验**（去掉该步变红）；② 纯数据库步骤前移，文件步骤殿后（失败时由小时拍补软删资产）；③ 传入 `now`；④ `mode` 改为**必填**（所有调用方本来就显式传）；⑤ 改写注释；⑥ 改用 `LIVE_JOB_STATUSES`；并补上两个公开函数缺的 `@param` / `@returns`。 |
+| IM-70 | P3（可访问性） | `providers/PoolAlertBanner.tsx` · `i18n/*/overview.ts` | 横幅里链接的可见文字（「Manage keys」/「管理凭证」）**不包含在它的 `aria-label` 里**（「Open the keys of X」），违反 WCAG 2.5.3「名称包含标签」（A 级）：语音控制用户说出所见文字却点不到。LLM 一侧的旧文案同样如此，媒体一侧照抄了。 | en / zh-CN 四条 `aria-label` 改为以可见文字开头（`Manage keys of {name}` · `管理凭证：{name}` · `Manage upstream {name} on the capabilities page` · `管理上游：{name}`）；两条旧的钉子测试跟着改，并新增「可见文字是可访问名称的子串」两语言各一例。 |
+| IM-71 | P3（健壮） | `media/use-result-save.ts` · `use-asset-actions.tsx` | ① 保存成功后的 toast / `onSaved()` 与 `ingest` 同在一个 `try`：回调一抛，**已入库**的条目被标成 `failed`，重试就会再存一份；② 注释称「每个条目自己吞掉失败」不准（保证来自队尾的 `.catch`）；③ `useResultSave` 67 行、`useAssetActions` 61 行（> 60）；④ `SaveState` 经由 `SearchResultGrid` 绕了一道。 | 抽出 `useSaveRunner`：只有 `ingest` 调用本身决定 `saved` / `failed`，成功后的报告放在 `try` 之外；改写注释；`useResultSave` 降到 42 行、`useAssetActions` 降到 57 行；`SaveState` 直接从 `save-states.ts` 取。新增「刷新回调抛错时条目仍为 saved 且队列不断」一例。 |
+| IM-72 | P3（测试与注释） | 见右 | 评审点出的零碎项：`invariants.ts` 的 I5 用量断言被一个已无意义的 `hasUnitsColumn` 守着（写路径丢了用量也不会红）；`header-actions.test.tsx` 的顺序用例改后不再守住「退出登录」按钮的位置；`cookie-write.test.ts` 的预言机与被测谓词同形，且没有「Cookie 与 Bearer 并存」「大小写 / 空白」「空值」「PUT」「HEAD」的写明答案；`access.ts` / `db.ts` / `schema.ts` / `speak.ts` 里四处注释已过时（`releaseQuota` 的用法、ingest 占槽、`NULL` 的含义、「拨号器丢掉信号」只对机场节点路径成立）；`capability-evaluator.ts` 里两个布尔不以 `is` 开头；`EgressDraft.allowFallback` 同。 | 全部就地改：I5 断言无条件；顺序用例改看 `<SignOutButton` 的位置；新增五例写明答案的边界用例（并存 → 401、大小写与空白、空值 → 401、PUT → 401、HEAD → 放行）；注释据实改写；`isRetryPending` / `isSuppressed` / `isDirectFallbackAllowed`；`useEgressDraft` 补文档。 |
+
+**评审点出但本节点没有改的（原因逐条写明，登记为债务；`D-43` 起续编）**
+
+| 债务 | 级别 | 内容与不改的理由 |
+|---|---|---|
+| D-43 | P3 | 同一账号下两条**内容相同**（同 sha）的资产，管理员删号（或成员自己逐条删）后文件要等清理宽限期才释放：`softDeleteAndReleaseFile` 的引用计数把已软删的同 sha 兄弟行也算进去（「任何状态的其它行」是有意的保守）。只延迟释放磁盘、不丢数据，是**共用的删除路径**，最后一轮不动它；`filesRemoved` / `bytesFreed` 在这种情形下少报。 |
+| D-44 | P3 | 无请求体的 Cookie `POST`（`egress/restart`、`media-assets/purge`、`models/sync`、`airports/*/sync` · `test`、`capability-jobs/*/cancel`、`alerts/webhook/test`）在**不发 `Sec-Fetch-Site` 的旧浏览器**上，兄弟子域页面仍能构造（空表单 `POST` 的 `Content-Length` 为 0，请求体规则管不到它）。利用需要：兄弟子域页面 + 管理员会话 + 很旧的浏览器；设计（RW-1）接受这一残余。`api-helpers.ts` 里原注释写「也覆盖不发该头的浏览器」说过了头，已收窄为「带请求体的」。 |
+| D-45 | P3 | 总览矩阵的断点按视口宽度（含滚动条）判，容器宽度不含滚动条：经典 15 px 滚动条下，视口 1172 – 1186 px 时表格比容器宽至多 15 px，最后一列会被横向滚动裁掉。算术推得，未渲染复现。 |
+| D-46 | P3 | 静默刷新（保存后 / 资产变化后的合并）**不会摘掉服务端已不再返回的行**（别处删除、过期不可见），它们会留在屏上且被挪到新行之后；删除与一个更早发出的刷新响应交叉时，已删除的行会被复活（无墓碑）。手动「刷新」按钮仍是干净重载。 |
+| D-47 | P3 | Studio 的 `ingestMediaAsset` 没有客户端超时，传输层也没有：连接静默掉线时，串行保存队列里后面的条目会一直停在「保存中」。浏览器的网络栈最终会超时，概率低。 |
+| D-48 | P3 | 两个评估器对「已通知 `depleted` 之后凭证被全部清空」的口径不同：LLM 面跳过该提供商（保持 `depleted`、不发通知），媒体面读成 `empty`（映射为 `ok`）而发一条 `pool.recovered … 0 of 0 keys usable`。设计与 README 写明「池空 = 未配置，报告为已恢复」，所以按设计；对拍场景表没有覆盖这一格，若上线后觉得吵，按 LLM 面的口径改并补场景。 |
+| D-49 | P3 | ① Studio 的 `snippet-builders.test.ts` 有一条「同一份构造器对拍自己」的同义反复用例，真正把示例和各页签实际发出的请求钉在一起的是源码层的 `toContain('imageSnippetRequest(')` 与往返用例；往返用例只跑默认表单（没有关键帧 / 参考视频模式、检索过滤、`voice`、`cameraFixed`），可选字段拼错不会变红。② 视频示例的轮询没有次数上限、间隔取常量 `POLL_MAX_MS` 而非能力的 `limits`（服务端任务有截止，终会 `expired`）。③ 示例面板的 `role="tabpanel"` 只有 `aria-label`，`Tabs` 把 `aria-controls` 写死为 `undefined`，且嵌在 Studio 自己的 `tabpanel` 里。④ 管理台「活动」页签的默认能力取「第一个启用且非 `ready`」，只配了部分能力的部署会落在一条空的时间线上（设计原文如此，另排除了 `off`）。⑤ 登录页的主题按钮在 640 px 以下随共享的 `ThemeToggle` 一起变成纯图标（可访问名称与提示都在；顶栏的紧凑规则是有意的，登录页没有单独放回文字）。 |
+
+**门（第三轮「代码 Review」节点在最终工作树上自己跑出的结果；不引用任何文档里的旧记录）**
+
+| 门 | 评审开始时（待提交树，修复前） | 最终工作树（修复后） |
+|---|---|---|
+| `tsc --noEmit` | 退出码 0 | 退出码 **0** |
+| unit（`npm test`） | 238 个文件 / 5293 个用例全绿 | **240 个文件 / 5317 个用例**全绿（+2 文件：`housekeeping-orphans`、`media-evaluator-isolation`；+24 用例） |
+| UI（`tests/ui/vitest.config.ts`，含 `users-admin-ui`） | 116 / 2373 | **116 个文件 / 2383 个用例**全绿（+10 用例） |
+| integration（`tests/integration/vitest.config.ts`，含 `scripts-*` 全组） | 未在修复前单独跑（开发节点记录 18 / 273） | **18 / 273**全绿，579 s |
+| `next build`（`rm -rf .next` 后、`NODE_ENV` 未设） | — | 成功（退出码 0，17 个静态页） |
+| 路由处理器 · 表 | 100 · 32 | 100 · 32（本节点不新增路由、表、环境变量、错误码或依赖） |
+
+- **本节点没有重跑**开发节点的 49 项运行时冒烟：那套脚本没有留在仓库里，而本节点的改动（流式 TTS 的监视、出网对话框、示例面板的折叠规则、孤儿回收的步骤顺序、评估器隔离）都有单元 / UI 用例钉住，并在 integration 的真 socket 路径上跑过；冒烟里「运行实例上复现 RT-1 / RT-3」的证据仍是开发节点的记录（见本章「红灯证据」）。
+- 红灯证据（本节点自己做的）：IM-64 / 66 / 67 / 69 的测试都在撤掉各自的修复后确认变红、再恢复（见上表「红灯已验」）。
+- 已知抖动：本节点全部全量运行时机器没有同时跑别的 vitest，`egress/dispatch.test.ts`（IM-62）与 `scripts-runtime` 都没有超时。
+
 ---
 
 ## 评审结论（第二轮 · v3 · Iteration 2/3）
@@ -2271,3 +2950,46 @@ R-21 / R-22 / R-23 已登记在 §11。另有两条只属于第二轮：
 - **兄弟子域威胁是否真实存在取决于部署的域名结构**，评审无法确认；但 RW-1 的收紧不伤任何同源路径，所以无论如何值得做。
 - **Seedance 参考图的 300–6000 px / 0.4–2.5 / 36 MP 是 Ecliptrix 的客户端预检阈值**，ARK 官方的拒绝线可能更宽——W2-8（可裁）上线时只拒绝明显违规者，边界值放行。
 - 第一轮结论里的四条（ARK `n > 1`、轮询换账号 Key 的状态码、Freesound 预览直链能否无认证下载、TTS 非 `mp3` / `24000` 格式）**状态不变**：本节点同样只有桩，没有真实凭证，转交上线后的 §10.3 手工验收。
+
+---
+
+## 评审结论（第三轮 · v5 · Iteration 3/3）
+
+**结论：有条件通过（approved with conditions）。文档版本 v5。**
+
+**通过的依据**：§16 的诊断部分经得起读码——设计节点标出的三条 P1（RT-1 删账号后 `ar-` Key 仍可用、RT-2 孤儿数据、RT-3 跨站写防线只装在媒体客户侧）与 RT-4 … RT-9 的代码事实，在 HEAD `87ea7a3` 上逐条复核**全部成立**（RT-10 / 11 / 12 是走查与覆盖面的观察，只核对了其引用的文件与符号，未重做走查；RT-10 的机制与原稿描述有出入，已按 RX-11 更正）；`tsc --noEmit` 退出码 0；路由 100、表 32、`request_logs` 28 列、`capability_providers` 20 列等被引用的数字与代码一致；§16 的「不新增路由 / 表 / 环境变量 / 错误码 / 依赖」约束，经检查在本评审的全部修订后**仍然成立**。
+本轮在 **14 处**找到问题：**0 条 P0、1 条 P1、7 条 P2、6 条 P3**。**1 条 P1（RX-1）与 7 条 P2 均已在 §16 正文就地修订并标注 `RX-n`，6 条 P3 的文档准确性问题已就地更正，无遗留的未解决 P0 / P1。**
+RX-1 的性质值得单独记一笔：它不是设计节点的诊断错了，而是它给出的修法（ingest 占并发槽）与最主要的调用方（Studio 的多选保存）撞车，而验收标准只测了服务端——**设计与验收共同漏掉的回归，按 P1 处理**。
+体量判断：**偏大但可控**（9 个工作包、13 条验收）；设计自带裁剪顺序与「不裁」清单，评审同意其中 W3-0 / 1 / 2 / 3 / 4 / 8 不裁，并把 RX-1 并进了本就不裁的 W3-5 c，**没有新增工作包**。
+
+**v4 → v5 的可核对增量**（实施者与后续评审以此为口径）：
+
+| 口径 | v4（设计节点原稿） | v5 |
+|---|---|---|
+| 评审意见 | 累计 44（30 + 14） | 本轮另 **14**（0 P0 / 1 P1 / 7 P2 / 6 P3），累计 **58** |
+| 路由处理器 · 表 · 环境变量 · 错误码 · 能力 · 预设 | 100 · 32 · 17 · 28 · 6 · 6 | **全部不变**（本轮评审没有新增任何一项） |
+| 第三轮落地后的数字（沿用 §16.3） | `request_logs` 29 列 · `capability_providers` 23 列 · 事件类型 14 · 验收标准 51 · `src/lib/media` 71 个文件 · `src/lib/alerts` 8 个文件 | **不变**；验收标准条数不变，但 AC-39 / 40 / 41 / 42 / 44 / 48 / 49 / 51 的内容已改写（见下） |
+| 既有文件的改动清单 | §16.4.1 | `use-result-save.ts` **+1**（RX-1，不裁）；`capability-state.ts` · `EventList.tsx` · `capability-copy.ts` **+3**（RX-5）；`view.ts` **−1**（原稿误列）；新增测试 `tests/ui/media/result-save-queue.test.tsx`；`tests/unit/logs-stats.test.ts` 路径更正（RX-11） |
+| 新增常量 · 签名 | — | `INLINE_RECLAIM_ASSET_LIMIT = 500`、`ReclaimReport.deferred`（RX-6）；媒体评估器独立的重试时钟符号（RX-4）。**都不是对外契约，无新错误码** |
+| 风险 · 债务 | R-26 … R-33 · D-40 起 | +**R-34**（RX-1）；`D-40` = 登录 CSRF、**`D-41`** = 媒体池定时探活（RX-13）；其余自 `D-42` 起顺序续编 |
+| 冒烟项 | 「24 + 四类 ≥ 30」 | 逐项计数 **≥ 39**（RX-12） |
+
+**通过所附的条件**（下游「代码开发」「代码 Review、修复与提交」节点必须满足，未满足即退回；§16.12 的 1 … 11 条全部适用，下面是评审要强调的）：
+
+1. **RT-1 / RT-3 红灯先行**：两条的结论来自读码，没有在运行实例上复现。红灯用例先于任何修复，**汇报里贴红灯输出**；AC-41 的表驱动里要有「媒体面 + Bearer 会话令牌 + `same-site`」一行（RX-14）。
+2. **RX-1 与 W3-5 c 同批落地**：服务端槽改动与 Studio 串行保存队列缺一不可；`result-save-queue.test.tsx` 先红后绿。只改服务端即退回。
+3. **R-26 的受影响用例清单逐条列入汇报**（RX-8）：`enforcement.test.ts` · `boundary.test.ts` · `models-filter.test.ts` 三处是读码圈出的，**以跑出来的红灯为准**；`access.test.ts` 与 `qa-hardening.test.ts` 的 `resolveKeyAccess` 用例**一字不改**。其余 LLM 面断言一个不许动。
+4. **W3-3 的 `usable` 取「非持久坏」，不改回 `healthy`**，并以同一张场景表驱动 LLM 与媒体两个评估器的对拍用例防漂移（RX-3 / RX-4）；LLM 评估器的既有路径**不为共享代码而改动**。
+5. **W3-4 的预言机必须独立**（AC-43 的静态扫描），矩阵跑红**不得**靠改判决表迁就实现；复用既有桩出网层与 `gateway-fixtures.ts`，不另起一份（RX-10）。
+6. **走查必须是真浏览器、真截图、仪器化对比度**（W3-6 f），并诚实报告覆盖范围；W3-6 f 排在所有界面改动**之后**，要覆盖接入示例面板与告警横幅。
+7. **数字同步以 `grep -rn` 复核**：路由仍 **100**；`request_logs` 29 列的钉死处（`schema.test.ts` 约 101–103 行等）与 `capability_providers` 23 列同步；漏一处即整套红灯（R-24 的同类风险）。
+8. **本评审节点只复跑了 `tsc --noEmit`（退出码 0）**，未复跑 unit / UI / integration / `next build`；下游节点以**自己跑出的结果**为准，**不得引用本节的结论当作测试通过的证据**。
+9. **实施中发现的方案缺陷沿用既有章节追加**（文末「七」，`IM-55` 起），**不改正文**；§16.10 对账表落地一项改一项。提交只用 `git add <具体路径>`，`deploy/`、`.agentmesh/`、`data/`、`.next/`、`*.tsbuildinfo` 不入库。
+
+**评审时无法在本地证实的假设**（实施阶段用桩 / 真实环境确认，**结果回写本节，不要悄悄改正文**）：
+
+- **RT-1 / RT-3 仍是读码结论**：本评审同样没有在运行的实例上复现（那是下游红灯用例的任务）；证据链的每一步都已逐行对照代码，但「读码成立」不等于「运行时必然复现」。
+- **RX-3 的噪声判断基于代码语义**：`rate_limited` 的冷却时长取决于分类器与上游的 `Retry-After`，Unsplash 演示档的限额也是上游的商业条款，评审没有用真实上游复现「一小时两条」；若实施时发现单 Key 池在真实限流下依旧频繁 `depleted`，回写到这里并重新评估。
+- **RX-6 的 500 是经验值，不是度量**：它只是为了让一次 `DELETE` 请求不被拖到代理超时；实施时若测得 `deleteAssetNow` 的单条耗时明显偏离（本地磁盘与网络盘差一个数量级），调整常量并写回。
+- **兄弟子域威胁是否真实存在取决于部署的域名结构**，评审无法确认；但 W3-2 的收紧不伤任何同源路径（控制台唯一的 `fetch` 同源并带 JSON 头），所以无论如何值得做。
+- **六个上游契约（Seedream / Seedance / 火山 TTS / Unsplash / Pexels / Freesound）仍只在桩上验证过**：本轮同样没有真实凭证。§16.12 的「🔶 仅桩验证、须真实凭证确认」一栏**原样保留、不许悄悄删**，上线后的 §10.3 十步与 §16.12 的第 ⑪ ⑫ ⑬ 步由人来做。

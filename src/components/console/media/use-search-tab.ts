@@ -121,6 +121,7 @@ export function useSearchTab({
   const limits = useMemo(() => readSearchLimits(capability?.limits ?? {}), [capability?.limits]);
   const { state, setState, run, cancelPending } = useSearchRun({ kindRef, limits, onSpent });
   const { saveStates, save } = useResultSave({
+    capabilityId: SEARCH_CAPABILITY[kind],
     creditUrl: state.results?.attribution?.url ?? null,
     onSpent,
     onSaved,

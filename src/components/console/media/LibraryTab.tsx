@@ -21,7 +21,11 @@ import { AssetViewer } from '@/components/console/media/AssetViewer';
 import { JobCard } from '@/components/console/media/JobCard';
 import { JOB_STATUS_KEYS } from '@/components/console/media/media-copy';
 import { describeMediaFailure } from '@/components/console/media/media-error-copy';
-import type { HandoffTarget } from '@/components/console/media/studio-state';
+import {
+  detachAssetFromJobs,
+  indexOfAsset,
+  type HandoffTarget,
+} from '@/components/console/media/studio-state';
 import { useAssetActions } from '@/components/console/media/use-asset-actions';
 import { usePagedList, type PagedListState } from '@/components/console/media/use-paged-list';
 import { useNow } from '@/components/console/use-now';
@@ -186,8 +190,9 @@ interface AssetGridProps {
   assets: readonly AssetDto[];
   now: number;
   actions: AssetActions;
-  viewerIndex: number | null;
-  onViewerIndex: (index: number | null) => void;
+  /** The picture the viewer shows; an id, because the list under it can grow or shrink. */
+  viewerAssetId: string | null;
+  onViewerAsset: (id: string | null) => void;
 }
 
 /** The asset cards and the viewer that steps through the pictures among them. */
@@ -195,8 +200,8 @@ function AssetGrid({
   assets,
   now,
   actions,
-  viewerIndex,
-  onViewerIndex,
+  viewerAssetId,
+  onViewerAsset,
 }: AssetGridProps): ReactNode {
   const images = assets.filter((asset) => asset.kind === 'image');
   return (
@@ -208,16 +213,16 @@ function AssetGrid({
             asset={asset}
             now={now}
             actions={actions}
-            onOpen={(opened) => onViewerIndex(images.findIndex((image) => image.id === opened.id))}
+            onOpen={(opened) => onViewerAsset(opened.id)}
           />
         ))}
       </div>
       <AssetViewer
         assets={images}
-        index={viewerIndex !== null && viewerIndex >= 0 ? viewerIndex : null}
+        index={indexOfAsset(images, viewerAssetId)}
         actions={actions}
-        onClose={() => onViewerIndex(null)}
-        onIndexChange={onViewerIndex}
+        onClose={() => onViewerAsset(null)}
+        onIndexChange={(index) => onViewerAsset(images[index]?.id ?? null)}
       />
     </>
   );
@@ -227,21 +232,23 @@ function AssetsSection({ refreshKey, onHandoff }: LibraryTabProps): ReactNode {
   const { t } = useI18n();
   const now = useNow();
   const [kind, setKind] = useState<KindFilter>('all');
-  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const [viewerAssetId, setViewerAssetId] = useState<string | null>(null);
   const list = usePagedList<AssetDto>(
     (cursor, signal) =>
       listMyMediaAssets(
         { kind: kind === 'all' ? '' : kind, limit: ASSET_PAGE_SIZE, cursor },
         signal,
       ),
-    [kind, refreshKey],
+    [kind],
+    refreshKey,
   );
+  const { update } = list;
   const onDeleted = useCallback(
     (asset: AssetDto) => {
-      setViewerIndex(null);
-      list.update((current) => current.filter((entry) => entry.id !== asset.id));
+      setViewerAssetId((current) => (current === asset.id ? null : current));
+      update((current) => current.filter((entry) => entry.id !== asset.id));
     },
-    [list],
+    [update],
   );
   const { actions, deleteDialog } = useAssetActions({ onDeleted, onHandoff });
   return (
@@ -269,8 +276,8 @@ function AssetsSection({ refreshKey, onHandoff }: LibraryTabProps): ReactNode {
           assets={list.items}
           now={now}
           actions={actions}
-          viewerIndex={viewerIndex}
-          onViewerIndex={setViewerIndex}
+          viewerAssetId={viewerAssetId}
+          onViewerAsset={setViewerAssetId}
         />
       </ListBody>
       {deleteDialog}
@@ -287,7 +294,8 @@ function JobsSection({ refreshKey, onHandoff }: LibraryTabProps): ReactNode {
         { status: status === 'all' ? '' : status, limit: JOB_PAGE_SIZE, cursor },
         signal,
       ),
-    [status, refreshKey],
+    [status],
+    refreshKey,
   );
   const replaceJob = useCallback(
     (next: JobDto) => {
@@ -296,10 +304,7 @@ function JobsSection({ refreshKey, onHandoff }: LibraryTabProps): ReactNode {
     [list],
   );
   const { actions, deleteDialog } = useAssetActions({
-    onDeleted: (asset) =>
-      list.update((current) =>
-        current.map((job) => (job.asset?.id === asset.id ? { ...job, asset: null } : job)),
-      ),
+    onDeleted: (asset) => list.update((current) => detachAssetFromJobs(current, asset.id)),
     onHandoff,
   });
   return (

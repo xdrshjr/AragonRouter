@@ -11,6 +11,8 @@ import type { SearchItemDto, SearchKind } from '@/components/console/api';
 import type { CapabilityClientDto } from '@/components/console/capability-types';
 import { QuotaNote } from '@/components/console/media/QuotaMeter';
 import { SearchFilterBar } from '@/components/console/media/SearchFilters';
+import { SnippetPanel } from '@/components/console/media/snippets/SnippetPanel';
+import { searchSnippetRequest } from '@/components/console/media/snippets/snippet-builders';
 import {
   SearchResultGrid,
   SearchingLine,
@@ -119,6 +121,14 @@ function SearchForm({ search }: { search: SearchTabController }): ReactNode {
   );
 }
 
+/** The example of the first page the form would ask for; absent while the kind is unusable. */
+function SearchSnippet({ search }: { search: SearchTabController }): ReactNode {
+  if (search.isUnavailable) return null;
+  const { kind, state, limits } = search;
+  const { query, filters } = state;
+  return <SnippetPanel request={searchSnippetRequest({ kind, query, filters, limits })} />;
+}
+
 export interface SearchTabProps {
   capabilities: readonly CapabilityClientDto[];
   /** Quota changed (a search or a save counts one unit). */
@@ -137,6 +147,7 @@ export function SearchTab(props: SearchTabProps): ReactNode {
   return (
     <div className="space-y-4">
       <SearchForm search={search} />
+      <SearchSnippet search={search} />
       {search.isUnavailable ? (
         <UnavailableNotice reason={search.capability?.unavailableReason ?? null} />
       ) : (

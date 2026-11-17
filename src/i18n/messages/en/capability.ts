@@ -612,6 +612,7 @@ export const capability = {
   'capability.activity.actorTraffic': 'Live traffic',
   'capability.activity.actorProbe': 'Probe',
   'capability.activity.actorScheduler': 'Scheduler',
+  'capability.activity.actorAlerts': 'Alerting',
   'capability.activity.actorAdmin': 'An administrator',
   'capability.activity.actorUnknown': 'Unknown',
   'capability.event.healthChanged': 'Health changed',
@@ -626,6 +627,8 @@ export const capability = {
   'capability.event.capabilityToggled': 'Capability switched',
   'capability.event.grantChanged': 'Tiers changed',
   'capability.event.quotaChanged': 'Quota changed',
+  'capability.event.alertSent': 'Alert sent',
+  'capability.event.alertFailed': 'Alert failed',
 
   'capability.strategy.failover': 'Failover',
   'capability.strategy.roundRobin': 'Round robin',

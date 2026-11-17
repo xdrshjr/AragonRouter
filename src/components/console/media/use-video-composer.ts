@@ -21,7 +21,7 @@ import {
   type VideoIssues,
 } from '@/components/console/media/studio-forms';
 import type { VideoLimits } from '@/components/console/media/studio-limits';
-import type { Handoff } from '@/components/console/media/studio-state';
+import { detachAssetFromJobs, type Handoff } from '@/components/console/media/studio-state';
 import { useAsyncAction } from '@/components/console/use-admin-query';
 import { useI18n } from '@/i18n/LocaleProvider';
 
@@ -125,9 +125,7 @@ export function useVideoJobs(onSpent: () => void): VideoJobs {
     setJobs((current) => current.map((job) => (job.id === next.id ? next : job)));
   }, []);
   const dropAsset = useCallback((asset: { id: string }) => {
-    setJobs((current) =>
-      current.map((job) => (job.asset?.id === asset.id ? { ...job, asset: null } : job)),
-    );
+    setJobs((current) => detachAssetFromJobs(current, asset.id));
   }, []);
 
   const failure = submit.error ? describeMediaFailure(t, submit.error) : null;

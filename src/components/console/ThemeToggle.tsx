@@ -3,8 +3,11 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Moon, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { cn } from '@/components/ui/cn';
 import {
+  HEADER_ACTION_COMPACT_CLASS,
   HEADER_ACTION_ICON_SIZE,
+  HEADER_ACTION_LABEL_CLASS,
   HEADER_ACTION_SIZE,
   HEADER_ACTION_VARIANT,
 } from '@/components/console/header-actions';
@@ -76,7 +79,7 @@ export function ThemeToggle({ className }: { className?: string }): ReactNode {
     <Button
       variant={HEADER_ACTION_VARIANT}
       size={HEADER_ACTION_SIZE}
-      className={className}
+      className={cn(HEADER_ACTION_COMPACT_CLASS, className)}
       aria-label={action}
       title={action}
       onClick={toggle}
@@ -88,7 +91,7 @@ export function ThemeToggle({ className }: { className?: string }): ReactNode {
         )
       }
     >
-      {label}
+      <span className={HEADER_ACTION_LABEL_CLASS}>{label}</span>
     </Button>
   );
 }

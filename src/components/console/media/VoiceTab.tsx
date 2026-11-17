@@ -10,6 +10,8 @@ import type { CapabilityQuotaDto } from '@/components/console/capability-types';
 import type { AssetActions } from '@/components/console/media/AssetActionBar';
 import { AssetCard } from '@/components/console/media/AssetCard';
 import { QuotaNote } from '@/components/console/media/QuotaMeter';
+import { SnippetPanel } from '@/components/console/media/snippets/SnippetPanel';
+import { speechSnippetRequest } from '@/components/console/media/snippets/snippet-builders';
 import { FailureAlert, StudioLayout } from '@/components/console/media/StudioLayout';
 import {
   buildSpeechRequest,
@@ -154,6 +156,18 @@ function VoiceFormPanel(props: VoiceFormPanelProps): ReactNode {
   );
 }
 
+/** The form column: the form, and under it the example of the request it would send. */
+function VoiceFormColumn(props: VoiceFormPanelProps): ReactNode {
+  return (
+    <>
+      <VoiceFormPanel {...props} />
+      {props.isUnavailable ? null : (
+        <SnippetPanel request={speechSnippetRequest(props.form, props.limits)} />
+      )}
+    </>
+  );
+}
+
 interface VoiceCanvasProps {
   clips: readonly Clip[];
   limits: SpeechLimits;
@@ -236,7 +250,7 @@ export function VoiceTab({ capability, onSpent }: GenerationTabProps): ReactNode
       <StudioLayout
         formLabel={t('media.voice.formLabel')}
         form={
-          <VoiceFormPanel
+          <VoiceFormColumn
             form={{ ...form, voice }}
             limits={limits}
             issues={issues}

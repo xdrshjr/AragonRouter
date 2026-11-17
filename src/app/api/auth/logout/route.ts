@@ -1,4 +1,4 @@
-import { ok } from '@/lib/api-helpers';
+import { isUntrustedCookieWrite, ok, unauthorized } from '@/lib/api-helpers';
 import { isSecureRequest, serializeClearedSessionCookie } from '@/lib/auth';
 import { authenticateRequest, revokeSession } from '@/lib/sessions';
 
@@ -22,8 +22,14 @@ export const dynamic = 'force-dynamic';
  * The revocation failure is logged and swallowed on purpose - the cookie is cleared in
  * every branch, and answering 500 would hand the browser a credential it was just told
  * to drop. The stale row expires on its own and can be revoked by an admin.
+ *
+ * One deliberate exception to "always 200" (RT-3): a request that carries the session cookie
+ * but was not sent by this origin's own pages is answered `401` and changes nothing, so a page
+ * on a sibling sub-domain cannot sign the member out. A guest without a cookie, and a
+ * same-origin sign-out, behave exactly as above.
  */
 export async function POST(request: Request): Promise<Response> {
+  if (isUntrustedCookieWrite(request)) return unauthorized();
   const cleared = serializeClearedSessionCookie(isSecureRequest(request));
   try {
     const context = authenticateRequest(request);

@@ -72,8 +72,9 @@ export function Modal({
   // `document` is unavailable during the server render; the portal waits for mount.
   if (typeof document === 'undefined') return null;
 
+  // z-[55] below: above a Drawer (z-50) whatever the mount order, under the toasts (z-[60]).
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 sm:items-center">
+    <div className="fixed inset-0 z-[55] flex items-start justify-center overflow-y-auto p-4 sm:items-center">
       <div
         aria-hidden="true"
         onClick={requestClose}
@@ -153,6 +154,8 @@ export interface ConfirmDialogProps {
    * that cannot be undone and touch many rows, e.g. `DELETE 120`). Compared exactly.
    */
   requireText?: string;
+  /** Keeps the confirm button off while what it would confirm is not known yet. */
+  isConfirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -203,6 +206,7 @@ export function ConfirmDialog({
   busy = false,
   error = null,
   requireText,
+  isConfirmDisabled = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps): ReactNode {
@@ -231,7 +235,7 @@ export function ConfirmDialog({
             size="sm"
             onClick={onConfirm}
             loading={busy}
-            disabled={!matches}
+            disabled={!matches || isConfirmDisabled}
             loadingLabel={t('common.state.working')}
           >
             {confirmLabel ?? t('common.actions.confirm')}

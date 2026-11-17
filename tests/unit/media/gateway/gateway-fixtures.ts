@@ -289,6 +289,8 @@ export interface LogRow {
   job_id: string | null;
   asset_id: string | null;
   user_id: string | null;
+  /** Quota units the call finally consumed; `null` on a row that is not metered. */
+  capability_units: number | null;
 }
 
 export function readLogRows(): LogRow[] {

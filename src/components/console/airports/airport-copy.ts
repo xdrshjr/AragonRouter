@@ -23,7 +23,7 @@ import {
   UNHEALTHY_NODE_HEALTHS, type AirportHealthSummary, type AirportNodePublic, type AirportProtocol,
   type AirportNodesQuery, type AirportPublic, type AirportSyncReport, type AirportSyncReportNode,
   type AirportSyncStatus, type AirportTrafficSnapshot, type CreateAirportPayload,
-  type EgressExclusionReason, type EgressMode, type NodeHealth, type NodeStrategy,
+  type EgressExclusionReason, type NodeHealth,
   type ProviderEgressPublic, type UpdateAirportPayload,
 } from '@/components/console/types';
 
@@ -98,10 +98,6 @@ export const SYNC_REPORT_TRUNCATED_NOTE =
 export const SYNC_APPLY_NOTE =
   'Applying deletes and rewrites nodes, which cannot be undone. Check the diff first.';
 
-export const DIRECT_FALLBACK_WARNING =
-  'Off keeps your providers off the server IP; when every node is down requests fail with 503.';
-export const DIRECT_FALLBACK_LABEL = 'Allow direct fallback';
-
 export const CORE_DISABLED_NOTE =
   'The core engine is not enabled, so there is nothing to restart. Set AIRPORT_CORE=mihomo ' +
   'and point AIRPORT_CORE_BIN at the binary, then reload this page.';
@@ -155,25 +151,6 @@ export const SYNC_STATUS_LABELS: Readonly<Record<AirportSyncStatus, string>> = {
 
 export const SYNC_ACTION_LABELS: Readonly<Record<AirportSyncReportNode['action'], string>> = {
   add: 'Added', update: 'Updated', remove: 'Removed', keep: 'Unchanged', skip: 'Skipped',
-};
-
-export const NODE_STRATEGY_LABELS: Readonly<Record<NodeStrategy, string>> = {
-  failover: 'Failover', 'round-robin': 'Round robin', random: 'Random',
-};
-
-export const NODE_STRATEGY_HINTS: Readonly<Record<NodeStrategy, string>> = {
-  failover: 'Airports in order: the first usable node is tried first, the next one on failure.',
-  'round-robin': 'Rotates a cursor so every healthy node of every airport takes its turn.',
-  random: 'Picks a healthy node at random for each upstream call.',
-};
-
-export const EGRESS_MODE_LABELS: Readonly<Record<EgressMode, string>> = {
-  direct: 'Direct (server IP)', airport: 'Airport pool',
-};
-
-export const EGRESS_MODE_HINTS: Readonly<Record<EgressMode, string>> = {
-  direct: 'Requests leave from the server IP, exactly as before this feature existed.',
-  airport: 'Requests leave through a healthy node of the airports below.',
 };
 
 export const EGRESS_EXCLUSION_LABELS: Readonly<Record<EgressExclusionReason, string>> = {

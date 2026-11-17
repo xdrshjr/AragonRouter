@@ -172,6 +172,8 @@ export interface StatsByCapability {
   capability: string;
   requests: number;
   errors: number;
+  /** Quota units consumed; `null` while the window holds only rows from before the column. */
+  units: number | null;
   /** Median latency; `null` when the window holds no row of the capability. */
   p50LatencyMs: number | null;
 }

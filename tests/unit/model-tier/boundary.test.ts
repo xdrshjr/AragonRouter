@@ -372,12 +372,26 @@ describe('boundary: credential -> access -> model decision (the chain enforce ru
     expect(decision?.verdict).toEqual({ ok: true });
   });
 
+  // RT-1: `deleteUser` now revokes the account's keys, so the chain no longer finds one.
+  it('stops authenticating the keys of a deleted account', () => {
+    const { member } = seedActors();
+    closeFor('chain-premium-only', ['basic', 'standard']);
+
+    const key = createApiKeyForActor('chain-deleted', member, 'key-chain-deleted', {}, NOW);
+    expect(deleteUser(member.userId)).toBe(true);
+
+    expect(decide(key.key, 'chain-premium-only')).toBeNull();
+  });
+
+  // Second line of defence for a key the revocation never reached (an account deleted before
+  // RT-1 was fixed): the access resolver itself still fails closed to the lowest tier.
   it('fails closed when the owning account disappeared, never widening to system access', () => {
     const { member } = seedActors();
     closeFor('chain-premium-only', ['basic', 'standard']);
 
     const key = createApiKeyForActor('chain-orphan', member, 'key-chain-orphan', {}, NOW);
-    expect(deleteUser(member.userId)).toBe(true);
+    execute('DELETE FROM user_sessions WHERE user_id = ?', [member.userId]);
+    execute('DELETE FROM users WHERE id = ?', [member.userId]);
 
     const decision = decide(key.key, 'chain-premium-only');
     expect(decision?.access).toEqual({ tier: 'basic', restricted: true, userId: member.userId });

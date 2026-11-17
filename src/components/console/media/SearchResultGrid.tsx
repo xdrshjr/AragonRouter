@@ -7,14 +7,16 @@ import { Spinner } from '@/components/ui/Spinner';
 import { cn } from '@/components/ui/cn';
 import type { SearchItemDto, SearchKind } from '@/components/console/api';
 import type { Attribution } from '@/components/console/capability-types';
+import { saveKeyOf, type SaveState } from '@/components/console/media/save-states';
 import {
+  SEARCH_CAPABILITY,
   formatElapsed,
   itemAspectRatio,
   safeHttpUrl,
 } from '@/components/console/media/studio-state';
 import { useI18n } from '@/i18n/LocaleProvider';
 
-export type SaveState = 'saving' | 'saved' | 'failed';
+export type { SaveState };
 
 const CARD_CLASS = 'overflow-hidden rounded-card border border-border bg-surface';
 
@@ -305,6 +307,7 @@ export interface SearchResultGridProps {
   kind: SearchKind;
   items: readonly SearchItemDto[];
   attribution: Attribution | null;
+  /** By `saveKeyOf(capability of the kind, result id)`. */
   saveStates: Readonly<Record<string, SaveState>>;
   onSave: (item: SearchItemDto) => void;
   hasMore: boolean;
@@ -326,7 +329,7 @@ export function SearchResultGrid({
   const { t } = useI18n();
   const cardProps = (item: SearchItemDto): ResultCardProps => ({
     item,
-    saveState: saveStates[item.id],
+    saveState: saveStates[saveKeyOf(SEARCH_CAPABILITY[kind], item.id)],
     onSave,
   });
   return (

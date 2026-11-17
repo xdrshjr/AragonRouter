@@ -9,7 +9,8 @@
  *    deliberately no `x-media-truncated` header (the head left before the first byte; lesson
  *    L-10). A caller that needs a definite error code and the full length uses `url`.
  *
- * The concurrency slot of a stream is held until the stream ends or the client goes away.
+ * The concurrency slot of a stream is held until the stream ends, the client goes away or the
+ * budget of `TTS_STREAM_BUDGET_MS` is spent - the first audio frame included.
  */
 
 import { getMediaTtsMaxChars } from '@/lib/env';
@@ -26,6 +27,13 @@ import { admit, isRefundableFailure, type Admission } from './admission';
 import { runAttempts, type AttemptSuccess } from './attempt';
 import { planCandidates, type CandidatePlan } from './candidates';
 import { readOneOf, readRequiredText } from './fields';
+
+/**
+ * How long a streamed response may run in total. A buffered (`url`) call is bounded by the
+ * upstream's own timeout; a stream is not, once its head is out, so it gets a ceiling of its
+ * own that is far above any single synthesis (a 10 000 character text is a few minutes).
+ */
+export const TTS_STREAM_BUDGET_MS = 300_000;
 
 export interface SpeechRequest {
   caller: MediaCaller;
@@ -71,8 +79,11 @@ interface SpeechLog {
   stream?: boolean;
 }
 
-function logSpeech(context: Pick<SpeechContext, 'request' | 'startedAt'>, entry: SpeechLog): void {
-  const { request, startedAt } = context;
+function logSpeech(
+  context: Pick<SpeechContext, 'request' | 'startedAt' | 'admission'>,
+  entry: SpeechLog,
+): void {
+  const { request, startedAt, admission } = context;
   const { won } = entry;
   const failed = entry.failure === undefined ? undefined : failureLogFields(entry.failure);
   logMediaRequest({
@@ -91,6 +102,7 @@ function logSpeech(context: Pick<SpeechContext, 'request' | 'startedAt'>, entry:
     attempts: won?.providerAttempts ?? null,
     credentialAttempts: won?.credentialAttempts ?? null,
     egress: won?.egress ? { ...won.egress, attempts: won.nodeAttempts } : null,
+    units: admission.consumedUnits(),
   });
 }
 
@@ -158,34 +170,150 @@ async function readFirstAudio(
   }
 }
 
+/** What bounds a streamed call from the moment its upstream has answered. */
+interface StreamGuard {
+  /** The caller's own signal: the request was aborted, so nobody is listening any more. */
+  signal?: AbortSignal;
+  /** Total time the call may run, from the upstream's answer to the last audio. */
+  budgetMs: number;
+}
+
+/** Ends a streamed call early when its budget is spent or its caller is gone. */
+interface StreamWatch {
+  /** Start the budget and listen for the abort. Called once, before the first frame is read. */
+  start: () => void;
+  /** The stream exists now: from here a cut errors it instead of failing the call. */
+  attach: (controller: ReadableStreamDefaultController<Uint8Array>) => void;
+  /** Stop watching without touching the log row or the slot (the call failed on its own). */
+  stop: () => void;
+  /** Stop watching and finish the stream's log row and slot (`finish` runs only once). */
+  end: (note?: string) => void;
+  isCut: () => boolean;
+  /** Why the watch cut the call; only meaningful once `isCut` is true. */
+  cutError: () => CapabilityRequestError;
+}
+
+/**
+ * The watch of one streamed call.
+ *
+ * It has to be running while the first audio frame is awaited too. On the tunnelled path the
+ * response head is already out by then and the dialer has let go of the caller's signal and of
+ * its own timeout, so an upstream that trickles half a frame would hold the caller's
+ * concurrency slot for good; on the direct path `fetch` still holds the signal and the watch
+ * is the backstop that also bounds the whole call.
+ * Before the stream exists a cut only cancels the reader; the read that is waiting then ends
+ * and the caller of `readFirstAudio` asks `cutError` why.
+ */
+function watchStream(
+  reader: ReadableStreamDefaultReader<SpeechFrame>,
+  finish: (note?: string) => void,
+  guard: StreamGuard,
+): StreamWatch {
+  let budgetTimer: ReturnType<typeof setTimeout> | undefined;
+  let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
+  let cause: CapabilityRequestError | undefined;
+
+  function stop(): void {
+    clearTimeout(budgetTimer);
+    guard.signal?.removeEventListener('abort', cutOnAbort);
+  }
+
+  function end(note?: string): void {
+    stop();
+    finish(note);
+  }
+
+  function cutShort(reason: CapabilityRequestError): void {
+    if (cause !== undefined) return;
+    cause = reason;
+    void reader.cancel().catch(() => undefined);
+    if (streamController === undefined) return;
+    streamController.error(reason);
+    end('stream_truncated');
+  }
+
+  function cutOnAbort(): void {
+    cutShort(new CapabilityRequestError('aborted', 'the request was aborted during the speech'));
+  }
+
+  return {
+    start() {
+      if (guard.signal?.aborted) {
+        cutOnAbort();
+        return;
+      }
+      guard.signal?.addEventListener('abort', cutOnAbort, { once: true });
+      budgetTimer = setTimeout(() => {
+        cutShort(
+          new CapabilityRequestError(
+            'timeout',
+            `the speech ran past its ${guard.budgetMs} ms budget`,
+          ),
+        );
+      }, guard.budgetMs);
+    },
+    attach(controller) {
+      streamController = controller;
+      if (cause === undefined) return;
+      controller.error(cause);
+      end('stream_truncated');
+    },
+    stop,
+    end,
+    isCut: () => cause !== undefined,
+    cutError: () => cause ?? new CapabilityRequestError('aborted', 'the speech was not cut'),
+  };
+}
+
+/**
+ * {@link readFirstAudio} under the watch. A cut cancels the reader, so the read that was waiting
+ * ends as "no audio"; the cut is the real reason and replaces that error.
+ */
+async function readFirstAudioWatched(
+  reader: ReadableStreamDefaultReader<SpeechFrame>,
+  watch: StreamWatch,
+): Promise<Uint8Array> {
+  try {
+    return await readFirstAudio(reader);
+  } catch (error) {
+    watch.stop();
+    throw watch.isCut() ? watch.cutError() : error;
+  }
+}
+
 /**
  * The tail of a stream: pass audio on, and finish exactly once however it ends.
  *
  * `pull` must hand over audio, close or error on every call: a frame without audio (the
  * closing frame, code 20000000) has nothing to enqueue, and returning then would leave the
  * consumer waiting for a pull that never comes - the stream, its log row and its slot hang.
+ *
+ * The budget and the caller's signal are watched by `watch` (see `watchStream`) and both end the
+ * stream the way any other mid-stream failure does.
  */
 function pipeAudio(
   first: Uint8Array,
   reader: ReadableStreamDefaultReader<SpeechFrame>,
-  finish: (note?: string) => void,
+  watch: StreamWatch,
 ): ReadableStream<Uint8Array> {
   return new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(first);
+      watch.attach(controller);
     },
     async pull(controller) {
       try {
         for (;;) {
           const { done, value } = await reader.read();
+          if (watch.isCut()) return;
           if (done) {
             controller.close();
-            finish();
+            watch.end();
             return;
           }
           if (!value.isSuccess) {
             controller.error(new Error('the upstream failed mid-stream'));
-            finish('stream_truncated');
+            watch.end('stream_truncated');
             return;
           }
           if (value.audio) {
@@ -195,12 +323,12 @@ function pipeAudio(
         }
       } catch (error) {
         controller.error(error);
-        finish('stream_truncated');
+        watch.end('stream_truncated');
       }
     },
     async cancel() {
       await reader.cancel().catch(() => undefined);
-      finish('stream_truncated');
+      watch.end('stream_truncated');
     },
   });
 }
@@ -219,7 +347,6 @@ async function speakAsStream(context: SpeechContext): Promise<SpeechResult> {
   const body = won.response?.body;
   if (!body) throw new CapabilityRequestError('invalid_provider_response', 'no audio stream');
   const reader = body.pipeThrough(createSpeechFrameDecoder()).getReader();
-  const first = await readFirstAudio(reader);
   const voice = plan.inputFor(won.provider).voice;
   let isFinished = false;
   const finish = (note?: string): void => {
@@ -228,7 +355,11 @@ async function speakAsStream(context: SpeechContext): Promise<SpeechResult> {
     logSpeech(context, { won, model: voice, note, stream: true });
     admission.release();
   };
-  const response = new Response(pipeAudio(first, reader, finish), {
+  const guard: StreamGuard = { signal: request.signal, budgetMs: TTS_STREAM_BUDGET_MS };
+  const watch = watchStream(reader, finish, guard);
+  watch.start();
+  const first = await readFirstAudioWatched(reader, watch);
+  const response = new Response(pipeAudio(first, reader, watch), {
     status: 200,
     headers: {
       'content-type': 'audio/mpeg',
@@ -271,7 +402,7 @@ export async function speak(request: SpeechRequest): Promise<SpeechResult> {
     // Past the storage check the upstream may have delivered, so a full account that fails to
     // store the audio has still used the unit (see `isRefundableFailure`).
     if (isRefundableFailure(error, request.signal, hasPassedStorageCheck)) admission.refund();
-    logSpeech({ request, startedAt }, { failure: error, stream: mode === 'stream' });
+    logSpeech({ request, startedAt, admission }, { failure: error, stream: mode === 'stream' });
     throw error;
   } finally {
     // A stream keeps its slot until it ends; everything else lets go now.

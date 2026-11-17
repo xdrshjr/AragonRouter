@@ -409,15 +409,38 @@ export const media = {
   'media.jobError.invalidProviderResponse':
     'The service returned an unusable result. Submit the job again.',
 
+  // Code examples under each form: the words around the code, never the code itself
+  'media.snippet.title': 'Code examples',
+  'media.snippet.description':
+    'The request this form would send right now, ready to run from a terminal or a script.',
+  'media.snippet.languageLabel': 'Example language',
+  'media.snippet.codeLabel': 'Example in {language}',
+  'media.snippet.copy': 'Copy',
+  'media.snippet.copyExample': 'Copy the {language} example',
+  'media.snippet.toastCopied': 'Example copied',
+  'media.snippet.toastCopyFailed': 'Could not copy. Select the example and copy it by hand.',
+  'media.snippet.stepSubmit': 'Step 1: submit the job',
+  'media.snippet.stepPoll': 'Step 2: read the job until it finishes',
+  'media.snippet.omittedNote':
+    'A long inline image (a data: URI) is shown as "<omitted N chars>". Put your own link or ' +
+    'data there.',
+  'media.snippet.keyNote': 'Replace {variable} with a key you created in {link}.',
+
   // Logs and overview integration (capability-neutral, shown to every role)
   'media.logs.capabilityLabel': 'Capability',
   'media.logs.capabilityAny': 'Any capability',
   'media.logs.capabilityAria': 'Filter by media capability',
   'media.logs.badgeTitle': 'Media capability: {name}',
   'media.overview.title': 'Media capabilities',
-  'media.overview.description': 'Calls, errors and median latency per capability in this window.',
+  'media.overview.description':
+    'Calls, errors, quota units used and median latency per capability in this window.',
   'media.overview.calls': 'Calls',
   'media.overview.errors': 'Errors',
   'media.overview.latency': 'Median latency',
+  'media.overview.units': 'Usage',
+  'media.overview.unitsImage': 'images',
+  'media.overview.unitsVideo': 'videos',
+  'media.overview.unitsThousandChars': 'k chars',
+  'media.overview.unitsSearch': 'searches',
   'media.overview.tableLabel': 'Media capability usage',
 } as const;

@@ -411,6 +411,7 @@ describe('jobs, assets and numbers', () => {
     expect(describeActor('system:traffic')).toBe('traffic');
     expect(describeActor('system:probe')).toBe('probe');
     expect(describeActor('system:scheduler')).toBe('scheduler');
+    expect(describeActor('system:alerts')).toBe('alerts');
     expect(describeActor('user:abc')).toBe('user');
     expect(describeActor('???')).toBe('unknown');
   });

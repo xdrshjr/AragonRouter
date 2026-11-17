@@ -187,8 +187,26 @@ describe('TierBadges', () => {
     expect(html).toContain('>P<');
     expect(html).toContain('Basic: allowed');
     expect(html).toContain('Standard: not allowed');
-    expect(html).toContain('opacity-60');
     expect(html).toContain('Set the tiers of AI image');
+  });
+
+  it('marks a denied tier without fading it: opacity-60 left 11px text at 2.3-2.7:1', () => {
+    // Measured in the second walkthrough (W3-6 f): `text-muted` under `opacity-60` is #626262 on
+    // #1f1f1f (dark) and #a0a0a0 on #f1f1f1 (light). The verdict is state information, so the
+    // badge keeps its full-strength muted text and says "denied" with a strike-through too.
+    const html = render(
+      <TierBadges
+        grants={{ basic: false, standard: true, premium: true }}
+        capabilityName="AI image"
+        onOpen={() => undefined}
+      />,
+    );
+    const denied = /<span[^>]*class="([^"]*)"[^>]*>\s*<span aria-hidden="true">B<\/span>/.exec(html);
+    expect(denied?.[1]).toBeDefined();
+    expect(denied?.[1]).not.toMatch(/opacity-/);
+    expect(denied?.[1]).toContain('line-through');
+    const allowed = /<span[^>]*class="([^"]*)"[^>]*>\s*<span aria-hidden="true">S<\/span>/.exec(html);
+    expect(allowed?.[1]).not.toContain('line-through');
   });
 });
 

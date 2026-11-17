@@ -1,5 +1,5 @@
 import { newId } from '@/lib/crypto';
-import { execute, nullable, queryAll, queryOne } from '@/lib/db';
+import { execute, nullable, queryAll, queryOne, withTransaction } from '@/lib/db';
 import { getAdminPassword } from '@/lib/env';
 import {
   hashPassword,
@@ -599,7 +599,26 @@ export interface DeleteUserOptions {
 }
 
 /**
- * Delete an account (sessions cascade).
+ * Revoke every API key the account owns, keeping the rows.
+ *
+ * Declared here as SQL rather than imported from `apikeys.ts` for the same reason as
+ * {@link revokeUserSessionsInline}: `apikeys.ts` already depends on this module. The rows stay
+ * because `request_logs.api_key_id` joins to them to show a key's name.
+ */
+function revokeOwnedKeysInline(userId: string, now: number): void {
+  execute('UPDATE api_keys SET revoked_at = ? WHERE owner_user_id = ? AND revoked_at IS NULL', [
+    now,
+    userId,
+  ]);
+}
+
+/**
+ * Delete an account: its API keys are revoked, its sessions and the account row go.
+ *
+ * The keys are revoked first and all three steps share one transaction. A key that outlived
+ * its owner would keep authenticating (the owner lookup finds nobody to refuse) and spend the
+ * operator's upstream budget under an id no account list shows; whatever else fails, the keys
+ * must already be dead. Media files and jobs are reclaimed by the route that calls this.
  *
  * @returns `false` when the id does not exist (idempotent for the route layer).
  * @throws UserRuleError when deleting would remove the last active admin or when
@@ -607,7 +626,7 @@ export interface DeleteUserOptions {
  */
 export function deleteUser(
   id: unknown,
-  _now: number = Date.now(),
+  now: number = Date.now(),
   options: DeleteUserOptions = {},
 ): boolean {
   const target = findRowById(id);
@@ -618,10 +637,13 @@ export function deleteUser(
   if (target.role === 'admin' && target.status === 'active' && countActiveAdmins() <= 1) {
     throw new UserRuleError('at least one active admin must remain');
   }
-  // Explicit cleanup as well as the FK: `:memory:` handles and older databases
-  // may have been opened before `PRAGMA foreign_keys = ON` took effect.
-  execute('DELETE FROM user_sessions WHERE user_id = ?', [target.id]);
-  execute('DELETE FROM users WHERE id = ?', [target.id]);
+  withTransaction(() => {
+    revokeOwnedKeysInline(target.id, Math.trunc(now));
+    // Explicit cleanup as well as the FK: `:memory:` handles and older databases
+    // may have been opened before `PRAGMA foreign_keys = ON` took effect.
+    execute('DELETE FROM user_sessions WHERE user_id = ?', [target.id]);
+    execute('DELETE FROM users WHERE id = ?', [target.id]);
+  });
   return true;
 }
 

@@ -215,7 +215,8 @@ CREATE TABLE IF NOT EXISTS request_logs (
   capability_provider_id TEXT,
   job_id TEXT,
   asset_id TEXT,
-  user_id TEXT
+  user_id TEXT,
+  capability_units INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_request_logs_created_at ON request_logs (created_at DESC);
@@ -596,7 +597,8 @@ export const ADDITIVE_COLUMNS: readonly AdditiveColumn[] = [
   { table: 'request_logs', column: 'egress_node_name', definition: 'egress_node_name TEXT' },
   { table: 'request_logs', column: 'egress_attempts', definition: 'egress_attempts INTEGER' },
   // Media capability plane: which capability / upstream / job / asset / account a call
-  // belongs to. NULL on every older row, which reads as "not a media call".
+  // belongs to, and the quota units it consumed. NULL on an older row: for the first five
+  // that reads as "not a media call", for `capability_units` as "not reported".
   ...MEDIA_ADDITIVE_COLUMNS,
 ];
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useReducer, useState, type ReactNode } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
@@ -27,6 +27,10 @@ import {
   describeFailure,
   mediaErrorKey,
 } from '@/components/console/capabilities/capability-copy';
+import {
+  INITIAL_LIVE_TEST_FORM,
+  reduceLiveTestForm,
+} from '@/components/console/capabilities/live-test-form';
 import { LivePreview } from '@/components/console/capabilities/LivePreview';
 import { TestResultCard } from '@/components/console/capabilities/TestResultCard';
 import { useAdminQuery } from '@/components/console/use-admin-query';
@@ -123,14 +127,13 @@ function useCredentialChoices(providerId: string | null): CredentialDto[] {
 function useLiveTest(provider: ProviderDto | null, onTested: () => void) {
   const { t } = useI18n();
   const providerId = provider?.id ?? null;
-  const [credentialId, setCredentialId] = useState('');
-  const [hasConfirmed, setHasConfirmed] = useState(false);
+  const [form, dispatch] = useReducer(reduceLiveTestForm, INITIAL_LIVE_TEST_FORM);
   const [state, setState] = useState<LiveTestState>({ status: 'idle' });
+  const { credentialId, hasConfirmedBilling: hasConfirmed } = form;
 
   // Each opening starts from a clean slate: no stale result, no leftover confirmation.
   useEffect(() => {
-    setCredentialId('');
-    setHasConfirmed(false);
+    dispatch({ type: 'reset' });
     setState({ status: 'idle' });
   }, [providerId]);
 
@@ -144,10 +147,20 @@ function useLiveTest(provider: ProviderDto | null, onTested: () => void) {
       onTested();
     } catch (cause) {
       setState({ status: 'failed', message: describeFailure(t, cause, 'capability.live.failed') });
+    } finally {
+      // A billed run spends real money: the next one needs its own tick.
+      dispatch({ type: 'finished' });
     }
   }
 
-  return { credentialId, setCredentialId, hasConfirmed, setHasConfirmed, state, run };
+  return {
+    credentialId,
+    setCredentialId: (id: string) => dispatch({ type: 'credential', id }),
+    hasConfirmed,
+    setHasConfirmed: (value: boolean) => dispatch({ type: 'confirm', value }),
+    state,
+    run,
+  };
 }
 
 type LiveTest = ReturnType<typeof useLiveTest>;

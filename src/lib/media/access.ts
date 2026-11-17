@@ -84,7 +84,10 @@ export type AccessVerdict =
        * or the submission failed.
        */
       release: () => void;
-      /** `null` for an administrator (exempt). Pass it to `releaseQuota` on a failed call. */
+      /**
+       * `null` for an administrator (exempt). Hand quota back through `Admission.refund`, not
+       * by passing this to `releaseQuota`: the admission keeps the count the log row records.
+       */
       reservation: QuotaReservation | null;
     }
   | { ok: false; reason: DenialReason; retryAfterSeconds?: number };
@@ -96,6 +99,11 @@ export interface AccessOptions {
   now?: number;
   /** Request path for the audit row of a tier refusal; defaults to the capability's endpoint. */
   path?: string;
+  /**
+   * Take the concurrency slot of this kind instead of the capability's own. Saving a search
+   * result downloads and stores a file the way a generation does, so it shares that budget.
+   */
+  slot?: CapabilityKind;
 }
 
 /** Endpoint a tier-denied audit row is filed under when the route did not say. */
@@ -208,7 +216,11 @@ function takeJobSlot(caller: MediaCaller): SlotResult {
   return { granted: true, release: beginJobSubmission(caller) };
 }
 
-/** Which kind of call needs which slot; searches are fast and bounded by the quota. */
+/**
+ * Which kind of call needs which slot. Plain searches are fast and bounded by the quota; an
+ * ingest is a search by capability but downloads a file, so it asks for the `generate` slot
+ * (see {@link AccessOptions.slot}).
+ */
 const SLOT_TAKERS: Record<CapabilityKind, (caller: MediaCaller) => SlotResult> = {
   generate: takeInflightSlot,
   stream: takeInflightSlot,
@@ -248,6 +260,7 @@ function logTierDenial(
     status: spec.status,
     latencyMs: 0,
     error: spec.code,
+    units: 0,
     now: options.now,
   });
 }
@@ -292,10 +305,10 @@ function reserveCallerQuota(
  * Decide whether a call may start, and take what it needs (a concurrency slot and a quota
  * reservation) in the fixed order of §5.4.
  *
- * @returns `ok: true` with the `release` of the slot and the quota `reservation`, which the
- *   caller must hand back (`releaseQuota`) when the call fails before producing anything;
- *   or `ok: false` with the reason and the `Retry-After` the route should send. A refusal
- *   holds nothing: no slot and no quota.
+ * @returns `ok: true` with the `release` of the slot and the quota `reservation`, which a call
+ *   that fails before producing anything gives back through `Admission.refund` (the gateway's
+ *   only caller); or `ok: false` with the reason and the `Retry-After` the route should send.
+ *   A refusal holds nothing: no slot and no quota.
  */
 export function authorizeCapabilityAccess(
   caller: MediaCaller,
@@ -305,7 +318,7 @@ export function authorizeCapabilityAccess(
   const now = options.now ?? Date.now();
   const refusal = findGateRefusal(caller, capabilityId, { ...options, now });
   if (refusal) return refusal;
-  const slot = SLOT_TAKERS[getCapabilityDefinition(capabilityId).kind](caller);
+  const slot = SLOT_TAKERS[options.slot ?? getCapabilityDefinition(capabilityId).kind](caller);
   if (!slot.granted) return refuse(slot.reason);
   let quota: QuotaStep;
   try {

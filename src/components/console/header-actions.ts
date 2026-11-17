@@ -19,6 +19,21 @@ export const HEADER_ACTION_SIZE = 'sm' as const;
 export const HEADER_ACTION_ICON_SIZE = 14;
 
 /**
+ * Class of the text inside a header action: gone below `sm` (640px), where the action is
+ * its icon and nothing else. Three labelled buttons need ~230px, which on a 360px phone left
+ * the page title two letters of room. The button keeps its `aria-label` and `title`, because
+ * a hidden word is no accessible name.
+ */
+export const HEADER_ACTION_LABEL_CLASS = 'hidden sm:inline';
+
+/**
+ * Padding of a header action: tighter than the `sm` button's `px-3` below `sm`, so an
+ * icon-only button is a 32px square instead of a 40px one. `tailwind-merge` in `Button` lets
+ * it replace the size's own `px-3`.
+ */
+export const HEADER_ACTION_COMPACT_CLASS = 'px-2 sm:px-3';
+
+/**
  * Hairline between the device preferences (theme, language) and the identity group.
  * Decorative only: it is `aria-hidden` and hidden below `sm`, where the identity group is.
  */

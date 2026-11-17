@@ -9,9 +9,11 @@ import { api } from '@/i18n/messages/en/api';
 import { auth } from '@/i18n/messages/en/auth';
 import { capability } from '@/i18n/messages/en/capability';
 import { common } from '@/i18n/messages/en/common';
+import { egress } from '@/i18n/messages/en/egress';
 import { media } from '@/i18n/messages/en/media';
 import { meta } from '@/i18n/messages/en/meta';
 import { nav } from '@/i18n/messages/en/nav';
+import { overview } from '@/i18n/messages/en/overview';
 import { shell } from '@/i18n/messages/en/shell';
 
 export const en = {
@@ -23,6 +25,8 @@ export const en = {
   ...meta,
   ...capability,
   ...media,
+  ...egress,
+  ...overview,
 };
 
 /** Every key the console can translate. Chinese must define exactly the same set. */

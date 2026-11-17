@@ -224,6 +224,8 @@ export const EVENT_KIND_KEYS: Readonly<Record<string, MessageKey>> = {
   capability_toggled: 'capability.event.capabilityToggled',
   grant_changed: 'capability.event.grantChanged',
   quota_changed: 'capability.event.quotaChanged',
+  alert_sent: 'capability.event.alertSent',
+  alert_failed: 'capability.event.alertFailed',
 };
 
 /** What the live test runs per capability (the fixed minimal samples of spec 5.10). */

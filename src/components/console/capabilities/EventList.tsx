@@ -15,6 +15,7 @@ const ACTOR_KEYS: Readonly<Record<ReturnType<typeof describeActor>, MessageKey>>
   traffic: 'capability.activity.actorTraffic',
   probe: 'capability.activity.actorProbe',
   scheduler: 'capability.activity.actorScheduler',
+  alerts: 'capability.activity.actorAlerts',
   user: 'capability.activity.actorAdmin',
   unknown: 'capability.activity.actorUnknown',
 };

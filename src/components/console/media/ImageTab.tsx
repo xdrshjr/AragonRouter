@@ -9,6 +9,8 @@ import { AssetViewer } from '@/components/console/media/AssetViewer';
 import { ImageFormFields } from '@/components/console/media/ImageFormFields';
 import { ImageResults } from '@/components/console/media/ImageResults';
 import { QuotaNote } from '@/components/console/media/QuotaMeter';
+import { SnippetPanel } from '@/components/console/media/snippets/SnippetPanel';
+import { imageSnippetRequest } from '@/components/console/media/snippets/snippet-builders';
 import { StudioLayout } from '@/components/console/media/StudioLayout';
 import {
   buildImageRequest,
@@ -81,6 +83,18 @@ function ImageFormPanel(props: ImageFormPanelProps): ReactNode {
   );
 }
 
+/** The form column: the form, and under it the example of the request it would send. */
+function ImageFormColumn(props: ImageFormPanelProps): ReactNode {
+  return (
+    <>
+      <ImageFormPanel {...props} />
+      {props.isUnavailable ? null : (
+        <SnippetPanel request={imageSnippetRequest(props.form, props.limits)} />
+      )}
+    </>
+  );
+}
+
 interface ImageCanvasProps {
   generation: ImageBatches;
   viewer: AssetViewerState;
@@ -137,7 +151,7 @@ export function ImageTab({
       <StudioLayout
         formLabel={t('media.image.formLabel')}
         form={
-          <ImageFormPanel
+          <ImageFormColumn
             form={form}
             limits={limits}
             issues={issues}

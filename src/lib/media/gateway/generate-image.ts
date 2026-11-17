@@ -130,11 +130,16 @@ function totalsOf(images: OneImage[]): BatchTotals {
   );
 }
 
-function logImageBatch(
-  request: ImageRequest,
-  outcome: { images: OneImage[]; startedAt: number; failure?: unknown },
-): void {
-  const { images, startedAt, failure } = outcome;
+interface BatchOutcome {
+  images: OneImage[];
+  startedAt: number;
+  /** Units the batch used up once its refunds were made. */
+  units: number;
+  failure?: unknown;
+}
+
+function logImageBatch(request: ImageRequest, outcome: BatchOutcome): void {
+  const { images, startedAt, units, failure } = outcome;
   const first = images[0];
   const totals = totalsOf(images);
   const failed = failure === undefined ? undefined : failureLogFields(failure);
@@ -155,6 +160,7 @@ function logImageBatch(
     egress: first?.won.egress
       ? { ...first.won.egress, attempts: totals.nodeAttempts || null }
       : null,
+    units,
   });
 }
 
@@ -206,11 +212,12 @@ export async function generateImages(request: ImageRequest): Promise<ImageGenera
     admission.refund(countRefundable(failures, request.signal));
     const firstImage = images[0];
     isLogged = true;
+    const units = admission.consumedUnits();
     if (!firstImage) {
-      logImageBatch(request, { images, startedAt, failure: failures[0] });
+      logImageBatch(request, { images, startedAt, units, failure: failures[0] });
       throw failures[0];
     }
-    logImageBatch(request, { images, startedAt });
+    logImageBatch(request, { images, startedAt, units });
     return {
       assets: images.map((image) => image.asset),
       failed: failures.length,
@@ -222,7 +229,10 @@ export async function generateImages(request: ImageRequest): Promise<ImageGenera
     // Refused before any upstream call: every reserved unit goes back. A batch that ran has
     // already refunded what it may.
     if (!isBatchSettled && isRefundableFailure(error, request.signal)) admission.refund();
-    if (!isLogged) logImageBatch(request, { images: [], startedAt, failure: error });
+    if (!isLogged) {
+      const units = admission.consumedUnits();
+      logImageBatch(request, { images: [], startedAt, units, failure: error });
+    }
     throw error;
   } finally {
     admission.release();

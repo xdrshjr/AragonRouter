@@ -178,11 +178,6 @@ const COPY_DEBT_ALLOWLIST: readonly CopyDebt[] = [
     why: '3 string literals still hold English copy',
   },
   {
-    file: 'src/components/console/airports/ProviderEgressDialog.tsx',
-    wp: 'WP-6',
-    why: '4 string literals still hold English copy',
-  },
-  {
     file: 'src/components/console/airports/SyncReportDialog.tsx',
     wp: 'WP-6',
     why: '2 string literals still hold English copy',
@@ -301,11 +296,6 @@ const COPY_DEBT_ALLOWLIST: readonly CopyDebt[] = [
     file: 'src/components/console/providers/PatrolSettingsCard.tsx',
     wp: 'WP-5',
     why: '5 string literals still hold English copy',
-  },
-  {
-    file: 'src/components/console/providers/PoolAlertBanner.tsx',
-    wp: 'WP-5',
-    why: '2 string literals still hold English copy',
   },
   {
     file: 'src/components/console/providers/PoolDialogs.tsx',

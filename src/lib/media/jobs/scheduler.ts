@@ -6,7 +6,8 @@
  *
  *   1. expires jobs past their deadline (bounded, independent of polling - lesson L-9);
  *   2. claims due jobs and polls them, at most `POLL_CONCURRENCY` at a time;
- *   3. once an hour prunes expired assets, finished jobs and stale quota rows.
+ *   3. once an hour prunes expired assets, reclaims the data of accounts that no longer exist,
+ *      and prunes finished jobs, stale quota rows and the event timeline.
  *
  * The beat is 2 s while a job is live and 30 s when idle. A standby host runs with
  * `MEDIA_JOBS=off`; a second scheduler would poll and download the same jobs twice.
@@ -21,7 +22,9 @@ import {
   getMediaJobRetentionDays,
   getMediaJobsMode,
 } from '@/lib/env';
+import { sweepOrphanedAccounts } from '../assets/orphans';
 import { purgeExpiredAssets } from '../assets/purge';
+import { pruneAllCapabilityEvents } from '../credentials/events';
 import { pruneQuotaRows } from '../quota';
 import { expireOverdueJobs, hasLiveJobs, listDueJobIds, pruneOldJobs } from './repository';
 import { pollJobIfDue } from './worker';
@@ -55,8 +58,11 @@ function stateOf(): SchedulerState {
 async function runHousekeeping(now: number): Promise<void> {
   const steps: Array<[string, () => unknown]> = [
     ['purge assets', () => purgeExpiredAssets({ now })],
+    // After the purge on purpose: rows soft-deleted here start their grace period next hour.
+    ['reclaim orphaned accounts', () => sweepOrphanedAccounts(now)],
     ['prune jobs', () => pruneOldJobs(now, getMediaJobRetentionDays())],
     ['prune quotas', () => pruneQuotaRows(now)],
+    ['prune events', () => pruneAllCapabilityEvents(now)],
   ];
   for (const [name, step] of steps) {
     try {

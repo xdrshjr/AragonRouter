@@ -27,10 +27,21 @@ export interface StubUpstream {
   close(): Promise<void>;
 }
 
-/** What an upstream answers; `hang` reads the request and never replies. */
+/**
+ * What an upstream answers. `hang` reads the request and never replies; `cut` reads it and
+ * drops the connection, which is a request that arrived and an answer that never will. A reply
+ * with `stall` sends its head and body and then keeps the response open: an answer that is
+ * still arriving when its caller gives up on it.
+ */
 export type UpstreamReply =
-  | { status: number; body: string; headers?: Record<string, string> }
-  | 'hang';
+  | {
+      status: number;
+      body: string | Uint8Array;
+      headers?: Record<string, string>;
+      stall?: boolean;
+    }
+  | 'hang'
+  | 'cut';
 
 export interface StubProxy {
   port: number;
@@ -89,7 +100,15 @@ export async function startStubUpstream(
     onRequest();
     const answer = reply({ method: request.method ?? 'GET', path: request.url ?? '', body });
     if (answer === 'hang') return;
+    if (answer === 'cut') {
+      request.socket.destroy();
+      return;
+    }
     response.writeHead(answer.status, { 'content-type': 'application/json', ...answer.headers });
+    if (answer.stall) {
+      response.write(answer.body);
+      return;
+    }
     response.end(answer.body);
   });
   server.on('connection', (socket) => {
@@ -111,7 +130,8 @@ export async function startStubUpstream(
 function serveConnect(
   client: Socket,
   hooks: {
-    behaviourFor: () => TunnelBehaviour;
+    /** `targetPort` is the port of the `CONNECT`, which tells the upstreams apart. */
+    behaviourFor: (targetPort: number) => TunnelBehaviour;
     onConnect: () => void;
     cuttable: Set<Socket>;
   },
@@ -124,7 +144,7 @@ function serveConnect(
     const target = /^CONNECT [^:\s]+:(\d+) /.exec(head);
     const upstreamPort = Number(target?.[1] ?? 0);
     hooks.onConnect();
-    const behaviour = hooks.behaviourFor();
+    const behaviour = hooks.behaviourFor(upstreamPort);
     if (behaviour === 'refuse') {
       client.end('HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n\r\n');
       return;
@@ -152,7 +172,7 @@ function serveConnect(
 
 /** One local `CONNECT` proxy; it tunnels to whatever local port the client asks for. */
 export async function startStubProxy(
-  behaviourFor: () => TunnelBehaviour,
+  behaviourFor: (targetPort: number) => TunnelBehaviour,
   cuttable: Set<Socket> = new Set(),
 ): Promise<StubProxy> {
   const state = { connects: 0 };

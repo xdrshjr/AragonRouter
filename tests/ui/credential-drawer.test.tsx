@@ -17,11 +17,7 @@ import {
   readShortcutsEnabled,
   shortcutFor,
 } from '@/components/console/providers/use-pool-shortcuts';
-import {
-  describeActor,
-  describeEvent,
-  describePoolAlert,
-} from '@/components/console/credential-copy';
+import { describeActor, describeEvent } from '@/components/console/credential-copy';
 import {
   buildMetaPatch,
   metaValuesOf,
@@ -398,16 +394,5 @@ describe('keyboard shortcuts (WCAG 2.1.4)', () => {
         },
       }),
     ).toBe(true);
-  });
-});
-
-describe('alert wording', () => {
-  it('says how many keys are left', () => {
-    expect(describePoolAlert({ name: 'OpenAI', level: 'low', usable: 1, enabled: 8 })).toBe(
-      'OpenAI has 1 of 8 enabled keys usable.',
-    );
-    expect(describePoolAlert({ name: 'OpenAI', level: 'depleted', usable: 0, enabled: 3 })).toBe(
-      'OpenAI has no usable key left.',
-    );
   });
 });

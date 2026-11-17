@@ -132,6 +132,65 @@ describe('logs: write sanitisation (C12)', () => {
   });
 });
 
+/** The shape of a media row; the units are the only thing a test varies. */
+const MEDIA_ROW = {
+  protocol: 'media' as const,
+  path: '/api/v1/media/images/generations',
+  model: 'seedream',
+  inputTokens: null,
+  outputTokens: null,
+  capability: 'ai_image',
+};
+
+function unitsOf(id: string): number | null {
+  const row = queryOne<{ units: number | null }>(
+    'SELECT capability_units AS units FROM request_logs WHERE id = ?',
+    [id],
+  );
+  return row ? row.units : null;
+}
+
+describe('logs: capability_units (W3-5 a)', () => {
+  it('stores the units a call consumed, zero included, and NULL when none was reported', () => {
+    const spent = insert({ ...MEDIA_ROW, capabilityUnits: 3 });
+    const refunded = insert({ ...MEDIA_ROW, capabilityUnits: 0 });
+    const unreported = insert({ ...MEDIA_ROW });
+    const explicitNull = insert({ ...MEDIA_ROW, capabilityUnits: null });
+
+    expect(unitsOf(spent)).toBe(3);
+    expect(unitsOf(refunded)).toBe(0);
+    expect(unitsOf(unreported)).toBeNull();
+    expect(unitsOf(explicitNull)).toBeNull();
+  });
+
+  it('truncates a fraction and drops a negative or non-finite count', () => {
+    expect(unitsOf(insert({ ...MEDIA_ROW, capabilityUnits: 2.9 }))).toBe(2);
+    expect(unitsOf(insert({ ...MEDIA_ROW, capabilityUnits: -1 }))).toBeNull();
+    expect(unitsOf(insert({ ...MEDIA_ROW, capabilityUnits: Number.NaN }))).toBeNull();
+  });
+
+  it('writes the rest of the row exactly as before when units are present', () => {
+    const id = insert({ ...MEDIA_ROW, capabilityUnits: 4, userId: 'user-9', assetId: 'asset-1' });
+    const row = queryOne<{ user_id: string | null; asset_id: string | null; capability: string }>(
+      'SELECT user_id, asset_id, capability FROM request_logs WHERE id = ?',
+      [id],
+    );
+    expect(row).toEqual({ user_id: 'user-9', asset_id: 'asset-1', capability: 'ai_image' });
+  });
+
+  it('never shows the column in a listed row, for the administrator or a member', () => {
+    insert({ ...MEDIA_ROW, capabilityUnits: 7, userId: 'user-9' });
+
+    const asAdmin = listRequestLogs({ includeCredentials: true }).data[0];
+    const asMember = listRequestLogs({ ownerUserId: 'user-9', apiKeyIds: [] }).data[0];
+
+    for (const entry of [asAdmin, asMember]) {
+      expect(entry?.capability).toBe('ai_image');
+      expect(JSON.stringify(entry)).not.toMatch(/units/i);
+    }
+  });
+});
+
 describe('logs: limit and cursor parsing (C8)', () => {
   it('parses the documented limit values', () => {
     expect(parseLogLimit(undefined)).toBe(DEFAULT_LOG_LIMIT);
@@ -328,6 +387,31 @@ describe('stats: range windows (C7)', () => {
     expect(stats.byKey.reduce((sum, entry) => sum + entry.requests, 0)).toBe(stats.totals.requests);
   });
 
+  it('leaves media rows out of the average latency but not out of any count (RT-5)', () => {
+    insert({ createdAt: NOW - 30, latencyMs: 100 });
+    insert({ createdAt: NOW - 20, latencyMs: 300, status: 500 });
+    insert({ ...MEDIA_ROW, createdAt: NOW - 10, latencyMs: 30_000 });
+    insert({ ...MEDIA_ROW, createdAt: NOW - 5, latencyMs: 20_000, status: 502 });
+
+    const stats = computeStats('7d', NOW);
+
+    expect(stats.totals.avgLatencyMs).toBe(200);
+    expect(stats.totals.requests).toBe(4);
+    expect(stats.totals.errorRate).toBe(0.5);
+    expect(stats.series.reduce((sum, point) => sum + point.requests, 0)).toBe(4);
+    expect(stats.series.reduce((sum, point) => sum + point.errors, 0)).toBe(2);
+    expect(stats.byCapability?.[0]).toMatchObject({ capability: 'ai_image', requests: 2 });
+  });
+
+  it('reports an average of 0 when every row of the window is a media row', () => {
+    insert({ ...MEDIA_ROW, createdAt: NOW - 10, latencyMs: 30_000 });
+
+    const stats = computeStats('7d', NOW);
+
+    expect(stats.totals.requests).toBe(1);
+    expect(stats.totals.avgLatencyMs).toBe(0);
+  });
+
   it('reports zeros on an empty table', () => {
     const stats = computeStats('24h', NOW);
     expect(stats.totals).toEqual({
@@ -341,5 +425,58 @@ describe('stats: range windows (C7)', () => {
     expect(stats.series.every((point) => point.requests === 0 && point.errors === 0)).toBe(true);
     expect(stats.byModel).toEqual([]);
     expect(stats.byKey).toEqual([]);
+  });
+});
+
+describe('stats: media usage units (W3-5 a)', () => {
+  const NOW = Date.UTC(2025, 0, 15, 12, 34, 56);
+
+  function unitsByCapability(): Record<string, number | null | undefined> {
+    const stats = computeStats('7d', NOW);
+    return Object.fromEntries((stats.byCapability ?? []).map((row) => [row.capability, row.units]));
+  }
+
+  it('sums the logged units per capability and agrees with the rows it summarises', () => {
+    insert({ ...MEDIA_ROW, createdAt: NOW - 30, capabilityUnits: 3 });
+    insert({ ...MEDIA_ROW, createdAt: NOW - 20, capabilityUnits: 0, status: 502 });
+    insert({ ...MEDIA_ROW, createdAt: NOW - 10, capabilityUnits: 1 });
+    insert({ ...MEDIA_ROW, capability: 'tts', createdAt: NOW - 5, capabilityUnits: 2 });
+
+    expect(unitsByCapability()).toEqual({ ai_image: 4, tts: 2 });
+    const logged = queryOne<{ total: number }>(
+      "SELECT SUM(capability_units) AS total FROM request_logs WHERE capability = 'ai_image'",
+    );
+    expect(unitsByCapability().ai_image).toBe(Number(logged?.total));
+  });
+
+  it('reports null, not 0, while the window holds only rows from before the column existed', () => {
+    insert({ ...MEDIA_ROW, createdAt: NOW - 30 });
+    insert({ ...MEDIA_ROW, createdAt: NOW - 20, status: 502 });
+
+    expect(unitsByCapability()).toEqual({ ai_image: null });
+  });
+
+  it('reports 0 when every call of the window was refunded', () => {
+    insert({ ...MEDIA_ROW, createdAt: NOW - 30, capabilityUnits: 0, status: 502 });
+
+    expect(unitsByCapability()).toEqual({ ai_image: 0 });
+  });
+
+  it('adds the new rows up and ignores the old ones when the window holds both', () => {
+    insert({ ...MEDIA_ROW, createdAt: NOW - 30 });
+    insert({ ...MEDIA_ROW, createdAt: NOW - 20, capabilityUnits: 2 });
+
+    expect(unitsByCapability()).toEqual({ ai_image: 2 });
+  });
+
+  it('follows the same account scope as the counts', () => {
+    insert({ ...MEDIA_ROW, createdAt: NOW - 30, capabilityUnits: 5, userId: 'user-a' });
+    insert({ ...MEDIA_ROW, createdAt: NOW - 20, capabilityUnits: 9, userId: 'user-b' });
+
+    const own = computeStats('7d', NOW, { apiKeyIds: [], ownerUserId: 'user-a' });
+
+    expect(own.byCapability).toEqual([
+      expect.objectContaining({ capability: 'ai_image', requests: 1, units: 5 }),
+    ]);
   });
 });

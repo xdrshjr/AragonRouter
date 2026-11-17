@@ -1,4 +1,5 @@
 import { fail, mapDomainError, ok, parseJsonBody, withAdmin } from '@/lib/api-helpers';
+import { reclaimAccountMedia } from '@/lib/media/assets/orphans';
 import { listUserSessions } from '@/lib/sessions';
 import { deleteUser, getUserById, updateUser } from '@/lib/users';
 import { USER_TIERS, type UserDetailPublic } from '@/lib/types';
@@ -102,7 +103,21 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Re
 }
 
 /**
- * C-USERS-WIRE: delete an account (its sessions cascade).
+ * Take the media data of a deleted account back. A failure here must not turn a completed
+ * deletion into an error answer: the hourly beat finds whatever is left (it is an orphan by
+ * then), so the failure is only logged.
+ */
+async function reclaimMediaOfDeletedUser(userId: string): Promise<void> {
+  try {
+    await reclaimAccountMedia(userId, { mode: 'now' });
+  } catch (error) {
+    console.warn(`[media] could not reclaim the data of deleted account ${userId}:`, error);
+  }
+}
+
+/**
+ * C-USERS-WIRE: delete an account (its keys are revoked, its sessions cascade, its media
+ * files, jobs and quota overrides are reclaimed).
  *
  * `{data:{ok:true}}` on success. Deleting yourself or the last active admin is a
  * 400 rule violation, and an unknown id is a 404 - the response never says more
@@ -114,6 +129,7 @@ export async function DELETE(request: Request, context: RouteContext): Promise<R
     try {
       const removed = deleteUser(id, Date.now(), { actorId: actor.user.id });
       if (!removed) return fail(USER_NOT_FOUND, 404);
+      await reclaimMediaOfDeletedUser(id);
       return ok({ ok: true });
     } catch (error) {
       const mapped = mapDomainError(error);

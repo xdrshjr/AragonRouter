@@ -154,7 +154,12 @@ export const JOB_PHASE_ORDER: readonly JobPhase[] = [
 ];
 
 /** A job in one of these will never change again. */
-const TERMINAL_STATUSES: readonly JobStatus[] = ['succeeded', 'failed', 'expired', 'cancelled'];
+export const TERMINAL_STATUSES: readonly JobStatus[] = [
+  'succeeded',
+  'failed',
+  'expired',
+  'cancelled',
+];
 
 /** True for a status the job cannot leave: polling stops and cancel is gone. */
 export function isTerminalStatus(status: JobStatus): boolean {
@@ -198,6 +203,11 @@ export function phaseSteps(job: JobDto): PhaseStep[] {
     phase: entry,
     state: stepState(index, reached, job),
   }));
+}
+
+/** The jobs with the deleted asset taken off the job that produced it; the job itself stays. */
+export function detachAssetFromJobs(jobs: readonly JobDto[], assetId: string): JobDto[] {
+  return jobs.map((job) => (job.asset?.id === assetId ? { ...job, asset: null } : job));
 }
 
 /** Milliseconds the job has been (or was) running; clamped so a clock skew never shows `-3 s`. */
@@ -314,6 +324,17 @@ export function mergeById<T extends { id: string }>(
     merged.push(entry);
   }
   return merged;
+}
+
+/**
+ * Where the asset with `id` sits in `assets` right now, or `null` when it is not chosen or no
+ * longer listed. A viewer keeps the id, not a position, so a list that grows or shrinks under it
+ * can close it but can never make it show another asset.
+ */
+export function indexOfAsset(assets: readonly { id: string }[], id: string | null): number | null {
+  if (id === null) return null;
+  const index = assets.findIndex((asset) => asset.id === id);
+  return index < 0 ? null : index;
 }
 
 /* ------------------------------------------------------------------ *

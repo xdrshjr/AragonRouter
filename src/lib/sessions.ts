@@ -157,19 +157,36 @@ export function parseCookies(header: string | null | undefined): Record<string, 
   return result;
 }
 
+/** Where a presented session token came from. */
+export interface SessionCredential {
+  token: string;
+  /** A cookie rides along with any request a browser makes; a bearer header never does. */
+  via: 'cookie' | 'bearer';
+}
+
+/**
+ * Find the session token of a request and say how it was carried.
+ *
+ * The cookie wins when both are present, so a request that carries one is always judged as
+ * cookie-carried: the cross-site write guard must not be dodged by adding a header.
+ */
+export function readSessionCredential(request: Request): SessionCredential | null {
+  const cookieToken = parseCookies(request.headers.get('cookie'))[SESSION_COOKIE];
+  if (cookieToken) return { token: cookieToken, via: 'cookie' };
+  const authorization = request.headers.get('authorization');
+  if (authorization) {
+    const match = /^Bearer\s+(.+)$/i.exec(authorization.trim());
+    if (match && match[1]) return { token: match[1].trim(), via: 'bearer' };
+  }
+  return null;
+}
+
 /**
  * Extract the session token from `Cookie` (or `Authorization: Bearer` for the
  * PowerShell scripts, which cannot carry a cookie jar).
  */
 export function getSessionTokenFromRequest(request: Request): string | null {
-  const cookieToken = parseCookies(request.headers.get('cookie'))[SESSION_COOKIE];
-  if (cookieToken) return cookieToken;
-  const authorization = request.headers.get('authorization');
-  if (authorization) {
-    const match = /^Bearer\s+(.+)$/i.exec(authorization.trim());
-    if (match && match[1]) return match[1].trim();
-  }
-  return null;
+  return readSessionCredential(request)?.token ?? null;
 }
 
 export interface SessionClientInfo {

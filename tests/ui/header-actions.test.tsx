@@ -23,7 +23,13 @@ import { ConfirmDialog } from '@/components/ui/Modal';
 import { LoadingBlock, Spinner } from '@/components/ui/Spinner';
 import { ToastProvider } from '@/components/ui/Toast';
 import type { UserPublic } from '@/components/console/types';
-import { renderWithLocale } from './support/i18n';
+import {
+  HEADER_ACTION_COMPACT_CLASS,
+  HEADER_ACTION_ICON_SIZE,
+  HEADER_ACTION_LABEL_CLASS,
+} from '@/components/console/header-actions';
+import { en, renderWithLocale } from './support/i18n';
+import { attrOf, openTags } from './media/support/html';
 
 const SRC = fileURLToPath(new URL('../../src/', import.meta.url));
 
@@ -149,7 +155,8 @@ describe('the three header actions share one geometry (AC-11)', () => {
     const themeAt = topbar.indexOf('<ThemeToggle />');
     const localeAt = topbar.indexOf('<LocaleToggle />');
     const dividerAt = topbar.indexOf('className={HEADER_DIVIDER_CLASS}');
-    const signOutAt = topbar.indexOf("t('shell.signOut')");
+    // The button is its own component, so its place in the bar is where it is used.
+    const signOutAt = topbar.indexOf('<SignOutButton');
     expect(themeAt).toBeGreaterThan(0);
     expect(localeAt).toBeGreaterThan(themeAt);
     expect(dividerAt).toBeGreaterThan(localeAt);
@@ -339,5 +346,123 @@ describe('the document itself is localised (AC-1 / AC-21)', () => {
       // No static English title may survive: it would override the layout.
       expect(source, page).not.toMatch(/export const metadata: Metadata = \{\s*title: '/);
     }
+  });
+});
+
+describe('the header on a phone: icons only, the page title keeps its room (AC-46, D-27)', () => {
+  const files = [
+    'components/console/Topbar.tsx',
+    'components/console/ThemeToggle.tsx',
+    'components/console/LocaleToggle.tsx',
+  ];
+  const SIGNED_IN = { status: 'authenticated', user: MEMBER, isGuest: false } as const;
+
+  /** The `<button>` tags of a markup, and the `<span>` that carries a label's text. */
+  const buttonTags = (html: string): string[] => openTags(html, 'button');
+  const spanClassOf = (html: string, text: string): string | null => {
+    const match = new RegExp(`<span\\b([^>]*)>${text}</span>`).exec(html);
+    return match === null ? null : attrOf(`<span${match[1] ?? ''}>`, 'class');
+  };
+  const classesOf = (tag: string): string[] => (attrOf(tag, 'class') ?? '').split(/\s+/);
+
+  it('defines both classes once, in the shared module', () => {
+    const shared = read('components/console/header-actions.ts');
+    expect(shared).toContain("export const HEADER_ACTION_LABEL_CLASS = 'hidden sm:inline'");
+    expect(shared).toContain('export const HEADER_ACTION_COMPACT_CLASS');
+    expect(HEADER_ACTION_LABEL_CLASS).toBe('hidden sm:inline');
+  });
+
+  it('makes all three actions reference both constants', () => {
+    for (const file of files) {
+      const source = read(file);
+      expect(source, file).toContain('HEADER_ACTION_LABEL_CLASS');
+      expect(source, file).toContain('HEADER_ACTION_COMPACT_CLASS');
+    }
+  });
+
+  it('hides the words below sm on every action and shows them from sm up', () => {
+    const theme = renderToStaticMarkup(createElement(ThemeToggle));
+    const locale = renderToStaticMarkup(createElement(LocaleToggle));
+    const signOut = renderTopbar('en', SIGNED_IN);
+    for (const [name, html, text] of [
+      ['theme', theme, 'Light'],
+      ['language', locale, '中文'],
+      ['sign out', signOut, 'Sign out'],
+    ] as const) {
+      const spanClass = spanClassOf(html, text);
+      expect(spanClass, `${name}: the word sits in its own span`).not.toBeNull();
+      const classes = (spanClass ?? '').split(/\s+/);
+      expect(classes, name).toContain('hidden');
+      expect(classes, name).toContain('sm:inline');
+      // A bare `inline` or `block` would undo `hidden` at every width.
+      expect(classes, name).not.toContain('inline');
+      expect(classes, name).not.toContain('block');
+    }
+  });
+
+  it('tightens the horizontal padding of each button below sm', () => {
+    const theme = buttonTags(renderToStaticMarkup(createElement(ThemeToggle)))[0] ?? '';
+    const locale = buttonTags(renderToStaticMarkup(createElement(LocaleToggle)))[0] ?? '';
+    const signOut =
+      buttonTags(renderTopbar('en', SIGNED_IN)).find((tag) => tag.includes('Sign out')) ?? '';
+    for (const tag of [theme, locale, signOut]) {
+      expect(tag).not.toBe('');
+      for (const token of HEADER_ACTION_COMPACT_CLASS.split(' ')) {
+        expect(classesOf(tag), tag).toContain(token);
+      }
+      // The base `px-3` of the `sm` button must lose to the compact padding, not sit beside it.
+      expect(classesOf(tag), tag).not.toContain('px-3');
+    }
+  });
+
+  it('keeps an accessible name and a tooltip on each icon-only button', () => {
+    const theme = buttonTags(renderToStaticMarkup(createElement(ThemeToggle)))[0] ?? '';
+    const locale = buttonTags(renderToStaticMarkup(createElement(LocaleToggle)))[0] ?? '';
+    expect(attrOf(theme, 'aria-label')).toBe(en('shell.theme.toLightAria'));
+    expect(attrOf(theme, 'title')).toBe(en('shell.theme.toLightAria'));
+    expect(attrOf(locale, 'aria-label')).toBe(en('shell.locale.toZhAria'));
+    expect(attrOf(locale, 'title')).toBe(en('shell.locale.toZhAria'));
+    for (const [language, name] of [['en', 'Sign out'], ['zh-CN', '退出登录']] as const) {
+      const button =
+        buttonTags(renderTopbar(language, SIGNED_IN)).find((tag) => tag.includes(name)) ?? '';
+      expect(attrOf(button, 'aria-label'), language).toBe(name);
+      expect(attrOf(button, 'title'), language).toBe(name);
+    }
+  });
+
+  it('names the button after what is happening while the sign-out request runs', () => {
+    const source = read('components/console/Topbar.tsx');
+    expect(source).toMatch(/isBusy \? t\('shell\.signingOut'\) : t\('shell\.signOut'\)/);
+    expect(source).toContain('aria-label={name}');
+    expect(source).toContain('title={name}');
+  });
+
+  it('leaves the page title room at 360 px: the bar is the title plus three icon buttons', () => {
+    // Pixel arithmetic from the classes in `Topbar.tsx`; the browser walkthrough measures the
+    // real thing. Below `sm` the identity group and the divider are `hidden`.
+    const PADDING_UNIT = 4;
+    const padding = Number(/^px-(\d+)\b/.exec(HEADER_ACTION_COMPACT_CLASS)?.[1]) * PADDING_UNIT;
+    const BORDER = 2;
+    const iconButton = BORDER + 2 * padding + HEADER_ACTION_ICON_SIZE;
+    const VIEWPORT = 360;
+    const HEADER_PADDING = 2 * 16; // px-4
+    const MENU_BUTTON = 36; // size="icon": h-9 w-9
+    const BRAND_MARK = 20;
+    const LEFT_GAPS = 2 * 8; // gap-2 between the menu button, the mark and the title
+    const GROUP_GAP = 12; // gap-3 between the title side and the action side
+    const actions = 3 * iconButton + 2 * 8; // gap-2 between the three buttons
+    const title = VIEWPORT - HEADER_PADDING - MENU_BUTTON - BRAND_MARK - LEFT_GAPS;
+    const room = title - GROUP_GAP - actions;
+    // 12 letters at 14 px semibold: the longest English page title of the console.
+    const LONGEST_TITLE = 12 * 8;
+    expect(iconButton).toBeLessThanOrEqual(32);
+    expect(room).toBeGreaterThanOrEqual(LONGEST_TITLE);
+  });
+
+  it('keeps the title able to shrink and truncate instead of pushing the actions out', () => {
+    const topbar = read('components/console/Topbar.tsx');
+    expect(topbar).toContain('<div className="flex min-w-0 items-center gap-2">');
+    expect(topbar).toContain('<span className="truncate">{t(item.labelKey)}</span>');
+    expect(topbar).toContain('<div className="flex shrink-0 items-center gap-2">');
   });
 });

@@ -7,7 +7,6 @@ import type {
   CredentialSortKey,
   CredentialStatusFilter,
   KeyStrategy,
-  PoolLevel,
   UsageWindow,
 } from '@/components/console/types';
 import { UNDO_DELETE_MS } from '@/components/console/types';
@@ -356,22 +355,6 @@ export const RPM_HINT =
   'the others; it is never skipped, and the provider’s own limits still apply.';
 export const EXPIRY_HINT =
   'After this day (UTC) the key is not used. Moving the date out brings it back.';
-
-export const POOL_LEVEL_LABELS: Readonly<Record<Exclude<PoolLevel, 'ok' | 'empty'>, string>> = {
-  low: 'Pool low',
-  depleted: 'Pool depleted',
-};
-
-/** Sentence under the alert banner: `OpenAI main has 1 of 8 keys usable.` */
-export function describePoolAlert(alert: {
-  name: string;
-  level: 'low' | 'depleted';
-  usable: number;
-  enabled: number;
-}): string {
-  if (alert.level === 'depleted') return `${alert.name} has no usable key left.`;
-  return `${alert.name} has ${alert.usable} of ${alert.enabled} enabled keys usable.`;
-}
 
 export const SHORTCUT_ITEMS: ReadonlyArray<{ keys: string; action: string }> = [
   { keys: '/', action: 'Focus the search box' },

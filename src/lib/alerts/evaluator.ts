@@ -1,43 +1,39 @@
-import { randomToken } from '@/lib/crypto';
 import { execute, queryAll, queryOne } from '@/lib/db';
 import { getPoolAlertsMode } from '@/lib/env';
-import {
-  SYSTEM_ACTORS,
-  appendCredentialEvent,
-  scrubKeyShaped,
-} from '@/lib/provider-credentials/events';
+import { SYSTEM_ACTORS, appendCredentialEvent } from '@/lib/provider-credentials/events';
 import { readAllPoolHealth } from '@/lib/provider-credentials/pool-health';
 import { deleteSetting, readSetting, writeSetting } from '@/lib/settings';
-import type { AlertWebhookEvent, PoolLevel } from '@/lib/types';
+import type { PoolLevel } from '@/lib/types';
 import { redactSecrets } from '@/lib/upstream';
-import { recordLastDelivery, readWebhook, type StoredWebhook } from './webhook-config';
+import { readWebhook, type StoredWebhook } from './webhook-config';
+import { deliverWebhook, type WebhookPayload } from './webhook-delivery';
 import {
-  deliverWebhook,
-  type DeliveryResult,
-  type WebhookPayload,
-  type WebhookTransport,
-} from './webhook-delivery';
+  ALERTS_PER_BEAT,
+  ALERT_MAX_FAILURES,
+  ALERT_MIN_GAP_MS,
+  ALERT_RETRY_DELAYS_MS,
+  bookDelivery,
+  eventFor,
+  globalSlot,
+  levelText,
+  newEventId,
+  safeName,
+  toAlertLevel,
+  type AlertLevel,
+  type EvaluateOptions,
+} from './common';
+import {
+  evaluateCapabilityLevels,
+  resetCapabilityAlertStateForTests,
+} from './capability-evaluator';
 
-/** Two notifications for one provider are at least this far apart (flap suppression). */
-export const ALERT_MIN_GAP_MS = 15 * 60_000;
-/** Deliveries one heartbeat may start; the rest wait for the next beat. */
-export const ALERTS_PER_BEAT = 3;
-/** Consecutive failed deliveries after which a level is given up on. */
-export const ALERT_MAX_FAILURES = 3;
-/** Wait before retry n (index = failures so far - 1): 1, 5, then 15 minutes. */
-export const ALERT_RETRY_DELAYS_MS: readonly number[] = [60_000, 5 * 60_000, 15 * 60_000];
+export { ALERTS_PER_BEAT, ALERT_MAX_FAILURES, ALERT_MIN_GAP_MS, ALERT_RETRY_DELAYS_MS };
+export type { EvaluateOptions };
+
 export const AUTO_DISABLED_CURSOR_KEY = 'alerts.cursor.auto_disabled';
 const LABELS_MAX = 10;
 const GUARD_KEY = Symbol.for('aragon.alertEvaluator');
 const ATTEMPTS_KEY = Symbol.for('aragon.alertAttempts');
-
-type AlertLevel = 'ok' | 'low' | 'depleted';
-
-export interface EvaluateOptions {
-  now?: number;
-  transport?: WebhookTransport;
-  allowPrivate?: boolean;
-}
 
 interface ProviderRow {
   id: string;
@@ -51,33 +47,6 @@ interface ProviderRow {
 interface Attempt {
   at: number;
   level: AlertLevel;
-}
-
-function globalSlot<T>(key: symbol, create: () => T): T {
-  const holder = globalThis as unknown as Record<symbol, T | undefined>;
-  return (holder[key] ??= create());
-}
-
-const toAlertLevel = (level: PoolLevel): AlertLevel =>
-  level === 'low' || level === 'depleted' ? level : 'ok';
-
-function eventFor(level: AlertLevel): AlertWebhookEvent {
-  if (level === 'ok') return 'pool.recovered';
-  return level === 'low' ? 'pool.low' : 'pool.depleted';
-}
-
-function levelText(level: AlertLevel, name: string, usable: number, enabled: number): string {
-  const keys = `${usable} of ${enabled} keys usable`;
-  if (level === 'ok') return `[AragonRouter] ${name} pool recovered: ${keys}.`;
-  const state = level === 'low' ? 'is low' : 'is depleted';
-  return `[AragonRouter] ${name} pool ${state}: ${keys}.`;
-}
-
-/** Admin-typed names and labels may hold a pasted key: scrub before they leave the box. */
-const safeName = (name: string): string => scrubKeyShaped(name).slice(0, 120);
-
-function newEventId(): string {
-  return `evt_${randomToken(8)}`;
 }
 
 function bookPoolEvent(
@@ -97,17 +66,14 @@ function bookPoolEvent(
   });
 }
 
-function bookDelivery(event: string, result: DeliveryResult, now: number): void {
-  recordLastDelivery({
-    at: new Date(now).toISOString(),
-    event,
-    ok: result.ok,
-    status: result.status,
-    reason: result.reason,
-  });
-}
-
 /* ------------------------------------------------------------------ levels */
+
+/*
+ * The state machine below (resetFailures / retryNotDue / isDue / notifyLevelChange) names the
+ * `providers` table in every statement. `capability-evaluator.ts` holds the counterpart for
+ * the media upstreams; a change to the rules here belongs there too, and the scenario table in
+ * tests/unit/alerts/capability-evaluator.test.ts drives both to catch a drift.
+ */
 
 function resetFailures(providerId: string): void {
   execute('UPDATE providers SET alert_failures = 0 WHERE id = ?', [providerId]);
@@ -295,6 +261,22 @@ async function drainAutoDisabled(
 }
 
 /**
+ * The media pools' pass, fenced off: a failure there (a busy database, say) is logged and must
+ * not skip the auto-disabled notices of the LLM keys that come after it in the same beat.
+ */
+async function evaluateMediaLevelsIsolated(
+  webhook: StoredWebhook,
+  options: EvaluateOptions,
+  budget: { left: number },
+): Promise<void> {
+  try {
+    await evaluateCapabilityLevels(webhook, options, budget);
+  } catch (error) {
+    console.error('[alerts] media pool evaluation failed:', redactSecrets(String(error), []));
+  }
+}
+
+/**
  * One alert pass, driven by the patrol heartbeat but independent of it: it has its own
  * in-flight guard (a slow receiver never delays a patrol round), starts at most
  * {@link ALERTS_PER_BEAT} deliveries and swallows its own errors. With no webhook
@@ -310,6 +292,7 @@ export async function evaluateAlerts(options: EvaluateOptions = {}): Promise<voi
     if (!webhook) return;
     const budget = { left: ALERTS_PER_BEAT };
     await evaluateLevels(webhook, options, budget);
+    await evaluateMediaLevelsIsolated(webhook, options, budget);
     if (budget.left > 0) await drainAutoDisabled(webhook, options, budget);
   } catch (error) {
     console.error('[alerts] evaluation failed:', redactSecrets(String(error), []));
@@ -318,8 +301,12 @@ export async function evaluateAlerts(options: EvaluateOptions = {}): Promise<voi
   }
 }
 
-/** Test hook: forget retry clocks, the in-flight flag and the auto-disabled cursor. */
+/**
+ * Test hook: forget retry clocks (this evaluator's and the media one's), the in-flight flag
+ * and the auto-disabled cursor.
+ */
 export function resetAlertStateForTests(): void {
+  resetCapabilityAlertStateForTests();
   globalSlot(ATTEMPTS_KEY, () => new Map<string, Attempt>()).clear();
   globalSlot(GUARD_KEY, () => ({ busy: false })).busy = false;
   deleteSetting(AUTO_DISABLED_CURSOR_KEY);
