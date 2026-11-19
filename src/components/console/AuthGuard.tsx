@@ -12,7 +12,10 @@ import { useToast } from '@/components/ui/Toast';
 import { cn } from '@/components/ui/cn';
 import { subscribeSessionExpired } from '@/components/console/session-expiry';
 import { buildLoginHref } from '@/components/console/session-gate';
-import { resolveShellAccess, type ShellAccess } from '@/components/console/nav';
+import {
+  isPublicConsolePath, resolveShellAccess, shouldGuardConsoleNavigation, type ShellAccess,
+} from '@/components/console/nav';
+import { ConsoleNavigationContext } from '@/components/console/console-navigation-context';
 import { Sidebar } from '@/components/console/Sidebar';
 import { Topbar } from '@/components/console/Topbar';
 import { useI18n } from '@/i18n/LocaleProvider';
@@ -41,8 +44,9 @@ const RAIL_CLASS = 'fixed inset-y-0 left-0 z-20 hidden w-56 border-r border-bord
  *                 (`adminOnly`) or on a path this shell does not register.
  *
  * The shell itself reads no data beyond the auth context: mounting a page is what makes
- * that page request anything, which is why the guest and masked branches never render
- * `children`.
+ * that page request anything, which is why protected pages never mount `children` in
+ * the guest and masked branches.
+ * Explicit public references mount in every session state; they perform no panel requests.
  *
  * Expiry is still detected at the transport layer (`api.ts` raises the signal on
  * any `/api/admin/**` 401). Instead of navigating, the shell returns to the guest
@@ -93,7 +97,7 @@ export function AuthGuard({ children }: AuthGuardProps): ReactNode {
   }, [navOpen]);
 
   /**
-   * A guest clicking any navigation entry is asking for panel data, so the shell
+   * A guest clicking a protected navigation entry is asking for panel data, so the shell
    * answers with the dialog instead of a navigation that would land on the same
    * mask. Keyboard activation fires a click too, so this covers both. The rail keeps
    * owning which entries exist (C-SHELL); this only changes what a click does.
@@ -102,7 +106,11 @@ export function AuthGuard({ children }: AuthGuardProps): ReactNode {
     (event: MouseEvent<HTMLDivElement>) => {
       if (!auth.isGuest) return;
       const target = event.target;
-      if (!(target instanceof HTMLElement) || !target.closest('a')) return;
+      if (!(target instanceof Element)) return;
+      const link = target.closest('a[href]');
+      if (!link || !shouldGuardConsoleNavigation(
+        link.getAttribute('href') ?? '', window.location.origin, auth.isGuest,
+      )) return;
       event.preventDefault();
       event.stopPropagation();
       auth.openLogin('login');
@@ -124,6 +132,8 @@ export function AuthGuard({ children }: AuthGuardProps): ReactNode {
   }, [auth, t, toast]);
 
   return (
+    <ConsoleNavigationContext.Provider value={{ isNavOpen: navOpen,
+      closeNav: () => setNavOpen(false) }}>
     <div className="min-h-screen bg-bg">
       <a href="#console-main" className="skip-link">
         {t('shell.skipToContent')}
@@ -131,7 +141,7 @@ export function AuthGuard({ children }: AuthGuardProps): ReactNode {
 
       {/* Desktop rail */}
       <aside className={RAIL_CLASS}>
-        <div onClick={guardNavigation}>
+        <div className="h-full" onClick={guardNavigation}>
           <Sidebar />
         </div>
       </aside>
@@ -162,7 +172,7 @@ export function AuthGuard({ children }: AuthGuardProps): ReactNode {
             navOpen ? 'translate-x-0 shadow-pop' : '-translate-x-full',
           )}
         >
-          <div onClick={guardNavigation}>
+          <div className="h-full" onClick={guardNavigation}>
             <Sidebar
               onNavigate={() => {
                 setNavOpen(false);
@@ -209,6 +219,7 @@ export function AuthGuard({ children }: AuthGuardProps): ReactNode {
         </footer>
       </div>
     </div>
+    </ConsoleNavigationContext.Provider>
   );
 }
 
@@ -259,6 +270,7 @@ function ConsoleBody({
   checkingLabel,
   children,
 }: ConsoleBodyProps): ReactNode {
+  if (isPublicConsolePath(pathname)) return <>{children}</>;
   if (status === 'loading') {
     return (
       <div role="status" aria-live="polite">

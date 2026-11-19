@@ -134,13 +134,13 @@ describe('C-SHELL: the marking table decides who may see and enter a page', () =
     }
   });
 
-  it('leaves no entry ungated and none gated twice', () => {
-    expect(NAV_ITEMS).toHaveLength(12);
+  it('gives every entry exactly one access marker', () => {
+    expect(NAV_ITEMS).toHaveLength(13);
     for (const item of NAV_ITEMS) {
-      const markers = [item.adminOnly === true, item.requiresAuth === true];
+      const markers = [item.adminOnly === true, item.requiresAuth === true, item.public === true];
       expect(markers.filter(Boolean), item.href).toHaveLength(1);
     }
-    expect([...MEMBER_HREFS, ...ADMIN_ONLY_HREFS].sort()).toEqual(
+    expect([...MEMBER_HREFS, ...ADMIN_ONLY_HREFS, '/console/docs'].sort()).toEqual(
       NAV_ITEMS.map((item) => item.href).sort(),
     );
   });
@@ -151,8 +151,8 @@ describe('C-SHELL: the marking table decides who may see and enter a page', () =
     const admin = visibleNavItems(ADMIN).map((item) => item.href);
 
     expect(admin).toEqual(NAV_ITEMS.map((item) => item.href));
-    // A member owns exactly the six requiresAuth pages ...
-    expect(member).toEqual(MEMBER_HREFS);
+    // A member sees the six requiresAuth pages and the public reference ...
+    expect(member).toEqual([...MEMBER_HREFS.slice(0, -1), '/console/docs', SETTINGS_HREF]);
     expect(member).toContain(MEDIA_HREF);
     expect(member).toContain(CONSOLE_BASE_PATH);
     expect(member).toContain(LOGS_HREF);
@@ -164,9 +164,9 @@ describe('C-SHELL: the marking table decides who may see and enter a page', () =
     expect(member).not.toContain(PROVIDERS_HREF);
     expect(member).not.toContain(USERS_HREF);
     expect(member).not.toContain(CAPABILITIES_HREF);
-    // Every entry carries a marker, so a guest sees no links at all; the shell answers a
-    // guest with the sign-in mask instead of a rail whose links could only be refused.
-    expect(guest).toEqual([]);
+    // A guest can enter the public reference; account and administration pages still
+    // require a session and stay out of the rail.
+    expect(guest).toEqual(['/console/docs']);
   });
 
   it('describes visibility item by item, so one marker cannot mask the other', () => {

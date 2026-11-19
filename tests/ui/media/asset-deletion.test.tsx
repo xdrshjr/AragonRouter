@@ -84,7 +84,7 @@ interface Tabs {
 }
 
 describe('deleting through the asset actions', () => {
-  let restoreDom: () => void;
+  let restoreDom: () => Promise<void>;
   let host: HookHost<Tabs> | null = null;
   let heard: { library: string[]; video: string[] };
   let deleteCalls: string[];

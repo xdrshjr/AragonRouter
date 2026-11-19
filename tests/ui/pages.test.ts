@@ -468,6 +468,7 @@ function declaredNames(relative: string): string[] {
 
 /** Every source file the app ships; the import graph is built from these and nothing else. */
 const SOURCE_GRAPH_FILES = [
+  ...sourceFiles('shared'),
   ...sourceFiles('lib'),
   ...sourceFiles('components'),
   ...sourceFiles('app'),

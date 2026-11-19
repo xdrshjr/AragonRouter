@@ -220,7 +220,7 @@ describe('acceptance: the rail and the gate agree, item by item', () => {
     const memberHrefs = visibleNavItems({ isAdmin: false, isAuthenticated: true }).map(
       (item) => item.href,
     );
-    expect(memberHrefs).toHaveLength(6);
+    expect(memberHrefs).toHaveLength(7);
     expect(memberHrefs).toContain('/console/media');
     for (const href of memberHrefs) {
       expect(hrefs, href).toContain(href);
@@ -237,13 +237,14 @@ describe('acceptance: the rail and the gate agree, item by item', () => {
       expect(html, pathname).toContain(en(GUEST_MASK_TITLE_KEY));
     }
     const guestHrefs = hrefsIn(renderShell({ status: 'guest' }, '/console/logs'));
+    expect(guestHrefs).toContain('/console/docs');
     for (const item of NAV_ITEMS) {
       // `/console` is also the product mark's home link, which is chrome rather than a
-      // section entry: the rail lists no sections for a guest, but the mark stays.
-      if (item.href === CONSOLE_BASE_PATH) continue;
+      // section entry: only public sections and the product mark remain for guests.
+      if (item.href === CONSOLE_BASE_PATH || item.public === true) continue;
       expect(guestHrefs, item.href).not.toContain(item.href);
     }
-    // The rail explains the empty list instead of rendering nothing at all.
+    // The rail explains why account pages are absent above the public reference.
     const guestRail = renderShell({ status: 'guest' }, '/console/logs');
     expect(guestRail).toContain('Sign in to open your pages');
   });

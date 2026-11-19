@@ -147,7 +147,7 @@ class ScriptedPages {
 }
 
 describe('the paged list on a refresh key', () => {
-  let restoreDom: () => void;
+  let restoreDom: () => Promise<void>;
   let host: HookHost<ListProbe> | null = null;
 
   beforeAll(() => {

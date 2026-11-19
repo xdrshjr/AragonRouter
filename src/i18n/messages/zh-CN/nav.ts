@@ -24,6 +24,8 @@ export const nav: Record<keyof typeof EnNav, string> = {
   'nav.users.hint': '控制台账号、角色与权限',
   'nav.myKeys.label': '我的凭证',
   'nav.myKeys.hint': '你自己的客户端密钥',
+  'nav.docs.label': '调用文档',
+  'nav.docs.hint': 'API 参考与 Agent 接入',
   'nav.settings.label': '设置',
   'nav.settings.hint': '注册开关与运行环境',
 };

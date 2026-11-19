@@ -1,5 +1,6 @@
 import type { MessageKey } from '@/i18n/types';
 import {
+  BookOpen,
   Blocks,
   Boxes,
   Clapperboard,
@@ -15,13 +16,16 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
-/** Console base path; the whole authenticated UI lives under it. */
+/** Console base path, including the public reference and account-scoped pages. */
 export const CONSOLE_BASE_PATH = '/console';
 
-/** Login route; the only unauthenticated page. */
+/** Dedicated login route; documentation is also available without a session. */
 export const LOGIN_PATH = '/login';
 
 export interface NavItem {
+  /** Public reference pages can render before session resolution. */
+  public?: boolean;
+  placement?: 'main' | 'bottom';
   href: string;
   /** Sidebar and topbar label, as an i18n key (never resolved here). */
   labelKey: MessageKey;
@@ -57,6 +61,7 @@ export interface NavItem {
  * Every entry carries exactly one marker (C-SHELL), so the rail, the shell gate and the
  * panels cannot disagree about who may use a page:
  *
+ *  - `public`       - the exact documentation page, including unresolved sessions.
  *  - `requiresAuth` - any signed-in account, `member` included: `/console` (own usage
  *    summary), `/console/logs`, `/console/models`, `/console/settings`, `/console/my-keys`.
  *  - `adminOnly`    - administrators only: `/console/keys`, `/console/providers`,
@@ -160,10 +165,20 @@ export const NAV_ITEMS: readonly NavItem[] = [
     requiresAuth: true,
   },
   {
+    href: `${CONSOLE_BASE_PATH}/docs`,
+    labelKey: 'nav.docs.label',
+    hintKey: 'nav.docs.hint',
+    icon: BookOpen,
+    exact: true,
+    public: true,
+    placement: 'bottom',
+  },
+  {
     href: `${CONSOLE_BASE_PATH}/settings`,
     labelKey: 'nav.settings.label',
     hintKey: 'nav.settings.hint',
     icon: Settings2,
+    placement: 'bottom',
     exact: false,
     requiresAuth: true,
   },
@@ -191,10 +206,8 @@ export function isNavItemVisible(item: NavItem, visibility: NavVisibility): bool
 /**
  * The navigation entries one visitor may see.
  *
- * A `member` sees every `requiresAuth` entry (the pages scoped to their own account)
- * and none of the `adminOnly` ones (the pages that manage the whole instance); a guest
- * sees neither, because every entry is gated - the shell answers a guest with the
- * sign-in mask instead of a rail full of links that could only refuse them. Gated
+ * A `member` sees public and `requiresAuth` entries, and none of the `adminOnly`
+ * entries that manage the whole instance. A guest sees the public reference only. Gated
  * entries are removed entirely rather than rendered disabled: a link to a page the
  * visitor cannot use is worse than no link.
  */
@@ -204,8 +217,8 @@ export function visibleNavItems(visibility: NavVisibility): NavItem[] {
 
 /**
  * True when `pathname` belongs to `href`.
- * `/console` matches exactly so the overview item goes inactive on sub-pages;
- * every other item also matches its children.
+ * Entries marked `exact`, including the overview and public reference, match only
+ * their own pathname; other entries also match their children.
  */
 export function isActivePath(
   pathname: string | null | undefined,
@@ -257,9 +270,9 @@ export type ShellAccess = 'sign-in' | 'admin-required' | 'open';
 /**
  * Decide what the shell shows for `pathname`.
  *
- * `requiresAuth` is the *only* thing that grants a member a page, and it is the same
- * marker the rail filters on - a page the sidebar offers a member is exactly a page the
- * shell mounts for them. Everything else is closed to the role:
+ * Public pages are open to every visitor. For account pages, `requiresAuth` grants a
+ * member access using the same marker the rail filters on - a page the sidebar offers
+ * a member is exactly a page the shell mounts for them. Other pages remain closed:
  *
  *  - an `adminOnly` entry manages the whole instance (`/api/admin/**` answers 403), so
  *    the member gets the "administrator access required" mask;
@@ -267,18 +280,39 @@ export type ShellAccess = 'sign-in' | 'admin-required' | 'open';
  *    member surface, so the strict answer is the only safe one - a page meant for
  *    members has to declare `requiresAuth` in {@link NAV_ITEMS} to be reachable.
  *
- * A guest is asked to sign in on every path (including unknown ones), which is also how
- * the shell knows not to mount any panel; an administrator is open everywhere.
+ * A guest is asked to sign in outside exact public pages, including unknown paths.
+ * An administrator is open everywhere.
  */
 export function resolveShellAccess(
   pathname: string | null | undefined,
   visibility: NavVisibility,
 ): ShellAccess {
+  if (isPublicConsolePath(pathname)) return 'open';
   if (!visibility.isAuthenticated) return 'sign-in';
   if (visibility.isAdmin) return 'open';
   const item = findNavItemOrNull(pathname);
   if (item === null) return 'admin-required';
   return item.adminOnly === true ? 'admin-required' : 'open';
+}
+
+/** Only an explicitly registered public page bypasses the session mask. */
+export function isPublicConsolePath(pathname: string | null | undefined): boolean {
+  return findNavItemOrNull(pathname)?.public === true;
+}
+
+/** Decide a guest navigation using the actual same-origin anchor URL. */
+export function shouldGuardConsoleNavigation(
+  href: string,
+  currentOrigin: string,
+  isGuest: boolean,
+): boolean {
+  if (!isGuest) return false;
+  try {
+    const url = new URL(href, currentOrigin);
+    return url.origin !== currentOrigin || !isPublicConsolePath(url.pathname);
+  } catch {
+    return true;
+  }
 }
 
 /**

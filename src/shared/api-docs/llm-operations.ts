@@ -1,0 +1,72 @@
+import type { DocExample, DocField, DocOperation } from './types';
+
+const MODEL_FIELDS: readonly DocField[] = [
+  { name: 'model', type: 'string', required: true, descriptionKey: 'docs.field.model' },
+  { name: 'messages', type: 'array', required: true, descriptionKey: 'docs.field.messages' },
+  { name: 'max_tokens', type: 'integer', required: false,
+    descriptionKey: 'docs.field.maxTokens' },
+  { name: 'stream', type: 'boolean', required: false,
+    descriptionKey: 'docs.field.stream', defaultValue: 'false' },
+];
+
+function makeLlmExample(protocol: 'openai' | 'anthropic', stream: boolean): DocExample {
+  const isAnthropic = protocol === 'anthropic';
+  return {
+    id: `${protocol}-${stream ? 'sse' : 'json'}`,
+    titleKey: stream ? 'docs.example.stream' : 'docs.example.json',
+    method: 'POST',
+    path: isAnthropic ? '/api/v1/messages' : '/api/v1/chat/completions',
+    headers: {
+      ...(isAnthropic ? { 'anthropic-version': '2023-06-01' } : {}),
+      ...(stream ? { Accept: 'text/event-stream' } : {}),
+    },
+    body: { model: 'REPLACE_WITH_DISCOVERED_MODEL',
+      messages: [{ role: 'user', content: 'Hello, world' }], max_tokens: 64, stream },
+    responseKind: stream ? 'sse' : 'json',
+    workflowKind: 'request',
+    successStatuses: [200],
+    responseContentTypes: [stream ? 'text/event-stream' : 'application/json'],
+    ...(stream ? { responseText: isAnthropic
+      ? 'event: content_block_delta\ndata: {"type":"content_block_delta",' +
+        '"delta":{"type":"text_delta","text":"Hello"}}\n\n' +
+        'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+      : 'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\ndata: [DONE]\n\n' }
+      : { responseExample: isAnthropic
+        ? { id: 'message-example', type: 'message', role: 'assistant',
+          content: [{ type: 'text', text: 'Hello' }], stop_reason: 'end_turn',
+          usage: { input_tokens: 10, output_tokens: 2 } }
+        : { id: 'chat-example', object: 'chat.completion',
+          choices: [{ index: 0, message: { role: 'assistant', content: 'Hello' },
+            finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 2 } } }),
+    noteKeys: ['docs.example.modelNote', 'docs.example.note'],
+  };
+}
+
+export const LLM_OPERATIONS: readonly DocOperation[] = [
+  {
+    id: 'models', method: 'GET', path: '/api/v1/models', auth: 'key', fields: [],
+    successStatuses: [200], responseType: 'application/json',
+    sourcePath: 'src/app/api/v1/models/route.ts',
+    examples: [{ id: 'models-json', titleKey: 'docs.example.json', method: 'GET',
+      path: '/api/v1/models', responseKind: 'json', workflowKind: 'request',
+      successStatuses: [200], responseContentTypes: ['application/json'],
+      responseExample: { object: 'list', data: [{ id: 'public-model-id', object: 'model',
+        owned_by: 'gateway', provider: 'openai', display_name: 'Public model' }] },
+      noteKeys: ['docs.discovery.body'] }],
+  },
+  {
+    id: 'openai-chat', method: 'POST', path: '/api/v1/chat/completions', auth: 'key',
+    fields: MODEL_FIELDS, successStatuses: [200],
+    responseType: 'application/json | text/event-stream',
+    sourcePath: 'src/app/api/v1/chat/completions/route.ts',
+    examples: [makeLlmExample('openai', false), makeLlmExample('openai', true)],
+  },
+  {
+    id: 'anthropic-messages', method: 'POST', path: '/api/v1/messages', auth: 'key',
+    fields: MODEL_FIELDS.map((field) => field.name === 'max_tokens'
+      ? { ...field, required: true } : field),
+    successStatuses: [200], responseType: 'application/json | text/event-stream',
+    sourcePath: 'src/app/api/v1/messages/route.ts',
+    examples: [makeLlmExample('anthropic', false), makeLlmExample('anthropic', true)],
+  },
+];

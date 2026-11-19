@@ -1,0 +1,82 @@
+import type { DocOperation } from './types';
+import { ASSET_FIXTURE, JOB_FIXTURE, makeMediaOperation } from './media-operations';
+
+const JOB = '/api/v1/media/jobs/{id}';
+const ASSET = '/api/v1/media/assets/{id}';
+
+export const RESOURCE_OPERATIONS: readonly DocOperation[] = [
+  {
+    id: 'get-job', method: 'GET', path: JOB, auth: 'key-or-session',
+    fields: [{ name: 'id', type: 'path string', required: true,
+      descriptionKey: 'docs.field.id' }],
+    successStatuses: [200], responseType: 'application/json',
+    sourcePath: 'src/app/api/v1/media/jobs/[id]/route.ts',
+    examples: [
+      { id: 'job-read', titleKey: 'docs.example.json', method: 'GET', path: JOB,
+        pathParameters: { id: 'ARAGON_JOB_ID' }, responseKind: 'json',
+        workflowKind: 'request', successStatuses: [200],
+        responseContentTypes: ['application/json'],
+        responseExample: { data: { job: JOB_FIXTURE } }, noteKeys: ['docs.jobs.body'] },
+      { id: 'job-poll', titleKey: 'docs.example.poll', method: 'GET', path: JOB,
+        pathParameters: { id: 'ARAGON_JOB_ID' }, responseKind: 'json',
+        workflowKind: 'video-poll', successStatuses: [200],
+        responseContentTypes: ['application/json'],
+        responseExample: { data: { job: { ...JOB_FIXTURE, status: 'succeeded',
+          phase: 'ready', asset: { ...ASSET_FIXTURE, kind: 'video', mime: 'video/mp4' },
+          finishedAt: 1800000010000 } } }, noteKeys: ['docs.jobs.retry'] },
+    ],
+  },
+  {
+    id: 'cancel-job', method: 'POST', path: `${JOB}/cancel`, auth: 'key-or-session',
+    fields: [{ name: 'id', type: 'path string', required: true,
+      descriptionKey: 'docs.field.id' }],
+    successStatuses: [202], responseType: 'application/json',
+    sourcePath: 'src/app/api/v1/media/jobs/[id]/cancel/route.ts',
+    examples: [{ id: 'job-cancel', titleKey: 'docs.example.json', method: 'POST',
+      path: `${JOB}/cancel`, pathParameters: { id: 'ARAGON_JOB_ID' },
+      responseKind: 'json', workflowKind: 'request', successStatuses: [202],
+      responseContentTypes: ['application/json'],
+      responseExample: { data: { job: { ...JOB_FIXTURE, status: 'cancelled' },
+        upstreamStillRunning: true, notice: 'Upstream work and billing may continue' } },
+      noteKeys: ['docs.jobs.cancel'] }],
+  },
+  {
+    id: 'get-asset', method: 'GET', path: ASSET, auth: 'key-or-session',
+    fields: [{ name: 'id', type: 'path string', required: true,
+      descriptionKey: 'docs.field.id' }],
+    successStatuses: [200, 206, 304], responseType: 'image/* | video/* | audio/*',
+    sourcePath: 'src/app/api/v1/media/assets/[id]/route.ts',
+    examples: [{ id: 'asset-bytes', titleKey: 'docs.example.binary', method: 'GET',
+      path: ASSET, pathParameters: { id: 'ARAGON_ASSET_ID' }, responseKind: 'binary',
+      workflowKind: 'request', successStatuses: [200],
+      responseContentTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/gif',
+        'video/mp4', 'video/webm', 'audio/mpeg', 'audio/wav', 'audio/ogg'],
+      noteKeys: ['docs.assets.body', 'docs.example.binaryNote'] }],
+  },
+  {
+    id: 'delete-asset', method: 'DELETE', path: ASSET, auth: 'key-or-session',
+    fields: [{ name: 'id', type: 'path string', required: true,
+      descriptionKey: 'docs.field.id' }],
+    successStatuses: [204], responseType: 'empty',
+    sourcePath: 'src/app/api/v1/media/assets/[id]/route.ts',
+    examples: [{ id: 'asset-delete', titleKey: 'docs.example.empty', method: 'DELETE',
+      path: ASSET, pathParameters: { id: 'ARAGON_ASSET_ID' }, responseKind: 'empty',
+      workflowKind: 'request', successStatuses: [204], noteKeys: ['docs.assets.body'] }],
+  },
+  makeMediaOperation({
+    id: 'ingest', path: '/api/v1/media/ingest', status: 201,
+    body: { sourceUrl: 'https://images.unsplash.com/photo-example',
+      attribution: { text: 'Example author / Unsplash', url: 'https://unsplash.com/@example' },
+      downloadLocation: 'https://api.unsplash.com/photos/example/download' },
+    fields: [
+      { name: 'sourceUrl', type: 'string', required: true,
+        descriptionKey: 'docs.field.sourceUrl' },
+      { name: 'attribution', type: '{text?:string,url?:string}', required: false,
+        descriptionKey: 'docs.field.attribution' },
+      { name: 'downloadLocation', type: 'string', required: false,
+        descriptionKey: 'docs.field.downloadLocation' },
+    ], response: { data: { asset: { ...ASSET_FIXTURE, origin: 'ingest',
+      attribution: { source: 'unsplash', text: 'Example author / Unsplash',
+        url: 'https://unsplash.com/@example' } } } },
+  }),
+];

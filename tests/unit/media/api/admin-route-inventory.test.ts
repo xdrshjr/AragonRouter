@@ -13,7 +13,8 @@ import { describe, expect, it } from 'vitest';
 
 const API_ROOT = path.join(process.cwd(), 'src/app/api');
 const BASELINE_ROUTES = 67;
-const TOTAL_ROUTES = 100;
+const TOTAL_ROUTES = 103;
+const DOC_ROUTES = ['docs/reference/route.ts', 'docs/skill/route.ts', 'docs/manifest/route.ts'];
 
 /** Spec 6.3, route file -> HTTP methods it exports (the contract in `api-contract.md`). */
 const MEDIA_ROUTES: Readonly<Record<string, readonly string[]>> = {
@@ -83,11 +84,16 @@ describe('AC-18: the media plane adds exactly the 33 routes of spec 6.3 / 15.2',
     expect(routes.filter((route) => route.startsWith('me/'))).toHaveLength(2);
   });
 
-  it('has_all_of_them_on_disk_and_the_repository_total_is_100', () => {
+  it('has_all_of_them_on_disk_and_the_repository_total_is_103', () => {
     const found = discoverRoutes();
 
     expect(found).toHaveLength(TOTAL_ROUTES);
-    expect(TOTAL_ROUTES - BASELINE_ROUTES).toBe(Object.keys(MEDIA_ROUTES).length);
+    expect(TOTAL_ROUTES - BASELINE_ROUTES - DOC_ROUTES.length)
+      .toBe(Object.keys(MEDIA_ROUTES).length);
+    for (const route of DOC_ROUTES) {
+      expect(found).toContain(route);
+      expect(exportedMethods(route)).toEqual(['GET']);
+    }
     for (const route of Object.keys(MEDIA_ROUTES)) {
       expect(found, `${route} is missing`).toContain(route);
     }

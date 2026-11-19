@@ -11,6 +11,7 @@ import { auth } from '@/i18n/messages/zh-CN/auth';
 import { capability } from '@/i18n/messages/zh-CN/capability';
 import { common } from '@/i18n/messages/zh-CN/common';
 import { egress } from '@/i18n/messages/zh-CN/egress';
+import { docs } from '@/i18n/messages/zh-CN/docs';
 import { media } from '@/i18n/messages/zh-CN/media';
 import { meta } from '@/i18n/messages/zh-CN/meta';
 import { nav } from '@/i18n/messages/zh-CN/nav';
@@ -28,4 +29,5 @@ export const zhCN: Record<MessageKey, string> = {
   ...media,
   ...egress,
   ...overview,
+  ...docs,
 };

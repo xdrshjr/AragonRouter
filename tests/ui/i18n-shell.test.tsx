@@ -104,7 +104,8 @@ const ZH_ANCHORS = [
   '平台',
   '控制台分区',
   '控制台导航',
-  // A guest has no rail entries (every section is gated), so no nav label is expected here.
+  // Documentation is the one public navigation entry.
+  '调用文档',
   '概览',
 ];
 

@@ -548,6 +548,7 @@ describe('no dead copy', () => {
       ...sourceFiles('app'),
       ...sourceFiles('i18n'),
       ...sourceFiles('lib'),
+      ...sourceFiles('shared'),
       'app/globals.css',
     ]
       .filter((file) => !file.startsWith('i18n/messages/'))

@@ -76,11 +76,13 @@ function buildContainer(stub: StubWindow): Element {
  * reads `window.event`, so keep it installed until the file is done and call the returned
  * function from `afterAll`.
  */
-export function installHeadlessDom(): () => void {
+export function installHeadlessDom(): () => Promise<void> {
   const holder = globalThis as unknown as { window?: unknown };
   const previous = holder.window;
   holder.window = buildStubWindow();
-  return () => {
+  return async () => {
+    // React's scheduled passive commit reads window.event even after a synchronous unmount.
+    await new Promise<void>((resolve) => setImmediate(resolve));
     if (previous === undefined) delete holder.window;
     else holder.window = previous;
   };

@@ -114,7 +114,7 @@ function holdCdn(world: MediaApiWorld): CdnGate {
 describe('saving search results one request at a time', () => {
   let world: MediaApiWorld;
   let member: Account;
-  let restoreDom: () => void;
+  let restoreDom: () => Promise<void>;
   let harness: MediaHarness;
   let host: HookHost<ResultSave> | null = null;
   let gate: CdnGate;
@@ -174,10 +174,10 @@ describe('saving search results one request at a time', () => {
     member = makeMember('save-queue-alice');
   });
 
-  afterAll(() => {
+  afterAll(async () => {
     world.dispose();
     closeDb();
-    restoreDom();
+    await restoreDom();
   });
 
   beforeEach(() => {

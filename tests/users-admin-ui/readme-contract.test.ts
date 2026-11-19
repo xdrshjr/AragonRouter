@@ -671,7 +671,6 @@ describe('the project index describes the repository it lives in (acceptance 6)'
       expect(INDEX, `the file index is missing ${handler}`).toContain(handler);
     }
   });
-
   it('agrees with nav.ts about which pages exist and who may open them', () => {
     for (const item of NAV_ITEMS) {
       expect(INDEX, `the index never mentions the page ${item.href}`).toContain(item.href);
@@ -680,7 +679,8 @@ describe('the project index describes the repository it lives in (acceptance 6)'
     const requiresAuth = lines.filter((line) => line.includes('requiresAuth')).join('\n');
     const adminOnly = lines.filter((line) => line.includes('adminOnly')).join('\n');
     for (const item of NAV_ITEMS) {
-      const bucket = item.adminOnly === true ? adminOnly : requiresAuth;
+      const bucket = item.public ? lines.filter((line) => line.includes('public')).join('\n')
+        : item.adminOnly ? adminOnly : requiresAuth;
       expect(bucket, `the index files ${item.href} under the wrong marker`).toContain(item.href);
     }
   });

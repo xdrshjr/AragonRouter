@@ -1,0 +1,391 @@
+/** Public reference copy, shared by the reader and downloadable artifacts. */
+export const docs = {
+  'docs.title': 'API documentation',
+  'docs.subtitle': 'Connect your applications and agents through one gateway.',
+  'docs.metaTitle': 'API documentation',
+  'docs.search': 'Search documentation',
+  'docs.searchPlaceholder': 'Search endpoints, fields, or topics…',
+  'docs.searchResults': '{count} sections',
+  'docs.noResults': 'No matching sections. Try a different term.',
+  'docs.clearSearch': 'Clear search',
+  'docs.toc': 'On this page',
+  'docs.copySection': 'Copy section',
+  'docs.copyAll': 'Copy reference',
+  'docs.copyAgent': 'Copy for agent',
+  'docs.copyCode': 'Copy code',
+  'docs.copyCommand': 'Copy command',
+  'docs.copied': 'Copied',
+  'docs.copyFailed': 'Copy failed',
+  'docs.manualCopy': 'Select all and copy manually',
+  'docs.downloadReference': 'Download reference',
+  'docs.downloadSkill': 'Download SKILL.md',
+  'docs.parameters': 'Parameters',
+  'docs.field': 'Field',
+  'docs.type': 'Type',
+  'docs.required': 'Required',
+  'docs.optional': 'Optional',
+  'docs.description': 'Description',
+  'docs.response': 'Response',
+  'docs.authentication': 'Authentication',
+  'docs.agentTitle': 'Bring your agent',
+  'docs.agentDescription': 'Install a project skill or share the portable reference.',
+  'docs.agentTarget': 'Agent target',
+  'docs.installShell': 'Command shell',
+  'docs.installCommand': 'Project installation command',
+  'docs.installNote': 'Run in your project directory. Requires Node.js 22.5 or later.',
+  'docs.agentNext': 'Next: set your own ARAGON_API_KEY, then ask your agent to call as needed.',
+  'docs.originPending': 'Resolving this gateway address…',
+  'docs.publicBadge': 'Public reference',
+  'docs.language': 'Example language',
+  'docs.overview': 'Overview',
+  'docs.requestExample': 'Request example',
+  'docs.successStatus': 'Success status',
+  'docs.relatedOperations': 'Related operations',
+  'docs.group.start': 'Get started',
+  'docs.group.llm': 'Language models',
+  'docs.group.generate': 'Media generation',
+  'docs.group.search': 'Asset search',
+  'docs.group.workflow': 'Workflows',
+  'docs.group.agent': 'Agent integration',
+  'docs.quickstart.title': 'Your first request',
+  'docs.quickstart.summary':
+    'Discover a model, set your gateway key, and make one deliberate request.',
+  'docs.quickstart.body':
+    'Sign in and issue your own ar- key in My credentials. Registration may be ' +
+    'disabled; contact the administrator when needed. Set ARAGON_BASE_URL to the ' +
+    'gateway origin and ARAGON_API_KEY in your runtime. Discover models and ' +
+    'capabilities before generating. Reading this page and installing the skill ' +
+    'consume no quota.',
+  'docs.authentication.title': 'Authentication and ownership',
+  'docs.authentication.summary': 'Keep gateway credentials in the calling environment.',
+  'docs.authentication.body':
+    'All scripts send Authorization: Bearer using ARAGON_API_KEY. LLM routes also ' +
+    'accept x-api-key, but not a session cookie alone. Media routes and capabilities ' +
+    'additionally accept console sessions. Revoked keys and disabled or deleted ' +
+    'accounts return 401. Call from your backend or agent environment; cross-origin ' +
+    'browser CORS access is not provided. Never forward the gateway key to external ' +
+    'asset URLs.',
+  'docs.authentication.ownership':
+    'Administrators and their keys can manage all jobs and assets. Ordinary accounts ' +
+    'can manage their account records using any of their valid keys. Records without ' +
+    'a user belong only to their originating system key; a system key is not an ' +
+    'administrator. Unknown and unauthorized resources both return 404.',
+  'docs.discovery.title': 'Discover models and capabilities',
+  'docs.discovery.summary': 'Read live availability, limits, and personal quota before calling.',
+  'docs.discovery.body':
+    'GET /api/v1/models returns object=list with data entries containing id, object, ' +
+    'owned_by, provider and optional display_name. An empty list is valid. Choose ' +
+    'the matching endpoint for openai or anthropic. A route provider does not reveal ' +
+    'its protocol: ask the administrator and send the public model id. The gateway ' +
+    'does not translate protocols.',
+  'docs.discovery.limits':
+    'GET /api/v1/capabilities returns six entries with id, kind, label, enabled, ' +
+    'available, unavailableReason, limits and quota. available does not guarantee ' +
+    'quota or future success. Image limits.models contains string ids; video models ' +
+    'are objects with id, label, profile, modes, resolutions, maxRefImages, ' +
+    'supportsLastFrame and supportsCameraFixed. Use object.id, not the object. TTS ' +
+    'limits.voices also contains objects: use voices[].id or defaultVoice. Empty ' +
+    'defaults do not authorize guessing a model or voice. Built-in video ' +
+    'descriptions do not prove entitlement.',
+  'docs.openai.title': 'OpenAI compatible messages',
+  'docs.openai.summary': 'Use chat/completions with a discovered public model id.',
+  'docs.openai.body':
+    'Send model and messages, with max_tokens:64 for the minimal example. Read ' +
+    'choices[0].message.content. Success retains the upstream OpenAI response shape. ' +
+    'Gateway errors use type=error and error.type/message. An optional OpenAI SDK ' +
+    'uses base_url=ORIGIN + /api/v1 and max_retries=0. Do not repeat /v1 or send an ' +
+    'internal route target id.',
+  'docs.anthropic.title': 'Anthropic messages',
+  'docs.anthropic.summary': 'Use messages with max_tokens and the native Anthropic response.',
+  'docs.anthropic.body':
+    'Send model, messages and max_tokens. The example sends anthropic-version: ' +
+    '2023-06-01; the gateway can supply its configured default when absent. Read ' +
+    'text blocks in content. The optional Anthropic SDK uses base_url=ORIGIN + /api ' +
+    'and max_retries=0, since the SDK appends /v1/messages. Model support follows ' +
+    'the selected upstream protocol.',
+  'docs.streaming.title': 'Streaming responses',
+  'docs.streaming.summary': 'Handle complete SSE events and detect truncated generations.',
+  'docs.streaming.body':
+    'Set stream:true and Accept:text/event-stream. SSE events end at blank lines, ' +
+    'not at network chunk boundaries; data may span multiple lines and UTF-8 ' +
+    'characters may span chunks. OpenAI ends with [DONE]; Anthropic ends with ' +
+    'message_stop, while error is a failure. EOF before a terminal marker means a ' +
+    'possibly truncated generation. Preserve received text and do not automatically ' +
+    'resubmit. curl displays raw events; Python requires requests and Node.js ' +
+    'requires 22.5 or later with an .mjs file.',
+  'docs.image.title': 'Generate images',
+  'docs.image.summary': 'Generate one or more images and handle partial success safely.',
+  'docs.image.body':
+    'prompt is required, with a factory maximum of 2000 characters. count defaults ' +
+    'to 1 and ranges from 1 to 4. size comes from limits.sizes, factory default ' +
+    '2048x2048; model must be configured and serviceable. watermark defaults to true.' +
+    ' referenceImage accepts one HTTPS URL, image data URI or owned gateway asset ' +
+    'path, subject to SSRF, ownership and size checks. Use count and referenceImage ' +
+    'rather than upstream n or image fields.',
+  'docs.image.billing':
+    'HTTP 200 contains data.assets, failed, optional errors, model and latencyMs. A ' +
+    'partial result is still 200: use completed assets and never resend the entire ' +
+    'batch merely because failed is positive. Quota is reserved by count and ' +
+    'refunded only for failures the server determines refundable. Disconnects, ' +
+    'submission_unknown, and storage failures after delivery may remain billed; ' +
+    'neither assets.length nor failed proves the final debit. Check authenticated ' +
+    'quota after uncertainty.',
+  'docs.video.title': 'Generate videos',
+  'docs.video.summary': 'Submit once, save the job id, then read the existing task.',
+  'docs.video.body':
+    'prompt is required (factory maximum 2000). Defaults: mode=description, ' +
+    'duration=5 seconds (integer 4–12), aspectRatio=16:9 (also 9:16 or 1:1), ' +
+    'resolution=720p (also 480p or 1080p), watermark=false, cameraFixed=false. ' +
+    'Choose options from the selected live model descriptor. A 202 response may ' +
+    'already contain a failed job: inspect status/error and save data.job.id ' +
+    'immediately. There are no completion webhooks or global idempotency keys.',
+  'docs.video.frames':
+    'keyframe requires firstFrameUrl; lastFrameUrl is allowed only if the model ' +
+    'supports it, and referenceImageUrls must be absent. reference uses ' +
+    'referenceImageUrls with a product maximum of 8, often lower by model. ' +
+    'description normally has no images; its compatibility form accepts up to two ' +
+    'referenceImageUrls and normalizes them to keyframes. Explicit ' +
+    'firstFrameUrl/lastFrameUrl in description is rejected. Gateway reference images ' +
+    'require sides 300–6000px and aspect ratio 0.4–2.5.',
+  'docs.tts.title': 'Synthesize speech',
+  'docs.tts.summary': 'Receive a protected MP3 asset or consume audio bytes.',
+  'docs.tts.body':
+    'text is required, factory maximum 1000 characters; use live limits.maxChars. ' +
+    'Choose voice from defaultVoice or voices[].id. speed defaults to 1; recommended ' +
+    '0.5–2. The adapter accepts finite 0.1–3 and clamps to 0.5–2, while values ' +
+    'outside 0.1–3 are invalid. response=url (default) returns data.asset, voice and ' +
+    'durationMs; response=stream returns audio/mpeg. No format selector is provided: ' +
+    'output is MP3. A failure before streaming may be JSON; check HTTP and MIME ' +
+    'before writing bytes. Streaming ends after at most 300 seconds and normal EOF ' +
+    'cannot prove semantic audio completeness.',
+  'docs.imageSearch.title': 'Search images',
+  'docs.imageSearch.summary': 'Find images, preserve attribution, and use opaque pagination.',
+  'docs.imageSearch.body':
+    'Send query (1–200 characters) and optional perPage (default 20, factory maximum ' +
+    '30). orientation is landscape, portrait or squarish; color/orderBy follow live ' +
+    'limits. Items contain id, description, width, height, color, thumbUrl, ' +
+    'previewUrl, downloadUrl, author, pageUrl and optional downloadLocation. Keep ' +
+    'attribution and original downloadLocation when saving Unsplash material.',
+  'docs.videoSearch.title': 'Search videos',
+  'docs.videoSearch.summary': 'Find video previews and download locations.',
+  'docs.videoSearch.body':
+    'query is required (maximum 200); perPage defaults to 20 with factory maximum 80.' +
+    ' orientation is landscape, portrait or mixed. Items contain id, width, height, ' +
+    'durationMs, thumbUrl, previewUrl, downloadUrl, author and pageUrl. Search does ' +
+    'not save items into your asset library.',
+  'docs.audioSearch.title': 'Search sound effects',
+  'docs.audioSearch.summary': 'Find preview-quality audio with its author and license.',
+  'docs.audioSearch.body':
+    'query is required (maximum 200); perPage defaults to 20 with factory maximum ' +
+    '150. Discover audioType, sort, minDurationSeconds and maxDurationSeconds in ' +
+    'limits. Items contain id, name, description, durationMs, tags, license, author, ' +
+    'previewUrl, downloadUrl, pageUrl and optional waveformUrl, sizeBytes, channels ' +
+    'and sampleRate. These are previews; OAuth original-quality downloads are not ' +
+    'promised.',
+  'docs.search.pagination':
+    'Search returns data.items,total,hasMore,nextCursor,attribution. Resend ' +
+    'nextCursor unchanged with the same query and filters; do not parse it or invent ' +
+    'a page number. A disabled upstream can invalidate a cursor (400 ' +
+    'invalid_cursor): restart from the first page. Preserve service and author ' +
+    'attribution. External downloadUrl requests must not inherit gateway credentials.',
+  'docs.jobs.title': 'Read and cancel jobs',
+  'docs.jobs.summary': 'Bound polling by the task deadline and retry reads only.',
+  'docs.jobs.body':
+    'Queued/running are live; succeeded/failed/expired/cancelled are terminal. phase ' +
+    'is presentation progress, not a terminal state. Poll with ARAGON_JOB_ID ' +
+    'separately from generation. Require a valid epoch-millisecond deadlineAt; use ' +
+    'min(deadlineAt+60s, start+121min). Begin at 2 seconds, increasing to 10. Before ' +
+    'every request and wait, recompute remaining budget; GET timeout is at most 30 ' +
+    'seconds and remaining time. An earlier deadline tightens the budget. Missing ' +
+    'deadline stops with the saved id.',
+  'docs.jobs.retry':
+    'Stop on 401/403/404 and other nonrecoverable 4xx. For 429 honor valid ' +
+    'Retry-After seconds or HTTP-date, default 10 seconds, within the total budget. ' +
+    'Retry only GET after network failures or 502/503/504, stopping after 5 ' +
+    'consecutive failures; valid responses reset that count. Always retain the job ' +
+    'id on errors, timeout or interruption. succeeded with asset=null means no asset ' +
+    'currently available; do not regenerate automatically.',
+  'docs.jobs.cancel':
+    'Cancel returns 202 with data.job, upstreamStillRunning:true and notice. ' +
+    'Cancellation is local: upstream work and billing may continue, quota is not ' +
+    'refunded. Cancelling a terminal task returns 409 job_already_finished. A task ' +
+    'error is distinct from HTTP failure and stops automatic polling.',
+  'docs.assets.title': 'Download and delete assets',
+  'docs.assets.summary': 'Protected gateway paths return bytes, not JSON.',
+  'docs.assets.body':
+    'Asset URLs are relative protected paths, not public sharing links. Resolve ' +
+    'against the chosen origin, require exactly that origin, no userinfo/query/hash ' +
+    'and one encoded nonempty id after /api/v1/media/assets/. Send the gateway key ' +
+    'only there and refuse redirects. GET supports Range (206), If-None-Match (304 ' +
+    'reuses a local copy) and 416 (correct the range); the basic example requires ' +
+    '200. DELETE returns 204 with no body; authorized repeat deletion is 204. ' +
+    'Explicit deletion immediately reclaims files with no remaining references.',
+  'docs.ingest.title': 'Save search material',
+  'docs.ingest.summary': 'Save allowed CDN results with real attribution.',
+  'docs.ingest.body':
+    'sourceUrl is required, trimmed maximum 2048, and must belong to a CDN allowed ' +
+    'by an enabled search upstream; this is not a general URL downloader. Pass ' +
+    'attribution.text and attribution.url from the result. text is cleaned, trimmed ' +
+    'and truncated to 200; url must be http(s), maximum 512. Attribution is ' +
+    'recommended, not server-required. source is inferred by the server. There is no ' +
+    'title parameter: asset title comes from cleaned attribution.text or null. ' +
+    'Forward original downloadLocation for Unsplash download accounting; never ' +
+    'fabricate it.',
+  'docs.ingest.billing':
+    'A successful save returns 201 with data.asset and consumes one additional unit ' +
+    'of the matching search capability, separate from the search call. Saving shares ' +
+    'generation concurrency slots: save serially to reduce 429 responses.',
+  'docs.errors.title': 'Quota, errors, and retries',
+  'docs.errors.summary': 'Preserve uncertainty and avoid duplicate paid submissions.',
+  'docs.errors.body':
+    'quota contains unit,dailyLimit,used,remaining,resetsAt. dailyLimit=0 and ' +
+    'remaining=null mean unlimited. Quota resets at UTC midnight; display resetsAt ' +
+    'in local time. Images count per image, videos per video, TTS per thousand JS ' +
+    'string characters rounded up, search per call. Changing your own key does not ' +
+    'bypass account quota. LLM errors and media errors have different envelopes; ' +
+    'media errors carry error.code/message and sometimes field; internal_error can ' +
+    'also occur.',
+  'docs.errors.retry':
+    'Disable SDK/client automatic retries. Model/capability discovery, job GET and ' +
+    'asset GET allow bounded retries. Search consumes quota: retry only after an ' +
+    'explicitly recoverable rejection. Never blindly resend generation after a ' +
+    'timeout, disconnect, 502/504 or submission_unknown; it may already be billed. ' +
+    'Preserve request/job information, ask the user when another paid action is ' +
+    'needed. Ordinary requests use a 600-second client timeout; requests timeout ' +
+    'limits connect/read waits rather than an exact total wall clock. Stopping the ' +
+    'local connection does not cancel upstream billing.',
+  'docs.agent.title': 'Agent Skill installation',
+  'docs.agent.summary':
+    'Install reusable knowledge in the current project without storing secrets.',
+  'docs.agent.body':
+    'Choose codex (.agents/skills), claude (.claude/skills), cursor (.cursor/skills) ' +
+    'or generic (.aragon/skills); the fixed child is aragon-router-api. Installation ' +
+    'validates public document sizes, SHA-256 and version, then writes SKILL.md, ' +
+    'references/api-reference.md and connection.json. Identical installations are ' +
+    'reused; conflicts are reported without overwriting. Run --dry-run to inspect. ' +
+    'No real generation is run. A local installation does not automatically install ' +
+    'a remote or hosted agent: share the reference or explicitly read SKILL.md when ' +
+    'discovery is unavailable.',
+  'docs.agent.connection':
+    'connection.json contains schemaVersion:1, baseUrl, locale, docsVersion and ' +
+    'artifactSha256 with skill/reference hashes; it never contains a key. Runtime ' +
+    'ARAGON_BASE_URL overrides connection.json.baseUrl. Require a pure http(s) ' +
+    'origin without userinfo, path, query or hash. Read ARAGON_API_KEY only from the ' +
+    'runtime; do not search other configuration for credentials. To remove the skill,' +
+    ' delete only its aragon-router-api project directory after reviewing its ' +
+    'contents.',
+  'docs.agentPrompt':
+    'Install the AragonRouter API Skill for this project. Gateway: {origin}. Public ' +
+    'manifest: {origin}/api/docs/manifest?lang={lang}. First download and read the ' +
+    'manifest, SKILL.md and complete reference; verify byte lengths and SHA-256. Use ' +
+    '.agents/skills for Codex, .claude/skills for Claude Code, or .cursor/skills for ' +
+    'Cursor, with aragon-router-api under the chosen root. Compare any existing ' +
+    'skill: reuse identical content and report conflicts without overwriting. Save ' +
+    'both documents at the fixed manifest paths and write a key-free connection.json ' +
+    'with this baseUrl and the schema documented in the installation reference. ' +
+    'Report directory, docsVersion and hash verification. If discovery is ' +
+    'unavailable, explicitly read SKILL.md or reload through the agent mechanism. Do ' +
+    'not generate or run paid smoke calls yet. Later use my own ARAGON_API_KEY ' +
+    'environment variable. If network or file-writing tools are unavailable, explain ' +
+    'the limitation and use the supplied reference directly.',
+  'docs.skill.description':
+    'Use when the user wants to call language models, generate images/video/speech, ' +
+    'or search media through AragonRouter.',
+  'docs.skill.steps':
+    'Read the user request and only the relevant sections of ' +
+    'references/api-reference.md. Resolve ARAGON_BASE_URL first, then connection.' +
+    'json.baseUrl; if neither exists, ask for the gateway origin. Validate the pure ' +
+    'http(s) origin. Read ARAGON_API_KEY from the environment; if absent, ask the ' +
+    'user to issue/set their own gateway key, never print or store it or scan ' +
+    'unrelated files. Discover LLM models or media capabilities, live limits and ' +
+    'quota. Match the protocol, method, path, headers and body, and handle JSON, SSE ' +
+    'and binary separately. Preserve attribution. Submit video once, persist its id, ' +
+    'then poll the existing job within its deadline. Make paid calls only when the ' +
+    'user requests actual generation; installation only validates documents and ' +
+    'never calls administrator APIs. Apply the retry rules in the reference, retain ' +
+    'unknown submissions, and report outputs, job ids, protected asset URLs, ' +
+    'attribution and failure reasons accurately.',
+  'docs.field.model': 'Public model id from live discovery; empty examples must be replaced.',
+  'docs.field.messages': 'Messages in the selected upstream protocol.',
+  'docs.field.maxTokens': 'Maximum generated tokens; example budget 64.',
+  'docs.field.stream': 'Use SSE when true; handle event framing and terminal markers.',
+  'docs.field.prompt': 'Nonempty prompt; factory maximum 2000 characters.',
+  'docs.field.count': 'Integer 1–4. Quota is initially reserved by count.',
+  'docs.field.size': 'Choose a size from live limits.sizes.',
+  'docs.field.watermark': 'Whether the selected model applies a watermark.',
+  'docs.field.referenceImage': 'One HTTPS URL, image data URI or owned gateway asset.',
+  'docs.field.mode': 'description, keyframe or reference; subject to model limits.',
+  'docs.field.duration': 'Integer seconds 4–12; use selected model limits.',
+  'docs.field.aspectRatio': '16:9, 9:16 or 1:1, subject to model support.',
+  'docs.field.resolution': '480p, 720p or 1080p, subject to model support.',
+  'docs.field.cameraFixed': 'Requires selected model support.',
+  'docs.field.firstFrame': 'Required only in keyframe mode.',
+  'docs.field.lastFrame': 'Optional keyframe tail if supported.',
+  'docs.field.references': 'Reference images; product maximum 8, model may allow fewer.',
+  'docs.field.text': 'Nonempty text, limited by live maxChars.',
+  'docs.field.voice': 'String id from voices[].id or defaultVoice.',
+  'docs.field.speed': 'Recommended 0.5–2; finite 0.1–3 accepted and clamped.',
+  'docs.field.response': 'url returns JSON; stream returns audio/mpeg.',
+  'docs.field.query': 'Nonempty search query, maximum 200 characters.',
+  'docs.field.perPage': 'Default 20; maximum depends on capability limits.',
+  'docs.field.cursor': 'Opaque nextCursor, resent unchanged with original filters.',
+  'docs.field.orientation': 'Choose orientation from this capability limits.',
+  'docs.field.filter': 'Choose supported filter values from live limits.',
+  'docs.field.id': 'Opaque resource id, encoded as one URL path segment.',
+  'docs.field.sourceUrl': 'Allowed search CDN URL, trimmed maximum 2048 characters.',
+  'docs.field.attribution': 'Recommended real source attribution; text≤200, http(s) url≤512.',
+  'docs.field.downloadLocation': 'Original Unsplash downloadLocation, never fabricated.',
+  'docs.example.json': 'JSON request',
+  'docs.example.stream': 'Incremental streaming',
+  'docs.example.binary': 'Download bytes',
+  'docs.example.poll': 'Read-only job polling',
+  'docs.example.partial': 'Partial image result',
+  'docs.example.uncertain': 'Possibly billed image failure',
+  'docs.example.empty': 'Empty response',
+  'docs.example.note':
+    'Set the runtime variables before running. Refuse redirects and preserve errors.',
+  'docs.example.modelNote':
+    'Replace REPLACE_WITH_DISCOVERED_MODEL with a supported public model id.',
+  'docs.example.binaryNote':
+    'Check HTTP and MIME before publishing the complete file; preserve an existing ' +
+    'target on failure.',
+  'docs.error.invalidRequest': 'Correct message/field; do not repeat unchanged input.',
+  'docs.error.textTooLong': 'Split according to live maxChars; each synthesis is metered.',
+  'docs.error.invalidCursor': 'Discard the cursor and restart the original search.',
+  'docs.error.noCredential': 'Administrator probe only: configure a credential.',
+  'docs.error.confirmRequired': 'Administrator live test only: billing confirmation is required.',
+  'docs.error.authentication': 'Check your gateway key and account status.',
+  'docs.error.disabled': 'Contact the administrator; repeated calls cannot enable this capability.',
+  'docs.error.tier': 'Ask the administrator to grant your account tier access.',
+  'docs.error.notFound': 'Stop reading: missing, expired or unauthorized; never enumerate ids.',
+  'docs.error.finished': 'Read the job and handle its existing terminal state.',
+  'docs.error.scope': 'Administrator quota scope changed; refresh before modifying.',
+  'docs.error.conflict': 'Administrator configuration conflict; refresh and correct it.',
+  'docs.error.requestLarge': 'Reduce JSON or inline-image size.',
+  'docs.error.assetLarge': 'Choose a smaller asset or output.',
+  'docs.error.storage': 'Delete your unneeded assets or contact the administrator.',
+  'docs.error.unsupported': 'Use a supported image, audio or video format.',
+  'docs.error.content': 'Revise user content; never resubmit automatically.',
+  'docs.error.quota': 'Wait until quota.resetsAt or request an increased limit.',
+  'docs.error.inflight': 'Wait for current work, then honor Retry-After.',
+  'docs.error.jobs': 'Wait for existing video jobs to finish and retain their ids.',
+  'docs.error.rate':
+    'Honor Retry-After; generate again only after a confirmed pre-submission ' +
+    'rejection.',
+  'docs.error.probe': 'Administrator probe only: wait for Retry-After.',
+  'docs.error.upstream': 'Bounded read retries are allowed; never repeat uncertain generation.',
+  'docs.error.invalidResponse': 'Preserve request/job information and contact the administrator.',
+  'docs.error.notConfigured': 'Contact the administrator; this is not a client parameter error.',
+  'docs.error.unavailable': 'Refresh discovery and avoid frequent retries.',
+  'docs.error.egress': 'Contact the administrator about gateway egress.',
+  'docs.error.timeout': 'Generation may be submitted; query the saved job, do not resubmit.',
+  'docs.job.unknown':
+    'Retain the job id; submission and billing may have occurred. Stop polling this ' +
+    'failed task.',
+  'docs.job.failed': 'Report the generation failure; let the user decide whether to create again.',
+  'docs.job.expired': 'The upstream task expired; retain the id and report the terminal result.',
+  'docs.job.deadline':
+    'The gateway stopped waiting at its deadline; preserve the task information.',
+  'docs.job.download': 'The generated result could not be stored; never fabricate an asset URL.',
+  'docs.job.invalid': 'The upstream task result was unreadable; retain the error and id.',
+} as const;

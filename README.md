@@ -60,6 +60,41 @@
 
 ---
 
+## 调用文档与 Agent Skill
+
+打开 `/console/docs` 即可查看完整调用文档，游客、成员、管理员都能阅读；
+会话正在探测或已失效时正文也不会被登录遮罩挡住。「调用文档」和「设置」位于
+侧栏底部，其他页面继续遵守原有权限。文档覆盖双协议 LLM、全部六类媒体能力、
+任务、资产、配额及错误处理，支持中英文、四语言示例、本地搜索和一键复制。
+
+公开下载无需登录，不读取实例配置：
+
+| 路径 | 内容 |
+| --- | --- |
+| `GET /api/docs/reference?lang=zh-CN` | 完整 Markdown 参考 |
+| `GET /api/docs/skill?lang=zh-CN` | 标准 `SKILL.md` |
+| `GET /api/docs/manifest?lang=zh-CN` | 文档版本、UTF-8 字节数和 SHA-256 |
+| `/api-docs/install.mjs` | 可审阅的无依赖项目级安装器 |
+
+省略 `lang` 时使用 `en`；Markdown 下载可加 `download=1`。
+在自己的项目目录执行文档页复制的安装命令，或先下载安装器并审阅后运行：
+
+```text
+node install.mjs --base-url https://your-router.example --target codex --lang zh-CN --dry-run
+node install.mjs --base-url https://your-router.example --target codex --lang zh-CN
+```
+
+Codex、Claude Code、Cursor 分别安装到 `.agents/skills`、`.claude/skills`、
+`.cursor/skills` 下的 `aragon-router-api`；`generic` 使用 `.aragon/skills`。
+安装器校验大小与摘要，拒绝符号链接和覆盖冲突，重复安装一致内容保持文件不变。
+安装包只含两份文档与不含密钥的 `connection.json`；不修改 Agent 的全局设置。
+本地安装不会自动同步到远程托管 Agent，可直接复制指令或交付 Markdown。
+
+安装后配置自己的 `ARAGON_API_KEY`；地址优先读取 `ARAGON_BASE_URL`，其次读取
+安装目录的 `connection.json.baseUrl`。调用前通过鉴权的 `/api/v1/models` 或
+`/api/v1/capabilities` 发现实际可用模型、音色、限额和配额。安装过程不发起生成。
+如需卸载，只移除自己项目里对应的 `aragon-router-api` 文件夹。
+
 ## 截图
 
 两张图都取自本仓库自己跑起来的控制台：数据由 `scripts\test-api.ps1` 的本地桩上游产生
@@ -1099,7 +1134,7 @@ IPv4 映射 IPv6 都被拒绝，且只要解析结果里有一个被拒地址就
 
 | 角色 | 怎么来的 | 能做什么 | 不能做什么 |
 | --- | --- | --- | --- |
-| 游客（无会话） | 默认状态，没有登录 | 打开 `/console/**` 的外壳（侧边栏、顶栏、页脚），看到「登录后查看」遮罩；点任意受保护操作会弹出登录弹窗 | 读不到任何面板数据；所有 `/api/admin/**` 一律 `401` |
+| 游客（无会话） | 默认状态，没有登录 | 可直接阅读 `/console/docs`；其余 `/console/**` 显示外壳与「登录后查看」遮罩，受保护操作弹出登录框 | 读不到账号或管理面板数据；所有 `/api/admin/**` 一律 `401` |
 | `member` | 自助注册（`POST /api/auth/register`）或被管理员创建 | 登录、看控制台外壳、改自己的口令（`POST /api/auth/password`）、在 `/console/my-keys` 管理**自己**的客户端 key；六个页面里五个读的是 `/api/me/**`（作用域恒为本人）：`/console`（自己的用量）、`/console/logs`（自己的请求）、`/console/models`（**我能用的模型**，含 `Route / aggregate` 徽标）、`/console/my-keys`、`/console/settings`（只读）；第六个 `/console/media`（创作室，§16）调用 `/api/v1/capabilities` 与 `/api/v1/media/**`（会话 Cookie 认证）并读 `/api/me/media/**`，同样只见本人的产物与任务；默认 `basic` 档，能调的模型与对外模型名都由档位决定 | 调不动 `/api/admin/**`（`403`）；侧边栏看不到 API keys、Providers、Routes 与 Users 入口，直接访问 `/console/keys`、`/console/providers`、`/console/routes`、`/console/capabilities`、`/console/airports`、`/console/users` 会显示「需要管理员权限」遮罩 |
 | `admin` | 首次启动用 `ADMIN_PASSWORD` 建出的 `admin` 账号，或被另一个管理员提权 | 全部管理动作：账号与注册开关、模型目录与档位矩阵、**模型路由（虚拟模型）与目标池**、上游与 Key；不受档位限制 | 不能停用/降级/删除自己；不能让实例失去最后一个可用管理员（服务端一律 `400`） |
 

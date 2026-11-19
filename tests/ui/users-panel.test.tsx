@@ -156,10 +156,11 @@ describe('sidebar entry is administrator-only (C-AUTH-CONTEXT)', () => {
     expect(guestHrefs).not.toContain(`${CONSOLE_BASE_PATH}/users`);
     // C-SHELL: every entry carries one marker, so these three sets are exact.
     expect(memberHrefs).toEqual(adminHrefs.filter((href) => !ADMIN_ONLY_HREFS.includes(href)));
-    expect(memberHrefs).toEqual(MEMBER_HREFS);
-    // A guest satisfies neither marker: the rail explains the empty list (and the shell
-    // answers with the sign-in mask) instead of offering links that would be refused.
-    expect(guestHrefs).toEqual([]);
+    expect(memberHrefs).toEqual([...MEMBER_HREFS.slice(0, -1), '/console/docs',
+      MEMBER_HREFS[MEMBER_HREFS.length - 1]]);
+    // A guest sees the public reference; the account and administration markers still
+    // exclude protected destinations from the rail.
+    expect(guestHrefs).toEqual(['/console/docs']);
     expect(guestHrefs).not.toContain(`${CONSOLE_BASE_PATH}/keys`);
     expect(guestHrefs).not.toContain(`${CONSOLE_BASE_PATH}/settings`);
     // The self-service page is still the entry a member sees and a guest does not.

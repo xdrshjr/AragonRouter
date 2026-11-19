@@ -1,0 +1,13 @@
+{
+  "kind": "plan",
+  "id": "current",
+  "data": {
+    "path": "docs/plans/api-invocation-docs",
+    "slug": "api-invocation-docs",
+    "doc": "spec.md",
+    "deliverable": "docs/plans/api-invocation-docs/spec.md"
+  },
+  "remote_written": false,
+  "reason": "已在开始阶段尝试三次写入共享黑板，均因调度器未注入 TASK_SERVER_URL 失败；此文件保存明确的本轮定位，不代表远端已经记录。",
+  "recovery": "调度器恢复后，将本文件 data 对象原样写入 plan/current；下游此前可根据 task-board.md 中 Subtask #0 的明确输出路径读取，禁止猜测历史文档。"
+}

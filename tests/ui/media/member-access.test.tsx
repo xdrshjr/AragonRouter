@@ -62,16 +62,17 @@ describe('the navigation entry', () => {
     expect(item.adminOnly).toBeUndefined();
   });
 
-  it('is visible to a member and a guest-free rail, not to a guest', () => {
+  it('shows the Studio to members and only the public reference to guests', () => {
     expect(isNavItemVisible(findNavItem('/console/media'), MEMBER_VISIBILITY)).toBe(true);
     expect(visibleNavItems(MEMBER_VISIBILITY).map((entry) => entry.href)).toContain('/console/media');
-    expect(visibleNavItems({ isAdmin: false, isAuthenticated: false })).toEqual([]);
+    expect(visibleNavItems({ isAdmin: false, isAuthenticated: false }).map((item) => item.href))
+      .toEqual(['/console/docs']);
   });
 
-  it('keeps exactly twelve items with exactly one marker each', () => {
-    expect(NAV_ITEMS).toHaveLength(12);
+  it('keeps exactly thirteen items with exactly one access marker each', () => {
+    expect(NAV_ITEMS).toHaveLength(13);
     for (const item of NAV_ITEMS) {
-      const markers = [item.adminOnly === true, item.requiresAuth === true].filter(Boolean);
+      const markers = [item.adminOnly === true, item.requiresAuth === true, item.public === true].filter(Boolean);
       expect(markers, item.href).toHaveLength(1);
     }
   });

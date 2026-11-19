@@ -1,0 +1,10 @@
+{
+  "index": 2,
+  "status": "completed",
+  "source": "local-fallback",
+  "remote_verified": false,
+  "complete_attempts": 3,
+  "status_command_error": "TASK_SERVER_URL is not set",
+  "task_board": ".agentmesh/task-tge-50052288-2b8e-4141-bce3-9faa483f8350/task-board.md",
+  "verification": "docs/plans/api-invocation-docs/verify/results.md"
+}

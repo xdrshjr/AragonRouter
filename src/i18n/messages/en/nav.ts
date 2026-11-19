@@ -22,6 +22,8 @@ export const nav = {
   'nav.users.hint': 'Console accounts, roles and access',
   'nav.myKeys.label': 'My credentials',
   'nav.myKeys.hint': 'Your own client keys',
+  'nav.docs.label': 'API docs',
+  'nav.docs.hint': 'API reference and Agent integration',
   'nav.settings.label': 'Settings',
   'nav.settings.hint': 'Registration and environment',
 } as const;

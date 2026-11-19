@@ -117,7 +117,7 @@ const noop = (): void => undefined;
 describe('saving results of different catalogues and deleting what was saved', () => {
   let world: MediaApiWorld;
   let member: Account;
-  let restoreDom: () => void;
+  let restoreDom: () => Promise<void>;
   let host: HookHost<Rig> | null = null;
 
   beforeAll(() => {
@@ -127,10 +127,10 @@ describe('saving results of different catalogues and deleting what was saved', (
     member = makeMember('save-keys-alice');
   });
 
-  afterAll(() => {
+  afterAll(async () => {
     world.dispose();
     closeDb();
-    restoreDom();
+    await restoreDom();
   });
 
   beforeEach(() => {

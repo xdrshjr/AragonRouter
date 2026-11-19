@@ -164,7 +164,7 @@ describe('toolchain: tsconfig.json / vitest.config.ts', () => {
   });
 });
 
-describe('toolchain: API route surface (C-ROUTE-INVENTORY: 100 routes under src/app/api)', () => {
+describe('toolchain: API route surface (C-ROUTE-INVENTORY: 103 routes under src/app/api)', () => {
   /**
    * C-ROUTE-INVENTORY: every documented handler, relative to `src/app/api`, with `/`
    * separators. The list is the contract `auth-api` publishes and `admin-users-api`
@@ -289,6 +289,9 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 100 routes under src/
     'v1/media/search/videos/route.ts',
     'v1/media/videos/generations/route.ts',
     'v1/messages/route.ts',
+    'docs/manifest/route.ts',
+    'docs/reference/route.ts',
+    'docs/skill/route.ts',
     'v1/models/route.ts',
   ].sort();
 
@@ -305,11 +308,11 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 100 routes under src/
       .sort();
   }
 
-  it('keeps exactly the 100 documented route handlers in place', () => {
+  it('keeps exactly the 103 documented route handlers in place', () => {
     const routes = discoverRoutes();
     // A deleted route (or a stray one) must fail the build, not the console.
     expect(routes).toEqual(EXPECTED_ROUTES);
-    expect(routes).toHaveLength(100);
+    expect(routes).toHaveLength(103);
   });
 
   it('inventories the five catalog routes and the nine member routes', () => {
