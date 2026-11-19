@@ -1,0 +1,14 @@
+{
+  "kind": "plan",
+  "id": "current",
+  "data": {
+    "path": "docs/plans/agent-skill-onboarding",
+    "slug": "agent-skill-onboarding",
+    "doc": "spec.md",
+    "deliverable": "docs/plans/agent-skill-onboarding/spec.md"
+  },
+  "remoteConfirmed": false,
+  "attempts": 3,
+  "error": "TASK_SERVER_URL is not set",
+  "note": "本轮已按要求在开始阶段写入并重试，均未到达远端。此文件仅为备用定位记录；调度器恢复后须使用本记录补写 plan/current，不扫描历史方案。"
+}

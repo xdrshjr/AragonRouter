@@ -220,7 +220,7 @@ describe('acceptance: the rail and the gate agree, item by item', () => {
     const memberHrefs = visibleNavItems({ isAdmin: false, isAuthenticated: true }).map(
       (item) => item.href,
     );
-    expect(memberHrefs).toHaveLength(7);
+    expect(memberHrefs).toHaveLength(8);
     expect(memberHrefs).toContain('/console/media');
     for (const href of memberHrefs) {
       expect(hrefs, href).toContain(href);

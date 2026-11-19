@@ -135,12 +135,12 @@ describe('C-SHELL: the marking table decides who may see and enter a page', () =
   });
 
   it('gives every entry exactly one access marker', () => {
-    expect(NAV_ITEMS).toHaveLength(13);
+    expect(NAV_ITEMS).toHaveLength(14);
     for (const item of NAV_ITEMS) {
       const markers = [item.adminOnly === true, item.requiresAuth === true, item.public === true];
       expect(markers.filter(Boolean), item.href).toHaveLength(1);
     }
-    expect([...MEMBER_HREFS, ...ADMIN_ONLY_HREFS, '/console/docs'].sort()).toEqual(
+    expect([...MEMBER_HREFS, ...ADMIN_ONLY_HREFS, '/console/install', '/console/docs'].sort()).toEqual(
       NAV_ITEMS.map((item) => item.href).sort(),
     );
   });
@@ -152,7 +152,7 @@ describe('C-SHELL: the marking table decides who may see and enter a page', () =
 
     expect(admin).toEqual(NAV_ITEMS.map((item) => item.href));
     // A member sees the six requiresAuth pages and the public reference ...
-    expect(member).toEqual([...MEMBER_HREFS.slice(0, -1), '/console/docs', SETTINGS_HREF]);
+    expect(member).toEqual([...MEMBER_HREFS.slice(0, -1), '/console/install', '/console/docs', SETTINGS_HREF]);
     expect(member).toContain(MEDIA_HREF);
     expect(member).toContain(CONSOLE_BASE_PATH);
     expect(member).toContain(LOGS_HREF);
@@ -166,7 +166,7 @@ describe('C-SHELL: the marking table decides who may see and enter a page', () =
     expect(member).not.toContain(CAPABILITIES_HREF);
     // A guest can enter the public reference; account and administration pages still
     // require a session and stay out of the rail.
-    expect(guest).toEqual(['/console/docs']);
+    expect(guest).toEqual(['/console/install', '/console/docs']);
   });
 
   it('describes visibility item by item, so one marker cannot mask the other', () => {

@@ -2,6 +2,8 @@ import type { nav as EnNav } from '@/i18n/messages/en/nav';
 
 /** Simplified Chinese labels and hints of the twelve navigation entries (≤ 5 Han per label). */
 export const nav: Record<keyof typeof EnNav, string> = {
+  'nav.install.label': '安装',
+  'nav.install.hint': '让 Agent 直接连接网关',
   'nav.overview.label': '概览',
   'nav.overview.hint': '流量、延迟与错误',
   'nav.keys.label': 'API 密钥',

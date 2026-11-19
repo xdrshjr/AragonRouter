@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as referenceRoute from '@/app/api/docs/reference/route';
 import * as skillRoute from '@/app/api/docs/skill/route';
 import * as manifestRoute from '@/app/api/docs/manifest/route';
+import * as runtimeRoute from '@/app/api/docs/runtime/route';
 import * as imagesRoute from '@/app/api/v1/media/images/generations/route';
 import * as videosRoute from '@/app/api/v1/media/videos/generations/route';
 import * as speechRoute from '@/app/api/v1/media/audio/speech/route';
@@ -42,6 +43,7 @@ describe('public documentation over real HTTP and the real installer CLI', () =>
         '/api/docs/reference': referenceRoute.GET,
         '/api/docs/skill': skillRoute.GET,
         '/api/docs/manifest': manifestRoute.GET,
+        '/api/docs/runtime': runtimeRoute.GET,
       };
       const handler = handlers[url.pathname];
       if (!handler) { response.writeHead(404); response.end(); return; }

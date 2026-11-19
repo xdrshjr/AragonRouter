@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { expireUnconfirmedInstallKey } from '@/lib/skill-install/key-lifecycle';
 import { sha256Hex } from '@/lib/crypto';
 import { queryAll, queryOne, execute, type SqliteValue } from '@/lib/db';
 import { getUserById } from '@/lib/users';
@@ -215,12 +216,15 @@ export function findActiveApiKey(plaintext: string): AuthenticatedApiKey | null 
  * Same lookup as {@link findActiveApiKey}, but keeps the owner id so the caller can
  * apply C-ACCESS. Revoked and unknown keys both resolve to `null`.
  */
-export function findActiveApiKeyRecord(plaintext: string): ApiKeyAuthRecord | null {
+export function findActiveApiKeyRecord(
+  plaintext: string, now: number = Date.now(),
+): ApiKeyAuthRecord | null {
   if (!isValidApiKeyFormat(plaintext)) return null;
   const row = queryOne<ApiKeyRow>('SELECT * FROM api_keys WHERE key_hash = ?', [
     hashApiKey(plaintext),
   ] as SqliteValue[]);
   if (!row || row.revoked_at !== null) return null;
+  if (expireUnconfirmedInstallKey(row.id, now)) return null;
   return {
     id: row.id,
     name: row.name,

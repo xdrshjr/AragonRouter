@@ -673,6 +673,8 @@ const CONSOLE_API_VALUES = [
 ] as const;
 
 const CONSOLE_API_ADDED_LATER = [
+  'listSkillInstallations', 'createSkillInstallation',
+  'getSkillInstallation', 'revokeSkillInstallation',
   'listModelRoutes',
   'getModelRoute',
   'createModelRoute',
@@ -1245,6 +1247,7 @@ const MODEL_ROUTE_BLOCK_LOADERS: ReadonlyArray<readonly [string, () => Promise<u
 ];
 
 const CONSOLE_API_BLOCK_LOADERS: ReadonlyArray<readonly [string, () => Promise<unknown>]> = [
+  ['skill-install', () => import('@/components/console/api/skill-install')],
   ['transport', () => import('@/components/console/api/transport')],
   ['shapes', () => import('@/components/console/api/shapes')],
   ['admin', () => import('@/components/console/api/admin')],

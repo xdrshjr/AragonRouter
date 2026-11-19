@@ -68,4 +68,13 @@ export interface DocManifest {
   docsVersion: string;
   locale: Locale;
   artifacts: { skill: DocArtifact; reference: DocArtifact };
+  runtime?: SkillRuntimeArtifact;
+}
+
+export interface SkillRuntimeArtifact {
+  file: 'scripts/aragon.mjs';
+  path: '/api/docs/runtime';
+  bytes: number;
+  sha256: string;
+  schemaVersion: 1;
 }

@@ -28,12 +28,14 @@ export const docs = {
   'docs.response': 'Response',
   'docs.authentication': 'Authentication',
   'docs.agentTitle': 'Bring your agent',
-  'docs.agentDescription': 'Install a project skill or share the portable reference.',
+  'docs.agentDescription': "Install a project skill with a ready-to-use personal connection, " +
+    "or download the public reference.",
   'docs.agentTarget': 'Agent target',
   'docs.installShell': 'Command shell',
   'docs.installCommand': 'Project installation command',
   'docs.installNote': 'Run in your project directory. Requires Node.js 22.5 or later.',
-  'docs.agentNext': 'Next: set your own ARAGON_API_KEY, then ask your agent to call as needed.',
+  'docs.agentNext': "Open Install to configure your gateway address and personal key together. " +
+    "No additional environment setup is needed.",
   'docs.originPending': 'Resolving this gateway address…',
   'docs.publicBadge': 'Public reference',
   'docs.language': 'Example language',
@@ -255,56 +257,52 @@ export const docs = {
     'limits connect/read waits rather than an exact total wall clock. Stopping the ' +
     'local connection does not cancel upstream billing.',
   'docs.agent.title': 'Agent Skill installation',
-  'docs.agent.summary':
-    'Install reusable knowledge in the current project without storing secrets.',
-  'docs.agent.body':
-    'Choose codex (.agents/skills), claude (.claude/skills), cursor (.cursor/skills) ' +
-    'or generic (.aragon/skills); the fixed child is aragon-router-api. Installation ' +
-    'validates public document sizes, SHA-256 and version, then writes SKILL.md, ' +
-    'references/api-reference.md and connection.json. Identical installations are ' +
-    'reused; conflicts are reported without overwriting. Run --dry-run to inspect. ' +
-    'No real generation is run. A local installation does not automatically install ' +
-    'a remote or hosted agent: share the reference or explicitly read SKILL.md when ' +
-    'discovery is unavailable.',
-  'docs.agent.connection':
-    'connection.json contains schemaVersion:1, baseUrl, locale, docsVersion and ' +
-    'artifactSha256 with skill/reference hashes; it never contains a key. Runtime ' +
-    'ARAGON_BASE_URL overrides connection.json.baseUrl. Require a pure http(s) ' +
-    'origin without userinfo, path, query or hash. Read ARAGON_API_KEY only from the ' +
-    'runtime; do not search other configuration for credentials. To remove the skill,' +
-    ' delete only its aragon-router-api project directory after reviewing its ' +
-    'contents.',
-  'docs.agentPrompt':
-    'Install the AragonRouter API Skill for this project. Gateway: {origin}. Public ' +
-    'manifest: {origin}/api/docs/manifest?lang={lang}. First download and read the ' +
-    'manifest, SKILL.md and complete reference; verify byte lengths and SHA-256. Use ' +
-    '.agents/skills for Codex, .claude/skills for Claude Code, or .cursor/skills for ' +
-    'Cursor, with aragon-router-api under the chosen root. Compare any existing ' +
-    'skill: reuse identical content and report conflicts without overwriting. Save ' +
-    'both documents at the fixed manifest paths and write a key-free connection.json ' +
-    'with this baseUrl and the schema documented in the installation reference. ' +
-    'Report directory, docsVersion and hash verification. If discovery is ' +
-    'unavailable, explicitly read SKILL.md or reload through the agent mechanism. Do ' +
-    'not generate or run paid smoke calls yet. Later use my own ARAGON_API_KEY ' +
-    'environment variable. If network or file-writing tools are unavailable, explain ' +
-    'the limitation and use the supplied reference directly.',
+  'docs.agent.summary': "Install reusable knowledge and a private project connection in one step.",
+  'docs.agent.body': "Open /console/install, choose Codex, Claude Code, Cursor or Generic, " +
+    "then generate and copy the instructions to your agent. The short-lived ticket creates a " +
+    "dedicated personal key; the installer verifies public artifacts and writes the skill, " +
+    "reference, runtime and project connection. Use --upgrade for verified unchanged earlier " +
+    "versions. Modified or unknown files are preserved as conflicts. Use --replace-credentials " +
+    "only for an explicit connection replacement. Installation runs discovery without paid " +
+    "generation. Generic agents must explicitly read SKILL.md.",
+  'docs.agent.connection': "connection.json schemaVersion 2 contains only public metadata, a " +
+    "fixed credentialsFile path and skill/reference/runtime/gitignore SHA-256 hashes. The " +
+    "private .local/credentials.json stores the baseUrl and personal key together. " +
+    "scripts/aragon.mjs reads this pair automatically, independent of cwd, and ignores " +
+    "conflicting environment variables. Corrupt private configuration fails closed. Secrets " +
+    "and recovery files are protected and Git-ignored; Windows requires native ACL support. " +
+    "Revoke connections on the Install page or in My credentials. Legacy installs without the " +
+    "local runtime may keep using ARAGON_BASE_URL and ARAGON_API_KEY, or upgrade from " +
+    "/console/install.",
+  'docs.agentPrompt': "For an automatically configured project connection, open " +
+    "{origin}/console/install, sign in, generate the account-linked instructions, and execute " +
+    "those exact instructions in the current project. Do not ask the user to manually set " +
+    "ARAGON_API_KEY for this connected installation. Review the installer before executing it; " +
+    "never print tickets or credentials. After installation, read the selected " +
+    "aragon-router-api/SKILL.md and run its scripts/aragon.mjs doctor. Public manifest: " +
+    "{origin}/api/docs/manifest?lang={lang}. Verify sizes and SHA-256 before writing SKILL.md, " +
+    "references/api-reference.md or the key-free connection.json. Choose .agents/skills for " +
+    "Codex, .claude/skills for Claude Code, .cursor/skills for Cursor or .aragon/skills for " +
+    "Generic. A public docs-only download contains no personal connection and must not be " +
+    "reported as configured. Existing legacy environment examples remain compatible. Preserve " +
+    "custom files and report conflicts. Do not run paid generation as an installation test. If " +
+    "terminal execution or automatic discovery is unavailable, report that limitation and " +
+    "explicitly read the installed SKILL.md.",
   'docs.skill.description':
     'Use when the user wants to call language models, generate images/video/speech, ' +
     'or search media through AragonRouter.',
-  'docs.skill.steps':
-    'Read the user request and only the relevant sections of ' +
-    'references/api-reference.md. Resolve ARAGON_BASE_URL first, then connection.' +
-    'json.baseUrl; if neither exists, ask for the gateway origin. Validate the pure ' +
-    'http(s) origin. Read ARAGON_API_KEY from the environment; if absent, ask the ' +
-    'user to issue/set their own gateway key, never print or store it or scan ' +
-    'unrelated files. Discover LLM models or media capabilities, live limits and ' +
-    'quota. Match the protocol, method, path, headers and body, and handle JSON, SSE ' +
-    'and binary separately. Preserve attribution. Submit video once, persist its id, ' +
-    'then poll the existing job within its deadline. Make paid calls only when the ' +
-    'user requests actual generation; installation only validates documents and ' +
-    'never calls administrator APIs. Apply the retry rules in the reference, retain ' +
-    'unknown submissions, and report outputs, job ids, protected asset URLs, ' +
-    'attribution and failure reasons accurately.',
+  'docs.skill.steps': "Read only the relevant sections of references/api-reference.md. Prefer " +
+    "the installed scripts/aragon.mjs tool: run doctor to validate the connection and discover " +
+    "capabilities without generation, then request --method GET --path /api/v1/models for " +
+    "models. Use request for both LLM protocols, image/video/speech generation, " +
+    "image/video/sound search, job polling and asset downloads; POST accepts --json-file or " +
+    "--json-stdin, downloads support --output. Use current model names, voices, limits and " +
+    "quota from discovery. Submit video once, retain its job id, then poll that job. Never " +
+    "print or copy private credentials; the tool reads its own project connection. Preserve " +
+    "attribution and report actual results. Follow the reference retry rules and do not repeat " +
+    "unknown paid submissions. If the local tool is absent, use the reference " +
+    "environment-variable examples, or upgrade from the gateway installation page. Do not " +
+    "require additional environment setup for an automatically connected installation.",
   'docs.field.model': 'Public model id from live discovery; empty examples must be replaced.',
   'docs.field.messages': 'Messages in the selected upstream protocol.',
   'docs.field.maxTokens': 'Maximum generated tokens; example budget 64.',

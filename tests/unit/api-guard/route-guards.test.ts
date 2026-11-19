@@ -12,7 +12,8 @@ import { describe, expect, it } from 'vitest';
 const API_ROOT = path.resolve(__dirname, '../../../src/app/api');
 const GUARDED_SEGMENTS = ['admin', 'me'];
 const UNSAFE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
-const WRAPPER_CALLS = ['withAdmin(', 'withAuth(', 'withMediaAdmin(', 'withMediaMember('];
+const WRAPPER_CALLS = ['withAdmin(', 'withAuth(', 'withMediaAdmin(', 'withMediaMember(',
+  'withInstallAuth('];
 
 function collectRouteFiles(directory: string): string[] {
   const found: string[] = [];
@@ -99,6 +100,9 @@ describe('every state-changing console route runs through a guard wrapper (AC-41
   });
 
   it('keeps_the_guard_predicates_in_one_module_with_one_definition_each', () => {
+    const install = fs.readFileSync(path.resolve(API_ROOT,
+      '../../lib/skill-install/http.ts'), 'utf8');
+    expect(install).toContain('withAuth(request,');
     const helpers = fs.readFileSync(path.resolve(API_ROOT, '../../lib/api-helpers.ts'), 'utf8');
     expect(helpers.match(/function isUntrustedCookieWrite\(/g)).toHaveLength(1);
     expect(helpers.match(/function hasNonJsonCookieBody\(/g)).toHaveLength(1);

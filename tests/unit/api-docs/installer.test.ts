@@ -65,6 +65,13 @@ async function install(extra: Record<string, unknown> = {}) {
 }
 
 describe('project-only Skill installer', () => {
+  it('accepts connected flags and rejects duplicate or credential argument flags', async () => {
+    const module = await import(/* @vite-ignore */ installerPath);
+    expect(module.parseOptions(['--ticket-stdin','--upgrade','--replace-credentials']))
+      .toMatchObject({ticketStdin:true,upgrade:true,replaceCredentials:true});
+    for (const flags of [['--ticket-stdin','--ticket-stdin'],['--api-key','unsafe'],
+      ['--replace-credentials']]) expect(() => module.parseOptions(flags)).toThrow();
+  });
   it('rejects inherited option names as unknown arguments', async () => {
     const module = await import(/* @vite-ignore */ installerPath);
     for (const flag of ['toString', 'constructor', '__proto__']) {

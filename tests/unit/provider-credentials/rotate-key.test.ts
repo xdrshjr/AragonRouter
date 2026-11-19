@@ -18,6 +18,10 @@ import { writeSetting } from '@/lib/settings';
 // @ts-expect-error - plain ESM script, deliberately outside the TypeScript program
 import * as script from '../../../scripts/rotate-encryption-key.mjs';
 import { TEST_ENCRYPTION_KEY } from '../test-helpers';
+import { createMemberUser } from '../test-helpers';
+import { createSession } from '@/lib/sessions';
+import { issueInstallation, redeemInstallation, completeInstallation }
+  from '@/lib/skill-install/repository';
 
 const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
 type DatabaseSync = InstanceType<typeof DatabaseSync>;
@@ -117,6 +121,23 @@ afterEach(() => {
 });
 
 describe('rotation round trip', () => {
+  it('rotates replay ciphertext while skipping completed installation NULLs', async () => {
+    const ownerUserId = createMemberUser('rotation-member').id;
+    const sessionId = createSession(ownerUserId).sessionId;
+    const binding = { target:'codex' as const,locale:'en' as const,
+      baseUrl:'https://router.example' };
+    const first = issueInstallation({ ownerUserId,sessionId,...binding });
+    const key = redeemInstallation({ ticket:first.ticket,...binding });
+    const second = issueInstallation({ ownerUserId,sessionId,...binding });
+    const completed = redeemInstallation({ ticket:second.ticket,...binding });
+    completeInstallation({ ownerUserId,keyId:completed.keyId,
+      installationId:completed.installationId });
+    closeDb();
+    expect((await runScript(APPLY)).code).toBe(0);
+    process.env.ENCRYPTION_KEY = NEW_KEY;
+    getDb(dbPath);
+    expect(redeemInstallation({ ticket:first.ticket,...binding }).apiKey).toBe(key.apiKey);
+  });
   it('re-encrypts the recycle bin too, so an undo still works after a rotation', async () => {
     const victim = [...keysByCredential.keys()][0] as string;
     const victimKey = keysByCredential.get(victim) as string;
@@ -422,6 +443,7 @@ describe('cross-checks with the application code', () => {
       'credential_trash.key_enc',
       'provider_credentials.key_enc',
       'providers.api_key_enc',
+      'skill_installations.credential_enc',
     ]);
     expect(script.SEALED_SETTINGS).toContain('alerts.webhook.secret_enc');
   });

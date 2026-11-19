@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { SKILL_INSTALL_SCHEMA_DDL } from '@/lib/skill-install/schema';
 import { getDatabasePath } from '@/lib/env';
 import { migrateLegacyProviderKeys } from '@/lib/provider-credentials/legacy-migration';
 import {
@@ -476,7 +477,7 @@ CREATE INDEX IF NOT EXISTS idx_provider_egress_airports_airport
 `.trim() +
   // The media capability plane is a parallel set of tables; its DDL lives in its own file.
   '\n\n' +
-  MEDIA_SCHEMA_DDL;
+  MEDIA_SCHEMA_DDL + '\n' + SKILL_INSTALL_SCHEMA_DDL;
 
 /** One column that must exist on an already-deployed table. */
 export interface AdditiveColumn {

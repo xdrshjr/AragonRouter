@@ -13,8 +13,10 @@ import { describe, expect, it } from 'vitest';
 
 const API_ROOT = path.join(process.cwd(), 'src/app/api');
 const BASELINE_ROUTES = 67;
-const TOTAL_ROUTES = 103;
-const DOC_ROUTES = ['docs/reference/route.ts', 'docs/skill/route.ts', 'docs/manifest/route.ts'];
+const TOTAL_ROUTES = 108;
+const DOC_ROUTES = ['docs/reference/route.ts', 'docs/skill/route.ts', 'docs/manifest/route.ts',
+  'docs/runtime/route.ts','me/skill-installs/route.ts','me/skill-installs/[id]/route.ts',
+  'skill/install/redeem/route.ts','skill/install/complete/route.ts'];
 
 /** Spec 6.3, route file -> HTTP methods it exports (the contract in `api-contract.md`). */
 const MEDIA_ROUTES: Readonly<Record<string, readonly string[]>> = {
@@ -92,7 +94,10 @@ describe('AC-18: the media plane adds exactly the 33 routes of spec 6.3 / 15.2',
       .toBe(Object.keys(MEDIA_ROUTES).length);
     for (const route of DOC_ROUTES) {
       expect(found).toContain(route);
-      expect(exportedMethods(route)).toEqual(['GET']);
+      const methods = route === 'me/skill-installs/route.ts' ? ['GET','POST']
+        : route === 'me/skill-installs/[id]/route.ts' ? ['DELETE','GET']
+        : route.startsWith('skill/install/') ? ['POST'] : ['GET'];
+      expect(exportedMethods(route)).toEqual(methods);
     }
     for (const route of Object.keys(MEDIA_ROUTES)) {
       expect(found, `${route} is missing`).toContain(route);

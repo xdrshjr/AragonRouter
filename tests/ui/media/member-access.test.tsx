@@ -66,11 +66,11 @@ describe('the navigation entry', () => {
     expect(isNavItemVisible(findNavItem('/console/media'), MEMBER_VISIBILITY)).toBe(true);
     expect(visibleNavItems(MEMBER_VISIBILITY).map((entry) => entry.href)).toContain('/console/media');
     expect(visibleNavItems({ isAdmin: false, isAuthenticated: false }).map((item) => item.href))
-      .toEqual(['/console/docs']);
+      .toEqual(['/console/install', '/console/docs']);
   });
 
-  it('keeps exactly thirteen items with exactly one access marker each', () => {
-    expect(NAV_ITEMS).toHaveLength(13);
+  it('keeps exactly fourteen items with exactly one access marker each', () => {
+    expect(NAV_ITEMS).toHaveLength(14);
     for (const item of NAV_ITEMS) {
       const markers = [item.adminOnly === true, item.requiresAuth === true, item.public === true].filter(Boolean);
       expect(markers, item.href).toHaveLength(1);

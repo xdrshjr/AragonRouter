@@ -10,6 +10,12 @@ export function renderSkillMarkdown(locale: Locale): string {
     `description: ${JSON.stringify(t('docs.skill.description'))}`,
     'metadata:', `  version: "${DOCS_VERSION}"`, '---', '',
     '# AragonRouter API', '', t('docs.skill.steps'), '',
+    '```text',
+    'node <skill-directory>/scripts/aragon.mjs doctor',
+    'node <skill-directory>/scripts/aragon.mjs request --method GET --path /api/v1/models',
+    'node <skill-directory>/scripts/aragon.mjs request --method POST '
+      + '--path /api/v1/chat/completions --json-file request.json',
+    '```', '',
     `- [${t('docs.quickstart.title')}](references/api-reference.md#quickstart)`,
     `- [${t('docs.discovery.title')}](references/api-reference.md#discovery)`,
     `- [${t('docs.errors.title')}](references/api-reference.md#quotas-errors)`,

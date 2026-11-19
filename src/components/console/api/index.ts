@@ -23,6 +23,8 @@
  * `@/components/console/api` remains the single import site, with every name and
  * signature unchanged.
  */
+export { listSkillInstallations, createSkillInstallation,
+  getSkillInstallation, revokeSkillInstallation } from './skill-install';
 
 export {
   ADMIN_API_BASE,

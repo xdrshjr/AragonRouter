@@ -52,6 +52,7 @@ export interface AccountReference {
  * forget the question "what happens when the account is deleted?".
  */
 export const ACCOUNT_REFERENCES: readonly AccountReference[] = [
+  { table: 'skill_installations', column: 'owner_user_id', disposition: 'cascade' },
   { table: 'user_sessions', column: 'user_id', disposition: 'cascade' },
   { table: 'api_keys', column: 'owner_user_id', disposition: 'revoked' },
   { table: 'request_logs', column: 'user_id', disposition: 'kept_for_audit' },

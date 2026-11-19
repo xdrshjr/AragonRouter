@@ -67,7 +67,8 @@ function indexesOf(table: string): string[] {
  * database created by the previous release.
  */
 function legacyDdl(): string {
-  return SCHEMA_DDL.split('\n')
+  return SCHEMA_DDL.replace(/CREATE TABLE IF NOT EXISTS skill_installations[\s\S]*$/, '')
+    .split('\n')
     .filter((line) => !line.includes('owner_user_id TEXT'))
     // Only `users.tier` carries the default; `model_tier_grants.tier` must stay.
     .filter((line) => !line.includes("tier TEXT NOT NULL DEFAULT 'basic'"))

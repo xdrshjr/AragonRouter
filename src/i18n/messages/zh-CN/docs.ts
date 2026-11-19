@@ -29,12 +29,12 @@ export const docs: Record<keyof typeof EnDocs, string> = {
   'docs.response': '响应',
   'docs.authentication': '身份认证',
   'docs.agentTitle': '让 Agent 学会调用',
-  'docs.agentDescription': '安装项目级技能，或分享可移植的完整参考文档。',
+  'docs.agentDescription': "安装项目级 Skill 并自动配置个人连接，也可下载公开参考文档。",
   'docs.agentTarget': 'Agent 目标',
   'docs.installShell': '命令环境',
   'docs.installCommand': '项目安装命令',
   'docs.installNote': '请在项目目录执行，需要 Node.js 22.5 或更新版本。',
-  'docs.agentNext': '下一步：配置自己的 ARAGON_API_KEY，再让 Agent 按需调用。',
+  'docs.agentNext': "前往安装页面，一次配置网关地址和个人 Key，无需额外设置环境变量。",
   'docs.originPending': '正在确认当前网关地址…',
   'docs.publicBadge': '公开参考文档',
   'docs.language': '示例语言',
@@ -189,33 +189,30 @@ export const docs: Record<keyof typeof EnDocs, string> = {
     '2/504 或 submission_unknown 不盲目重发，可能已计费；保留请求/任务信息，需要再次付费操作时交用户决定。普通请求客户端超时为 600 ' +
     '秒；requests timeout 限连接/读取等待，并非精确总墙钟上限。关闭本地连接不取消上游计费。',
   'docs.agent.title': 'Agent Skill 安装',
-  'docs.agent.summary': '把调用知识安装到当前项目，不存储密钥。',
-  'docs.agent.body':
-    '选择 codex（.agents/skills）、claude（.claude/skills）、cursor（.cursor/skills）或 ' +
-    'generic（.aragon/skills），固定子目录 aragon-router-api。安装校验公开文档大小、SHA-256 和版本后，写 SKILL.' +
-    'md、references/api-reference.md、connection.json。同包复用，冲突不覆盖；--dry-run ' +
-    '可预演。不执行真实生成。本地安装不等于远程托管 Agent 安装；无法发现时可分享参考或显式读取 SKILL.md。',
-  'docs.agent.connection':
-    'connection.json 含 schemaVersion:1、baseUrl、locale、docsVersion、artifactSha256（skil' +
-    'l/reference 摘要），绝不含 Key。运行时 ARAGON_BASE_URL 优先于 connection.json.baseUrl。地址必须为无 ' +
-    'userinfo、path、query、hash 的纯 http(s) origin。ARAGON_API_KEY ' +
-    '只从运行环境取，不扫描其他配置寻找凭证。卸载时先检查内容，再仅删除本项目对应 aragon-router-api 目录。',
-  'docs.agentPrompt':
-    '请为当前项目安装 AragonRouter 的 API 调用 Skill。网关地址：{origin}。公开清单：{origin}/api/docs/manife' +
-    'st?lang={lang}。先下载并阅读清单、SKILL.md 和完整参考，校验字节大小与 SHA-256。Codex 用 .' +
-    'agents/skills，Claude Code 用 .claude/skills，Cursor 用 .cursor/skills，目标下创建 ' +
-    'aragon-router-api。同名技能先比较，完全相同复用，不同则报告冲突，不覆盖。两份文档按清单固定相对位置保存，写不含密钥的 connection.' +
-    'json，baseUrl 为上述网关，结构以参考安装章节为准。报告目录、文档版本、摘要校验结果；未发现技能时显式读取 SKILL.md 或按 Agent ' +
-    '机制重新加载。暂不生成或执行付费测试。之后用我自己的 ARAGON_API_KEY 环境变量按 Skill ' +
-    '调用。没有网络或文件工具时说明限制，直接使用我提供的文档。',
+  'docs.agent.summary': "一次安装，获得可复用的调用知识和项目私有连接。",
+  'docs.agent.body': "打开 /console/install，选择 Codex、Claude Code、Cursor 或通用目标，生成并复制指令给 " +
+    "Agent。短时票据会兑换专属个人 Key，安装器校验公开产物并写入 Skill、参考文档、调用工具和项目连接。--upgrade " +
+    "只升级摘要未变的受支持旧版；自定义或未知文件会报冲突并保留。仅在明确替换连接时使用 --replace-credentials。安装只检查发现接口，不执行付费生成；通用 " +
+    "Agent 需显式读取 SKILL.md。",
+  'docs.agent.connection': "connection.json schemaVersion 2 仅包含公开元数据、固定 credentialsFile 路径及 " +
+    "skill/reference/runtime/gitignore 摘要；私有 .local/credentials.json 成对保存 baseUrl 和个人 " +
+    "Key。scripts/aragon.mjs 不依赖当前工作目录，自动读取该连接，忽略冲突的环境变量；私有配置损坏时直接失败。凭据和恢复文件受权限保护且被 Git " +
+    "忽略，Windows 必须支持原生 ACL。可在安装页或个人密钥页吊销连接。没有本地工具的旧版可继续使用 ARAGON_BASE_URL 和 ARAGON_API_KEY，或从 " +
+    "/console/install 升级。",
+  'docs.agentPrompt': "如需自动配置当前项目连接，请打开 {origin}/console/install，登录后生成账号关联的安装指令，并在当前项目执行该指令；不要再" +
+    "要求用户手动设置 ARAGON_API_KEY。执行前先审阅安装器，不得输出票据或凭据。成功后读取对应 aragon-router-api/SKILL.md，并运行 " +
+    "scripts/aragon.mjs doctor。公开清单：{origin}/api/docs/manifest?lang={lang}。写入 " +
+    "SKILL.md、references/api-reference.md 和无密钥的 connection.json 前，校验大小与 SHA-256。Codex 使用 " +
+    ".agents/skills，Claude Code 使用 .claude/skills，Cursor 使用 .cursor/skills，通用目标使用 " +
+    ".aragon/skills。只下载公开文档不会取得个人连接，不得声称已完成配置；已配置的旧版环境变量示例仍兼容。保留自定义文件并报告冲突。不要用付费生成验证安装；无法执行终端或自" +
+    "动发现时，请如实说明限制并显式读取已安装的 SKILL.md。",
   'docs.skill.description': '当用户希望通过 AragonRouter 调用文本模型、生成图片/视频/语音或检索素材时使用。',
-  'docs.skill.steps':
-    '先读用户请求，按需阅读 references/api-reference.md 相关章节。地址优先取 ARAGON_BASE_URL，其次 ' +
-    'connection.json.baseUrl，都没有则请用户提供，严格校验纯 http(s) origin。只从运行环境读取 ' +
-    'ARAGON_API_KEY，缺省请用户自行签发/设置，绝不输出或写入 Key，也不扫描其他配置。LLM 先发现模型；媒体先发现可用性、实时 limits 与 ' +
-    'quota。按协议构造方法、路径、头和 body，分别处理 JSON、SSE、binary，保留素材署名。视频只提交一次，保存 id ' +
-    '后在截止预算内查询已有任务。仅用户请求实际生成时才调用；安装只校验文档，不读管理员 API。遵循参考中的重试规则，保留提交不确定性，准确返回输出、job ' +
-    'id、受保护资产 URL、署名和失败原因。',
+  'docs.skill.steps': "先阅读 references/api-reference.md 中与任务相关的章节。优先使用已安装的 " +
+    "scripts/aragon.mjs：先运行 doctor 检查连接并发现能力（不生成），再用 request --method GET --path " +
+    "/api/v1/models 发现模型。通过 request 调用双协议 LLM、图片/视频/语音生成、图片/视频/音效检索、任务轮询和资产下载；POST 使用 " +
+    "--json-file 或 --json-stdin，下载可用 --output。模型、音色、限制和配额以实时发现为准。视频只提交一次并保存任务 " +
+    "id，再轮询同一任务。工具自动读取本项目连接，不得打印或复制私有凭据。保留署名并如实报告结果；按参考文档重试，不重复结果未知的付费提交。若没有本地工具，可使用参考文档中的环境变量示" +
+    "例，或前往网关安装页升级；自动连接的安装无需额外配置环境变量。",
   'docs.field.model': '实时发现的公开模型 id，示例占位必须替换。',
   'docs.field.messages': '按选定上游协议构造消息。',
   'docs.field.maxTokens': '最大生成 token 数，示例预算为 64。',

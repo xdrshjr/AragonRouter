@@ -1,5 +1,7 @@
 /** The twelve navigation entries: one label for the rail and topbar, one hint underneath. */
 export const nav = {
+  'nav.install.label': 'Install',
+  'nav.install.hint': 'Connect your agent to this gateway',
   'nav.overview.label': 'Overview',
   'nav.overview.hint': 'Traffic, latency and errors',
   'nav.keys.label': 'API keys',

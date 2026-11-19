@@ -74,6 +74,7 @@
 | `GET /api/docs/reference?lang=zh-CN` | 完整 Markdown 参考 |
 | `GET /api/docs/skill?lang=zh-CN` | 标准 `SKILL.md` |
 | `GET /api/docs/manifest?lang=zh-CN` | 文档版本、UTF-8 字节数和 SHA-256 |
+| `GET /api/docs/runtime` | 确定性自动读取连接的 Node 调用工具 |
 | `/api-docs/install.mjs` | 可审阅的无依赖项目级安装器 |
 
 省略 `lang` 时使用 `en`；Markdown 下载可加 `download=1`。
@@ -87,10 +88,24 @@ node install.mjs --base-url https://your-router.example --target codex --lang zh
 Codex、Claude Code、Cursor 分别安装到 `.agents/skills`、`.claude/skills`、
 `.cursor/skills` 下的 `aragon-router-api`；`generic` 使用 `.aragon/skills`。
 安装器校验大小与摘要，拒绝符号链接和覆盖冲突，重复安装一致内容保持文件不变。
-安装包只含两份文档与不含密钥的 `connection.json`；不修改 Agent 的全局设置。
+公开包包含两份文档、本地调用工具及不含密钥的 `connection.json`；不修改 Agent 的全局设置。
 本地安装不会自动同步到远程托管 Agent，可直接复制指令或交付 Markdown。
 
-安装后配置自己的 `ARAGON_API_KEY`；地址优先读取 `ARAGON_BASE_URL`，其次读取
+自动配置请打开侧栏「安装」（`/console/install`），选择 Agent 和终端，登录后复制指令。
+Agent 在当前项目执行时，十分钟票据会兑换一把本人专属 Key，与网关地址一起保存到
+Skill 的 `.local/credentials.json`；无需另设环境变量。调用工具
+`node <Skill目录>/scripts/aragon.mjs doctor` 自动读取连接，只做发现检查、不执行付费生成。
+四种目标为 Codex、Claude Code、Cursor 和通用目录；不会改写 Agent 全局供应商配置。
+
+票据仅可发给可信 Agent；确认完成后不可再次兑换。网络中断时重跑原指令会恢复同一 Key，
+不重复创建；已确认安装重跑不会下载新版或重写完整文件。`--upgrade` 只升级摘要未变的
+支持版本；已有其他连接需明确勾选「替换本项目已有连接」。替换不自动吊销旧 Key，
+请在安装页最近连接或个人密钥页单独吊销。历史保留 30 天，Key 仍可长期在个人密钥页管理。
+专属 Key 共享本人权限与配额，不提供额外额度。凭据与恢复区均被 Git 忽略，已跟踪的
+秘密路径会拒绝安装；Windows 使用原生账号 ACL，保护失败时停止，不降级为明文共享。
+
+旧版无本地调用工具的纯文档安装仍可配置自己的 `ARAGON_API_KEY`；地址优先读取
+`ARAGON_BASE_URL`，其次读取
 安装目录的 `connection.json.baseUrl`。调用前通过鉴权的 `/api/v1/models` 或
 `/api/v1/capabilities` 发现实际可用模型、音色、限额和配额。安装过程不发起生成。
 如需卸载，只移除自己项目里对应的 `aragon-router-api` 文件夹。

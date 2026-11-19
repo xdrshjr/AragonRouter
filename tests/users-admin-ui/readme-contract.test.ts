@@ -762,7 +762,8 @@ describe('the project index describes the repository it lives in (acceptance 6)'
  * `session-expiry`. (2) `config.md` counted lines two ways.
  */
 const CLIENT_DIR = 'src/components/console/api';
-const CLIENT_MODULES = ['capability-types', 'log-query', 'session-expiry', 'types'];
+const CLIENT_MODULES = ['capability-types', 'log-query', 'session-expiry', 'types',
+  'shared/skill-install/types', 'shared/api-docs/install-command'];
 const CLIENT_FILES = readdirSync(join(REPO_ROOT, CLIENT_DIR)).filter((e) => e.endsWith('.ts'));
 
 /** The one convention both index documents register: lines of text, i.e. the newline count. */
@@ -776,7 +777,6 @@ describe('index.md names the console client edges it really has (rev1 finding 1)
   const clause = INDEX.split('\n').find((line) =>
     line.includes('`src/components/console/api/`（barrel）→'),
   );
-
   /** `{ 'log-query': ['admin', 'me', 'transport'], ... }`, read out of the client's imports. */
   function externalEdges(): Map<string, string[]> {
     const edges = new Map<string, string[]>();
@@ -785,14 +785,16 @@ describe('index.md names the console client edges it really has (rev1 finding 1)
       for (const match of source.matchAll(/from\s+'([^']+)'/g)) {
         const specifier = match[1] ?? '';
         if (!specifier || specifier.startsWith('.')) continue; // a sibling in the directory
-        expect(specifier, `${entry} imports ${specifier}`).toMatch(/^@\/components\/console\//);
-        const module = specifier.replace('@/components/console/', '');
+        const isConsole = specifier.startsWith('@/components/console/');
+        const shared = ['@/shared/skill-install/types', '@/shared/api-docs/install-command'];
+        if (!isConsole) expect(shared).toContain(specifier);
+        const module = isConsole ? specifier.replace('@/components/console/', '')
+          : specifier.replace('@/', '');
         edges.set(module, [...(edges.get(module) ?? []), entry.replace(/\.ts$/, '')].sort());
       }
     }
     return edges;
   }
-
   it('keeps a dependency line that names every real edge', () => {
     expect(clause, 'index.md no longer describes the console client dependencies').toBeDefined();
     const edges = externalEdges();
@@ -801,7 +803,6 @@ describe('index.md names the console client edges it really has (rev1 finding 1)
       expect(clause, `the dependency line never names ${module}`).toContain(module);
     }
   });
-
   it('attributes the three edges the old clause hid to the files that carry them', () => {
     const edges = externalEdges();
     expect(edges.get('log-query'), 'the hidden edge').toEqual(['admin', 'me', 'transport']);
@@ -813,7 +814,6 @@ describe('index.md names the console client edges it really has (rev1 finding 1)
       }
     }
   });
-
   it('promises nothing the client breaks: no @/lib kernel, no React component', () => {
     for (const entry of CLIENT_FILES) {
       const source = readFileSync(join(REPO_ROOT, CLIENT_DIR, entry), 'utf8');
@@ -825,12 +825,12 @@ describe('index.md names the console client edges it really has (rev1 finding 1)
     expect(clause).toContain('@/lib/**');
     expect(clause).toContain('React');
   });
-
   it('invents no symbol: every backticked name in the clause exists', () => {
     const haystack = [
       ...CLIENT_FILES.map((entry) => readFileSync(join(REPO_ROOT, CLIENT_DIR, entry), 'utf8')),
       ...CLIENT_MODULES.map((module) =>
-        readFileSync(join(REPO_ROOT, 'src/components/console', `${module}.ts`), 'utf8'),
+        readFileSync(join(REPO_ROOT, module.startsWith('shared/')
+          ? 'src' : 'src/components/console', `${module}.ts`), 'utf8'),
       ),
     ].join('\n');
     for (const [, token] of (clause ?? '').matchAll(/`([a-z][A-Za-z0-9]+)`/g)) {
@@ -844,7 +844,6 @@ describe('index.md names the console client edges it really has (rev1 finding 1)
     }
   });
 });
-
 describe('config.md registers line counts with one convention (rev1 finding 2)', () => {
   const DELETED = ['src/lib/model-routes.ts', 'src/components/console/api.ts'];
   const SPLIT_ROW = /`(src\/(?:lib\/model-routes|components\/console\/api))\/`：/;

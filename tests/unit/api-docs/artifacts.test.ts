@@ -7,8 +7,19 @@ import { buildDocManifest } from '@/lib/api-docs/artifacts';
 import { GET as getReference } from '@/app/api/docs/reference/route';
 import { GET as getSkill } from '@/app/api/docs/skill/route';
 import { GET as getManifest } from '@/app/api/docs/manifest/route';
+import { GET as getRuntime } from '@/app/api/docs/runtime/route';
+import { renderSkillRuntimeSource } from '@/shared/api-docs/runtime-source';
 
 describe('public portable reference exports', () => {
+  it('exports exactly the hashed portable runtime and rejects every query', async () => {
+    const body = renderSkillRuntimeSource();
+    const manifest = buildDocManifest('en');
+    expect(manifest.runtime?.bytes).toBe(Buffer.byteLength(body));
+    expect(manifest.runtime?.sha256).toBe(createHash('sha256').update(body).digest('hex'));
+    expect(await getRuntime(new Request('http://localhost/api/docs/runtime')).text()).toBe(body);
+    expect(getRuntime(new Request('http://localhost/api/docs/runtime?lang=en')).status).toBe(400);
+    expect(body).not.toContain('DATABASE_PATH');
+  });
   for (const locale of ['en', 'zh-CN'] as const) {
     it(`renders complete stable ${locale} artifacts with real hashes`, () => {
       const reference = renderReferenceMarkdown(locale);

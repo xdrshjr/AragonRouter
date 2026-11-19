@@ -164,7 +164,7 @@ describe('toolchain: tsconfig.json / vitest.config.ts', () => {
   });
 });
 
-describe('toolchain: API route surface (C-ROUTE-INVENTORY: 103 routes under src/app/api)', () => {
+describe('toolchain: API route surface (C-ROUTE-INVENTORY: 108 routes under src/app/api)', () => {
   /**
    * C-ROUTE-INVENTORY: every documented handler, relative to `src/app/api`, with `/`
    * separators. The list is the contract `auth-api` publishes and `admin-users-api`
@@ -276,6 +276,8 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 103 routes under src/
     'me/sessions/route.ts',
     'me/sessions/[id]/route.ts',
     'me/usage/route.ts',
+    'me/skill-installs/route.ts',
+    'me/skill-installs/[id]/route.ts',
     'v1/capabilities/route.ts',
     'v1/chat/completions/route.ts',
     'v1/media/assets/[id]/route.ts',
@@ -292,6 +294,9 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 103 routes under src/
     'docs/manifest/route.ts',
     'docs/reference/route.ts',
     'docs/skill/route.ts',
+    'docs/runtime/route.ts',
+    'skill/install/redeem/route.ts',
+    'skill/install/complete/route.ts',
     'v1/models/route.ts',
   ].sort();
 
@@ -308,11 +313,11 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 103 routes under src/
       .sort();
   }
 
-  it('keeps exactly the 103 documented route handlers in place', () => {
+  it('keeps exactly the 108 documented route handlers in place', () => {
     const routes = discoverRoutes();
     // A deleted route (or a stray one) must fail the build, not the console.
     expect(routes).toEqual(EXPECTED_ROUTES);
-    expect(routes).toHaveLength(103);
+    expect(routes).toHaveLength(108);
   });
 
   it('inventories the five catalog routes and the nine member routes', () => {
@@ -337,6 +342,8 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 103 routes under src/
       'me/models/route.ts',
       'me/sessions/[id]/route.ts',
       'me/sessions/route.ts',
+      'me/skill-installs/[id]/route.ts',
+      'me/skill-installs/route.ts',
       'me/usage/route.ts',
     ]);
   });

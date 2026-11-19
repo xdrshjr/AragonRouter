@@ -1,6 +1,7 @@
 import type { MessageKey } from '@/i18n/types';
 import {
   BookOpen,
+  Download,
   Blocks,
   Boxes,
   Clapperboard,
@@ -163,6 +164,15 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: KeySquare,
     exact: false,
     requiresAuth: true,
+  },
+  {
+    href: `${CONSOLE_BASE_PATH}/install`,
+    labelKey: 'nav.install.label',
+    hintKey: 'nav.install.hint',
+    icon: Download,
+    exact: true,
+    public: true,
+    placement: 'bottom',
   },
   {
     href: `${CONSOLE_BASE_PATH}/docs`,

@@ -35,6 +35,8 @@ const HEX_KEY = /^[0-9a-f]{64}$/;
  * column is missing here, so a newly added sealed column cannot be forgotten.
  */
 export const SEALED_COLUMNS = [
+  { table: 'skill_installations', column: 'credential_enc', labelColumn: 'name',
+    fingerprint: null },
   { table: 'providers', column: 'api_key_enc', labelColumn: 'name', fingerprint: null },
   {
     table: 'provider_credentials',

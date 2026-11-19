@@ -9,6 +9,8 @@
  */
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
+    const { startSkillInstallMaintenance } = await import('@/lib/skill-install/maintenance');
+    startSkillInstallMaintenance();
     const { startPatrolFromEnvironment } = await import(
       '@/lib/provider-credentials/patrol-scheduler'
     );

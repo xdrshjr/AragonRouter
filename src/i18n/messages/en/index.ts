@@ -11,6 +11,7 @@ import { capability } from '@/i18n/messages/en/capability';
 import { common } from '@/i18n/messages/en/common';
 import { egress } from '@/i18n/messages/en/egress';
 import { docs } from '@/i18n/messages/en/docs';
+import { install } from '@/i18n/messages/en/install';
 import { media } from '@/i18n/messages/en/media';
 import { meta } from '@/i18n/messages/en/meta';
 import { nav } from '@/i18n/messages/en/nav';
@@ -29,6 +30,7 @@ export const en = {
   ...egress,
   ...overview,
   ...docs,
+  ...install,
 };
 
 /** Every key the console can translate. Chinese must define exactly the same set. */
