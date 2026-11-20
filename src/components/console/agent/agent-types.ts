@@ -1,0 +1,242 @@
+/**
+ * Types of the member "My Agent" page. These mirror the wire contract of
+ * `/api/me/agent/**` (spec 7.3); the readers in `api/agent-shapes.ts` produce them.
+ */
+
+export type GeneType = 'knowledge' | 'skill';
+export type GeneStatus = 'candidate' | 'published' | 'archived' | 'rejected';
+export type GeneTrust = 'human' | 'agent';
+export type ScopeKind = 'user' | 'key';
+export type LearningMode = 'off' | 'suggest' | 'auto';
+export type MemoryLoad = 'pinned' | 'auto' | 'manual';
+export type MemorySource = 'user' | 'agent' | 'command' | 'import';
+export type SignalKind = 'user_correction' | 'explicit_preference' | 'recovery' | 'periodic';
+export type RunKind = 'inject' | 'reflection' | 'learn' | 'command' | 'maintenance';
+export type RunStatus =
+  | 'ok'
+  | 'advice'
+  | 'empty'
+  | 'skipped'
+  | 'failed'
+  | 'dropped'
+  | 'timeout'
+  | 'invalid_output';
+export type GeneFeedbackKind = 'helped' | 'misleading' | 'not_applicable' | 'outdated';
+export type GeneTargetStatus = 'published' | 'rejected' | 'archived';
+export type AgentFeature = 'reflection' | 'gene' | 'memory';
+
+export const AGENT_TAB_IDS = [
+  'overview',
+  'genes',
+  'memories',
+  'inbox',
+  'activity',
+  'preview',
+  'settings',
+] as const;
+export type AgentTab = (typeof AGENT_TAB_IDS)[number];
+
+export interface GeneStatsDto {
+  served: number;
+  helped: number;
+  misleading: number;
+  reinforced: number;
+  lastServedAt: number | null;
+}
+
+export interface ScopeDto {
+  kind: ScopeKind;
+  keyId: string | null;
+  keyName: string | null;
+}
+
+export interface GeneListItem {
+  id: string;
+  name: string;
+  purpose: string;
+  trigger: string;
+  type: GeneType;
+  status: GeneStatus;
+  trust: GeneTrust;
+  pinned: boolean;
+  tags: string[];
+  revision: number;
+  stats: GeneStatsDto;
+  scope: ScopeDto;
+  needsReview: boolean;
+  updatedAt: number;
+}
+
+export interface Gene extends GeneListItem {
+  body: string;
+  probationUntil: number | null;
+  why: string | null;
+  signal: SignalKind | null;
+  createdAt: number;
+}
+
+export interface GeneRevision {
+  revision: number;
+  name: string;
+  purpose: string;
+  trigger: string;
+  body: string;
+  actor: 'user' | 'learner' | 'maintenance';
+  createdAt: number;
+}
+
+export interface Memory {
+  id: string;
+  title: string;
+  summary: string;
+  summaryDerived: boolean;
+  body: string;
+  tags: string[];
+  load: MemoryLoad;
+  enabled: boolean;
+  status: 'active' | 'pending' | 'rejected';
+  source: MemorySource;
+  scope: ScopeDto;
+  why: string | null;
+  signal: SignalKind | null;
+  updatedAt: number;
+  createdAt: number;
+}
+
+export interface InboxItem {
+  kind: 'gene' | 'memory';
+  id: string;
+  name: string;
+  why: string | null;
+  signal: SignalKind | null;
+  preview: string;
+  geneType: GeneType | null;
+  createdAt: number;
+}
+
+export interface Inbox {
+  items: InboxItem[];
+  total: number;
+}
+
+export interface AgentRun {
+  id: string;
+  at: number;
+  kind: RunKind;
+  status: RunStatus;
+  reason: string | null;
+  model: string | null;
+  keyName: string | null;
+  fastLabel: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  latencyMs: number | null;
+  turn: number | null;
+  detail: Record<string, unknown>;
+}
+
+export interface AgentPrefs {
+  enabled: boolean;
+  reflection: boolean;
+  geneUse: boolean;
+  memoryUse: boolean;
+  geneLearning: LearningMode | null;
+  memoryLearning: LearningMode | null;
+  explicitCommands: boolean;
+  onboarded: boolean;
+  disabledByAdmin: boolean;
+  disabledReason: string | null;
+  effective: { geneLearning: LearningMode; memoryLearning: LearningMode };
+  fast: { label: string; providerName: string } | null;
+  layerOn: boolean;
+  masterOn: boolean;
+  reveals: number[];
+}
+
+/** The subset of prefs a `PATCH /prefs` accepts. */
+export interface PrefsPatch {
+  enabled?: boolean;
+  reflection?: boolean;
+  geneUse?: boolean;
+  memoryUse?: boolean;
+  geneLearning?: LearningMode | null;
+  memoryLearning?: LearningMode | null;
+  explicitCommands?: boolean;
+  onboard?: boolean;
+}
+
+export interface AgentOverview {
+  counts: {
+    genes: { published: number; candidate: number; archived: number };
+    memories: { active: number; pending: number };
+  };
+  week: { injected: number; reviews: number; advice: number; learned: number };
+  lastRuns: AgentRun[];
+  inbox: number;
+  layerOn: boolean;
+  masterOn: boolean;
+  enabledModels: string[];
+}
+
+export interface PreviewResult {
+  plan: {
+    features: Record<AgentFeature, boolean>;
+    skipped: Record<string, string>;
+  };
+  block: string | null;
+  lastUserText: string;
+  manifest: {
+    genes: { id: string; name: string; score: number; tier: 1 | 2 }[];
+    memories: { id: string; title: string; score: number; pinned: boolean }[];
+    units: number;
+    budgetUnits: number;
+  };
+  degraded: { id: string; kind: 'gene' | 'memory'; reason: string }[];
+}
+
+export interface PreviewMessage {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+export interface PreviewRequest {
+  model: string;
+  message: string;
+  conversation?: PreviewMessage[];
+}
+
+export interface ImportResult {
+  created: number;
+  skipped: number;
+  errors: { index: number; code: string }[];
+}
+
+export interface Page<T> {
+  data: T[];
+  nextCursor: string | null;
+}
+
+/** Input of `POST /genes` and the editable part of `PATCH /genes/:id`. */
+export interface GeneInput {
+  type: GeneType;
+  name: string;
+  purpose: string;
+  trigger: string;
+  body: string;
+  tags: string[];
+  scope: { kind: ScopeKind; keyId?: string };
+  pinned: boolean;
+}
+
+export interface MemoryInput {
+  title: string;
+  summary: string;
+  body: string;
+  tags: string[];
+  load: MemoryLoad;
+  enabled: boolean;
+  scope: { kind: ScopeKind; keyId?: string };
+}
+
+export type EraseScope = 'all' | 'genes' | 'memories' | 'runs';
+export type TransferFormat = 'json' | 'markdown';

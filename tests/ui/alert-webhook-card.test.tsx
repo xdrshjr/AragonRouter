@@ -49,7 +49,7 @@ describe('validateWebhookForm', () => {
 
 describe('form state helpers', () => {
   it('starts with every event ticked for a fresh webhook', () => {
-    expect(formValuesOf(null).events).toHaveLength(4);
+    expect(formValuesOf(null).events).toHaveLength(5);
     expect(formValuesOf(CONFIG).events).toEqual(CONFIG.events);
   });
 

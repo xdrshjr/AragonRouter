@@ -6,6 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableMessage, Tabl
 import { formatDateTimeShort, formatLatency, formatTokens, statusTone, truncateEnd } from '@/components/console/format';
 import { describeLogCredential } from '@/components/console/credential-view';
 import { describeLogEgress, hasEgressFields } from '@/components/console/airports/airport-copy';
+import { AgentBadge } from '@/components/console/agent/AgentBadge';
 import { CapabilityBadge } from '@/components/console/media/CapabilityBadge';
 import type { RequestLogPublic } from '@/components/console/types';
 
@@ -101,6 +102,11 @@ export function LogTable({
                   <span className="mono text-xs text-text" title={row.model ?? undefined}>
                     {row.model ? truncateEnd(row.model, 32) : '—'}
                   </span>
+                  {row.agentApplied ? (
+                    <span className="ml-1.5 inline-block align-middle">
+                      <AgentBadge applied={row.agentApplied} />
+                    </span>
+                  ) : null}
                 </TableCell>
                 {compact ? null : (
                   <TableCell className="whitespace-nowrap">

@@ -104,6 +104,8 @@ export interface RequestLogPublic {
   apiKeyId: string | null;
   error: string | null;
   stream: boolean;
+  /** Agent augmentations the request carried (`r1g2m3`); absent when it carried none. */
+  agentApplied?: string | null;
   /**
    * Credential-pool columns of the administrator log only. `credentialLabel` is `null`
    * while `credentialId` is set when the key was deleted afterwards. A member's own log

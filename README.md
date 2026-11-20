@@ -428,6 +428,9 @@ npm install
 | `DATABASE_PATH` | 否 | SQLite 路径，默认 `./data/aragon.db`（相对仓库根目录，`data/` 自动创建） |
 | `MAX_REQUEST_BODY_BYTES` | 否 | 入站请求体上限，默认 32 MiB，超出返回 413 |
 | `MAX_BUFFERED_RESPONSE_BYTES` | 否 | 非流式上游响应缓冲上限，默认 64 MiB，超出改为透传 |
+| `AGENT_LAYER` | 否 | `on`（默认）/ `off`：Agent 加持总闸，**每个请求时读取**，改完无需重启；`off` = 完全不加持（§17） |
+| `AGENT_JOBS` | 否 | `on`（默认）/ `off`：`off` 时本机不启动 Agent 维护拍（去重、封顶、清理）；**主备部署的备机应设为 `off`**（§17） |
+| `AGENT_QUEUE_CONCURRENCY` | 否 | 后台评审 / 学习作业并发数，1–8，默认 2（§17） |
 | `RELAY_TIMEOUT_MS` | 否 | 单次转发超时，默认 600000（10 分钟） |
 | `RELAY_MAX_UPSTREAM_ATTEMPTS` | 否 | 一次客户端请求最多发出的上游调用数（路由目标数与凭证池换 Key 次数共用），默认 `8`，范围 1–32 |
 | `RELAY_ATTEMPT_HEADERS_TIMEOUT_MS` | 否 | 非最后一次尝试等待**响应头**的上限，默认 60000；超时即换下一把 Key。最后一次尝试沿用 `RELAY_TIMEOUT_MS` |
@@ -1150,7 +1153,7 @@ IPv4 映射 IPv6 都被拒绝，且只要解析结果里有一个被拒地址就
 | 角色 | 怎么来的 | 能做什么 | 不能做什么 |
 | --- | --- | --- | --- |
 | 游客（无会话） | 默认状态，没有登录 | 可直接阅读 `/console/docs`；其余 `/console/**` 显示外壳与「登录后查看」遮罩，受保护操作弹出登录框 | 读不到账号或管理面板数据；所有 `/api/admin/**` 一律 `401` |
-| `member` | 自助注册（`POST /api/auth/register`）或被管理员创建 | 登录、看控制台外壳、改自己的口令（`POST /api/auth/password`）、在 `/console/my-keys` 管理**自己**的客户端 key；六个页面里五个读的是 `/api/me/**`（作用域恒为本人）：`/console`（自己的用量）、`/console/logs`（自己的请求）、`/console/models`（**我能用的模型**，含 `Route / aggregate` 徽标）、`/console/my-keys`、`/console/settings`（只读）；第六个 `/console/media`（创作室，§16）调用 `/api/v1/capabilities` 与 `/api/v1/media/**`（会话 Cookie 认证）并读 `/api/me/media/**`，同样只见本人的产物与任务；默认 `basic` 档，能调的模型与对外模型名都由档位决定 | 调不动 `/api/admin/**`（`403`）；侧边栏看不到 API keys、Providers、Routes 与 Users 入口，直接访问 `/console/keys`、`/console/providers`、`/console/routes`、`/console/capabilities`、`/console/airports`、`/console/users` 会显示「需要管理员权限」遮罩 |
+| `member` | 自助注册（`POST /api/auth/register`）或被管理员创建 | 登录、看控制台外壳、改自己的口令（`POST /api/auth/password`）、在 `/console/my-keys` 管理**自己**的客户端 key；六个页面里五个读的是 `/api/me/**`（作用域恒为本人）：`/console`（自己的用量）、`/console/logs`（自己的请求）、`/console/models`（**我能用的模型**，含 `Route / aggregate` 徽标）、`/console/my-keys`、`/console/settings`（只读）；第六个 `/console/media`（创作室，§16）调用 `/api/v1/capabilities` 与 `/api/v1/media/**`（会话 Cookie 认证）并读 `/api/me/media/**`，同样只见本人的产物与任务；第七个 `/console/agent`（我的 Agent，§17）读 `/api/me/agent/**`，只管本人的基因、记忆与活动；默认 `basic` 档，能调的模型与对外模型名都由档位决定 | 调不动 `/api/admin/**`（`403`）；侧边栏看不到 API keys、Providers、Routes 与 Users 入口，直接访问 `/console/keys`、`/console/providers`、`/console/routes`、`/console/capabilities`、`/console/airports`、`/console/users`、`/console/intelligence` 会显示「需要管理员权限」遮罩 |
 | `admin` | 首次启动用 `ADMIN_PASSWORD` 建出的 `admin` 账号，或被另一个管理员提权 | 全部管理动作：账号与注册开关、模型目录与档位矩阵、**模型路由（虚拟模型）与目标池**、上游与 Key；不受档位限制 | 不能停用/降级/删除自己；不能让实例失去最后一个可用管理员（服务端一律 `400`） |
 
 字段规则（服务端是唯一权威，前端只是提前拦一遍）：
@@ -1232,7 +1235,7 @@ IPv4 映射 IPv6 都被拒绝，且只要解析结果里有一个被拒地址就
   账号去发 `/api/admin/settings`、`/api/admin/keys`、`/api/admin/providers` 任何一条请求
   （`summarizeDeployment(false)` 直接返回空摘要）。
 - **仍然被遮罩的是真正管理整个实例的页面**：`/console/keys`、`/console/providers`、
-  `/console/routes`、`/console/capabilities`、`/console/airports`、`/console/users`，以及任何未登记的 `/console/**` 路径 —— `AuthGuard` 把主区换成
+  `/console/routes`、`/console/capabilities`、`/console/airports`、`/console/intelligence`、`/console/users`，以及任何未登记的 `/console/**` 路径 —— `AuthGuard` 把主区换成
   「需要管理员权限」遮罩（`Administrator access required`），并在遮罩里列出 `member` 自己
   可用的页面（概览、日志、可用模型、我的凭据、设置），所以成员不会撞上一块只讲原因的空白。
   遮罩清单与 `nav.ts` 的 `adminOnly` 标记是同一份真相：`/console/models` 对 `member` 是
@@ -2423,3 +2426,89 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 - **媒体池没有定时探活**：凭证健康只来自真实调用与手动探针 / 实测，闲置上游的 Key 失效要等第一次失败的调用才会进入告警（登记为 D-41，见 §6.13）。
 - 登录 / 注册没有跨站写防线（未认证端点，已有验证码；登记为 D-40）；无请求体的 Cookie `POST`（如「立即同步」「清理过期」）在**不发 `Sec-Fetch-Site` 的旧浏览器**上只能靠该头，兄弟子域威胁在那类浏览器上仍有残余（登记为 D-44）；`asr`、`voice_clone`、`custom-http`、幂等键、价格与成本、任务完成回调、签名资产直链都不在本期（有重启条件，见设计文档 §16.6）。
 - 本期所有结论只在**桩上游**上验证过：Seedream / Seedance / 火山 TTS / Unsplash / Pexels / Freesound 六个真实上游的行为（`n > 1`、轮询换 Key 的状态码、Freesound 预览直链、TTS 非 `mp3` 格式、Seedance 参考图尺寸线）需要上线后按 §10.3 的手工验收用真实凭证确认。
+
+## 17. Agent 智能加持（反思 / 基因 / 记忆）
+
+网关除了转发，现在还能把**终端 Agent 的三种能力**搬到路由站：上游模型经过路由站后，变成「被 Agent 加持过的模型」。
+三件事都由管理员**按对外模型名**逐个点名开启，客户端**零改动**（仍然是 `ar-` Key 打 `/v1/messages` 或 `/v1/chat/completions`）：
+
+| 能力 | 做什么 | 谁的数据 |
+| --- | --- | --- |
+| **反思矫正（reflection）** | 后台用一个便宜的「快速模型」审视该会话最近几轮（目标、调用了哪些工具、是否失败），发现跑偏 / 忽略失败 / 原地打转时给出一句建议，**在该会话的下一次请求**里作为 `<agent_review>` 追加 | 无（只存进程内的待注入建议，默认 10 分钟过期） |
+| **基因（gene）** | 用户私有的经验库（`knowledge` / `skill`）：本地检索（256 维哈希向量 + 词法，**不调用模型**）挑出最相关的 1–3 条注入；学习器从对话里提炼的新条目先进**收件箱**，用户确认才生效 | 按用户隔离 |
+| **记忆（memory）** | 用户私有的笔记（事实与偏好）：置顶全文常驻，其余按相关度注入；聊天里用 `#记住 …` / `#remember …` 一句话存入 | 按用户隔离 |
+
+### 17.1 不变量（改动时别破坏）
+
+- **全关即现状**：`AGENT_LAYER=off`、总开关关、或模型没被点名时，转发给上游的请求字节、返回给客户端的响应字节与响应头都与引入本功能之前**逐字节相同**，也不写任何 `agent_*` 表。
+- **失败不打扰（fail-open）**：配置 / 偏好读取失败、会话解析失败、注入构造失败、旁路解析失败——一律原样转发并照常返回 2xx；错误只进 `console.error`（每分钟至多一行）与管理员统计。
+- **尾部注入，不改 system**：块追加在**最后一条 user 消息的末尾**（Anthropic 的 `tool_result` 之后追加文本块；OpenAI 的 `tool` 之后追加一条 `user`），不触碰任何已缓存前缀，所以不破坏 Anthropic 的 prompt cache；预填充（最后一条是 `assistant`）的请求不注入。响应**一个字节都不改写**，旁路只读。
+- **用户隔离是结构性的**：仓储层每个读写函数的第一个参数都是 `userId`，SQL 恒带 `user_id`；越权访问一律 `404`；**系统级 Key（`owner_user_id IS NULL`）没有主体，永不加持**。
+- **学习要用户点头**：用户完成首次引导（欢迎卡「确认并开始」或写过任一学习模式）之前，学习一律为 `off`；学到的内容默认进收件箱，`skill` 类基因在任何模式下都先进收件箱；自动发布的基因有 7 天试用期，被判误导 2 次自动归档。
+- **快速模型不重入**：评审与学习的调用走凭证池与出网（机场）这条现成路径，但**绝不**经过 `relay()`，所以自己不会被加持，也**不写** `request_logs`（它们记在活动流 `agent_runs` 里）。
+
+### 17.2 管理员 10 分钟上手（`/console/intelligence`）
+
+1. 打开「智能能力」，首次进入有引导清单：**选择快速模型 → 为至少一个模型开启功能 → 打开总开关**。**总开关放最后**，前面所有配置都不会提前生效。
+2. 「快速模型」页签：选「上游 + 模型」或「模型路由」（推荐路由，自带故障转移与冷却），点「测试快速模型」看延迟 / token / 样例回复（测试不计额度、不喂熔断器）。
+3. 「模型」页签：逐个对外模型名（含路由名）开关「反思 / 基因 / 记忆」；批量预设「关闭 / 轻量（记忆+基因）/ 完整」。开了反思却没配快速模型会有内联提示。模型键是**客户端发来的对外名**，大小写不敏感。
+4. 「档位与额度」：3×3 矩阵（功能 × basic/standard/premium，管理员不受限）；每用户每日评审次数（默认 300，0 = 不限）与学习次数（默认 20）。
+5. 「用户」：逐用户暂停 / 恢复加持；「查看内容」需勾选确认并**留审计**（用户在「我的 Agent → 设置」里能看到被查看的时间）；「清除全部数据」要输入用户名确认。
+6. 「高级」：放置方式（`tail` 推荐；`system` 会让 Anthropic 提示缓存失效）、总注入预算（默认 3200 单位）、记忆 / 基因预算与上限、熔断阈值、活动保留天数、新用户学习默认（默认「需确认」）。
+7. 熔断器：连续 5 次通道类失败 → 暂停反思与学习 5 分钟（**注入照常**），可在页头手动复位。熔断从关到开的那一次可推送 Webhook 事件 **`agent.breaker_open`**（在 设置 → 告警 Webhook 里勾选；**默认不订阅**，升级零行为变化）。
+
+### 17.3 成员使用（`/console/agent`）
+
+七个页签：**概览**（欢迎卡 + 状态横幅）· **基因**（草稿箱 → 发布 → 归档，版本历史与回退，👍/👎 反馈）· **记忆**（快速记一笔、置顶 ≤ 10 条、导入导出 JSON / Markdown）· **收件箱**（Agent 学到的候选：采纳 / 编辑后采纳 / 拒绝，拒绝后 30 天内不再提议）· **活动**（每次加持、评审、学习的一行记录，**不含对话内容**）· **预览**（「下一条消息会被加什么料」，与真实请求同一段代码，不写库、不调模型）· **设置**（总开关与三项使用开关、学习模式、聊天命令、隐私卡、导出 / 清除全部数据）。
+
+- 聊天里 `#记住 我用 pnpm` / `#remember I use pnpm`：同步存一条记忆，不调用任何模型，用户消息**原样转发**，模型会被告知「已保存」；同样内容重试不会重复存；命中密钥特征（`sk-…`、私钥、口令等）**拒绝保存**。
+- 单次请求不想被加持：带请求头 `x-aragon-agent: off`（只能降级，不能升级）。
+
+### 17.4 客户端契约
+
+| 项 | 说明 |
+| --- | --- |
+| `x-aragon-agent: off` | 请求头：本次请求退出加持 |
+| `x-aragon-conversation: <id>` | 请求头（可选，≤ 64 字符 `[A-Za-z0-9._-]`）：显式区分会话；不带也能工作（会话键由首条用户消息推导） |
+| 响应头 `x-aragon-agent` | 仅在请求被加持时出现，**只含计数**，如 `reflection; gene=2; memory=3`；不含 ID、内容与模型名；对错误响应也会带 |
+| `GET /api/v1/agent` | `ar-` Key 自检：层开关、总开关、是否有主体（系统 Key 为 `subject:false`）、逐模型三开关、条目计数 |
+| `request_logs.agent_applied` | 可空列，如 `r1g2m3`（反思 1 · 基因 2 · 记忆 3），日志页显示为小徽标；旧库启动时自动补列 |
+
+管理 API：`/api/admin/agent/{config,models,tiers,fast-model,fast-model/test,breaker,stats,runs,users,users/[id],users/[id]/content}`；成员 API：`/api/me/agent/{prefs,overview,genes,memories,inbox,runs,preview,data}` 及其子路径。成功 `{data}`，失败 `{error:{message,code}}`，错误码稳定（`AGENT_VALIDATION` / `AGENT_SECRET_DETECTED` / `AGENT_NOT_FOUND` / `AGENT_CONFLICT` / `AGENT_LIMIT_REACHED` / `AGENT_FAST_UNAVAILABLE` / `AGENT_FAST_FAILED` / `AGENT_DISABLED` / `AGENT_CONFIRM_REQUIRED`）。`/api/me/agent/**` 的所有响应带 `Cache-Control: no-store`。
+
+### 17.5 环境变量
+
+| 变量 | 默认 | 作用 |
+| --- | --- | --- |
+| `AGENT_LAYER` | `on` | `off` = 完全不加持（紧急总闸，运行时读取，下一次请求即生效） |
+| `AGENT_JOBS` | `on` | `off` 时不启动 10 分钟维护拍；**备机设为 `off`**（请求记账缓冲仍会落库） |
+| `AGENT_QUEUE_CONCURRENCY` | `2` | 后台评审 / 学习并发数（1–8） |
+
+其余旋钮都在管理台（存在 `settings` 表键 `agent_config`，读写都经同一道 `clamp`，缺键 = 默认，升级无需迁移）。
+
+### 17.6 成本、隐私与数据
+
+- **成本**：每个被加持的请求会多带约 800–1600 个输入 token（总预算默认 3200 单位，中文按 2 单位计），日志里的 `input_tokens` 会相应偏高、极端情形可能顶破上下文窗口；预算是硬顶，可在「高级」里调小或对该模型关闭。快速模型只收有界摘要（≤ 4000 字符，与会话长度无关），只报 token 不报金额（网关没有价目表）。
+- **数据流向**：评审与学习会把**有界的会话摘要**发给快速模型所属的上游，它可能与用户的主模型属于不同厂商；摘要不含 `tool_result` 正文，学习输入**也不含助手文本**（只含用户自己的文本与工具名 / 失败标记）。管理台与成员「隐私」卡都明示这一点。
+- **管理员边界**：默认只看到聚合与元数据；查看内容必须确认并写 `agent_audit`；管理员不能编辑用户内容；停用某用户只拦「新增 / 采纳内容」，该用户随时仍能读取、导出、删除自己的数据。
+- **导出 / 清除**：「设置 → 数据」或 `GET /api/me/agent/data`（全量 JSON）、`DELETE /api/me/agent/data {confirm:true, scope?}`；清除不会重置每日额度或解除管理员的暂停。用户被删除时其 Agent 数据随外键级联清空，`agent_audit` 保留。
+- **新增 9 张表**（共 42 张）：`agent_model_policies`、`agent_tier_grants`、`agent_user_prefs`、`agent_genes`、`agent_gene_revisions`、`agent_memories`、`agent_runs`、`agent_usage_daily`、`agent_audit`；`request_logs` 增加可空列 `agent_applied`。表与列都是增量，**回滚代码无需删除**。
+
+### 17.7 故障排查
+
+| 现象 | 原因与处理 |
+| --- | --- |
+| 开了模型却没有任何加持 | 依次检查：`AGENT_LAYER`、总开关、该**对外模型名**是否被点名（路由名与上游真实模型名是两回事）、用户总开关与档位矩阵、请求头是否带了 `x-aragon-agent: off`；「概览 → 跳过原因」（自进程启动起累计，重启清零）会给出分布 |
+| 有记忆 / 基因注入，但没有反思 | 没配快速模型（`no_fast_model`）、熔断器已打开（`breaker_open`）或今日评审额度用尽（`quota_exhausted`）；反思只在「会话还在继续」（模型调了工具）且命中节奏时触发 |
+| 学习从不产出 | 用户没有完成首次引导（`not_onboarded`），或学习模式为「不学习」；先在「我的 Agent」点「确认并开始」 |
+| 评审建议没有出现在下一轮 | 客户端压缩 / 改写了历史（前缀不匹配，活动流记 `prefix_mismatch`），或建议已过期（默认 10 分钟） |
+| 上游对注入后的请求报 4xx | 个别兼容网关拒绝「tool 之后追加 user」：把「高级 → 放置方式」改为 `system`（会削弱提示缓存），或对该模型关闭加持 |
+| 日志里 `input_tokens` 变大 | 预期内（见成本一条）；调小总注入预算即可 |
+
+### 17.8 已知限制
+
+- **只有异步（`after`）反思**：对第 k 轮响应的评审在后台进行，结果在**同一会话的下一次请求**生效；设计里的「预检（preflight，同步等待、当轮生效）」模式本期**未实现**（配置项 `reflection.mode` 保留，取 `preflight` 时按异步处理；管理控制台的该选项显示为「即将推出」且不可新选）。
+- 不改写响应、不自动重试 / 重新生成、不在路由站里执行工具、不注入 `tools` / `tool_choice`；基因没有 `tool` 类型，没有团队共享库。
+- 单实例：待注入评审、检索索引缓存与会话计数都在进程内存里（README §13 既定边界）；多实例部署时它们不共享，最坏结果是少一次评审，不会串用户。
+- 检索用 256 维哈希向量 + 词法混合，没有嵌入模型；中文用二元组分词，命中质量以「预览」页为准。
+- `CLIENT_ENVELOPE_TAGS`（客户端夹带的 `<system-reminder>` 等外壳标签表）来自常见客户端的样本，表外的标签只会让检索质量略降，不影响正确性。

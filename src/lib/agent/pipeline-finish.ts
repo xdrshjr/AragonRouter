@@ -1,0 +1,196 @@
+import type { AgentConfig } from '@/lib/agent/config';
+import { insertRun } from '@/lib/agent/runs';
+import { agentQueue } from '@/lib/agent/queue';
+import { detectLearnSignals } from '@/lib/agent/learn/signals';
+import { runLearning, type LearnJob } from '@/lib/agent/learn/run';
+import { AGENT_LIMITS } from '@/lib/agent/limits';
+import { decideReview } from '@/lib/agent/reflection/reviewer';
+import { runReview, type ReviewJob } from '@/lib/agent/reflection/run';
+import { conversationStates } from '@/lib/agent/reflection/state';
+import { recordSkip } from '@/lib/agent/skips';
+import type { AgentPlan, NeutralConversation, ResolvedFastTarget, TurnOutcome } from '@/lib/agent/types';
+import { recordTokens, refundCall, reserveCall, type UsageKind } from '@/lib/agent/usage';
+
+export interface FinishContext {
+  plan: AgentPlan;
+  conv: NeutralConversation;
+  convKey: string | null;
+  outcome: TurnOutcome;
+  config: AgentConfig;
+}
+
+function quotaFor(plan: AgentPlan, kind: UsageKind, config: AgentConfig): number {
+  if (plan.isAdmin) return 0;
+  return kind === 'fast' ? config.quotas.fastCallsPerUserPerDay : config.quotas.learnPerUserPerDay;
+}
+
+/** Reserve one call; administrators and `limit = 0` are never counted. */
+function reserve(plan: AgentPlan, kind: UsageKind, config: AgentConfig): boolean {
+  return reserveCall(plan.userId, kind, quotaFor(plan, kind, config));
+}
+
+function refund(plan: AgentPlan, kind: UsageKind, config: AgentConfig): void {
+  if (quotaFor(plan, kind, config) > 0) refundCall(plan.userId, kind);
+}
+
+function lastToolFailed(conv: NeutralConversation): boolean {
+  for (let index = conv.messages.length - 1; index >= 0; index -= 1) {
+    const message = conv.messages[index];
+    if (message && message.toolResults.length > 0) return message.toolResults.some((r) => r.isError);
+  }
+  return false;
+}
+
+function safeInsertRun(run: Parameters<typeof insertRun>[0]): void {
+  try {
+    insertRun(run);
+  } catch (error) {
+    console.error('[agent] unable to write an activity row:', error instanceof Error ? error.message : error);
+  }
+}
+
+function enqueueReview(context: FinishContext, fast: ResolvedFastTarget, turn: number): void {
+  const { plan, conv, convKey, outcome, config } = context;
+  if (!convKey) return;
+  const states = conversationStates();
+  const before = states.get(convKey);
+  states.update(convKey, { inFlight: true, reviews: before.reviews + 1, lastReviewTurn: turn });
+  const job: ReviewJob = {
+    userId: plan.userId,
+    keyId: plan.keyId,
+    modelKey: plan.modelKey,
+    conversationKey: convKey,
+    conv,
+    outcome,
+    turn,
+    fast: fast,
+    settings: plan.reflection,
+    timeoutMs: config.fast.timeoutMs,
+  };
+  const base = { userId: plan.userId, apiKeyId: plan.keyId, modelId: plan.modelKey, conversationKey: convKey, turn };
+  agentQueue().enqueue({
+    kind: 'reflection',
+    userId: plan.userId,
+    onDrop: (reason) => {
+      refund(plan, 'fast', config);
+      states.update(convKey, { inFlight: false });
+      safeInsertRun({ ...base, kind: 'reflection', status: 'dropped', reason });
+    },
+    run: async () => {
+      try {
+        const result = await runReview(job);
+        recordTokens(plan.userId, 'fast', result.inputTokens, result.outputTokens);
+        safeInsertRun({
+          ...base,
+          kind: 'reflection',
+          status: result.status,
+          reason: result.reason,
+          fastLabel: fast.label,
+          inputTokens: result.inputTokens,
+          outputTokens: result.outputTokens,
+          latencyMs: result.latencyMs,
+          detail: result.text ? { advice: result.text.slice(0, 600) } : {},
+        });
+      } finally {
+        states.update(convKey, { inFlight: false });
+      }
+    },
+  });
+}
+
+function considerReview(context: FinishContext): void {
+  const { plan, conv, convKey, outcome, config } = context;
+  if (!plan.features.reflection || !plan.fast || !convKey) return;
+  const states = conversationStates();
+  const decision = decideReview({
+    settings: plan.reflection,
+    conv,
+    outcome,
+    state: states.get(convKey),
+    lastToolFailed: lastToolFailed(conv),
+  });
+  if (!decision.review) return;
+  if (!reserve(plan, 'fast', config)) {
+    recordSkip('quota_exhausted', plan);
+    return;
+  }
+  enqueueReview(context, plan.fast, decision.turn);
+}
+
+function enqueueLearning(context: FinishContext, fast: ResolvedFastTarget, signals: LearnJob['signals']): void {
+  const { plan, conv, convKey, outcome, config } = context;
+  const states = conversationStates();
+  const turn = conv.assistantTurns + 1;
+  if (convKey) states.update(convKey, { lastLearnTurn: turn });
+  const job: LearnJob = {
+    userId: plan.userId,
+    keyId: plan.keyId,
+    modelKey: plan.modelKey,
+    conversationKey: convKey ?? '',
+    conv,
+    outcome,
+    signals,
+    fast,
+    modes: plan.learning,
+    limits: {
+      probationDays: config.gene.probationDays,
+      genePerUserCap: config.gene.perUserCap,
+      memoryPerUserCap: config.memory.perUserCap,
+      maxTokens: AGENT_LIMITS.learnOutputTokens,
+      timeoutMs: config.fast.timeoutMs,
+    },
+  };
+  const base = { userId: plan.userId, apiKeyId: plan.keyId, modelId: plan.modelKey, conversationKey: convKey, turn };
+  agentQueue().enqueue({
+    kind: 'learn',
+    userId: plan.userId,
+    onDrop: (reason) => {
+      refund(plan, 'learn', config);
+      safeInsertRun({ ...base, kind: 'learn', status: 'dropped', reason });
+    },
+    run: async () => {
+      const result = await runLearning(job);
+      recordTokens(plan.userId, 'learn', result.inputTokens, result.outputTokens);
+      const useful = result.created + result.reinforced > 0;
+      const status = result.status === 'ok' ? (useful ? 'ok' : 'empty') : result.status;
+      safeInsertRun({
+        ...base,
+        kind: 'learn',
+        status,
+        fastLabel: fast.label,
+        inputTokens: result.inputTokens,
+        outputTokens: result.outputTokens,
+        detail: { proposals: result.proposals, created: result.created, reinforced: result.reinforced, dropped: result.dropped },
+      });
+    },
+  });
+}
+
+function considerLearning(context: FinishContext): void {
+  const { plan, conv, convKey, outcome, config } = context;
+  const wants = plan.learning.gene !== 'off' || plan.learning.memory !== 'off';
+  if (!wants || !plan.fast) return;
+  const signals = detectLearnSignals(conv, outcome);
+  if (signals.length === 0) return;
+  const turn = conv.assistantTurns + 1;
+  const last = convKey ? conversationStates().get(convKey).lastLearnTurn : 0;
+  if (last > 0 && turn - last < AGENT_LIMITS.learnGapTurns) return;
+  if (!reserve(plan, 'learn', config)) {
+    recordSkip('quota_exhausted', plan);
+    return;
+  }
+  enqueueLearning(context, plan.fast, signals);
+}
+
+/**
+ * Called once per finished response (spec 5.1 `finishAgentTurn`): decide whether this turn
+ * deserves a background review and/or a learning pass and queue them. A turn that was cut off,
+ * aborted or answered with an error is never reviewed or learned from.
+ */
+export function finishAgentTurn(context: FinishContext): void {
+  const { outcome } = context;
+  const ok = outcome.complete && !outcome.aborted && outcome.status >= 200 && outcome.status < 300;
+  if (!ok) return;
+  considerReview(context);
+  considerLearning(context);
+}

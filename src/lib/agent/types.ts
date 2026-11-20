@@ -1,0 +1,233 @@
+import type { Protocol, UserTier } from '@/lib/types';
+
+/** The three augmentations an administrator can switch on per public model. */
+export type AgentFeature = 'reflection' | 'gene' | 'memory';
+export const AGENT_FEATURES: readonly AgentFeature[] = ['reflection', 'gene', 'memory'] as const;
+
+export type LearningMode = 'off' | 'suggest' | 'auto';
+export const LEARNING_MODES: readonly LearningMode[] = ['off', 'suggest', 'auto'] as const;
+
+export type AgentTier = UserTier;
+
+/** Stable veto codes (spec appendix C): renaming one is a breaking change. */
+export type SkipReason =
+  | 'layer_off'
+  | 'master_off'
+  | 'no_subject'
+  | 'header_off'
+  | 'admin_disabled_user'
+  | 'user_off'
+  | 'tier_denied'
+  | 'model_not_enabled'
+  | 'feature_user_off'
+  | 'no_fast_model'
+  | 'breaker_open'
+  | 'quota_exhausted'
+  | 'no_user_tail'
+  | 'already_injected'
+  | 'no_conversation'
+  | 'plan_error'
+  | 'not_onboarded'
+  | 'inject_error';
+
+/** Reasons that are written to the activity stream (everything else is only counted). */
+export const PERSISTED_SKIP_REASONS: readonly SkipReason[] = [
+  'breaker_open',
+  'quota_exhausted',
+  'no_user_tail',
+  'plan_error',
+  'inject_error',
+] as const;
+
+export type FastFailure =
+  | 'no_target'
+  | 'breaker_open'
+  | 'timeout'
+  | 'upstream_error'
+  | 'no_credential'
+  | 'egress_unavailable'
+  | 'bad_response'
+  | 'aborted';
+
+export type FastTarget =
+  | { kind: 'provider'; providerId: string; modelId: string }
+  | { kind: 'route'; publicModelId: string };
+
+export interface ResolvedFastTarget {
+  target: FastTarget;
+  /** Display label: never carries credential information. */
+  label: string;
+  protocol: Protocol;
+}
+
+export interface ReflectionSettings {
+  mode: 'after' | 'preflight';
+  everyTurns: number;
+  contextTurns: number;
+  maxChars: number;
+  maxPerConversation: number;
+  when: 'agentic' | 'always';
+  focus: string;
+  ttlSec: number;
+}
+
+export interface AgentPlan {
+  userId: string;
+  keyId: string;
+  modelKey: string;
+  isAdmin: boolean;
+  features: Record<AgentFeature, boolean>;
+  learning: { gene: LearningMode; memory: LearningMode };
+  fast: ResolvedFastTarget | null;
+  reflection: ReflectionSettings;
+  skipped: Partial<Record<AgentFeature | 'learning', SkipReason>>;
+}
+
+/* ---- neutral conversation (digest/messages.ts parses into these) ------------------- */
+
+export interface ToolCallSketch {
+  id: string | null;
+  name: string;
+  arg: string;
+}
+
+export interface ToolResultSketch {
+  id: string | null;
+  isError: boolean;
+  preview: string;
+}
+
+export interface NeutralMessage {
+  role: 'user' | 'assistant' | 'tool' | 'system';
+  text: string;
+  toolCalls: ToolCallSketch[];
+  toolResults: ToolResultSketch[];
+}
+
+export type TailKind = 'user_text' | 'tool_result' | 'assistant' | 'empty';
+
+export interface NeutralConversation {
+  protocol: Protocol;
+  messages: NeutralMessage[];
+  goal: string;
+  lastUserText: string;
+  lastUserBlock: string;
+  tailKind: TailKind;
+  hasTools: boolean;
+  assistantTurns: number;
+}
+
+export interface TurnFrameTool {
+  name: string;
+  arg: string;
+  isError: boolean;
+  pending: boolean;
+}
+
+export interface TurnFrame {
+  index: number;
+  textTail: string;
+  tools: TurnFrameTool[];
+}
+
+/** What the tap learned about one finished (or abandoned) response. */
+export interface TurnOutcome {
+  complete: boolean;
+  aborted: boolean;
+  status: number;
+  textTail: string;
+  toolCalls: ToolCallSketch[];
+  stopReason: string | null;
+}
+
+/* ---- genes and memories ----------------------------------------------------------- */
+
+export type GeneType = 'knowledge' | 'skill';
+export type GeneStatus = 'candidate' | 'published' | 'archived' | 'rejected';
+export type GeneTrust = 'human' | 'agent';
+export type ScopeKind = 'user' | 'key';
+export type LearnSignalKind = 'user_correction' | 'explicit_preference' | 'recovery' | 'periodic';
+
+export interface GeneStats {
+  served: number;
+  helped: number;
+  misleading: number;
+  reinforced: number;
+  lastServedAt: number | null;
+}
+
+export interface Gene {
+  id: string;
+  userId: string;
+  scopeKind: ScopeKind;
+  scopeKey: string | null;
+  type: GeneType;
+  status: GeneStatus;
+  trust: GeneTrust;
+  pinned: boolean;
+  name: string;
+  purpose: string;
+  trigger: string;
+  body: string;
+  tags: string[];
+  revision: number;
+  fingerprint: string;
+  stats: GeneStats;
+  needsReview: boolean;
+  probationUntil: number | null;
+  why: string | null;
+  signal: LearnSignalKind | null;
+  createdAt: number;
+  updatedAt: number;
+  archivedAt: number | null;
+}
+
+export type MemoryLoad = 'pinned' | 'auto' | 'manual';
+export type MemoryStatus = 'active' | 'pending' | 'rejected';
+export type MemorySource = 'user' | 'agent' | 'command' | 'import';
+
+export interface MemoryNote {
+  id: string;
+  userId: string;
+  scopeKind: ScopeKind;
+  scopeKey: string | null;
+  title: string;
+  summary: string;
+  summaryDerived: boolean;
+  body: string;
+  tags: string[];
+  load: MemoryLoad;
+  enabled: boolean;
+  status: MemoryStatus;
+  source: MemorySource;
+  fingerprint: string;
+  stats: { served: number; lastServedAt: number | null };
+  why: string | null;
+  signal: LearnSignalKind | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type AgentRunKind = 'inject' | 'reflection' | 'learn' | 'command' | 'maintenance';
+export type AgentRunStatus =
+  | 'ok'
+  | 'advice'
+  | 'empty'
+  | 'skipped'
+  | 'failed'
+  | 'dropped'
+  | 'timeout'
+  | 'invalid_output';
+
+export type AgentAuditAction =
+  | 'config_update'
+  | 'model_policy_update'
+  | 'tier_update'
+  | 'content_reveal'
+  | 'user_disable'
+  | 'user_enable'
+  | 'user_purge'
+  | 'user_erase'
+  | 'breaker_reset';
+
+export type { Protocol };

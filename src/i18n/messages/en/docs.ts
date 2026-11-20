@@ -72,6 +72,12 @@ export const docs = {
     'can manage their account records using any of their valid keys. Records without ' +
     'a user belong only to their originating system key; a system key is not an ' +
     'administrator. Unknown and unauthorized resources both return 404.',
+  'docs.agentRouter.title': 'Agent augmentation',
+  'docs.agentRouter.summary': 'Models that carry reflection, genes and memory from the router.',
+  'docs.agentRouter.body':
+    'For models an administrator has switched on, the router appends a short advisory block to the end of your last user message: notes you saved, relevant experience and, in long tasks, a second opinion from a fast reviewer. Your request is otherwise unchanged and the response is never rewritten. Send x-aragon-agent: off to skip it for one request, and x-aragon-conversation to separate conversations that start with the same text.',
+  'docs.agentRouter.headers':
+    'When a request was augmented, the response carries x-aragon-agent with counts only, for example "reflection; gene=2; memory=3". GET /api/v1/agent reports what would apply to your key.',
   'docs.discovery.title': 'Discover models and capabilities',
   'docs.discovery.summary': 'Read live availability, limits, and personal quota before calling.',
   'docs.discovery.body':

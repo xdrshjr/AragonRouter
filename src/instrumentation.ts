@@ -32,5 +32,13 @@ export async function register(): Promise<void> {
     } catch (error: unknown) {
       console.warn('[media] bootstrap failed:', error);
     }
+    // Agent layer: flush the bookkeeping buffer on shutdown and run the 10-minute upkeep beat
+    // (`AGENT_JOBS=off` keeps the beat down). A failure only warns; the relay never depends on it.
+    try {
+      const { startAgentMaintenance } = await import('@/lib/agent/maintenance');
+      startAgentMaintenance();
+    } catch (error: unknown) {
+      console.warn('[agent] bootstrap failed:', error);
+    }
   }
 }

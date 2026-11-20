@@ -72,6 +72,8 @@ export interface RouteRelayContext {
   apiKeyId: string | null;
   fetchImpl: typeof fetch;
   startedAt: number;
+  /** Agent layer augmentations this request carries (`r1g2m3`); stamped on every log row. */
+  agentApplied?: string | null;
 }
 
 /** Which pool credential answered a target, and how many upstream calls it took. */
@@ -137,6 +139,7 @@ function routeLogDraft(
     routeModel: context.route.publicModelId,
     upstreamModel: target ? target.upstreamModelId : null,
     attempts,
+    agentApplied: context.agentApplied ?? null,
   };
 }
 

@@ -62,6 +62,12 @@ export const docs: Record<keyof typeof EnDocs, string> = {
   'docs.authentication.ownership':
     '管理员会话及其所属 Key 可以管理所有任务和资产。普通账号可用自己的任一有效 Key 管理本账号记录。没有 user 的记录仅属于原生产系统级 ' +
     'Key；系统级 Key 不等于管理员。未知和无权访问的资源都返回 404。',
+  'docs.agentRouter.title': 'Agent 加持',
+  'docs.agentRouter.summary': '带有路由站反思、基因与记忆能力的模型。',
+  'docs.agentRouter.body':
+    '对管理员开启的模型，路由站会在你最后一条用户消息的末尾追加一小段建议性内容：你保存的记忆、相关经验，以及长任务里快速评审者给出的第二意见。请求的其余部分保持不变，响应也不会被改写。发送 x-aragon-agent: off 可对单次请求关闭；用 x-aragon-conversation 区分开头相同的不同会话。',
+  'docs.agentRouter.headers':
+    '请求被加持时，响应会带 x-aragon-agent，只含计数，例如 “reflection; gene=2; memory=3”。GET /api/v1/agent 会告诉你这把 Key 会得到什么。',
   'docs.discovery.title': '发现模型与能力',
   'docs.discovery.summary': '调用前读取实时可用性、参数限制与个人额度。',
   'docs.discovery.body':

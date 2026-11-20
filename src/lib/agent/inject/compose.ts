@@ -1,0 +1,41 @@
+import { renderEnvelope } from '@/lib/agent/inject/blocks';
+import {
+  allocateBudget,
+  type BudgetInput,
+  type BudgetPlan,
+  type GeneCandidate,
+  type MemoryCandidate,
+} from '@/lib/agent/inject/budget';
+import type { ReviewLine } from '@/lib/agent/inject/blocks';
+
+export interface ComposeInput {
+  review: ReviewLine | null;
+  pinned: readonly MemoryCandidate[];
+  related: readonly MemoryCandidate[];
+  genes: readonly GeneCandidate[];
+  notice: string | null;
+  limits: BudgetInput['limits'];
+}
+
+export interface Composition {
+  /** The envelope to append, or `null` when there is nothing worth saying. */
+  text: string | null;
+  plan: BudgetPlan;
+}
+
+/**
+ * Turn retrieved material into the final envelope text and the plan that explains it
+ * (the plan is also what the activity stream stores: ids and unit counts, never bodies).
+ * The preview endpoint and the live pipeline both call exactly this function, which is what
+ * makes "preview == what was injected" true by construction.
+ */
+export function composeInjection(input: ComposeInput): Composition {
+  const allocation = allocateBudget(input);
+  const text = renderEnvelope({
+    memories: allocation.memories,
+    genes: allocation.genes,
+    review: allocation.review,
+    notice: input.notice,
+  });
+  return { text, plan: allocation.plan };
+}

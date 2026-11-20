@@ -59,6 +59,12 @@ export const ACCOUNT_REFERENCES: readonly AccountReference[] = [
   { table: 'media_assets', column: 'user_id', disposition: 'reclaimed' },
   { table: 'media_jobs', column: 'user_id', disposition: 'reclaimed' },
   { table: 'capability_quotas', column: 'scope_id', disposition: 'reclaimed' },
+  // Agent layer: a member's genes, memories and activity go with the account (foreign keys).
+  { table: 'agent_user_prefs', column: 'user_id', disposition: 'cascade' },
+  { table: 'agent_genes', column: 'user_id', disposition: 'cascade' },
+  { table: 'agent_memories', column: 'user_id', disposition: 'cascade' },
+  { table: 'agent_runs', column: 'user_id', disposition: 'cascade' },
+  { table: 'agent_usage_daily', column: 'user_id', disposition: 'cascade' },
 ];
 
 /**

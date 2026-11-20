@@ -13,7 +13,7 @@ const API_ROOT = path.resolve(__dirname, '../../../src/app/api');
 const GUARDED_SEGMENTS = ['admin', 'me'];
 const UNSAFE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
 const WRAPPER_CALLS = ['withAdmin(', 'withAuth(', 'withMediaAdmin(', 'withMediaMember(',
-  'withInstallAuth('];
+  'withInstallAuth(', 'withAgentAdmin(', 'withAgentMember('];
 
 function collectRouteFiles(directory: string): string[] {
   const found: string[] = [];

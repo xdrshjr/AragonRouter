@@ -1,0 +1,247 @@
+import { readSetting, writeSetting } from '@/lib/settings';
+import {
+  AGENT_FEATURES,
+  LEARNING_MODES,
+  type AgentFeature,
+  type FastTarget,
+  type LearningMode,
+} from '@/lib/agent/types';
+
+/** `settings` key that stores the JSON blob. */
+export const AGENT_CONFIG_KEY = 'agent_config';
+const CACHE_MS = 2000;
+
+export interface AgentConfig {
+  version: 1;
+  enabled: boolean;
+  defaults: Record<AgentFeature, boolean>;
+  userDefaults: { geneLearning: LearningMode; memoryLearning: LearningMode };
+  fast: { target: FastTarget | null; timeoutMs: number; preflightTimeoutMs: number };
+  reflection: {
+    mode: 'after' | 'preflight';
+    everyTurns: number;
+    contextTurns: number;
+    maxChars: number;
+    maxPerConversation: number;
+    when: 'agentic' | 'always';
+    focus: string;
+    ttlSec: number;
+  };
+  gene: {
+    retrieveTopK: number;
+    bodyTopK: number;
+    contextBudgetUnits: number;
+    perUserCap: number;
+    staleDays: number;
+    probationDays: number;
+  };
+  memory: { perUserCap: number; contextBudgetUnits: number; explicitCommands: boolean };
+  inject: { placement: 'tail' | 'system'; totalBudgetUnits: number };
+  breaker: { maxConsecutiveFailures: number; cooldownSec: number };
+  quotas: { fastCallsPerUserPerDay: number; learnPerUserPerDay: number };
+  retention: { runsDays: number };
+}
+
+export const DEFAULT_AGENT_CONFIG: AgentConfig = {
+  version: 1,
+  enabled: false,
+  defaults: { reflection: false, gene: false, memory: false },
+  userDefaults: { geneLearning: 'suggest', memoryLearning: 'suggest' },
+  fast: { target: null, timeoutMs: 20_000, preflightTimeoutMs: 2500 },
+  reflection: {
+    mode: 'after',
+    everyTurns: 3,
+    contextTurns: 3,
+    maxChars: 600,
+    maxPerConversation: 8,
+    when: 'agentic',
+    focus: '',
+    ttlSec: 600,
+  },
+  gene: {
+    retrieveTopK: 3,
+    bodyTopK: 2,
+    contextBudgetUnits: 1600,
+    perUserCap: 300,
+    staleDays: 90,
+    probationDays: 7,
+  },
+  memory: { perUserCap: 500, contextBudgetUnits: 1200, explicitCommands: true },
+  inject: { placement: 'tail', totalBudgetUnits: 3200 },
+  breaker: { maxConsecutiveFailures: 5, cooldownSec: 300 },
+  quotas: { fastCallsPerUserPerDay: 300, learnPerUserPerDay: 20 },
+  retention: { runsDays: 30 },
+};
+
+type Rec = Record<string, unknown>;
+
+function rec(value: unknown): Rec {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Rec) : {};
+}
+
+function int(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+function bool(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+function pick<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value)
+    ? (value as T)
+    : fallback;
+}
+
+/** Validate a fast target from untrusted JSON; `null` for anything malformed. */
+export function clampFastTarget(value: unknown): FastTarget | null {
+  const raw = rec(value);
+  if (raw.kind === 'provider') {
+    const providerId = typeof raw.providerId === 'string' ? raw.providerId.trim() : '';
+    const modelId = typeof raw.modelId === 'string' ? raw.modelId.trim() : '';
+    if (!providerId || !modelId || providerId.length > 80 || modelId.length > 200) return null;
+    return { kind: 'provider', providerId, modelId };
+  }
+  if (raw.kind === 'route') {
+    const publicModelId = typeof raw.publicModelId === 'string' ? raw.publicModelId.trim() : '';
+    if (!publicModelId || publicModelId.length > 200) return null;
+    return { kind: 'route', publicModelId };
+  }
+  return null;
+}
+
+function clampDefaults(raw: Rec, base: AgentConfig['defaults']): AgentConfig['defaults'] {
+  const out = { ...base };
+  for (const feature of AGENT_FEATURES) out[feature] = bool(raw[feature], base[feature]);
+  return out;
+}
+
+function clampReflection(raw: Rec, d: AgentConfig['reflection']): AgentConfig['reflection'] {
+  const focus = typeof raw.focus === 'string' ? raw.focus.slice(0, 500) : d.focus;
+  return {
+    mode: pick(raw.mode, ['after', 'preflight'] as const, d.mode),
+    everyTurns: int(raw.everyTurns, d.everyTurns, 1, 20),
+    contextTurns: int(raw.contextTurns, d.contextTurns, 1, 8),
+    maxChars: int(raw.maxChars, d.maxChars, 100, 1500),
+    maxPerConversation: int(raw.maxPerConversation, d.maxPerConversation, 1, 50),
+    when: pick(raw.when, ['agentic', 'always'] as const, d.when),
+    focus,
+    ttlSec: int(raw.ttlSec, d.ttlSec, 60, 3600),
+  };
+}
+
+function clampGene(raw: Rec, d: AgentConfig['gene']): AgentConfig['gene'] {
+  return {
+    retrieveTopK: int(raw.retrieveTopK, d.retrieveTopK, 1, 6),
+    bodyTopK: int(raw.bodyTopK, d.bodyTopK, 0, 3),
+    contextBudgetUnits: int(raw.contextBudgetUnits, d.contextBudgetUnits, 200, 4000),
+    perUserCap: int(raw.perUserCap, d.perUserCap, 30, 2000),
+    staleDays: int(raw.staleDays, d.staleDays, 14, 365),
+    probationDays: int(raw.probationDays, d.probationDays, 0, 30),
+  };
+}
+
+/**
+ * The single read/write gate of the configuration (spec 8.3): illegal values fall back to the
+ * default, out-of-range values to the nearest bound, unknown keys are dropped, nothing throws.
+ * A missing key is the default, so an upgrade needs no migration.
+ */
+export function clampAgentConfig(input: unknown, base: AgentConfig = DEFAULT_AGENT_CONFIG): AgentConfig {
+  const raw = rec(input);
+  const fast = rec(raw.fast);
+  const memory = rec(raw.memory);
+  const inject = rec(raw.inject);
+  const breaker = rec(raw.breaker);
+  const quotas = rec(raw.quotas);
+  const userDefaults = rec(raw.userDefaults);
+  return {
+    version: 1,
+    enabled: bool(raw.enabled, base.enabled),
+    defaults: clampDefaults(rec(raw.defaults), base.defaults),
+    userDefaults: {
+      geneLearning: pick(userDefaults.geneLearning, LEARNING_MODES, base.userDefaults.geneLearning),
+      memoryLearning: pick(userDefaults.memoryLearning, LEARNING_MODES, base.userDefaults.memoryLearning),
+    },
+    fast: {
+      target: 'target' in fast ? clampFastTarget(fast.target) : base.fast.target,
+      timeoutMs: int(fast.timeoutMs, base.fast.timeoutMs, 2000, 60_000),
+      preflightTimeoutMs: int(fast.preflightTimeoutMs, base.fast.preflightTimeoutMs, 500, 8000),
+    },
+    reflection: clampReflection(rec(raw.reflection), base.reflection),
+    gene: clampGene(rec(raw.gene), base.gene),
+    memory: {
+      perUserCap: int(memory.perUserCap, base.memory.perUserCap, 50, 5000),
+      contextBudgetUnits: int(memory.contextBudgetUnits, base.memory.contextBudgetUnits, 200, 3000),
+      explicitCommands: bool(memory.explicitCommands, base.memory.explicitCommands),
+    },
+    inject: {
+      placement: pick(inject.placement, ['tail', 'system'] as const, base.inject.placement),
+      totalBudgetUnits: int(inject.totalBudgetUnits, base.inject.totalBudgetUnits, 500, 8000),
+    },
+    breaker: {
+      maxConsecutiveFailures: int(breaker.maxConsecutiveFailures, base.breaker.maxConsecutiveFailures, 2, 20),
+      cooldownSec: int(breaker.cooldownSec, base.breaker.cooldownSec, 30, 3600),
+    },
+    quotas: {
+      fastCallsPerUserPerDay: int(quotas.fastCallsPerUserPerDay, base.quotas.fastCallsPerUserPerDay, 0, 10_000),
+      learnPerUserPerDay: int(quotas.learnPerUserPerDay, base.quotas.learnPerUserPerDay, 0, 1000),
+    },
+    retention: { runsDays: int(rec(raw.retention).runsDays, base.retention.runsDays, 7, 365) },
+  };
+}
+
+/** Deep-merge a partial patch onto `base` and clamp the result (PATCH semantics). */
+export function mergeAgentConfig(base: AgentConfig, patch: unknown): AgentConfig {
+  return clampAgentConfig(deepMerge(base as unknown as Rec, rec(patch)), base);
+}
+
+function deepMerge(base: Rec, patch: Rec): Rec {
+  const out: Rec = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    const current = out[key];
+    const bothObjects =
+      typeof value === 'object' && value !== null && !Array.isArray(value) &&
+      typeof current === 'object' && current !== null && !Array.isArray(current);
+    out[key] = bothObjects ? deepMerge(current as Rec, value as Rec) : value;
+  }
+  return out;
+}
+
+let cache: { at: number; value: AgentConfig } | null = null;
+
+/** Parse the stored JSON; a corrupt blob reads as the defaults. */
+function readStored(): AgentConfig {
+  const raw = readSetting(AGENT_CONFIG_KEY);
+  if (!raw) return DEFAULT_AGENT_CONFIG;
+  try {
+    return clampAgentConfig(JSON.parse(raw));
+  } catch {
+    return DEFAULT_AGENT_CONFIG;
+  }
+}
+
+/** Cached (2 s) configuration read for the hot path. */
+export function loadAgentConfig(now: number = Date.now()): AgentConfig {
+  if (cache && now - cache.at < CACHE_MS) return cache.value;
+  const value = readStored();
+  cache = { at: now, value };
+  return value;
+}
+
+export function invalidateAgentConfigCache(): void {
+  cache = null;
+}
+
+/** Persist a configuration (always clamped) and drop the cache. */
+export function saveAgentConfig(config: AgentConfig): AgentConfig {
+  const clean = clampAgentConfig(config);
+  writeSetting(AGENT_CONFIG_KEY, JSON.stringify(clean));
+  invalidateAgentConfigCache();
+  return clean;
+}
+
+/** True when nothing was ever stored: drives the admin onboarding checklist. */
+export function isAgentConfigPristine(): boolean {
+  return readSetting(AGENT_CONFIG_KEY) === null;
+}

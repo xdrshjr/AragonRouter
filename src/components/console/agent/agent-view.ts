@@ -1,0 +1,272 @@
+import type {
+  AgentOverview,
+  AgentPrefs,
+  AgentRun,
+  Memory,
+  PrefsPatch,
+} from '@/components/console/agent/agent-types';
+
+/**
+ * Pure helpers of the member page: no React, no `Date.now()`, no network. Everything a test
+ * wants to assert without rendering lives here.
+ */
+
+/** The one banner a page may show; the order below is the precedence. */
+export type BannerKind = 'layerOff' | 'masterOff' | 'disabled' | 'noModels';
+
+export function resolveStatusBanner(
+  prefs: AgentPrefs,
+  overview: AgentOverview | null,
+): BannerKind | null {
+  if (!prefs.layerOn || (overview !== null && !overview.layerOn)) return 'layerOff';
+  if (!prefs.masterOn || (overview !== null && !overview.masterOn)) return 'masterOff';
+  if (prefs.disabledByAdmin) return 'disabled';
+  if (overview !== null && overview.enabledModels.length === 0) return 'noModels';
+  return null;
+}
+
+/** Optimistic merge of a prefs patch, mirroring what the server does with it. */
+export function applyPrefsPatch(prefs: AgentPrefs, patch: PrefsPatch): AgentPrefs {
+  const next: AgentPrefs = {
+    ...prefs,
+    enabled: patch.enabled ?? prefs.enabled,
+    reflection: patch.reflection ?? prefs.reflection,
+    geneUse: patch.geneUse ?? prefs.geneUse,
+    memoryUse: patch.memoryUse ?? prefs.memoryUse,
+    explicitCommands: patch.explicitCommands ?? prefs.explicitCommands,
+    geneLearning: patch.geneLearning === undefined ? prefs.geneLearning : patch.geneLearning,
+    memoryLearning: patch.memoryLearning === undefined ? prefs.memoryLearning : patch.memoryLearning,
+  };
+  const touchesLearning = patch.geneLearning !== undefined || patch.memoryLearning !== undefined;
+  next.onboarded = prefs.onboarded || touchesLearning || patch.onboard === true;
+  next.effective = {
+    geneLearning: next.geneLearning ?? prefs.effective.geneLearning,
+    memoryLearning: next.memoryLearning ?? prefs.effective.memoryLearning,
+  };
+  return next;
+}
+
+/* ---- text fields ------------------------------------------------------------------ */
+
+export const SKILL_TEMPLATE = 'Steps:\n1. \n\nDone when:\n- ';
+
+export function hasSkillSections(body: string): boolean {
+  return /(^|\n)\s*Steps:/.test(body) && /(^|\n)\s*Done when:/.test(body);
+}
+
+export function parseTags(input: string): string[] {
+  const seen = new Set<string>();
+  const tags: string[] = [];
+  for (const piece of input.split(/[,\n，]/)) {
+    const tag = piece.trim().toLowerCase();
+    if (tag.length === 0 || seen.has(tag)) continue;
+    seen.add(tag);
+    tags.push(tag);
+  }
+  return tags;
+}
+
+export function joinTags(tags: readonly string[]): string {
+  return tags.join(', ');
+}
+
+const QUICK_TITLE_MAX = 40;
+
+/** Title of a quick note: its first line, at most 40 characters. */
+export function quickMemoryTitle(text: string): string {
+  const line = text.trim().split(/\r?\n/)[0] ?? '';
+  return line.length <= QUICK_TITLE_MAX ? line : `${line.slice(0, QUICK_TITLE_MAX - 1).trimEnd()}…`;
+}
+
+export function pinnedCount(memories: readonly Memory[]): number {
+  return memories.filter((memory) => memory.load === 'pinned').length;
+}
+
+/* ---- version diff ----------------------------------------------------------------- */
+
+export interface DiffLine {
+  kind: 'same' | 'add' | 'remove';
+  text: string;
+}
+
+/** Line diff by longest common subsequence; `before` is the old version, `after` the new. */
+export function diffLines(before: string, after: string): DiffLine[] {
+  const left = before.split('\n');
+  const right = after.split('\n');
+  const table: number[][] = Array.from({ length: left.length + 1 }, () =>
+    Array.from({ length: right.length + 1 }, () => 0),
+  );
+  for (let i = left.length - 1; i >= 0; i -= 1) {
+    for (let j = right.length - 1; j >= 0; j -= 1) {
+      const row = table[i] as number[];
+      const below = table[i + 1] as number[];
+      row[j] = left[i] === right[j] ? (below[j + 1] ?? 0) + 1 : Math.max(below[j] ?? 0, row[j + 1] ?? 0);
+    }
+  }
+  const out: DiffLine[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < left.length && j < right.length) {
+    if (left[i] === right[j]) {
+      out.push({ kind: 'same', text: left[i] as string });
+      i += 1;
+      j += 1;
+    } else if (((table[i + 1] as number[])[j] ?? 0) >= ((table[i] as number[])[j + 1] ?? 0)) {
+      out.push({ kind: 'remove', text: left[i] as string });
+      i += 1;
+    } else {
+      out.push({ kind: 'add', text: right[j] as string });
+      j += 1;
+    }
+  }
+  for (; i < left.length; i += 1) out.push({ kind: 'remove', text: left[i] as string });
+  for (; j < right.length; j += 1) out.push({ kind: 'add', text: right[j] as string });
+  return out;
+}
+
+export function hasDifference(lines: readonly DiffLine[]): boolean {
+  return lines.some((line) => line.kind !== 'same');
+}
+
+/* ---- preview block ---------------------------------------------------------------- */
+
+export type SegmentKind = 'memory' | 'genes' | 'review' | 'notice' | 'other';
+
+export interface BlockSegment {
+  kind: SegmentKind;
+  text: string;
+}
+
+const SEGMENT_TAGS: ReadonlyArray<{ tag: string; kind: SegmentKind }> = [
+  { tag: 'memory', kind: 'memory' },
+  { tag: 'gene_context', kind: 'genes' },
+  { tag: 'agent_review', kind: 'review' },
+  { tag: 'agent_notice', kind: 'notice' },
+];
+
+/**
+ * Cut the injected envelope into its sections so the preview can label them. Text outside a
+ * known section (the fixed rules line) is returned as `other`.
+ */
+export function splitPreviewBlock(block: string): BlockSegment[] {
+  const pattern = new RegExp(
+    `<(${SEGMENT_TAGS.map((entry) => entry.tag).join('|')})\\b[^>]*>([\\s\\S]*?)</\\1>`,
+    'g',
+  );
+  const segments: BlockSegment[] = [];
+  let cursor = 0;
+  for (const match of block.matchAll(pattern)) {
+    const start = match.index ?? 0;
+    const before = block.slice(cursor, start).trim();
+    if (before.length > 0) segments.push({ kind: 'other', text: before });
+    const tag = match[1] ?? '';
+    const kind = SEGMENT_TAGS.find((entry) => entry.tag === tag)?.kind ?? 'other';
+    segments.push({ kind, text: (match[2] ?? '').trim() });
+    cursor = start + match[0].length;
+  }
+  const rest = block.slice(cursor).trim();
+  if (rest.length > 0) segments.push({ kind: 'other', text: rest });
+  return segments;
+}
+
+/* ---- activity --------------------------------------------------------------------- */
+
+export interface DayGroup {
+  /** Local calendar day, `YYYY-MM-DD`. */
+  key: string;
+  relative: 'today' | 'yesterday' | null;
+  runs: AgentRun[];
+}
+
+function dayKey(ms: number): string {
+  const date = new Date(ms);
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/** Group newest-first rows by local day; `now` is passed in, never read. */
+export function groupRunsByDay(runs: readonly AgentRun[], now: number): DayGroup[] {
+  const today = dayKey(now);
+  const yesterday = dayKey(now - 86_400_000);
+  const groups: DayGroup[] = [];
+  for (const run of runs) {
+    const key = dayKey(run.at);
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) {
+      last.runs.push(run);
+      continue;
+    }
+    const relative = key === today ? 'today' : key === yesterday ? 'yesterday' : null;
+    groups.push({ key, relative, runs: [run] });
+  }
+  return groups;
+}
+
+export function formatClock(ms: number): string {
+  const date = new Date(ms);
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${hours}:${minutes}`;
+}
+
+export function isoOf(ms: number | null): string | null {
+  if (ms === null || !Number.isFinite(ms) || ms <= 0) return null;
+  return new Date(ms).toISOString();
+}
+
+/** Count of an array-shaped detail field (`genes`, `memory`, ...), tolerant of drift. */
+export function detailCount(detail: Record<string, unknown>, ...keys: string[]): number {
+  for (const key of keys) {
+    const value = detail[key];
+    if (Array.isArray(value)) return value.length;
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+  }
+  return 0;
+}
+
+/** The review advice stored on a reflection row, when there is one. */
+export function runAdvice(run: AgentRun): string | null {
+  if (run.kind !== 'reflection' || run.status !== 'advice') return null;
+  for (const key of ['advice', 'text']) {
+    const value = run.detail[key];
+    if (typeof value === 'string' && value.trim().length > 0) return value;
+  }
+  return null;
+}
+
+/* ---- request-log badge ------------------------------------------------------------ */
+
+export interface AppliedCounts {
+  reflection: number;
+  gene: number;
+  memory: number;
+}
+
+/** `r1g2m3` -> counts; anything unreadable is `null`. */
+export function parseAgentApplied(value: string | null | undefined): AppliedCounts | null {
+  if (typeof value !== 'string' || value.length === 0) return null;
+  const counts: AppliedCounts = { reflection: 0, gene: 0, memory: 0 };
+  let matched = false;
+  for (const match of value.matchAll(/([rgm])(\d+)/g)) {
+    matched = true;
+    const amount = Number(match[2]);
+    if (match[1] === 'r') counts.reflection = amount;
+    if (match[1] === 'g') counts.gene = amount;
+    if (match[1] === 'm') counts.memory = amount;
+  }
+  return matched ? counts : null;
+}
+
+/* ---- selection -------------------------------------------------------------------- */
+
+export function toggleSelection(current: ReadonlySet<string>, id: string): Set<string> {
+  const next = new Set(current);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  return next;
+}
+
+export function selectionKey(kind: string, id: string): string {
+  return `${kind}:${id}`;
+}

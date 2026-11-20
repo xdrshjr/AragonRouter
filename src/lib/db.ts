@@ -4,6 +4,11 @@ import { SKILL_INSTALL_SCHEMA_DDL } from '@/lib/skill-install/schema';
 import { getDatabasePath } from '@/lib/env';
 import { migrateLegacyProviderKeys } from '@/lib/provider-credentials/legacy-migration';
 import {
+  AGENT_ADDITIVE_COLUMNS,
+  AGENT_ADDITIVE_COLUMN_INDEXES,
+  AGENT_SCHEMA_DDL,
+} from '@/lib/agent/schema';
+import {
   MEDIA_ADDITIVE_COLUMNS,
   MEDIA_ADDITIVE_COLUMN_INDEXES,
   MEDIA_SCHEMA_DDL,
@@ -217,7 +222,8 @@ CREATE TABLE IF NOT EXISTS request_logs (
   job_id TEXT,
   asset_id TEXT,
   user_id TEXT,
-  capability_units INTEGER
+  capability_units INTEGER,
+  agent_applied TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_request_logs_created_at ON request_logs (created_at DESC);
@@ -477,7 +483,7 @@ CREATE INDEX IF NOT EXISTS idx_provider_egress_airports_airport
 `.trim() +
   // The media capability plane is a parallel set of tables; its DDL lives in its own file.
   '\n\n' +
-  MEDIA_SCHEMA_DDL + '\n' + SKILL_INSTALL_SCHEMA_DDL;
+  MEDIA_SCHEMA_DDL + '\n' + SKILL_INSTALL_SCHEMA_DDL + '\n\n' + AGENT_SCHEMA_DDL;
 
 /** One column that must exist on an already-deployed table. */
 export interface AdditiveColumn {
@@ -601,6 +607,8 @@ export const ADDITIVE_COLUMNS: readonly AdditiveColumn[] = [
   // belongs to, and the quota units it consumed. NULL on an older row: for the first five
   // that reads as "not a media call", for `capability_units` as "not reported".
   ...MEDIA_ADDITIVE_COLUMNS,
+  // Agent layer: which augmentations a request carried (`r1g2m3`); NULL = none.
+  ...AGENT_ADDITIVE_COLUMNS,
 ];
 
 /**
@@ -643,6 +651,7 @@ const ADDITIVE_COLUMN_INDEXES: readonly { table: string; sql: string }[] = [
       'ON request_logs (egress_airport_id, created_at DESC)',
   },
   ...MEDIA_ADDITIVE_COLUMN_INDEXES,
+  ...AGENT_ADDITIVE_COLUMN_INDEXES,
 ];
 
 /**

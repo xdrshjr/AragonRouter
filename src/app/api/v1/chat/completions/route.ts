@@ -4,6 +4,7 @@ import {
   clientError,
   parseJsonBody,
 } from '@/lib/api-helpers';
+import { readConversationHint } from '@/lib/agent/pipeline';
 import { relay } from '@/lib/proxy';
 
 export const runtime = 'nodejs';
@@ -39,6 +40,8 @@ export async function POST(request: Request): Promise<Response> {
       request,
       body: parsed.body,
       apiKeyId: auth.apiKey.id,
+      ownerUserId: auth.apiKey.ownerUserId,
+      conversationHint: readConversationHint(request),
     });
     return result.response;
   } catch (error) {

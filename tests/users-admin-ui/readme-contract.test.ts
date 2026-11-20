@@ -63,7 +63,7 @@ const LOG_COLUMNS = [
 ];
 const MEDIA_LOG_COLUMNS = [
   'capability', 'capability_provider_id', 'job_id', 'asset_id', 'user_id', 'capability_units',
-];
+  'agent_applied']; // the Agent layer's column rides along
 const INDEX_CONFIG = readFileSync(join(REPO_ROOT, '.claude-index/config.md'), 'utf8');
 
 /** The text of one heading block, up to the next heading of the same or a higher level. */
@@ -763,6 +763,7 @@ describe('the project index describes the repository it lives in (acceptance 6)'
  */
 const CLIENT_DIR = 'src/components/console/api';
 const CLIENT_MODULES = ['capability-types', 'log-query', 'session-expiry', 'types',
+  'agent/agent-types', 'intelligence/intelligence-types',
   'shared/skill-install/types', 'shared/api-docs/install-command'];
 const CLIENT_FILES = readdirSync(join(REPO_ROOT, CLIENT_DIR)).filter((e) => e.endsWith('.ts'));
 

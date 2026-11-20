@@ -94,6 +94,9 @@ function InstallHelp() {
     <p className="text-muted">{t('install.scope')}</p>
     <p className="text-muted">{t('install.requirements')}</p>
     <p className="text-muted">{t('install.permissions')}</p>
+    <p className="text-muted">{t('install.agentLinkLead')}{' '}
+      <a href="/console/agent" className="text-brand hover:underline">
+        {t('install.agentLinkText')}</a></p>
     <div className="flex flex-wrap gap-3 text-brand">
       <a href={`/api/docs/skill?lang=${locale}&download=1`} className="hover:underline">
         {t('docs.downloadSkill')}</a>

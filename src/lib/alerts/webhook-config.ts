@@ -10,6 +10,7 @@ export const WEBHOOK_EVENTS: readonly AlertWebhookEvent[] = [
   'pool.depleted',
   'pool.recovered',
   'credential.auto_disabled',
+  'agent.breaker_open',
 ];
 
 export const WEBHOOK_URL_MAX = 2048;

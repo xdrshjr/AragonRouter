@@ -11,6 +11,7 @@ export const WEBHOOK_EVENT_LABELS: Readonly<Record<AlertWebhookEvent, string>> =
   'pool.depleted': 'A pool has no usable key left',
   'pool.recovered': 'A pool is healthy again',
   'credential.auto_disabled': 'The patrol switched keys off',
+  'agent.breaker_open': 'The Agent fast model was paused',
 };
 
 export interface WebhookFormValues {

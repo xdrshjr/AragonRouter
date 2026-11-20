@@ -1,0 +1,94 @@
+import { AGENT_LIMITS } from '@/lib/agent/limits';
+import { parseAnthropicMessage, type ParsedMessage } from '@/lib/agent/digest/messages-anthropic';
+import { parseOpenAiMessage } from '@/lib/agent/digest/messages-openai';
+import { clip } from '@/lib/agent/text';
+import type { NeutralConversation, Protocol, TailKind } from '@/lib/agent/types';
+
+export type {
+  NeutralConversation,
+  NeutralMessage,
+  TailKind,
+  ToolCallSketch,
+  ToolResultSketch,
+} from '@/lib/agent/types';
+
+/** Past this many messages only the first user message and the last 40 are read. */
+const FULL_PARSE_LIMIT = 200;
+
+type MessageParser = (raw: unknown) => ParsedMessage | null;
+
+function parserFor(protocol: Protocol): MessageParser {
+  return protocol === 'anthropic' ? parseAnthropicMessage : parseOpenAiMessage;
+}
+
+function roleOf(raw: unknown): unknown {
+  return typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>).role : undefined;
+}
+
+/** Which raw messages are worth reading: everything, or goal + tail for very long sessions. */
+function selectMessages(raw: readonly unknown[]): unknown[] {
+  if (raw.length <= FULL_PARSE_LIMIT) return [...raw];
+  const tailStart = raw.length - AGENT_LIMITS.maxParsedMessages;
+  const firstUser = raw.findIndex((message) => roleOf(message) === 'user');
+  const head = firstUser >= 0 && firstUser < tailStart ? [raw[firstUser]] : [];
+  return [...head, ...raw.slice(tailStart)];
+}
+
+function tailKindOf(last: ParsedMessage | undefined): TailKind {
+  if (!last) return 'empty';
+  const { role, toolResults } = last.message;
+  if (role === 'tool') return 'tool_result';
+  if (role === 'assistant') return 'assistant';
+  if (role === 'user') return toolResults.length > 0 ? 'tool_result' : 'user_text';
+  return 'empty';
+}
+
+function lastNonEmpty(blocks: readonly string[]): string {
+  for (let index = blocks.length - 1; index >= 0; index -= 1) {
+    const block = blocks[index];
+    if (block) return block;
+  }
+  return '';
+}
+
+function hasToolsDeclared(body: Record<string, unknown>): boolean {
+  return Array.isArray(body.tools) && body.tools.length > 0;
+}
+
+/**
+ * Read a request body into the protocol-neutral conversation every later stage consumes
+ * (spec 5.2.1). Returns `null` when `messages` is not an array: request validity is the
+ * upstream's business, not ours to invent a 400 for.
+ */
+export function parseConversation(
+  protocol: Protocol,
+  body: Record<string, unknown>,
+): NeutralConversation | null {
+  const raw = body.messages;
+  if (!Array.isArray(raw)) return null;
+  const parse = parserFor(protocol);
+  const parsed: ParsedMessage[] = [];
+  for (const entry of selectMessages(raw)) {
+    const message = parse(entry);
+    if (message) parsed.push(message);
+  }
+  const users = parsed.filter((item) => item.message.role === 'user' && item.fullText.length > 0);
+  const firstUser = users[0];
+  const lastUser = users[users.length - 1];
+  const messages = parsed.map((item) => item.message);
+  const tail = parsed[parsed.length - 1];
+  // `#remember` is judged on the tail message only: an older message must never re-trigger it.
+  const tailBlocks = tail?.message.role === 'user' ? tail.textBlocks : [];
+  return {
+    protocol,
+    messages,
+    goal: clip(firstUser?.fullText ?? '', AGENT_LIMITS.goalChars),
+    lastUserText: clip(lastUser?.fullText ?? '', AGENT_LIMITS.lastUserChars),
+    lastUserBlock: clip(lastNonEmpty(tailBlocks), AGENT_LIMITS.lastUserChars),
+    tailKind: tailKindOf(tail),
+    hasTools:
+      hasToolsDeclared(body) ||
+      messages.some((message) => message.toolCalls.length > 0 || message.toolResults.length > 0),
+    assistantTurns: messages.filter((message) => message.role === 'assistant').length,
+  };
+}

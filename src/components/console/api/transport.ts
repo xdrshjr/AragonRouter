@@ -62,12 +62,18 @@ export class ApiError extends Error {
   readonly code: string | null;
   /** `error.actual` of a `scope_changed` answer: how many keys match now. */
   readonly actual: number | null;
+  /** `error.details` of an Agent-layer answer (e.g. `{reason}` of a failed fast-model test). */
+  readonly details: Record<string, unknown> | null;
 
   constructor(
     message: string,
     status = 0,
     kind: ApiErrorKind = 'http',
-    extra: { code?: string | null; actual?: number | null } = {},
+    extra: {
+      code?: string | null;
+      actual?: number | null;
+      details?: Record<string, unknown> | null;
+    } = {},
   ) {
     super(message);
     this.name = 'ApiError';
@@ -75,6 +81,7 @@ export class ApiError extends Error {
     this.kind = kind;
     this.code = extra.code ?? null;
     this.actual = extra.actual ?? null;
+    this.details = extra.details ?? null;
   }
 }
 
@@ -181,6 +188,8 @@ export interface AdminRequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   signal?: AbortSignal;
+  /** Extra request headers (the Agent content reveal sends `x-aragon-reveal`). */
+  headers?: Record<string, string>;
 }
 
 /** Which published surface a request targets; the base path and 401 policy follow it. */
@@ -225,12 +234,18 @@ function buildFailure(
 }
 
 /** `code` and `actual` of an error envelope; both optional. */
-function readErrorExtra(body: unknown): { code?: string; actual?: number } {
+function readErrorExtra(
+  body: unknown,
+): { code?: string; actual?: number; details?: Record<string, unknown> } {
   if (body === null || typeof body !== 'object') return {};
   const error = (body as Record<string, unknown>).error;
   if (error === null || typeof error !== 'object') return {};
-  const { code, actual } = error as Record<string, unknown>;
+  const { code, actual, details } = error as Record<string, unknown>;
   return {
+    details:
+      details !== null && typeof details === 'object' && !Array.isArray(details)
+        ? (details as Record<string, unknown>)
+        : undefined,
     code: typeof code === 'string' ? code : undefined,
     actual: typeof actual === 'number' && Number.isFinite(actual) ? actual : undefined,
   };
@@ -247,7 +262,7 @@ async function fetchResponse(
   accept: string,
 ): Promise<Response> {
   const { method = 'GET', body, signal } = options;
-  const headers: Record<string, string> = { accept };
+  const headers: Record<string, string> = { accept, ...options.headers };
   if (body !== undefined) headers['content-type'] = 'application/json';
   try {
     return await fetch(`${SCOPE_BASES[scope]}${path}`, {
@@ -383,4 +398,28 @@ export async function capabilityRequest(
   options: AdminRequestOptions = {},
 ): Promise<unknown> {
   return sendRequest('capability', path, options);
+}
+
+/**
+ * Self-service request whose answer is a file (the member's memory or data export). Same
+ * cookie handling and 401 policy as {@link meRequest}; only the success body differs.
+ */
+export async function requestMeBlob(
+  path: string,
+  options: AdminRequestOptions = {},
+): Promise<BlobResponse> {
+  const { method = 'GET' } = options;
+  const response = await fetchResponse('me', path, options, '*/*');
+  if (!response.ok) {
+    let text = '';
+    try {
+      text = await response.text();
+    } catch {
+      text = '';
+    }
+    throw buildFailure('me', path, method, response.status, parseJsonBody(text));
+  }
+  const blob = await response.blob();
+  const filename = parseContentDispositionFilename(response.headers.get('content-disposition'));
+  return { blob, filename };
 }

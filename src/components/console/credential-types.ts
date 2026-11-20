@@ -505,13 +505,15 @@ export type AlertWebhookEvent =
   | 'pool.low'
   | 'pool.depleted'
   | 'pool.recovered'
-  | 'credential.auto_disabled';
+  | 'credential.auto_disabled'
+  | 'agent.breaker_open';
 
 export const ALERT_WEBHOOK_EVENTS: readonly AlertWebhookEvent[] = [
   'pool.low',
   'pool.depleted',
   'pool.recovered',
   'credential.auto_disabled',
+  'agent.breaker_open',
 ];
 
 /** The most recent webhook delivery, a test send included. */

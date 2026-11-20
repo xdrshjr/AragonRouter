@@ -1,0 +1,114 @@
+/**
+ * Structural constants of the agent layer (spec 6.2). Policy that an administrator may tune
+ * lives in `agent_config`; anything here is a fixed property of the design.
+ */
+
+/** Version tag printed inside the injected envelope: bump it with any wording change. */
+export const AGENT_BLOCK_VERSION = 'v1-2026-11';
+
+export const MEMORY_COMMAND_PREFIXES: readonly string[] = [
+  '#记住 ',
+  '#记住：',
+  '#remember ',
+] as const;
+
+/** Non-ASCII characters cost two budget units so Chinese is not silently three times cheaper. */
+export const NON_ASCII_UNITS = 2;
+
+export const AGENT_LIMITS = {
+  digestMaxChars: 4000,
+  goalChars: 500,
+  turnTailChars: 600,
+  toolArgChars: 120,
+  toolResultPreviewChars: 160,
+  userTextChars: 400,
+  assistantTextChars: 600,
+  lastUserChars: 1000,
+  learnDigestMaxChars: 5000,
+  learnFrames: 6,
+  maxParsedMessages: 40,
+  responseTailChars: 2000,
+  responseBufferBytes: 2 * 1024 * 1024,
+  fastResponseBytes: 64 * 1024,
+  reviewOutputTokens: 512,
+  learnOutputTokens: 1024,
+  conversationHintMax: 64,
+  pinnedMemoryCap: 10,
+  pendingMemoryCap: 50,
+  candidateGeneCap: 50,
+  geneRevisionKeep: 10,
+  maxProposals: 3,
+  minConfidence: 0.6,
+  searchBudgetMs: 80,
+  conversationStateCap: 5000,
+  conversationStateTtlMs: 30 * 60_000,
+  pendingReviewCap: 2000,
+  queueCap: 64,
+  reviewStaleMs: 30_000,
+  jobTimeoutMs: 20_000,
+  indexCacheTtlMs: 60_000,
+  indexUserCap: 200,
+  indexRowCap: 2000,
+  bookkeepingCap: 2000,
+  bookkeepingBatch: 200,
+  bookkeepingFlushMs: 2000,
+  skipRunWindowMs: 10 * 60_000,
+  tombstoneDays: 30,
+  usageRetentionDays: 90,
+  auditRetentionDays: 365,
+  runsPerUserCap: 5000,
+  maintenanceBatch: 500,
+  learnGapTurns: 4,
+  learnEveryTurns: 10,
+  importMaxItems: 200,
+  importMaxBytes: 1024 * 1024,
+} as const;
+
+export const GENE_LIMITS = {
+  nameMin: 3,
+  nameMax: 60,
+  purposeMax: 100,
+  triggerMax: 100,
+  knowledgeBodyMax: 2000,
+  skillBodyMax: 4000,
+  tagsMax: 8,
+  tagMax: 24,
+  whyMax: 200,
+} as const;
+
+export const MEMORY_LIMITS = {
+  titleMax: 80,
+  summaryMax: 160,
+  bodyMax: 4000,
+  tagsMax: 8,
+  tagMax: 24,
+} as const;
+
+/** Retrieval weights (spec 5.8.3): constants, deliberately not tunable at runtime. */
+export const GENE_SCORE = {
+  cosine: 0.55,
+  lexical: 0.3,
+  tag: 0.1,
+  prior: 0.05,
+  pinnedBonus: 0.15,
+  keyScopeBonus: 0.05,
+  minScore: 0.18,
+  relativeFloor: 0.6,
+} as const;
+
+/** Header names of the client-facing contract. */
+export const AGENT_HEADER = 'x-aragon-agent';
+export const AGENT_CONVERSATION_HEADER = 'x-aragon-conversation';
+
+/** Tags a client wraps around boilerplate inside user messages; their content is dropped. */
+export const CLIENT_ENVELOPE_TAGS: readonly string[] = [
+  'system-reminder',
+  'user-prompt-submit-hook',
+  'environment_details',
+  'ide_opened_file',
+  'ide_selection',
+  'ide_diagnostics',
+  'command-message',
+  'command-name',
+  'local-command-stdout',
+] as const;

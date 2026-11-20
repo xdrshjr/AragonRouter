@@ -8,6 +8,8 @@ const ERROR_MAX_LENGTH = 1000;
 const UPSTREAM_MAX_LENGTH = 200;
 /** `model_routes.id` is a 32 hex id; the cap keeps a caller from storing a novel. */
 const ROUTE_ID_MAX_LENGTH = 64;
+/** `agent_applied` is a short code such as `r1g2m3`; the cap keeps a caller from storing a novel. */
+const AGENT_APPLIED_MAX_LENGTH = 64;
 export const DEFAULT_LOG_LIMIT = 50;
 export const MAX_LOG_LIMIT = 200;
 
@@ -66,6 +68,8 @@ export interface RequestLogInput {
    * stays NULL, which is how a reader tells "not reported" from "nothing consumed".
    */
   capabilityUnits?: number | null;
+  /** Agent layer augmentations this request carried (`r1g2m3`); left out = none. */
+  agentApplied?: string | null;
 }
 
 export interface RequestLogRow {
@@ -95,6 +99,8 @@ export interface RequestLogRow {
   egress_node_id?: string | null;
   egress_node_name?: string | null;
   egress_attempts?: number | null;
+  /** Agent layer: augmentations this request carried (`r1g2m3`); `null` = none. */
+  agent_applied?: string | null;
   /** Media plane columns; `null` for relay rows and for rows older than the plane. */
   capability?: string | null;
   capability_provider_id?: string | null;
@@ -143,9 +149,10 @@ export function insertRequestLog(input: RequestLogInput): string {
        output_tokens, api_key_id, error, stream, route_id, route_model, upstream_model, attempts,
        credential_id, credential_attempts,
        egress_airport_id, egress_node_id, egress_node_name, egress_attempts,
-       capability, capability_provider_id, job_id, asset_id, user_id, capability_units)
+       capability, capability_provider_id, job_id, asset_id, user_id, capability_units,
+       agent_applied)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-             ?, ?, ?, ?, ?, ?)`,
+             ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       Math.trunc(createdAt),
@@ -176,6 +183,7 @@ export function insertRequestLog(input: RequestLogInput): string {
       optionalText(input.assetId, ROUTE_ID_MAX_LENGTH),
       optionalText(input.userId, ROUTE_ID_MAX_LENGTH),
       optionalTokenCount(input.capabilityUnits),
+      optionalText(input.agentApplied, AGENT_APPLIED_MAX_LENGTH),
     ],
   );
   return id;
@@ -242,6 +250,7 @@ function toPublic(row: RequestLogRow): RequestLogDetail {
     error: row.error,
     stream: Number(row.stream) === 1,
   };
+  if (row.agent_applied) entry.agentApplied = row.agent_applied;
   if (row.capability) {
     entry.capability = row.capability;
     entry.userId = row.user_id ?? null;
@@ -591,6 +600,8 @@ export interface RelayLogDraft {
   egressNodeId?: string | null;
   egressNodeName?: string | null;
   egressAttempts?: number | null;
+  /** Agent layer augmentations this request carried; `null`/absent = none. */
+  agentApplied?: string | null;
 }
 
 
@@ -607,6 +618,8 @@ export interface RelayLogBase {
   egressNodeId?: string | null;
   egressNodeName?: string | null;
   egressAttempts?: number | null;
+  /** Agent layer augmentations this request carried; `null`/absent = none. */
+  agentApplied?: string | null;
 }
 
 /**
@@ -654,6 +667,7 @@ export function persistLog(draft: RelayLogDraft): void {
       egressNodeId: draft.egressNodeId,
       egressNodeName: draft.egressNodeName,
       egressAttempts: draft.egressAttempts,
+      agentApplied: draft.agentApplied,
     });
   } catch (error) {
     // Logging must never corrupt or delay the proxied response.

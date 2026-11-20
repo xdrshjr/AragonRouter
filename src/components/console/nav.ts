@@ -4,6 +4,7 @@ import {
   Download,
   Blocks,
   Boxes,
+  BrainCircuit,
   Clapperboard,
   Globe2,
   KeyRound,
@@ -13,6 +14,7 @@ import {
   ScrollText,
   Server,
   Settings2,
+  Sparkles,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -125,6 +127,15 @@ export const NAV_ITEMS: readonly NavItem[] = [
     requiresAuth: true,
   },
   {
+    /** The member's own Agent augmentations: genes, memories, inbox, activity. */
+    href: `${CONSOLE_BASE_PATH}/agent`,
+    labelKey: 'nav.agent.label',
+    hintKey: 'nav.agent.hint',
+    icon: BrainCircuit,
+    exact: false,
+    requiresAuth: true,
+  },
+  {
     href: `${CONSOLE_BASE_PATH}/routes`,
     labelKey: 'nav.routes.label',
     hintKey: 'nav.routes.hint',
@@ -138,6 +149,15 @@ export const NAV_ITEMS: readonly NavItem[] = [
     labelKey: 'nav.capabilities.label',
     hintKey: 'nav.capabilities.hint',
     icon: Blocks,
+    exact: false,
+    adminOnly: true,
+  },
+  {
+    /** The Agent layer's counterpart of `Capabilities`: per-model switches, fast model, quotas. */
+    href: `${CONSOLE_BASE_PATH}/intelligence`,
+    labelKey: 'nav.intelligence.label',
+    hintKey: 'nav.intelligence.hint',
+    icon: Sparkles,
     exact: false,
     adminOnly: true,
   },

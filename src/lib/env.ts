@@ -211,6 +211,21 @@ function nodePath(): typeof import('node:path') {
   return loaded as typeof import('node:path');
 }
 
+/** `AGENT_LAYER=off` disables every agent augmentation (read per call, so it is a kill switch). */
+export function getAgentLayerMode(): 'on' | 'off' {
+  return readToggle('AGENT_LAYER', 'on');
+}
+
+/** `AGENT_JOBS=off` keeps this host from starting the agent maintenance scheduler. */
+export function getAgentJobsMode(): 'on' | 'off' {
+  return readToggle('AGENT_JOBS', 'on');
+}
+
+/** How many background reviews / learning jobs may run at once. */
+export function getAgentQueueConcurrency(): number {
+  return readBoundedInteger('AGENT_QUEUE_CONCURRENCY', 2, 1, 8);
+}
+
 /** `AIRPORT_SYNC_ENABLED=off` keeps the periodic subscription sync from running. */
 export function getAirportSyncMode(): 'on' | 'off' {
   return readToggle('AIRPORT_SYNC_ENABLED', 'on');

@@ -1,7 +1,8 @@
 import { clientError } from '@/lib/api-helpers';
+import { beginAgentTurn } from '@/lib/agent/pipeline';
 import { getMaxBufferedResponseBytes } from '@/lib/env';
 import { draftFor, persistLog, type RelayLogBase, type RelayLogDraft } from '@/lib/logs';
-import { callPlainProvider } from '@/lib/relay-pool';
+import { callPlainProvider, type PlainCallContext } from '@/lib/relay-pool';
 import { ERROR_PREVIEW_LIMIT, modelFromBody } from '@/lib/relay-body';
 import type { RelayOptions, RelayResult } from '@/lib/relay-types';
 import { findRouteForBody, relayThroughRoute } from '@/lib/route-relay';
@@ -61,30 +62,57 @@ export async function relay(options: RelayOptions): Promise<RelayResult> {
   const stream = wantsStream(body, request);
   const apiKeyId = options.apiKeyId ?? null;
   const startedAt = Date.now();
-  const logBase: RelayLogBase = { protocol, path, model: modelFromBody(body), apiKeyId, stream };
-
-  const route = findRouteForBody(body);
-  if (route) {
-    return relayThroughRoute({
-      route,
-      protocol,
-      path,
-      request,
-      body,
-      stream,
-      apiKeyId,
-      fetchImpl,
-      startedAt,
-    });
-  }
-
-  const call = await callPlainProvider({
-    options,
-    path,
-    stream,
-    startedAt,
-    logBase,
+  // The agent layer decides first and never throws: with it off, `agent.body` is `body` itself
+  // and the response is left untouched (invariant I-1).
+  const agent = beginAgentTurn({
+    protocol,
+    request,
+    body,
+    apiKeyId,
+    ownerUserId: options.ownerUserId ?? null,
+    conversationHint: options.conversationHint ?? null,
   });
+  const logBase: RelayLogBase = {
+    protocol,
+    path,
+    model: modelFromBody(body),
+    apiKeyId,
+    stream,
+    agentApplied: agent.applied,
+  };
+
+  const route = findRouteForBody(agent.body);
+  const result = route
+    ? await relayThroughRoute({
+        route,
+        protocol,
+        path,
+        request,
+        body: agent.body,
+        stream,
+        apiKeyId,
+        fetchImpl,
+        startedAt,
+        agentApplied: agent.applied,
+      })
+    : await relayPlain({
+        options: { ...options, body: agent.body },
+        path,
+        stream,
+        startedAt,
+        logBase,
+      });
+  return agent.active ? { ...result, response: agent.tap(result.response, stream) } : result;
+}
+
+/**
+ * The plain (non-routed) half of {@link relay}: pick the provider, send through its credential
+ * pool and answer the client, writing the log row on the way out.
+ */
+async function relayPlain(context: PlainCallContext): Promise<RelayResult> {
+  const { options, path, stream, startedAt, logBase } = context;
+  const { protocol, body } = options;
+  const call = await callPlainProvider(context);
   if (call.kind === 'finished') return call.result;
   const { upstream, provider, secrets } = call;
   // Every key the pool tried: anything derived from the answer is scrubbed with all of

@@ -107,9 +107,9 @@ describe('media schema migration', () => {
     expect(after.columns.filter((name) => name === 'capability')).toHaveLength(1);
   });
 
-  it('gives request_logs 29 columns: the 23 it had plus the 6 media ones', () => {
+  it('gives request_logs 30 columns: the 23 it had, the 6 media ones and agent_applied', () => {
     getDb(file);
-    expect(inspect().columns).toHaveLength(29);
+    expect(inspect().columns).toHaveLength(30);
   });
 
   describe('request_logs.capability_units (W3-5 a)', () => {

@@ -256,3 +256,57 @@ export {
   purgeAdminMediaAssets,
   putCapabilityQuota,
 } from './capability-media';
+export {
+  getAgentConfig,
+  getAgentStats,
+  getAgentTiers,
+  getAgentUser,
+  getBreaker,
+  getFastModelOptions,
+  listAdminAgentRuns,
+  listAgentModels,
+  listAgentUsers,
+  patchAgentConfig,
+  patchAgentModels,
+  purgeAgentUser,
+  putAgentModel,
+  putAgentTier,
+  resetBreaker,
+  revealAgentUserContent,
+  setAgentUserDisabled,
+  testFastModel,
+} from './intelligence';
+export type { AgentRunQuery, AgentUserQuery } from './intelligence';
+
+/**
+ * The member "My Agent" client (`/api/me/agent/**`): genes, memories, inbox, activity,
+ * preview, preferences and the data export / erase.
+ */
+export {
+  createAgentGene,
+  createAgentMemory,
+  deleteAgentGene,
+  deleteAgentMemory,
+  eraseAgentData,
+  exportAgentData,
+  exportAgentMemories,
+  getAgentGene,
+  getAgentInbox,
+  getAgentMemory,
+  getAgentOverview,
+  getAgentPrefs,
+  importAgentMemories,
+  listAgentGenes,
+  listAgentMemories,
+  listAgentRuns,
+  listGeneRevisions,
+  patchAgentPrefs,
+  previewAgentInjection,
+  resolveInboxItem,
+  restoreGeneRevision,
+  sendGeneFeedback,
+  setAgentGeneStatus,
+  updateAgentGene,
+  updateAgentMemory,
+} from './agent';
+export type { GeneQuery, InboxEdits, MemoryQuery, RunQuery } from './agent';

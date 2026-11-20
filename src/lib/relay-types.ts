@@ -18,6 +18,10 @@ export interface RelayOptions {
   request: Request;
   body: Record<string, unknown>;
   apiKeyId?: string | null;
+  /** Owner of the key (`null` = system level key); the agent layer's subject. */
+  ownerUserId?: string | null;
+  /** `x-aragon-conversation`: a client-chosen id that separates conversations. */
+  conversationHint?: string | null;
   /** Injection point for tests (defaults to the global `fetch`). */
   fetchImpl?: typeof fetch;
 }

@@ -328,6 +328,8 @@ export interface RequestLogPublic {
   /** Job / asset the call produced, when it produced one. */
   jobId?: string | null;
   assetId?: string | null;
+  /** Agent augmentations the request carried (`r1g2m3`); absent when it carried none. */
+  agentApplied?: string | null;
 }
 
 /** C7 */
@@ -666,7 +668,8 @@ export type AlertWebhookEvent =
   | 'pool.low'
   | 'pool.depleted'
   | 'pool.recovered'
-  | 'credential.auto_disabled';
+  | 'credential.auto_disabled'
+  | 'agent.breaker_open';
 
 /** The outcome of the most recent webhook delivery (a test counts). */
 export interface WebhookDelivery {
