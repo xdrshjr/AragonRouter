@@ -19,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 
 const root = process.cwd();
 const apiRoot = path.join(root, 'src/app/api');
-const EXPECTED_TOTAL = 142;
+const EXPECTED_TOTAL = 148;
 
 /** The fourteen `route.ts` files this work package adds, relative to `src/app/api`. */
 const EGRESS_ROUTES = [
@@ -53,7 +53,7 @@ function discoverRoutes(): string[] {
 }
 
 describe('C-EGRESS handler inventory', () => {
-  it('counts 142 route handlers under src/app/api', () => {
+  it('counts 148 route handlers under src/app/api', () => {
     // 52 before this work package, plus the 14 of the airport egress pool, plus the key
     // pool's restore endpoint (C-CRED-DELETE) makes 67; the AI media capability plane adds 33
     // (11 client, 20 administration, 2 member).
@@ -79,7 +79,7 @@ describe('C-EGRESS handler inventory', () => {
     for (const route of discoverRoutes()) {
       expect(source, `${route} is missing from the toolchain inventory`).toContain(`'${route}'`);
     }
-    expect(source).toContain('expect(routes).toHaveLength(142);');
+    expect(source).toContain('expect(routes).toHaveLength(148);');
     expect(source).not.toContain('toHaveLength(52)');
   });
 
@@ -87,6 +87,6 @@ describe('C-EGRESS handler inventory', () => {
     // The feature is admin-only; a `me/` handler would expose the topology to a member. The
     // member surface is the seven self-service routes plus the two `me/media` listings of
     // the media plane, which are scoped to the caller's own rows and unrelated to egress.
-    expect(discoverRoutes().filter((route) => route.startsWith('me/'))).toHaveLength(31);
+    expect(discoverRoutes().filter((route) => route.startsWith('me/'))).toHaveLength(32);
   });
 });

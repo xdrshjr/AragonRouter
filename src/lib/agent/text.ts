@@ -48,7 +48,7 @@ export function singleLine(text: string): string {
   return collapseWhitespace(text.replace(/[\r\n]+/g, ' '));
 }
 
-const FENCE_TAG = /<(\s*\/?\s*)(aragon_agent|memory|gene_context|agent_review|agent_notice)\b/gi;
+const FENCE_TAG = /<(\s*\/?\s*)(aragon_agent|memory|gene_context|agent_review|agent_notice|org_guidance)\b/gi;
 
 /** Neutralise the envelope's own tags inside any text that came from a database or a model. */
 export function escapeFence(text: string): string {
@@ -73,6 +73,11 @@ export function sha256Hex(text: string): string {
 /** `sha256(normalize(body))`: the identity of a memory (spec 5.9, RV-5). */
 export function memoryFingerprint(body: string): string {
   return sha256Hex(normalizeForFingerprint(body));
+}
+
+/** `sha256(normalize(title) NUL normalize(body))`: the identity of an organization guidance entry. */
+export function guidanceFingerprint(title: string, body: string): string {
+  return sha256Hex(`${normalizeForFingerprint(title)}\u0000${normalizeForFingerprint(body)}`);
 }
 
 /** `sha256(normalize(name) NUL normalize(trigger))`: the identity of a gene (spec 5.8.1). */

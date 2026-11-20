@@ -85,6 +85,10 @@ export interface AgentPlan {
   keyId: string;
   modelKey: string;
   isAdmin: boolean;
+  /** The member's tier; organization guidance is filtered by it (spec P3-5.4). */
+  tier: AgentTier;
+  /** Organization guidance rides along on this request (`config.guidance.enabled`). */
+  guidance: boolean;
   features: Record<AgentFeature, boolean>;
   learning: { gene: LearningMode; memory: LearningMode };
   fast: ResolvedFastTarget | null;
@@ -244,6 +248,10 @@ export type AgentAuditAction =
   | 'user_purge'
   | 'user_erase'
   | 'breaker_reset'
-  | 'probe';
+  | 'probe'
+  | 'guidance_create'
+  | 'guidance_update'
+  | 'guidance_delete'
+  | 'guidance_import';
 
 export type { Protocol };

@@ -165,6 +165,25 @@ CREATE TABLE IF NOT EXISTS agent_effect_daily (
   PRIMARY KEY (day, model_id_lower, arm)
 );
 
+CREATE TABLE IF NOT EXISTS agent_org_guidance (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 120),
+  body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 800),
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  models_json TEXT,
+  tiers_json TEXT,
+  always INTEGER NOT NULL DEFAULT 0 CHECK (always IN (0, 1)),
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+  fingerprint TEXT NOT NULL,
+  vec TEXT,
+  revision INTEGER NOT NULL DEFAULT 1,
+  served_count INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_org_guidance_fingerprint ON agent_org_guidance (fingerprint);
+
 CREATE TABLE IF NOT EXISTS agent_audit (
   id TEXT PRIMARY KEY,
   at INTEGER NOT NULL,

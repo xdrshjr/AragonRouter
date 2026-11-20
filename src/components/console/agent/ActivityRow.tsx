@@ -5,7 +5,7 @@ import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { AdviceRating } from '@/components/console/agent/AdviceRating';
 import { describeRun, RUN_STATUS_KEYS } from '@/components/console/agent/agent-copy';
 import type { AgentRun, RunStatus } from '@/components/console/agent/agent-types';
-import { formatClock, isoOf, runAdvice } from '@/components/console/agent/agent-view';
+import { formatClock, guidanceTitlesOf, isoOf, runAdvice } from '@/components/console/agent/agent-view';
 import { useI18n } from '@/i18n/LocaleProvider';
 
 const STATUS_TONES: Readonly<Record<RunStatus, BadgeTone>> = {
@@ -33,6 +33,7 @@ export function ActivityRow({ run, showTime = true }: ActivityRowProps): ReactNo
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const advice = runAdvice(run);
+  const guidanceTitles = guidanceTitlesOf(run);
   const meta = [
     run.model ? t('agent.activity.viaModel', { model: run.model }) : null,
     run.keyName ? t('agent.activity.viaKey', { name: run.keyName }) : null,
@@ -55,6 +56,11 @@ export function ActivityRow({ run, showTime = true }: ActivityRowProps): ReactNo
           </Badge>
         </div>
         {meta.length > 0 ? <p className="break-words text-[11px] text-muted">{meta.join(' · ')}</p> : null}
+        {guidanceTitles.length > 0 ? (
+          <p className="break-words text-[11px] text-muted" data-guidance-titles="true">
+            {t('agent.activity.guidanceUsed', { titles: guidanceTitles.join(', ') })}
+          </p>
+        ) : null}
         {advice ? (
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">

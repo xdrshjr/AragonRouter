@@ -20,8 +20,8 @@ describe('Agent documentation contract (AC-73)', () => {
     }
   });
 
-  it('has both locales for every new key and the docs version moved to 1.2.0', () => {
-    expect(DOCS_VERSION).toBe('1.2.0');
+  it('has both locales for every new key and the docs version moved to 1.3.0', () => {
+    expect(DOCS_VERSION).toBe('1.3.0');
     for (const key of [...NEW_KEYS, 'docs.agentSectionLink']) {
       expect(en[key as keyof typeof en], key).toBeTruthy();
       expect(zhCN[key as keyof typeof zhCN], key).toBeTruthy();
@@ -29,7 +29,7 @@ describe('Agent documentation contract (AC-73)', () => {
   });
 
   it('documents a wait= example the implementation really produces', () => {
-    expect(headerValue(true, 2, 0, 1840)).toBe('reflection; gene=2; wait=1840');
+    expect(headerValue({ review: true, genes: 2, memories: 0, guidance: 0 }, 1840)).toBe('reflection; gene=2; wait=1840');
     expect(en['docs.agentRouter.waiting']).toContain('reflection; gene=2; wait=1840');
   });
 
@@ -44,7 +44,7 @@ describe('Agent documentation contract (AC-73)', () => {
 describe('rendered reference', () => {
   it('carries the new version and the new paragraphs', () => {
     const text = renderReferenceMarkdown('en');
-    expect(text).toContain('docsVersion: 1.2.0');
+    expect(text).toContain('docsVersion: 1.3.0');
     expect(text).toContain('wait=1840');
   });
 });

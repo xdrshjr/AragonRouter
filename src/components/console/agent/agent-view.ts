@@ -130,7 +130,7 @@ export function hasDifference(lines: readonly DiffLine[]): boolean {
 
 /* ---- preview block ---------------------------------------------------------------- */
 
-export type SegmentKind = 'memory' | 'genes' | 'review' | 'notice' | 'other';
+export type SegmentKind = 'org' | 'memory' | 'genes' | 'review' | 'notice' | 'other';
 
 export interface BlockSegment {
   kind: SegmentKind;
@@ -138,6 +138,7 @@ export interface BlockSegment {
 }
 
 const SEGMENT_TAGS: ReadonlyArray<{ tag: string; kind: SegmentKind }> = [
+  { tag: 'org_guidance', kind: 'org' },
   { tag: 'memory', kind: 'memory' },
   { tag: 'gene_context', kind: 'genes' },
   { tag: 'agent_review', kind: 'review' },
@@ -150,8 +151,8 @@ const SEGMENT_TAGS: ReadonlyArray<{ tag: string; kind: SegmentKind }> = [
  */
 export function splitPreviewBlock(block: string): BlockSegment[] {
   const pattern = new RegExp(
-    `<(${SEGMENT_TAGS.map((entry) => entry.tag).join('|')})\\b[^>]*>([\\s\\S]*?)</\\1>`,
-    'g',
+    `^<(${SEGMENT_TAGS.map((entry) => entry.tag).join('|')})\\b[^>]*>([\\s\\S]*?)</\\1>`,
+    'gm',
   );
   const segments: BlockSegment[] = [];
   let cursor = 0;
@@ -241,21 +242,55 @@ export interface AppliedCounts {
   reflection: number;
   gene: number;
   memory: number;
+  /** Organization guidance entries (`o` segment); kept last so older readers keep their order. */
+  guidance: number;
 }
 
-/** `r1g2m3` -> counts; anything unreadable is `null`. */
+/**
+ * `r1o2g3m1` -> counts; anything unreadable is `null`. A value with only an `o` segment is
+ * readable (a request that carried nothing but guidance), and an unknown segment is skipped,
+ * so old and future log values both keep their badge.
+ */
 export function parseAgentApplied(value: string | null | undefined): AppliedCounts | null {
   if (typeof value !== 'string' || value.length === 0) return null;
-  const counts: AppliedCounts = { reflection: 0, gene: 0, memory: 0 };
+  const counts: AppliedCounts = { reflection: 0, gene: 0, memory: 0, guidance: 0 };
   let matched = false;
-  for (const match of value.matchAll(/([rgm])(\d+)/g)) {
+  for (const match of value.matchAll(/([rgmo])(\d+)/g)) {
     matched = true;
     const amount = Number(match[2]);
     if (match[1] === 'r') counts.reflection = amount;
     if (match[1] === 'g') counts.gene = amount;
     if (match[1] === 'm') counts.memory = amount;
+    if (match[1] === 'o') counts.guidance = amount;
   }
   return matched ? counts : null;
+}
+
+/* ---- organization guidance --------------------------------------------------------- */
+
+/** The titles an `inject` row recorded for the guidance it carried (empty for older rows). */
+export function guidanceTitlesOf(run: AgentRun): string[] {
+  if (run.kind !== 'inject') return [];
+  const entries = run.detail.guidance;
+  if (!Array.isArray(entries)) return [];
+  return entries
+    .map((entry) => (typeof entry === 'object' && entry !== null ? (entry as { title?: unknown }).title : null))
+    .filter((title): title is string => typeof title === 'string' && title.length > 0);
+}
+
+export type GuidanceBlock = 'layer' | 'master' | 'noModels' | 'off';
+
+/**
+ * Why guidance is not reaching this member, from what the overview already knows. The member
+ * cannot see the administrator's own switch, so "off" is the answer when nothing else explains it.
+ */
+export function guidanceBlockReason(
+  overview: Pick<AgentOverview, 'layerOn' | 'masterOn' | 'enabledModels'> | null,
+): GuidanceBlock {
+  if (overview && !overview.layerOn) return 'layer';
+  if (overview && !overview.masterOn) return 'master';
+  if (overview && overview.enabledModels.length === 0) return 'noModels';
+  return 'off';
 }
 
 /* ---- selection -------------------------------------------------------------------- */

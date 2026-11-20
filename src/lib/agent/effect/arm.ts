@@ -45,7 +45,9 @@ export function assignArm(plan: AgentPlan, config: AgentConfig, convKey: string 
 /** True while something other than reflection is still going to happen for this request. */
 export function hasWorkLeft(plan: AgentPlan): boolean {
   const { features, learning } = plan;
-  return features.gene || features.memory || learning.gene !== 'off' || learning.memory !== 'off';
+  const learns = learning.gene !== 'off' || learning.memory !== 'off';
+  // Guidance reaches both arms alike, otherwise the measurement would credit it to reflection.
+  return features.gene || features.memory || learns || plan.guidance;
 }
 
 /**

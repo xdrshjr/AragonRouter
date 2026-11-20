@@ -64,7 +64,7 @@ export function prefsDto(userId: string, config: AgentConfig = loadAgentConfig()
  * Model names this member could be augmented on: the catalog models their plan can use, plus any
  * model an administrator configured by name (a model need not be in the catalog to be relayed).
  */
-function visibleModels(userId: string): string[] {
+export function visibleModels(userId: string): string[] {
   const user = getUserById(userId);
   if (!user) return [];
   const isAdmin = user.role === 'admin';
@@ -139,7 +139,7 @@ function assertModelVisible(userId: string, model: string): void {
   if (!allowed) throw validationError('model', 'this model is not available for your plan');
 }
 
-function toConversation(request: PreviewRequest): NeutralConversation | null {
+export function toConversation(request: PreviewRequest): NeutralConversation | null {
   const messages = [
     ...request.conversation.map((entry) => ({ role: entry.role, content: entry.text })),
     { role: 'user', content: request.message },
@@ -167,13 +167,14 @@ export function previewInjection(userId: string, request: PreviewRequest): Previ
       plan: { features: empty, skipped },
       block: null,
       lastUserText: conv.lastUserText,
-      manifest: { genes: [], memories: [], units: 0, budgetUnits: config.inject.totalBudgetUnits },
+      manifest: { guidance: [], genes: [], memories: [], units: 0, budgetUnits: config.inject.totalBudgetUnits },
       degraded: [],
     };
   }
   const { plan } = planned;
   const assembly = assembleInjection({ plan, conv, config, review: null, notice: null });
   const budget = assembly.composition.plan;
+  const guidanceTitles = new Map(assembly.guidance.map((entry) => [entry.id, entry.title]));
   const geneNames = new Map(assembly.genes.map((hit) => [hit.gene.id, hit.gene.name]));
   const titles = new Map([...assembly.pinned, ...assembly.related.map((hit) => hit.memory)].map((m) => [m.id, m.title]));
   return {
@@ -181,6 +182,11 @@ export function previewInjection(userId: string, request: PreviewRequest): Previ
     block: assembly.composition.text,
     lastUserText: conv.lastUserText,
     manifest: {
+      guidance: budget.guidance.map((entry) => ({
+        id: entry.id,
+        title: guidanceTitles.get(entry.id) ?? entry.id,
+        always: entry.always,
+      })),
       genes: budget.genes.map((gene) => ({ id: gene.id, name: geneNames.get(gene.id) ?? gene.id, score: gene.score, tier: gene.tier })),
       memories: budget.memories.map((memory) => ({
         id: memory.id,

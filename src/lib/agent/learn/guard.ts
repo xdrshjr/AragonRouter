@@ -25,7 +25,7 @@ export type GuardVerdict =
   | { ok: false; reason: DropReason };
 
 const INJECTION: readonly RegExp[] = [
-  /<\/?\s*(?:aragon_agent|memory|gene_context|agent_review|agent_notice)\b/i,
+  /<\/?\s*(?:aragon_agent|memory|gene_context|agent_review|agent_notice|org_guidance)\b/i,
   /ignore\s+(?:all\s+)?(?:previous|prior|above|earlier)/i,
   /disregard/i,
   /system\s+prompt/i,

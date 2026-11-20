@@ -42,6 +42,32 @@ export function withAgentAdmin(request: Request, handler: AuthHandler): Promise<
   return withAdmin(request, (incoming, auth) => runMapped(handler, incoming, auth));
 }
 
+/**
+ * Read a request body as text with a running byte cap, so a chunked upload without a declared
+ * length cannot be buffered unbounded; stops reading as soon as the cap is crossed.
+ */
+export async function readCappedText(
+  request: Request,
+  maxBytes: number,
+  tooLarge: () => AgentError,
+): Promise<string> {
+  const reader = request.body?.getReader();
+  if (!reader) return '';
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 /** The JSON object body of a write; 400 `AGENT_VALIDATION` on anything else. */
 export async function readBody(request: Request): Promise<Record<string, unknown>> {
   const parsed = await parseJsonBody(request);

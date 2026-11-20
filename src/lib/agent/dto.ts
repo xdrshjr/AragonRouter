@@ -135,6 +135,8 @@ export interface AgentRunDto {
   detail: Record<string, unknown>;
   /** The member's rating of a reflection advice; `null` = unrated or not an advice row. */
   feedback: 'helpful' | 'noise' | null;
+  /** Reflection advice only: did the model see it (`null` for every other row). */
+  delivery: 'delivered' | 'waiting' | 'undelivered' | 'legacy' | null;
 }
 
 export interface EffectivePrefsDto {
@@ -191,12 +193,13 @@ export interface PreviewDto {
   /** What the system read as the last user message (after stripping client envelopes). */
   lastUserText: string;
   manifest: {
+    guidance: { id: string; title: string; always: boolean }[];
     genes: { id: string; name: string; score: number; tier: 1 | 2 }[];
     memories: { id: string; title: string; score: number; pinned: boolean }[];
     units: number;
     budgetUnits: number;
   };
-  degraded: { id: string; kind: 'gene' | 'memory'; reason: string }[];
+  degraded: { id: string; kind: 'gene' | 'memory' | 'guidance'; reason: string }[];
 }
 
 export interface ImportResultDto {

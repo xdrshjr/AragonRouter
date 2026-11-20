@@ -55,6 +55,14 @@ function safeInsertRun(run: Parameters<typeof insertRun>[0]): void {
   }
 }
 
+/**
+ * The advice is only parked for the conversation's next request: `delivered` flips to true once
+ * that request reached the upstream (spec P3-8), and `expiresAt` tells "still waiting" from "never".
+ */
+function adviceDetail(text: string, ttlSec: number): Record<string, unknown> {
+  return { advice: text.slice(0, 600), delivered: false, expiresAt: Date.now() + ttlSec * 1000 };
+}
+
 function enqueueReview(context: FinishContext, fast: ResolvedFastTarget, turn: number): void {
   const { plan, conv, convKey, outcome, config } = context;
   if (!convKey) return;
@@ -86,8 +94,10 @@ function enqueueReview(context: FinishContext, fast: ResolvedFastTarget, turn: n
       try {
         const result = await runReview(job);
         recordTokens(plan.userId, 'fast', result.inputTokens, result.outputTokens);
+        const isAdvice = result.status === 'advice' && result.text !== null;
         safeInsertRun({
           ...base,
+          ...(isAdvice && result.runId ? { id: result.runId } : {}),
           kind: 'reflection',
           status: result.status,
           reason: result.reason,
@@ -95,7 +105,7 @@ function enqueueReview(context: FinishContext, fast: ResolvedFastTarget, turn: n
           inputTokens: result.inputTokens,
           outputTokens: result.outputTokens,
           latencyMs: result.latencyMs,
-          detail: result.text ? { advice: result.text.slice(0, 600) } : {},
+          detail: result.text ? adviceDetail(result.text, plan.reflection.ttlSec) : {},
         });
       } finally {
         states.update(convKey, { inFlight: false });

@@ -11,6 +11,7 @@ import { isUnauthorized } from '@/components/console/api';
 import { ActivityTab } from '@/components/console/intelligence/ActivityTab';
 import { BreakerBadge } from '@/components/console/intelligence/BreakerBadge';
 import { FastModelTab } from '@/components/console/intelligence/FastModelTab';
+import { GuidanceTab } from '@/components/console/intelligence/GuidanceTab';
 import { ModelPolicyTab } from '@/components/console/intelligence/ModelPolicyTab';
 import { OverviewTab } from '@/components/console/intelligence/OverviewTab';
 import { SettingsTab } from '@/components/console/intelligence/SettingsTab';
@@ -255,6 +256,8 @@ function TabBody({ tab, page, config, onGoTab, onEnable }: TabBodyProps): ReactN
       );
     case 'tiers':
       return <TiersTab config={config} onSave={page.save} />;
+    case 'guidance':
+      return <GuidanceTab config={config} onSave={page.save} />;
     case 'users':
       return <UsersTab />;
     case 'activity':

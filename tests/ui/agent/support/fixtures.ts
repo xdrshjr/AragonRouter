@@ -60,6 +60,7 @@ export function runFixture(patch: Partial<AgentRun> = {}): AgentRun {
     turn: null,
     detail: {},
     feedback: null,
+    delivery: null,
     ...patch,
   };
 }
@@ -125,6 +126,7 @@ export function previewFixture(patch: Partial<PreviewResult> = {}): PreviewResul
     block: '<aragon_agent v="v1">\n<memory>\n- [mem_1] Use pnpm\n</memory>\n</aragon_agent>',
     lastUserText: 'how do I install deps',
     manifest: {
+      guidance: [],
       genes: [{ id: 'gn_1', name: 'Install rules', score: 0.62, tier: 1 }],
       memories: [{ id: 'mem_1', title: 'Package manager', score: 0.9, pinned: true }],
       units: 120,

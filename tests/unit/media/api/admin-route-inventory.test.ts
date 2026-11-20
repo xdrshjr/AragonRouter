@@ -13,9 +13,10 @@ import { describe, expect, it } from 'vitest';
 
 const API_ROOT = path.join(process.cwd(), 'src/app/api');
 // 67 before the media plane, plus the 28 handlers of the agent layer and the 6 added by
-// its second iteration (probe, effect, inbox count, advice feedback, gene export and import).
-const BASELINE_ROUTES = 101;
-const TOTAL_ROUTES = 142;
+// its second iteration (probe, effect, inbox count, advice feedback, gene export and import) and the
+// 6 of its third (organization guidance: 5 administrator routes and 1 member route).
+const BASELINE_ROUTES = 107;
+const TOTAL_ROUTES = 148;
 const DOC_ROUTES = ['docs/reference/route.ts', 'docs/skill/route.ts', 'docs/manifest/route.ts',
   'docs/runtime/route.ts','me/skill-installs/route.ts','me/skill-installs/[id]/route.ts',
   'skill/install/redeem/route.ts','skill/install/complete/route.ts'];

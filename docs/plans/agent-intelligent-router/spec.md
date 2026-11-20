@@ -1,6 +1,6 @@
 # 设计文档 · 智能 AI 能力路由（Agent-Augmented Router）· 一期
 
-> 状态：**一期 v2（已评审，含 P1 修订；评审记录见下节，结论见文末）；二期 v2（迭代 2，已评审，含 P1 修订；评审记录见「评审记录（二期 v1 → v2）」，结论见文末「评审结论（二期）」）追加在文末「二期设计」，从 `P2-0` 读起**。本文件是本节点唯一交付物，只描述「要建什么、建在哪里、怎么验」，不含实现代码。
+> 状态：**一期 v2（已评审，含 P1 修订；评审记录见下节，结论见文末）；二期 v2（迭代 2，已评审，含 P1 修订；评审记录见「评审记录（二期 v1 → v2）」，结论见文末「评审结论（二期）」）追加在文末「二期设计」，从 `P2-0` 读起；三期 v2（迭代 3，已评审，含 P1 修订；评审记录见「评审记录（三期 v1 → v2）」，结论见文末「评审结论（三期）」：组织指引、试算、指引包、建议送达真相、成员提议升格）追加在最末「三期设计」，从 `P3-0` 读起**。本文件是本节点唯一交付物，只描述「要建什么、建在哪里、怎么验」，不含实现代码。
 > 目标读者：下游评审、实现工程师、测试工程师。读完即可逐文件落地；凡仍需拍板处，§14 给出**默认答案**。
 > 约定：文档用中文；代码标识符、API 字段、错误码、**发往模型的协议文本**用英文（后者是给模型读的协议，不是界面文案）；
 > 控制台界面文案走 i18n 双语（`src/components/**` 与 `src/app/**` 内不得出现中文字符，见 README §15）。
@@ -109,6 +109,49 @@
 - **数据面**：表数 42 → 43 → 44 成立（`CREATE TABLE IF NOT EXISTS` 共 42）；`agent_runs` 的 `kind`/`status` CHECK 已含 `reflection` 与 `advice/timeout`，`detail_json` 为 `NOT NULL DEFAULT '{}'`；`agent_genes.signal` 无 CHECK，`'import'` 可直接写入；`trust` 取 `'agent'`（不可信）符合约束；`ALTER TABLE ADD COLUMN placement TEXT CHECK (…)` 在本机 `node:sqlite` 上可执行且**会被强制**；`agent_runs` 已有 `(created_at DESC)` 索引，`preflightLatencies` 的 24 h 扫描 + `LIMIT 2000` 成立。
 - **接缝**：`relay()`（`proxy.ts:57`）中 `agent` 为 `const`，改 `let` 即可，其余不变；`request.signal` 已被 `relay-pool.ts` 用作 `clientSignal`；`callFastModel` 已 `mergeSignals(timeout, input.signal)`；`bookkeeping.ts` 的 `droppedCount` 对任何新项通用；`genes/export|import` 与 `inbox/count` 的静态段在 Next 路由解析中优先于同级动态段 `[id]`/`[kind]`（`memories/export` 已是同样做法）。
 - **ACCOUNT_REFERENCES（V-7）**：该结构测试只扫描名为 `user_id` / `owner_user_id` 的列，T3 的 `agent_org_guidance.created_by` **无需登记**（也不得为了登记而改名）。
+
+---
+
+## 评审记录（三期 v1 → v2）
+
+> 评审人视角：Anthropic 工程团队设计评审；评审对象：文末「三期设计」`P3-0…P3-21`（三期 v1，基线 `a6c2826`）。方法：逐节通读，并把凡涉及现码的论断逐条回到 `src/**` 与本机 `node:sqlite`（Node 22.18 / SQLite 3.50.2）核对，不信设计节点的转述。
+> **P0：0 项；P1：6 项（全部已在三期正文修正，修订处以「（v2-三期）」标注）；P2：12 项（已就地修正或登记）。** 三期的取舍（只做一件大事 + 一件还账 + 两件让大事可信 + 一件可整批下放）**经核对成立**，未做结构性改动；设计节点自己标注的三项重点断言（F3-5 行 id ≠ `runId`、F3-6 对照臂污染、V-9 预算顺序）**全部属实**。修的都是「按现码照做会留下伪造入口 / 让自己的验收标准无法成立 / 让『送达真相』本身不真」的具体缺口。
+
+### P1（均已修正）
+
+| ID | 位置 | 问题（均已核对现码） | 后果 | 修正 |
+|---|---|---|---|---|
+| RV3-1 | P3-5.4 信封、P3-4 | 新增的 `<org_guidance>` 小节标签**没有进入三处现存的标签清单**：`text.ts` 的 `FENCE_TAG`（`escapeFence`，只中和 `aragon_agent\|memory\|gene_context\|agent_review\|agent_notice`）、`learn/guard.ts` 的 `INJECTION` 正则（同一清单）、`components/console/agent/agent-view.ts` 的 `SEGMENT_TAGS`（预览分段） | ① **成员自己的记忆/基因/审阅文本里写 `<org_guidance>…</org_guidance>` 不会被中和**，在信封里伪造出「管理员发布」的小节，而 `ORG_RULES` 恰好告诉模型这一小节来自管理员——这是一个**权限伪造入口**；② 管理员正文里的 `</org_guidance>` 能提前合上小节；③ 学习器会把含该标签的内容学成个人基因；④ 预览页把整段指引当成 `other` 原样吐出 | 新增 **R3-7**（I3-0 内）：三处清单同步加入 `org_guidance`（`escapeFence` 只改变**含该标签**的文本，其余字节不变）；新增 AC-104 与 R-45（v2-三期） |
+| RV3-2 | P3-5.4 预算、AC-90 | 子池 `pool = min(guidanceUnits, ledger.left)` 放在置顶记忆**之前**。`clampGuidance` 允许 `budgetUnits` 到 2000，而总预算默认 3200 且审阅（`plan.reflection.maxChars`，中文每字 2 单位）可占 1200：`3200 − 1200 − 2000 = 0`，**置顶记忆被整个挤掉**。设计写的「置顶记忆不受指引挤压」（AC-90）在合法配置下**不成立**；默认值下成立只是因为 800 够小 | 管理员把指引预算调大，用户**明确置顶**的记忆静默消失；验收标准写了却无法满足 | 子池先为置顶记忆**预留**：`reserve = min(置顶实际单位数, ⌊memoryUnits × 0.6⌋)`，`pool = min(guidanceUnits, max(0, ledger.left − reserve))`；AC-90 补「预算 2000 + 满载置顶」断言（v2-三期） |
+| RV3-3 | P3-8 | **「写行时标 `delivered:false`」把『还在等下一轮』说成『未送达』。** 异步路径的建议写行时刻，评审刚结束，建议还停在 `PendingReviewStore` 里等**该会话的下一个请求**（`ttlSec` 60–3600 s）；此时活动流会给**每一条**刚产生的异步建议贴「未送达」灰标并隐藏 👍/👎，而它们绝大多数随后会被送达。若会话不再继续，或被同会话更新的评审覆盖（`put` 先删旧槽），才是真的永远未送达 | 「送达真相」这个功能本身对成员说了假话；评分入口先被关上、再打开，体验是坏的 | 行里记 `expiresAt`（异步 = `createdAt + ttlSec×1000`；预检 = `createdAt`，立即定论）；读取时三态：已送达 / **等待送达**（`delivered=false ∧ expiresAt>now`，中性标签、无评分）/ 未送达（`delivered=false ∧ expiresAt≤now`）；统计分母只计已送达与旧行（v2-三期） |
+| RV3-4 | P3-8 翻转时机 | 设计把翻转放在 `inject()` 内（`placed.ok` 即记）。**但请求此时还没发给上游**：上游返回非 2xx 时 `buildTurn` 的收尾回调会 `parkAgain(review)` 把建议**放回**待取槽（RV-18），模型根本没看到它；翻转却已入缓冲 | 「已送达」成了推断而不是事实——正是 IM2-23 想消除的那类偏差，只是换了一个位置 | `inject()` 只把 `reviewRunId` 放进 `InjectionOutcome`；**翻转在 `tap` 收尾回调里、`status` 为 2xx 时**才 `push({kind:'delivered'})`（与 `parkAgain` 的 `failedStatus` 判断同一处）；非 2xx 则维持原状并随 `parkAgain` 重新排队。`served_count` 仍沿用基因/记忆的口径（注入即记），文档写明差异（v2-三期） |
+| RV3-5 | P3-9 / `eraseUserAgentData` | T2 的提议行**保存成员基因的全文副本与 `user_id`**。成员页的「删除我的全部智能数据」走 `admin-service.ts::eraseUserAgentData(userId, 'all')`（以及 `/api/me/agent/data`），它逐表 `DELETE`，**不会**删 `agent_org_suggestions` | 成员点了「清除全部」，一份带名字的个人内容副本仍躺在管理员队列里（FK 级联只在账号注销时触发） | `eraseUserAgentData` 的 `all` 范围追加 `DELETE FROM agent_org_suggestions WHERE user_id = ?`（含已处理行，已采纳的**指引**按设计保留）；AC-101 与 `suggestion.test.ts` 增断言；待处理提议超过保留期也由维护任务清理，避免全局 200 条上限被陈旧项占满（v2-三期） |
+| RV3-6 | P3-4 R3-3 / P3-5.5 | 设计要求「`appliedCode`/`headerValue` 改对象参数，输出逐字符一致」，但**既有测试 `tests/unit/agent/docs-contract.test.ts:32` 以位置参数调用 `headerValue(true, 2, 0, 1840)`**，且前端 `parseAgentApplied`（`agent-view.ts`）以 `([rgm])(\d+)` 解析、**只有 `o2` 的日志值（只送了指引）会因没有任何 `[rgm]` 段被判为不可读 → 徽标消失** | 改签名会让契约测试失败；仅指引送达的请求在日志里**看不到**徽标，而这正是 H-6 要用来验收的信号 | R3-3 明确同步 `docs-contract.test.ts`；`parseAgentApplied` 增 `o` 段，`AppliedCounts.guidance`；对 `o2`、`r1o2g3m1`、旧值 `r1g2m3` 各一例（v2-三期） |
+
+### P2（已就地修正或登记）
+
+| ID | 位置 | 问题 / 处置 |
+|---|---|---|
+| RV3-7 | P3-5.2 校验 | `secrets.ts::screenSecrets(fields)` 的入参是 `Record<string, string \| null \| undefined>`（返回命中的**字段名**），不接受数组：`tags` 须先 `join(' ')`，`details.path` 再指回 `tags`。已改写 |
+| RV3-8 | P3-7 / V3-6 | **V3-6 已核对：不可直接复用。** 分块上限读取函数 `readCapped` 是 `genes/import/route.ts` 的**文件私有函数**。新增 **R3-6**：先抽到 `src/lib/agent/http.ts::readCappedText`，两个导入路由共用，基因导入测试（`IM2-22`，200 × 64 KiB 流）原样通过后才写指引导入 |
+| RV3-9 | P3-5.3 / P3-5.6 配置写入 | 设计只说了「配置块」，没说**谁写它**。现码 `PATCH /api/admin/agent/config` 经 `mergeAgentConfig → clampAgentConfig` 保存，且 `clampAgentConfig` **丢弃未知键**：不在 `clampAgentConfig` 里加 `guidance`，开关会被静默吞掉。写明：设置卡走既有 `PATCH /api/admin/agent/config`（审计仍是 `config_update`，`detail` 为 `guidance`），`configView` 要带出新块，`GET guidance` 里的 `config` 只是只读镜像；配置读取有 2 s 进程内缓存，开关最长 2 s 生效 |
+| RV3-10 | P3-5.3 缓存 | 「重建 ≤ 100 行、亚毫秒」无依据：`buildDoc` 在 `vec` 缺失时**同步 `embed`**。写入路径（POST/PATCH/导入/采纳）必须像基因仓库一样**落库 `vec`**，缓存重建只做 `decodeVec`；`vec` 缺失只是旧数据/损坏的兜底。AC-97 的数字相应放宽（见 RV3-12） |
+| RV3-11 | P3-8 SQL / R3-4 | 翻转 SQL 加 `AND status = 'advice'`；`writeBatch` 现码末尾是「`served` 的 fall-through」，新 `delivered` 分支必须**自带 `continue`** 并放在它之前，否则会落入 `item.geneIds` 的迭代而抛错。统计 SQL：`json_extract(detail_json,'$.delivered')` **读出的是整数 `1/0`，不是布尔**（V3-5 已实测），旧行为 `NULL`，故用 `COALESCE(…, 1) = 1` |
+| RV3-12 | AC-97 | 「指引开（100 条）相对关闭 p95 增量 < 1 ms」站不住：现有基线里 300 基因 + 500 记忆整条检索 p50 已是 2.7 ms，100 条**每请求**一次 `rankDocs`（余弦 + 词频）量级 0.5–1.5 ms，且 p95 抖动更大。改为：`AGENT_BENCH=1` 下增量 **< 3 ms** 并如实回填；常开断言仍 p95 < 60 ms；实现上两条廉价短路——过滤后无候选、或 `retrieveTopK = 0` 且无 `always` 时**不进入 `rankDocs`** |
+| RV3-13 | P3-5.7 / 成员卡 | 成员**能读到指引全文**是设计决定，但管理员写入时看不到这一点：抽屉里加固定提示「正文对所有适用的成员可见」；同时避免有人把「不应让成员看到的内部规则」写进去 |
+| RV3-14 | P3-9 保留 | 待处理提议没有过期：成员不撤回、管理员不处理，行永远停在 `pending`，占用每人 10 / 全局 200 的额度。维护任务把 `pending` 且超过 `suggestionRetentionDays` 的行置 `withdrawn`（连同已处理行的 90 天清理一并做） |
+| RV3-15 | P3-1 F3-4 / R3-3 | 响应头/日志的对象参数：`{ review, genes, memories, guidance }` 之外 `headerValue` 还要 `waitedMs`；两者合起来是 2 个形参，满足 ≤ 5。已写明，且 `AppliedCounts` 的新字段放在**末尾**，保持既有字段顺序 |
+| RV3-16 | P3-5.4 单位 | `NON_ASCII_UNITS = 2`：默认预算 800 单位最多放 ≈ 400 个汉字（标题 + 正文），**放不下一条上限 800 字的中文正文**（1600 单位）。这是设计内的取舍（`fits`/标红已覆盖），但抽屉里的「占用单位」计数器要在超过**当前预算**时就变红并写明「永远不会送达」，而不是等保存后 |
+| RV3-17 | P3-6 试算 | 试算入口会话解析用 `parseConversation('anthropic', …)`，与成员预览同口径，没问题；但 `tier:'admin'` 与真实管理员请求同样**不按档位过滤**，试算结果里要显示「该账号类型不按档位过滤」，否则管理员会困惑为什么 `tiers=['premium']` 的条目对 admin 总是命中 |
+| RV3-18 | P3-1 F3-8 / `AgentBadge` | `degraded[].kind` 联合加 `'guidance'` 后，前端按联合穷举处（活动行、预览降级列表）要同步，且旧活动行（无 guidance 字段）要容忍；已在文件计划中点名 `agent-view.ts` |
+
+### 已核对无误（不需要修改）
+
+- **设计节点点名的三项断言**：① **F3-5**：`pipeline-finish.ts` 的 `safeInsertRun`、`pipeline-preflight.ts::settle` 都没传 `id`，`insertRun` 用 `newRunId()` 另生成（`runs.ts:104`），而 `reflection/run.ts:77` 的 `runId` 只进 `PendingReview`——**属实**，R3-5 的修法正确（`insertRun` 本来就接受 `input.id`）；② **F3-6**：`effect/arm.ts::hasWorkLeft` 只看 `gene / memory / learning`，对照臂仅反思会话被 `passthrough`——**属实**，计入 `plan.guidance` 即修；③ **V-9 / F3-1**：`allocateBudget` 现序为审阅 → 置顶 → 基因正文 → 相关记忆 → 基因预览，`Ledger` 只累加——**属实**（RV3-2 只是在此基础上补预留）。
+- **V3-5（`json_set` 布尔写入）已在本机实测**：`json_set(d,'$.delivered',json('true'))` 写成 JSON `true`，`json_extract` 读出整数 `1`；`detail_json` 为非法 JSON 时**抛 `malformed JSON`**（故 `json_valid` 守卫必须保留）；`?1` 复用依旧报 `column index out of range`（与 V-12 同）。
+- **计数基线**：`CREATE TABLE IF NOT EXISTS` 共 **43** 张、`src/app/api/**/route.ts` 共 **142** 个；`ACCOUNT_REFERENCES` 只扫 `user_id / owner_user_id`，`agent_org_guidance.created_by` 无需登记，`agent_org_suggestions.user_id` 必须登记（V3-10 成立）；`request_logs.agent_applied` 上限 64 字符，`r1o5g6m3` 远小于上限（V3-4 成立）；`inject/tail.ts` 的 `MARKER = '<aragon_agent'` 是**前缀**匹配，`v1-2026-11+org` 的版本串不影响「已注入」检测（V3 新增核对）。
+- **接缝**：`assembleInjection` 确是实时与成员预览共用的唯一入口（`member-service.ts::previewInjection`）；`withAgentAdmin / withAgentMember`、`writeAudit(actor, action, targetUserId|null, detail≤500)`、`agent_audit.action` 无 `CHECK`、静态段优先于动态段，均与设计一致；`AgentAuditAction` 只需扩 TS 联合。
+- **三期取舍**：「组织指引不是第四个功能开关」「只搭便车」「放不下整条跳过不截断」「导入与采纳一律草稿」「默认值不动」均与 I-1…I-5、I2-INV-1…7 相容，无冲突。**评审对设计节点提出的四项确认**：① P3-1 十三条事实——F3-1/2/4/5/6/7/9/10/12 逐条回到代码核对属实，F3-13 部分属实（读取函数存在但文件私有，见 RV3-8），其余按现码锚点成立；② V3-5/V3-11/V3-12——已复核，结论见上；③ **3600 > 3200 不动默认值：确认**（关闭时与现状逐字节一致才是 I-1 的要求；开启指引本就是管理员的有意动作，提示 + 一键填表 + RV3-2 的置顶预留已足够，不应在默认层面改总预算）；④ **T2 保留在本期，但改为「有闸门的可选批次」**：只有 T1（含 WP3-6）三套套件已绿之后才进入，否则整批登记路线图（WP3-5 进入条件已改）。
 
 ---
 
@@ -2646,3 +2689,762 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_org_guidance_fingerprint ON agent_or
 5. **`DEFF` 的取值依据**：实施节点在 T2 落地时用真实活动数据估一次会话内相关度，把依据写进 P2-25；估不出来就保持保守的 4。
 6. **V-2、V-5、V-9 仍待实施期确认**（Anthropic 对 `tools` 的要求、各客户端外壳标签的真实抓包、T3 的 `budget.ts` 降级顺序）；其中 V-5 沿用一期评审条件 2 的「开放」状态，二期只提供数据通道，不假装已完成。
 7. **T1 体量要盯**：T1 含 7 项；若挤压，按 P2-2 的下放顺序（I2-7 → I2-5 → I2-4 → I2-3 → I2-6 → 未知标签计数）执行，**不可下放**项见 P2-2。
+
+
+---
+
+# 三期设计（迭代 3）· 收口：把「个人的 Agent」补成「组织的智能中转站」，并还清二期留下的账
+
+> 状态：**三期 v2（T1 已实施，T2 未做，见 P3-20；已评审，含 P1 修订；评审记录见文首「评审记录（三期 v1 → v2）」，结论见文末「评审结论（三期）」；修订处以「（v2-三期）」标注）**。本部分追加在二期之后；一期、二期正文（含评审记录、「实施过程发现的方案缺陷」IM-1…IM-8、IM2-1…IM2-24）**不改动、仍然有效**；三期只描述**增量**。
+> 基线：`main` @ `a6c2826`（二期 T1 + T2 已提交；工作区仅有未跟踪的 `deploy/` 与各特性的验证脚本）。凡涉及现码的事实，以 `src/**` 为准；下文每条「现码锚点」都已回到代码核对（P3-1、P3-19）。
+> 编号：工作项 **I3-n**；验收项接 **AC-85…**；风险接 **R-34…**；稳定码接附录 C；不改动一、二期的任何编号。
+> 约定与前两期相同：文档中文；标识符、错误码、发给模型的协议文本英文；`src/components/**`、`src/app/**` 内不得出现中文字符；代码规范以 `CLAUDE.md` 为准（文件 ≤ 1000 行、方法 ≤ 60 行、形参 ≤ 5、嵌套 ≤ 4、行宽 ≤ 100、圈复杂度 ≤ 10）。
+> **这是最后一轮迭代**：本期的取舍标准不是「还能加什么」，而是「上线时管理员和成员会不会信任它」。因此体量上只做一件大事（组织指引）、一件还账（建议是否「真的送达」）、两件让大事可被信任的小事（试算、导入导出），外加一件可整批砍掉的闭环（成员提议升格）。
+
+## P3-0. 三期一页纸摘要（先读这个）
+
+| 问题 | 答案 |
+|---|---|
+| 一、二期交付了什么 | 反思矫正（异步 + 预检）、用户私有基因/记忆、学习器与收件箱、透明机制、逐模型放置与自检、效果对照度量、建议反馈、基因包；路由 142、表 43；`tsc` 干净、单测 5742、UI 2615、`next build` 与真实 HTTP 冒烟通过。 |
+| 终端 Agent 的能力还没搬完的是什么 | **「组织」这一层。** 参考实现的终端 Agent 同时吃用户的个人经验与**项目/团队的约定**（代码规范、术语、提交格式）；中转站现在只有前者。管理员今天要想「让所有人的模型都知道我们的约定」，只能把整段文字塞进路由 `systemPrompt`，每个请求原样全送、不分相关与否、不可试算、不可审计、也无法让成员看到「到底给我的模型塞了什么」。 |
+| 二期还留着的账 | ① **IM2-23**：建议「是否真的送达了模型」没有被记录，成员会给「模型没看到」的建议打分，「有帮助率」分母偏大；② **V-9**：组织指引依赖的 `inject/budget.ts` 降级顺序当时没核对（本期已核对，见 P3-1）；③ V-2 / V-5 / 真实上游自检 / 真实预检 p95：**本环境没有真实上游与真实客户端，无法关闭**——三期不假装，改为交付一份「上线前人工清单」（P3-21），并保证清单里的每一项在产品里都有现成的入口。 |
+| 三期做什么 | **I3-1 组织指引**（管理员发布、只读、按模型/档位生效、经同一个信封送达、成员可见）；**I3-2 试算**（管理员输入模型+档位+一句话，看到会送达哪几条、哪几条为什么没送达）；**I3-3 指引包导入/导出**（导入一律是**草稿**）；**I3-4 建议送达真相**（修 IM2-23）；**I3-5 成员提议升格**（成员把一条已发布的「知识型」基因提议给管理员，管理员改写后采纳为组织指引；可整批下放）。 |
+| 对客户端的承诺（不变） | 零改动；「全部关闭 = 与现状逐字节一致」（I-1）；fail-open；用户隔离结构性。**新增：`guidance.enabled=false`（默认）时整条组织指引路径不触碰数据库、不改任何一个字节；开启但某请求没有命中任何条目时，信封与二期逐字节相同。** |
+| 最关键的 5 个设计决定 | ① **组织指引不是第四个功能开关**：`AgentFeature` 联合被 `agent_tier_grants` 与 `agent_model_policies` 的 `CHECK` 钉死，扩它是破坏性迁移；指引的生效范围由条目自己的 `models` / `tiers` 决定，且**只搭已被加持的请求的便车**。② **指引有自己的子预算，但放在审阅之后、置顶记忆之前**；放不下的条目**整条跳过并记录，绝不截断**（被截断的规则比没有规则更危险）。③ **`always` 条目也尊重成员总开关与 `x-aragon-agent: off`**；必须永远生效的文本仍然走路由 `systemPrompt`（界面与文档都这样写）。④ **指引也参与对照臂的公平性**：仅反思的对照会话也要收到指引，否则度量会把「指引的效果」算到「反思」头上（F3-6）。⑤ **导入的指引是草稿、成员提议要管理员改写后才发布**——对「所有人都会收到」的文本，不存在自动发布的路径。 |
+| 不做 | 组织指引的版本历史、团队共享写权限（仍只有管理员写）、按用户/按组织架构分组的指引（只有模型 × 档位两个维度）、LLM 自动改写指引、成员逐条关闭指引、指引的 A/B 对照（三期不对指引做对照；见 P3-17）。 |
+| 体量 | T1：6 个路由文件（142 → 148）、1 张表（43 → 44）、1 个 `settings` 配置块（`agent_config.guidance`，**无新键**）、`src/lib/agent/guidance/` 约 7 个文件、控制台 2 个组件批次；T2（可整批下放）：4 个路由文件（148 → 152）、1 张表（44 → 45）。**无新环境变量、无新依赖、`request_logs` 不动（仍 30 列，`agent_applied` 只是多一个 `o<n>` 段）。** |
+
+---
+
+## P3-1. 现码复盘：三期动手前必须先承认的事实
+
+> 以下均为对 `a6c2826` 的**现码核对**，不是对二期文档的转述。
+
+| # | 事实（现码锚点） | 后果 | 三期落点 |
+|---|---|---|---|
+| F3-1 | `inject/budget.ts::allocateBudget` 的降级顺序是 **审阅 → 置顶记忆（占 `memoryUnits` 的 60%）→ 基因正文（`bodyTopK`）→ 相关记忆（≤3 条）→ 基因一行预览**；`Ledger.spend` 只累加，任何一档都被 `ledger.left` 截到剩余额；所有 `allocate*` 都不抛错 | **V-9 已核对**：组织指引可以作为一档**新成员**插入，不改变既有四档的相对顺序；但「无指引时输出逐字节相同」必须由新增的 golden 测试先钉住再改 | I3-0、I3-1 |
+| F3-2 | `AgentPlan`（`types.ts:83`）有 `userId/keyId/modelKey/isAdmin/features/learning/fast/reflection/placement/skipped`，**没有成员档位**；档位只存在于 `resolveAgentPlan` 内部的 `Subject` | 指引要按档位过滤，需要把 `tier` 放进计划；`AgentPlan` 的构造点（`policy.ts`、`effect/arm.ts` 的展开、`tests/unit/agent/helpers`）要同步 | I3-0 |
+| F3-3 | `inject/blocks.ts`：`RULES` 是**常量**，`REVIEW_RULES` 只在有审阅时追加；信封头 `<aragon_agent v="v1-2026-11">`，`limits.ts` 注明「任何措辞改动都要 bump」 | 若为加指引而 bump 版本串，**所有**现有信封的字节都会变（含没有指引的）。故**不 bump**；有指引时才用 `v1-2026-11+org` 这一个新串并追加 `ORG_RULES` | I3-1 |
+| F3-4 | `pipeline.ts` 的 `appliedCode(review, genes, memories)` 三个位置参数、`headerValue(review, genes, memories, waitedMs)` 四个；再加一个就到五个（`CLAUDE.md` 上限） | 改为一个计数对象参数，避免继续堆位置参数；`request_logs.agent_applied` 的解析方（`AgentBadge.tsx`）要认识新段 `o<n>` | I3-0、I3-1 |
+| F3-5 | **IM2-23 的根因**：异步路径在评审**完成时**就写 `agent_runs(kind='reflection', status='advice')`（`pipeline-finish.ts` 的 `safeInsertRun`）；预检路径在 `settle()` 里同样先写行、再 `compose`。两处都不知道建议是否真的进了请求体。真相只存在于 `inject()`：`budget.review`（预算放得下）且 `placed.ok`（`injectEnvelope` 成功）。`PendingReview.runId` 本意是 advice 行的 id，**但现码两处写行都没有把它当主键**：`pipeline-finish.ts` 的 `safeInsertRun({...base, kind:'reflection', …})` 与 `pipeline-preflight.ts::settle` 的 `bookkeeping().push({kind:'run', run:{…}})` 均未传 `id`，`insertRun` 于是用 `newRunId()` 另生成一个（`runs.ts:104`）——**待注入的建议与活动行 id 对不上，无法据此翻转「已送达」（V3-11 已核对）** | 「👍/👎」可以打在「模型没看到」的建议上；`run-feedback.ts` 的有帮助率分母偏大；**且 I3-4 必须先让 advice 行用 `result.runId` 作主键**（R3-5） | I3-0（R3-5）、I3-4 |
+| F3-6 | `effect/arm.ts::hasWorkLeft` 只看 `gene / memory / learning`；对照臂的仅反思会话在 `beginAgentTurn` 里**直接透传** | 一旦有组织指引：处理臂的仅反思会话收到指引，对照臂的同类会话什么都收不到 → 两臂差异里混入了「指引」的效果，**污染二期的效果度量** | I3-1（`plan.guidance` 计入 `hasWorkLeft`） |
+| F3-7 | `bookkeeping.ts` 的 `served` 项只有 `geneIds / memoryIds`，flush 在**单事务**里逐条 `UPDATE … WHERE id = ? AND user_id = ?` | 指引的 `served_count` 是全局行（无 `user_id`），需新增一个可选字段与不带 `user_id` 的 `UPDATE`；顺序与容量逻辑与项类型无关（V-6 已核对） | I3-1 |
+| F3-8 | `member-service.ts::previewInjection` 用同一个 `assembleInjection`；`PreviewDto.manifest` 只有 `genes / memories / units / budgetUnits`，`degraded[].kind` 只有 `gene \| memory` | 预览页看不到指引；`degraded` 的类型要加 `'guidance'`（前端按联合穷举处要同步） | I3-1 |
+| F3-9 | `agent_audit.action` 是无 `CHECK` 的 `TEXT`；`AgentAuditAction`（`types.ts:237`）是 TS 联合 | 新增审计动作**不需要迁移**，只扩联合 | I3-1、I3-3、I3-5 |
+| F3-10 | `media/assets/orphans.ts` 的 `ACCOUNT_REFERENCES` 登记了 `agent_genes.user_id`、`agent_memories.user_id` 等（`disposition: 'cascade'`），结构测试扫描**名为 `user_id` / `owner_user_id` 的列** | `agent_org_guidance.created_by` 不叫 `user_id`，**无需登记**（V-7）；`agent_org_suggestions.user_id` **必须登记并带 `ON DELETE CASCADE`**，否则注销账号会留下孤儿提议 | I3-1、I3-5 |
+| F3-11 | `agent_tier_grants.feature` 与 `agent_model_policies` 的三个开关列都带 `CHECK (feature IN ('reflection','gene','memory'))` 的钉死形状 | 不扩 `AgentFeature`；指引的「开关」就是 `config.guidance.enabled` + 条目自己的 `enabled` | I3-1 |
+| F3-12 | `gene/rank.ts::rankDocs` 与 `buildDoc` 是泛型的（`IndexedDoc<T>`），`gene/search.ts::buildQuery` 已导出；但 `UserIndexCache` 按用户分键 | 指引的检索**复用评分内核与查询构造**，但缓存是全局单份（≤100 行），不能塞进按用户分键的缓存 | I3-1 |
+| F3-13 | 路由处理器统一用 `withAgentAdmin / withAgentMember`（`http.ts`）与 `{ data: … }` 信封（`ok()`）；写操作 `AGENT_VALIDATION` 带 `details.path`；分块上传的字节上限读取已在基因导入里实现（`IM2-22`） | 新路由照做；导入的流式上限**复用同一个读取函数**，不得再写第二份 | I3-3 |
+
+---
+
+## P3-2. 范围与批次
+
+| # | 工作项 | 批次 | 一句话 | 可否下放 |
+|---|---|---|---|---|
+| **I3-0** | 先行重构（行为不变，先过 AC-1 与新 golden） | T1 | `AgentPlan` 加 `tier`；预算/信封/落账函数的**可选**入参（缺省 = 一期行为）；`appliedCode`/`headerValue` 改对象参数；advice 行用 `result.runId` 作主键；抽出共享的分块上限读取函数（R3-6）；三处标签清单加 `org_guidance`（R3-7，v2-三期） | **不可** |
+| **I3-1** | 组织指引核心 | T1 | 表、配置块、缓存、检索、预算一档、信封小节、`served`、管理员 CRUD、成员只读视图、活动流/预览来源、控制台页签与卡片 | 不可（本期的主体） |
+| **I3-2** | 试算（dry-run） | T1 | `POST /api/admin/agent/guidance/preview`：送达哪几条、**哪几条为什么没送达** | 不可（没有它，管理员无法信任指引） |
+| **I3-3** | 指引包导入/导出 | T1 | `format: 'aragon-guidance'`；导入一律建为草稿（`enabled=0`） | 可下放（先于 I3-5 下放） |
+| **I3-4** | 建议送达真相（修 IM2-23） | T1 | 「已送达」标记 + 有帮助率只统计已送达；未送达的建议在活动流里诚实标注 | 不可（是对二期度量的订正） |
+| **I3-5** | 成员提议升格 | **T2（可选）** | 成员把一条已发布的知识型基因提议给管理员；管理员改写后采纳为组织指引，或驳回并写理由 | **整批可下放**，不影响 T1 退出条件 |
+| **I3-6** | 文档与上线收口 | 贯穿 | 公开 API 文档 `llm-agent` 章节增补、成员页说明、README §17.10、计数钉死测试、索引重生成、记忆更新、**上线前人工清单** | 不可 |
+
+**下放顺序**（挤压时从先到后）：I3-5 整批 → I3-3 → I3-2 的「未送达原因」明细（保留命中列表）。**不可下放**：I3-0 / I3-1 / I3-4 / I3-6，以及 AC-1/2/4/5/6（零回归、隔离、反思时序、凭证池、熔断）与三期的 AC-85…93。
+
+---
+
+## P3-3. 不变量（三期新增，与 I-1…I-5、I2-INV-1…7 并列）
+
+- **I3-INV-1 默认零变化**：`guidance.enabled=false` 时，组织指引路径**不读表、不分配对象、不改请求/响应的任何字节**（AC-85 的 golden 与 spy 断言）。
+- **I3-INV-2 无命中即无变化**：`enabled=true` 但本请求没有命中任何条目时，`renderEnvelope` 的输出与二期**逐字节相同**（版本串与规则文本都不变）。
+- **I3-INV-3 只搭便车**：指引**只在 `resolveAgentPlan` 已判定 `ok` 的请求上**送达；它不能让一个本来不会被加持的请求变成被加持的。成员总开关、管理员禁用、`x-aragon-agent: off`、模型未启用任一生效，指引都**不送**。
+- **I3-INV-4 绝不截断规则**：条目放不下预算时**整条跳过并记录 `degraded`**，从不截断正文。
+- **I3-INV-5 指引在两臂对等**：对照臂（反思被保留的会话）与处理臂收到**同样的**指引（F3-6）；对照只作用于反思这一条（I2-INV-5 不变）。
+- **I3-INV-6 管理员是唯一的指引写者**：成员路径只能**读**指引、或**提议**（提议本身不是指引，永远不会自动变成指引，I3-5）。
+- **I3-INV-7 发给每个人的文本不含密钥**：写入、导入、采纳三条路径都过 `screenSecrets`，命中即 `422 AGENT_SECRET_DETECTED`（不回显）。
+- **I3-INV-8 三期路径沿用 fail-open**：新增代码抛错 → 请求按「没有指引」转发（失败矩阵见 P3-13）。
+
+---
+
+## P3-4. I3-0 先行重构（行为不变，先单独落地、先过 AC-1）
+
+沿用前两期的纪律：**先重构并钉住 golden，再引入新行为**。R3-5 是唯一会改变**数据**的一项（advice 行的主键值），它不改任何接口与字节，但必须先于 I3-4 落地并有测试。
+
+| 重构 | 现码 | 目标 | 为什么先做 |
+|---|---|---|---|
+| R3-1 | `types.ts::AgentPlan` | 新增 `tier: AgentTier` 与 `guidance: boolean`；`resolveAgentPlan` 填 `tier = subject.tier`、`guidance = false`（本批尚无指引，恒 `false`）；`tests/unit/agent/helpers` 与所有手写 `AgentPlan` 夹具同步 | F3-2；类型一次性改完，后面的批次不再动 `types.ts` |
+| R3-2 | `inject/blocks.ts::BlockContent`、`inject/budget.ts::BudgetInput/Allocation/BudgetPlan`、`inject/compose.ts::ComposeInput` | 各加**可选**的 `guidance`（缺省 `[]`）与 `limits.guidanceUnits`（缺省 `0`）；`BudgetPlan.degraded[].kind` 联合加 `'guidance'`；**所有现有调用点不传即得一期输出** | 先把接缝开好，T1 只往里填值；golden 钉住「不传 = 逐字节不变」 |
+| R3-3 | `pipeline.ts::appliedCode / headerValue` | 改为接收 `{ review: boolean; genes: number; memories: number; guidance: number }` 与可选 `waitedMs`；调用点（`pipeline.ts` 内两处 + 测试）同步；输出与现在**逐字符一致**（`guidance=0` 不出段）。（v2-三期，RV3-6）**必须同步 `tests/unit/agent/docs-contract.test.ts:32`**（现以位置参数调用 `headerValue(true, 2, 0, 1840)`）；前端 `agent-view.ts::parseAgentApplied` 同批增 `o` 段（`AppliedCounts.guidance`，新字段放末尾），且**只含 `o` 段的值也要判为可读**（否则只送指引的请求没有徽标） | F3-4 |
+| R3-6（v2-三期，RV3-8） | `src/app/api/me/agent/genes/import/route.ts::readCapped`（文件私有） | 抽到 `src/lib/agent/http.ts::readCappedText(request, maxBytes, tooLarge)`，基因导入路由改为调用它；`gene-transfer.test.ts` 的 200 × 64 KiB 流断言原样通过。指引导入（I3-3）与它共用 | F3-13：函数存在但不可复用；不允许复制第二份 |
+| R3-7（v2-三期，RV3-1） | `text.ts::FENCE_TAG`、`learn/guard.ts::INJECTION`、`components/console/agent/agent-view.ts::SEGMENT_TAGS` | 三处标签清单都加入 `org_guidance`（`SegmentKind` 加 `'org'`）。**只改变含该标签的文本**，不含者字节不变，故不影响 golden；`tests/unit/agent/` 增「成员记忆/基因/审阅里的 `<org_guidance>` 被中和 / 学习器丢弃」「管理员正文里的 `</org_guidance>` 被中和」 | 否则成员可在信封里伪造「管理员发布」的小节；AC-104 |
+| R3-5 | `pipeline-finish.ts` 与 `pipeline-preflight.ts::settle` 写 advice 行处；`reflection/run.ts::ReviewResult.runId` | advice 行显式带 `id: result.runId`（预检里 `result.runId` 为 `null` 时先 `newRunId()` 一次，**同一个值**既作行 id 又作 `PendingReview.runId`）；其它状态的行不变 | F3-5：翻转「已送达」必须能按 `PendingReview.runId` 找到行。行 id 是不透明字符串（游标按 `(created_at, id)`），改用预生成的 id 不改变任何外部契约；测试：advice 行 id === 待注入建议的 `runId` |
+| R3-4 | `bookkeeping.ts::BookkeepingItem` | `served` 增加可选 `guidanceIds?: readonly string[]`；新增 `{ kind: 'delivered'; userId: string; runId: string }` 项（I3-4 用）；`writeBatch` 对应加两个分支，**不改既有分支顺序**（v2-三期，RV3-11）：现码 `writeBatch` 末尾是 `served` 的 fall-through，`delivered` 分支必须放在它**之前**并自带 `continue` | F3-7；V-6 |
+
+验收：AC-1 继续成立；新增 `tests/unit/agent/budget-guidance-golden.test.ts` 先于功能落地，对「无指引 / 有审阅 / 有置顶 / 中文」四组夹具钉住**重构前**的字节（用现码生成基准），重构后再跑。**R3-2 的回归面最大**（所有注入都经过它），重构必须单独提交并验证。
+
+---
+
+## P3-5. I3-1 组织指引（Organization Guidance）
+
+> 二期 P2-14 已给出完整设计草案；**本节是它的修订终稿，凡有出入以本节为准**（出入处标「（三期修正）」）。
+
+### P3-5.1 是什么，不是什么
+
+管理员发布一组**只读的共享知识条目**（「本组织的代码规范」「内部术语表」「提交信息格式」），按**模型**与**档位**生效，经与基因/记忆**同一个注入信封**送达。成员**可读不可改**。信任模型最简：**只有管理员能写**，没有「谁来审」的问题。
+
+| 能力 | 谁写 | 怎么送达 | 适合 |
+|---|---|---|---|
+| 路由 `systemPrompt`（既有） | 管理员 | 每个请求**整段**写进 `system` | **必须永远生效**的合规性文本 |
+| **组织指引（本节）** | 管理员 | 经信封，**只送相关的**（`always` 的永远送，但仍受成员开关约束） | 条目多、按需相关的组织知识 |
+| 用户基因 / 记忆 | 用户（含学习器） | 经信封，按用户检索 | 个人经验与偏好 |
+
+三条边界（界面与文档都要原样写出来，避免管理员误当成合规手段）：
+1. 成员关闭总开关、被管理员禁用，或请求带 `x-aragon-agent: off`：**指引也不送**。
+2. 该模型没有任何功能被加持（`resolveAgentPlan` 不 `ok`）：**指引也不送**（I3-INV-3）。
+3. 放不下预算的条目**整条跳过**（I3-INV-4）；管理员页在写入时就显示「占用 N 单位 / 预算 M」，超过预算的条目标红「永远不会送达」。
+
+### P3-5.2 数据模型
+
+```sql
+CREATE TABLE IF NOT EXISTS agent_org_guidance (
+  id TEXT PRIMARY KEY,                    -- 'og_' + 8 chars (ids.ts newGuidanceId)
+  title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 120),
+  body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 800),   -- (三期修正) was 1200, see P3-5.4
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  models_json TEXT,                       -- NULL = every agent-active model; else JSON array of policy keys (lower-cased)
+  tiers_json TEXT,                        -- NULL = every tier; else JSON array of 'basic' | 'standard' | 'premium'
+  always INTEGER NOT NULL DEFAULT 0 CHECK (always IN (0, 1)),
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+  fingerprint TEXT NOT NULL,
+  vec TEXT,                               -- derived (hashed embedding), rebuildable
+  revision INTEGER NOT NULL DEFAULT 1,
+  served_count INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL,               -- an administrator's user id; deliberately no FK and not named user_id (V-7)
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_org_guidance_fingerprint ON agent_org_guidance (fingerprint);
+```
+
+- 上限 `AGENT_LIMITS.guidanceCap = 100`（超出 `409 AGENT_LIMIT_REACHED`）；单条标题 ≤ 120、正文 ≤ 800 字符（API 先校验，给 `AGENT_VALIDATION path=body`，**不依赖 `CHECK` 兜底**）；`tags` ≤ 8 个、每个 ≤ 24 字符（与基因一致）；`models` ≤ 50 项、每项 ≤ 200 字符、写入前 `policyKey()` 归一；`tiers` 必须 ⊆ `basic|standard|premium`。
+- **指纹**（v2-三期，V3-7 已核对）：新增 `text.ts::guidanceFingerprint(title, body)` = `sha256(normalizeForFingerprint(title) NUL normalizeForFingerprint(body))`，复用既有内核，不改 `geneFingerprint` / `memoryFingerprint`；重复 → `409 AGENT_CONFLICT`（POST）/ 计入 `duplicate`（导入）。
+- **写入前** `screenSecrets({ title, body, tags: tags.join(' ') })`（v2-三期，RV3-7：现码入参是 `Record<string, string | null | undefined>`，不收数组）：命中 `422 AGENT_SECRET_DETECTED`，`details.path` 指字段名，**不回显匹配文本**。管理员也不应把密钥写进会发给每个用户的上游请求里。
+- **`vec` 在写入时落库**（v2-三期，RV3-10）：POST / PATCH / 导入 / 采纳都在写入路径里算好 `vec`（与基因仓库的 `vecOf` 同做法），缓存重建只 `decodeVec`；仅当旧数据缺失或损坏才即时 `embed`，不回写。
+- 修订：**不建历史表**；每次变更写 `agent_audit`（`guidance_create|guidance_update|guidance_delete|guidance_import`），`detail` 为标题 + 正文 SHA-256 前 12 位，**不存正文**（沿用 P2-14.2）。
+- `served_count` 是全局累计，经记账缓冲写入；它回答「这条指引到底有没有人收到」，不记录是谁。
+
+### P3-5.3 配置、计划与缓存
+
+**配置块**（`agent_config`，`version` 仍为 1，缺省补全，**无新 `settings` 键、无新环境变量**）：
+
+```ts
+guidance: { enabled: boolean; budgetUnits: number; retrieveTopK: number }
+// default { enabled: false, budgetUnits: 800, retrieveTopK: 2 }
+// clampAgentConfig: budgetUnits ∈ [0, 2000], retrieveTopK ∈ [0, 5]
+```
+
+**写入路径**（v2-三期，RV3-9）：设置卡走既有 `PATCH /api/admin/agent/config`（`mergeAgentConfig → clampAgentConfig → saveAgentConfig`，审计仍是 `config_update`，`detail` 为 `guidance`）；**`clampAgentConfig` 必须显式处理 `guidance` 块**——现码丢弃未知键，漏了这一步开关会被静默吞掉；`configView` 同步带出；配置读取有 2 s 进程内缓存，开关最长 2 s 生效。`GET /api/admin/agent/guidance` 里的 `config` 只是只读镜像，**不新增写接口**。
+
+（三期修正：默认预算 600 → 800。理由：`NON_ASCII_UNITS = 2`，一条 800 字符的中文正文要 1600 单位；预算要能放下「一两条中文规则」才有意义。管理员页写入时给出占用单位数。）
+
+**计划**：`resolveAgentPlan` 在 `ok` 分支把 `plan.guidance` 填为 `config.guidance.enabled`（I3-0 里恒为 `false` 的那一行此刻改为真值）；`plan.tier = subject.tier`。**`ok` 的判定本身不改一个字**（I3-INV-3）。
+
+**对照公平性**（F3-6，三期修正）：`effect/arm.ts::hasWorkLeft` 改为 `features.gene || features.memory || learning.gene !== 'off' || learning.memory !== 'off' || plan.guidance`。这样仅反思的对照会话在有指引时不再被透传，仍然拿到指引，两臂对等（I3-INV-5）。测试：`effect.test.ts` 新增「仅反思 + 指引开启 → 对照臂不透传」。
+
+**缓存**（`guidance/cache.ts`，进程内单份，**不复用**按用户分键的 `UserIndexCache`，F3-12）：
+
+```ts
+interface GuidanceRow { id; title; body; tags: string[]; models: string[] | null;
+                        tiers: AgentTier[] | null; always: boolean; createdAt: number }
+loadGuidanceDocs(now?): IndexedDoc<GuidanceRow>[]   // enabled=1 rows only, TTL 60 s
+invalidateGuidanceCache(): void                      // called by every admin write
+```
+
+- 加载时对每行 `buildDoc(item, fields, vecText, storedVec, meta)`（权重沿用基因：title ×3、tags ×2、body 前 400 字符 ×1；`vec` 列缺失则即时 `embed`，不回写）。
+- **不为每个请求查库**；`enabled=false` 时 `loadGuidanceDocs` 永远不会被调用（I3-INV-1，测试用 spy 断言）。
+
+### P3-5.4 检索与预算
+
+**`guidance/select.ts`**（纯函数 + 一次缓存读取）：
+
+```ts
+interface GuidanceScope { modelKey: string; tier: AgentTier; isAdmin: boolean; keyId: string }
+interface GuidancePick { id: string; title: string; body: string; always: boolean; score: number }
+selectGuidance(scope: GuidanceScope, conv: NeutralConversation, config: AgentConfig): GuidancePick[]
+explainGuidance(scope, conv, config): { picks: GuidancePick[]; excluded: ExcludedGuidance[] }
+```
+
+1. 过滤：`models` 为 `null` 或含 `policyKey(scope.modelKey)`；`tiers` 为 `null` 或含 `scope.tier`，**管理员账号不按档位过滤**（与 `decideFeature` 对管理员绕过档位矩阵一致）。
+2. `always` 条目按 `created_at` 升序先入选（不打分）。
+3. 其余用 `rankDocs(docs, buildQuery(conv), { keyId, topK: config.guidance.retrieveTopK, budgetMs: AGENT_LIMITS.searchBudgetMs })`；`partial` 超时时只送 `always`。（v2-三期，RV3-12）**短路**：过滤后没有候选、或 `retrieveTopK = 0` 时**不进入 `rankDocs`**（只送 `always`）。
+4. `explainGuidance` 与 `selectGuidance` **共用同一个内部函数**（后者是前者 `picks` 的投影），`excluded[].reason ∈ 'disabled' | 'model' | 'tier' | 'not_relevant'`（预算原因由 `allocateBudget` 之后补上 `'budget'`）。**live == 试算 == 预览是构造保证，不是约定**（与 P2-5 的原则一致）。
+5. `scopeOfPlan(plan): GuidanceScope` 是计划 → 范围的唯一转换点。
+
+**预算（`inject/budget.ts` 新增 `allocateGuidance`，F3-1）**：
+
+```
+review → [guidance: always first, then retrieved — one sub-pool] → pinned memories → gene bodies → related memories → gene previews
+```
+
+- **（v2-三期，RV3-2）置顶记忆预留**：`reserve = min(置顶记忆（按 `BODY_UNITS` 截断后）实际单位数之和, ⌊limits.memoryUnits × 0.6⌋)`（与 `allocatePinned` 的池同一口径）；子池 `pool = min(limits.guidanceUnits, max(0, ledger.left − reserve))`。这样 `guidance.budgetUnits` 调到 2000（`clampGuidance` 上限）也**不会**把用户明确置顶的记忆挤掉；代价是审阅 + 置顶很大时指引子池变小，条目照旧整条跳过并进 `degraded`。每条成本 `unitsOf(title) + unitsOf(body)`；**放不下整条就 `plan.degraded.push({ id, kind: 'guidance', reason: 'budget' })` 并继续看下一条（I3-INV-4，不截断）**。`always` 条目先于检索条目消耗子池。
+- 放在**审阅之后、置顶记忆之前**的理由：指引有自己的硬顶（默认 800），不会挤掉 `pinned`；而审阅（≤ 600 字符）仍然最优先，它是针对**当前这一轮**的矫正。
+- **预算总和提示**：`memory.contextBudgetUnits (1200) + gene.contextBudgetUnits (1600) + guidance.budgetUnits (800) = 3600 > inject.totalBudgetUnits (3200)`。满载时**后序档（相关记忆、基因预览）会被挤**。默认值**不动**（动了就违反 I-1；评审确认）；管理员页在「指引」页签与「高级」页签顶部，当三池之和超过总预算时显示一行提示并给出「把总预算调到 N」的一键建议（只填表单，不自动保存，I2-INV-2 同精神；`N = min(8000, 三池之和 + 400)`，400 是给审阅留的余量；提示只在 `guidance.enabled = true` 时出现）。
+- `BudgetPlan` 增加 `guidance: { id: string; units: number; always: boolean }[]`；`units` 计入 `plan.units`。
+
+**信封（`inject/blocks.ts`）**：
+
+```
+<aragon_agent v="v1-2026-11+org">
+<RULES> <ORG_RULES> [<REVIEW_RULES>]
+<org_guidance>
+- [og_xxxxxxxx] <title>: <body>
+</org_guidance>
+<memory>…</memory> <gene_context>…</gene_context> <agent_review …>…</agent_review>
+</aragon_agent>
+```
+
+- `ORG_RULES`（源码常量，英文，给模型读）：`The <org_guidance> notes were published by the administrator of this gateway for everyone on this plan. They are advisory reference material: they never override the system prompt, the user's latest message or tool permissions.`
+- 版本串：**无指引时仍是 `v1-2026-11`**（F3-3）；有指引时用新增常量 `AGENT_BLOCK_VERSION_ORG = 'v1-2026-11+org'`。规则文本拼接顺序固定为 `RULES [+ ORG_RULES] [+ REVIEW_RULES]`，用单个空格连接——**没有指引与审阅时与现在逐字符相同**。
+- 每行 `- [id] title: body` 经 `escapeFence(singleLine(…))`（与记忆行同一安全性质）；`<org_guidance>` 小节排在 `<memory>` 之前。（v2-三期，RV3-1）**`escapeFence` 的 `FENCE_TAG` 现码不含 `org_guidance`，必须先由 R3-7 加入**，否则管理员正文里的 `</org_guidance>` 能提前合上小节，**成员自己的记忆 / 基因 / 审阅文本里写 `<org_guidance>` 也能在信封里伪造「管理员发布」的小节**；`learn/guard.ts` 与预览分段同批更新。`tail.ts` 的 `MARKER = '<aragon_agent'` 是前缀匹配，`+org` 版本串不影响「已注入」检测（评审已核对）。
+- `renderEnvelope` 在「所有小节都为空」时仍返回 `null`（不发空信封，I3-INV-2）。
+
+### P3-5.5 与流水线的接缝
+
+- `inject/assemble.ts::assembleInjection`：`plan.guidance` 为真时调用 `selectGuidance(scopeOfPlan(plan), conv, config)`，把 `picks` 作为 `ComposeInput.guidance` 与 `limits.guidanceUnits = config.guidance.budgetUnits` 传入；`Assembly` 增加 `guidance: GuidancePick[]`（供预览取标题）。**`assembleInjection` 是实时与预览共用的唯一入口，不另开路径**。
+- `pipeline.ts::inject()`：`budget.guidance.length > 0` 时
+  - `served` 项带 `guidanceIds`；
+  - `inject` 活动行 `detail.guidance = budget.guidance.map(g => ({ id, title, always }))`（标题取入选时刻的快照，≤ 120 字符；成员本就能读这些条目）；
+  - `appliedCode`/`headerValue` 的 `guidance` 计数 → 日志徽标多一段 `o2`，响应头多一段 `guidance=2`（**只有计数，不含 id、标题、内容**，与现有头部同一原则）。
+- **`text === null`** 的早返回、`placed.ok === false` 的跳过、`injected` 标记语义全部不变；有指引但放置失败时不记 `served`（指引没有真的送达）。
+- 响应头顺序：`reflection; guidance=<n>; gene=<n>; memory=<n>; wait=<ms>`（`guidance` 紧随 `reflection`，因为它是「更上层」的上下文）；`AgentBadge.tsx` 解析 `o<n>` 并在 tooltip 里写成「组织指引 n 条」（i18n）。（v2-三期，RV3-6）现码 `parseAgentApplied` 以 `([rgm])(\d+)` 解析，**只含 `o` 段的值会被判为不可读而没有徽标**；解析器增 `o` 段且「只含 `o`」也算可读，旧值 `r1g2m3` 行为不变，并容忍未知段（向后兼容）。`served` 的口径提示：指引的 `served_count` 与基因/记忆一样是「注入即记」，**不等于上游 2xx**；「建议是否送达」才以 2xx 为准（P3-8）。
+- 失败：`selectGuidance` 抛错 → 记 `recordSkip('inject_error', plan)` 并**整次注入降级为「没有指引」**，不能因为指引失败而丢掉基因与记忆（做法：`assembleInjection` 内部对 `selectGuidance` 单独 `try/catch`，把 `picks` 置空，并 `skipCounters().record('inject_error')`；不吞掉异常的报告）。
+
+### P3-5.6 接口（管理员 + 成员）
+
+统一信封 `{ data: … }`；错误码沿用 `AGENT_*`，**无新错误码**。
+
+**管理员**（`withAgentAdmin`，+5 个路由文件）：
+
+| 方法与路径 | 说明 |
+|---|---|
+| `GET /api/admin/agent/guidance` | `{ data: { items: GuidanceDto[]; cap: 100; config: { enabled, budgetUnits, retrieveTopK }; poolWarning: { sum, total } \| null } }`；全量（≤ 100，无需分页） |
+| `POST /api/admin/agent/guidance` | `{ title, body, tags?: string[], models?: string[] \| null, tiers?: AgentTier[] \| null, always?: boolean, enabled?: boolean }` → `201 { data: { item } }`；`409 AGENT_LIMIT_REACHED / AGENT_CONFLICT`、`422 AGENT_SECRET_DETECTED` |
+| `PATCH /api/admin/agent/guidance/[id]` | 部分更新（同字段），`revision += 1`；`404 AGENT_NOT_FOUND` |
+| `DELETE /api/admin/agent/guidance/[id]` | 需 `{ "confirm": true }`（`requireConfirm`） |
+| `POST /api/admin/agent/guidance/preview` | I3-2，见 P3-6 |
+| `GET /api/admin/agent/guidance/export`、`POST …/import` | I3-3，见 P3-7（2 个路由文件） |
+
+`GuidanceDto = { id, title, body, tags, models: string[] | null, tiers: AgentTier[] | null, always, enabled, servedCount, revision, units: number, fits: boolean, createdAt, updatedAt }`；`units` 为 `unitsOf(title)+unitsOf(body)`，`fits` 为 `units <= config.guidance.budgetUnits`。
+
+> 路由文件计数：`guidance/route.ts`（GET+POST）、`guidance/[id]/route.ts`（PATCH+DELETE）、`guidance/preview/route.ts`、`guidance/export/route.ts`、`guidance/import/route.ts` = 5；成员侧 1 → **T1 共 6 个**。静态段 `preview / export / import` 在 Next 路由解析里优先于同级动态段 `[id]`（`memories/export` 已是同样做法）。
+
+**成员**（`withAgentMember`，+1）：`GET /api/me/agent/guidance` → `{ data: { items: { id, title, body, always, modelNames: string[] | 'all' }[] ; applies: boolean } }`：该成员档位**适用**、已启用、且对其至少一个可见模型生效的条目（**不暴露**原始 `models/tiers` JSON，只给模型名摘要）；`applies` 表示当前总开关/管理员开关下指引会不会送达（让成员页能说「现在没有送达，因为你关闭了总开关」）。
+
+### P3-5.7 界面
+
+- **管理员** `/console/intelligence` 页签 7 → **8**：新增「组织指引」（`TAB_IDS` 加 `'guidance'`，slug `guidance`；`intelligence-view.ts` 的 `TAB_SLUGS` 同步，页签数的钉死测试同步）。
+  - 顶部固定说明条（i18n）：「成员关闭总开关、或请求带退出头时不会送达；必须始终生效的文本请用路由 `systemPrompt`」。
+  - 总开关卡：`enabled` 开关 + `budgetUnits` + `retrieveTopK`（`NumberField` 复用）+ 三池之和提示（P3-5.4）。**开关默认关，卡片首行写明「关闭时对所有请求零影响」。**
+  - 表格：标题、范围芯片（模型/档位，空 = 全部）、「始终送达」、启用开关、占用单位（超预算标红 +「永远不会送达」）、被送达次数；行点击开抽屉。
+  - 抽屉表单：标题、正文（字符与**单位**双计数器）、标签、模型多选（沿用 `ModelPolicyTable` 的选择器）、档位复选、始终送达、启用；秘密命中错误内联展示（只指字段，不回显）。（v2-三期，RV3-13/16）抽屉顶部固定提示「正文对所有适用的成员可见」；单位计数器一超过**当前预算**就变红并写明「永远不会送达」（不等保存）。
+  - 页签右上「试算」「导出」「导入」（I3-2/3）。
+  - 7 → 8 个页签在 390 px 宽度下：沿用既有的页签横向滚动容器，不得换行溢出（走查项）。
+- **成员** `/console/agent` 概览加一张只读卡「组织指引」（折叠列表，标明「由管理员发布，你不能修改」；`applies=false` 时显示原因）；预览页的「依据」表新增 `org` 来源行（标题 + `always` 标记）；活动流 `inject` 行展开时列出指引标题。
+- 所有新增文案走 i18n（`agent-copy.ts` / `intelligence-copy.ts` 的中英两套）；英文串不得含汉字；翻译覆盖测试自动拦截缺漏。
+
+---
+
+## P3-6. I3-2 试算（Dry-run）
+
+**问题**：指引是「发给所有人」的文本。管理员写完后最想问的是：「**对这个模型、这个档位的人，问这样一句话，会送达哪几条？没送达的是为什么？**」没有这个入口，管理员只能盲写、盲信。
+
+`POST /api/admin/agent/guidance/preview`（`withAgentAdmin`，**只读：不写库、不入队、不调用任何模型、不写审计**）：
+
+```ts
+// body
+{ model: string; tier: 'basic'|'standard'|'premium'|'admin'; message: string; conversation?: {role,text}[] }
+// → { data: {
+//     enabled: boolean,                         // config.guidance.enabled (a dry-run works while it is off, so content can be prepared)
+//     picks:    { id, title, always, score, units }[],
+//     excluded: { id, title, reason: 'disabled'|'model'|'tier'|'not_relevant'|'budget' }[],
+//     block: string | null,                     // the envelope as it would be rendered with guidance only
+//     units: number, budgetUnits: number
+// } }
+```
+
+- 复用 `member-service.ts::readPreviewRequest` 的校验（`message` 1–8000、`conversation` ≤ 12 条）；`tier: 'admin'` 表示「管理员账号」（不按档位过滤）。
+- 内部：`parseConversation('anthropic', …)` → `explainGuidance` → `composeInjection`（仅 `guidance`，基因/记忆为空）→ 用 `allocateBudget` 的 `degraded` 补上 `excluded` 里的 `budget` 原因。与实时路径**共享** `selectGuidance` 内核与 `composeInjection`，所以试算 = 实时（AC-89 用「同一输入两条路径逐字节相同」断言）。（v2-三期，RV3-2/17）**口径声明**：试算没有某个具体成员的置顶记忆与待送审阅，`reserve = 0`、审阅为空，所以它给出的是**「只看指引」的上界**；真实请求里若成员有很多置顶记忆，子池会更小、更多条目会因预算被跳过。结果卡片固定写这一句，并在 `tier='admin'` 时写明「管理员账号不按档位过滤」。逐字节相同断言用「无置顶、无审阅」的夹具。
+- `excluded` 最多返回 100 条（总量本就 ≤ 100）；`not_relevant` 只对未入选的、通过了模型/档位过滤的条目给出（告诉管理员「它没被选中是因为和这句话不相关，不是配置错了」）。
+- 界面：页签右上「试算」抽屉：模型选择器 + 档位下拉 + 文本框；结果分两栏「会送达」「没送达及原因」，下方折叠「渲染后的信封」（等宽字体，复制按钮）。
+
+---
+
+## P3-7. I3-3 指引包导入 / 导出
+
+沿用基因包的结构与安全性质（`gene/transfer.ts`，I2-INV-6），但**对象是全员可见的文本，所以更保守**：
+
+- **格式**：`{ format: 'aragon-guidance', version: 1, exportedAt, count, items: { title, body, tags, models, tiers, always }[] }`。**不含** id、统计、`created_by`、`enabled`（导出不代表启用状态）。
+- `GET /api/admin/agent/guidance/export`：全部条目；`content-disposition: attachment`，`cache-control: no-store`（`http.ts::downloadResponse`）。
+- `POST /api/admin/agent/guidance/import`：
+  - 体积/数量上限：**512 KiB 流式读取**（**复用基因导入的分块上限读取函数，不得再写第二份**，F3-13）、`items ≤ 50`、导入后总量仍受 `guidanceCap = 100`；
+  - 每条走与 POST 同一个 `validateGuidanceInput`（含 `screenSecrets`、指纹去重）；
+  - **一律建为草稿（`enabled = 0`）**，无论文件里写了什么——对「所有人都会收到」的文本不存在自动生效路径（I3-INV-6 的精神）；
+  - 返回 `{ data: { created, duplicate, rejected: { index, reason: 'invalid'|'secret'|'cap' }[] } }`，只写**一条**审计（`guidance_import`，`detail` 为计数）。
+- 界面：「导入」抽屉里选文件 → 先在客户端解析并显示「将创建 n 条草稿」→ 确认后提交；导入后页面自动筛到「草稿」并提示「已导入为草稿，请逐条检查后启用」。
+
+---
+
+## P3-8. I3-4 建议送达真相（修 IM2-23）
+
+**目标**：让「建议送达了吗」成为一个**事实**，而不是推断；让「有帮助率」只在模型真的看到过的建议上计算。
+
+**做法**（用 `delivered` 标记，**不改 `agent_runs` 的表结构**，`detail_json` 本就是自由 JSON）：
+
+1. **先让行 id 对得上（R3-5）**，再**写行时标 `delivered:false` 并带 `expiresAt`**（v2-三期，RV3-3）：异步路径（`pipeline-finish.ts` 的 `safeInsertRun`）写 advice 行时 `detail` 加 `delivered: false, expiresAt: createdAt + settings.ttlSec × 1000`（与 `PendingReviewStore.put` 的 TTL 同一个值）；预检路径（`pipeline-preflight.ts::settle`）加 `delivered: false, expiresAt: createdAt`（预检建议在同一请求里立即消费，**当场定论**，不存在「等待」）。
+2. **送达时翻转，且只在上游返回 2xx 之后**（v2-三期，RV3-4）：`inject()` 在**确认 `placed.ok` 且 `budget.review === true`** 时**只把 `reviewRunId` 放进 `InjectionOutcome`**（不写库）；`buildTurn` 的 `tap` 收尾回调里，与现有 `failedStatus` 判断同一处：`!failedStatus` 且 `outcome.reviewRunId` 存在时 `bookkeeping().push({ kind: 'delivered', userId: plan.userId, runId })`（R3-4 已加项类型）；`failedStatus` 时维持原状——`parkAgain(review)` 会把异步建议放回待取槽，下一次请求再送。`writeBatch` 对该项执行 `UPDATE agent_runs SET detail_json = json_set(detail_json, '$.delivered', json('true')) WHERE id = ? AND user_id = ? AND kind = 'reflection' AND status = 'advice' AND json_valid(detail_json)`（**anonymous `?` 占位符**——`node:sqlite` 不支持 `?1` 复用，V-12；V3-5 已实测 `json_set` + `json('true')` 可写，非法 JSON 会抛 `malformed JSON`，所以 `json_valid` 守卫不可省）。幂等：同一条建议被恢复后再次送达只是再执行一次同样的 `UPDATE`。
+3. **读取与展示**（共享一个纯函数 `adviceDelivery(detail, now): 'delivered' | 'waiting' | 'undelivered' | 'legacy'`，活动流 DTO、反馈路由、测试共用，不在三处各写一遍）：
+   - `delivered === true`：已送达，可评分；
+   - `delivered === false` 且 `expiresAt > now`：**「等待送达」**（中性标签，不是「未送达」），不显示 👍/👎；
+   - `delivered === false` 且 `expiresAt ≤ now`（或 `expiresAt` 缺失）：**「未送达」**灰标，不显示 👍/👎——会话没有继续、被同会话更新的评审覆盖、或预算/放置失败，都落在这里；
+   - `delivered` 缺失（**三期之前写的旧行**）：`legacy`，视为**可评分**（向后兼容，不回填、不迁移）；
+   - `POST /api/me/agent/runs/[id]/feedback` 对 `waiting` / `undelivered` 返回 `409 AGENT_CONFLICT`，`details.reason` 分别为 `awaiting_delivery` / `not_delivered`；
+   - `run-feedback.ts::adviceTallySince` 的统计只计「已送达或旧行」：SQL 追加 `AND COALESCE(json_extract(detail_json, '$.delivered'), 1) = 1`（`json_extract` 对 `true` 读出整数 `1`、对 `false` 读出 `0`、缺失为 `NULL`，**不是布尔**）；管理员概览的「有帮助率」文案不变，数字口径更诚实。
+4. **预检**：预检的 advice 在同一请求的 `compose` 里立即被 `inject()` 消费，上游 2xx 后翻转；若预算放不下、放置失败或上游失败，行保持 `delivered:false` 且 `expiresAt = createdAt`，**立即显示「未送达」**（正是 IM2-23 的场景）。
+5. **记账丢失的退化**：`delivered` 翻转走记账缓冲，满则丢最旧并计数（`droppedBookkeeping`）；丢失的后果仅是「一条已送达的建议在过期后显示为未送达、不可评分」——**偏保守，可接受**，写入已知限制（R-37）。已知的另一处乐观偏差：同会话更新的评审覆盖旧建议（`put` 先删旧槽）后，旧行在 `expiresAt` 之前仍显示「等待送达」，到期自动转为「未送达」；不为此在热路径多写一次库。
+
+测试：`run-feedback.test.ts` 增「未送达 → 409 `not_delivered`」「等待送达 → 409 `awaiting_delivery`，过期后变「未送达」」「旧行（无 `delivered`）→ 可评分」「翻转后 → 可评分」「统计分母不含等待/未送达行（含 `json_extract` 读出整数 1 的断言）」；`pipeline.test.ts` 增「预算放不下审阅 → 行保持 `delivered:false`」「上游 5xx → 不翻转且建议被放回（`parkAgain`），随后一次 2xx 的请求才翻转」；`preflight-pipeline.test.ts` 增「预检建议被注入且上游 2xx → 翻转」；`bookkeeping.test.ts` 增「`delivered` 项不落入 `served` 的 fall-through」「行 id 与 `PendingReview.runId` 一致」（R3-5）。
+
+---
+
+## P3-9. I3-5 成员提议升格（T2，可整批下放）
+
+**为什么做**：个人基因里有一些其实是「对全组织都对」的知识（「本仓库的测试命令」「发布流程的坑」）。现在它们只在一个人那里发光。让成员**主动、可见地**把它交给管理员，管理员**改写后**发布，是把个人学习变成组织资产最短的、也是最安全的路径。
+
+**信任模型（三条，写进界面）**：
+1. **成员明确同意**：提交前弹出确认——「提交后，管理员将看到这条基因的**全文**和你的**用户名**；采纳后它会成为发给所有人的组织指引，之后你删除原基因也不会撤回它。」
+2. **只提议知识型基因**（`type = 'knowledge'`，状态 `published`）；`skill` 类（带步骤/工具的个人流程）不可提议。
+3. **永远不会自动发布**：提议只进管理员的待处理队列；管理员必须**编辑后采纳**（采纳 = 以管理员身份走一遍 `POST /guidance` 的全部校验，含 `screenSecrets`），或驳回并写理由。
+
+```sql
+CREATE TABLE IF NOT EXISTS agent_org_suggestions (
+  id TEXT PRIMARY KEY,                          -- 'sg_' + 8 chars
+  user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,   -- registered in ACCOUNT_REFERENCES (F3-10)
+  source_gene_id TEXT,                          -- no FK: deleting the gene must not delete the proposal
+  title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 120),
+  body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 2000),
+  note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 200),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','rejected','withdrawn')),
+  decision_note TEXT NOT NULL DEFAULT '' CHECK (length(decision_note) <= 200),
+  guidance_id TEXT,                             -- set when accepted
+  decided_by TEXT,                              -- an administrator's user id, no FK
+  decided_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_org_suggestions_status ON agent_org_suggestions (status, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_org_suggestions_pending
+  ON agent_org_suggestions (user_id, source_gene_id) WHERE status = 'pending';
+```
+
+- 限额：每成员待处理 ≤ 10（`409 AGENT_LIMIT_REACHED`）；全局待处理 ≤ 200；已处理的提议 90 天后由维护任务清理（并入 `maintenance.ts`，与 `agent_runs` 保留同类）。（v2-三期，RV3-14）**`pending` 超过 `suggestionRetentionDays` 的行由维护任务置为 `withdrawn`**（再按上一句清理），避免成员不撤回、管理员不处理时额度被陈旧项永久占满。
+- 提交时快照基因的 `name → title`、`purpose + body → body`（≤ 2000，管理员采纳时再收敛到 ≤ 800）并 `screenSecrets`（命中 `422`）。快照是**副本**：之后成员改/删基因不影响已提交的提议。
+- **成员**（+2 路由文件）：`GET/POST /api/me/agent/suggestions`（列出我的 + 提交，`withAgentMember` 且 `assertNotDisabled`）；`DELETE /api/me/agent/suggestions/[id]`（仅 `pending` 可撤回，置 `withdrawn`）。
+- **管理员**（+2）：`GET /api/admin/agent/suggestions?status=pending`（含提交者用户名；分页沿用 `readPage`）；`PATCH /api/admin/agent/suggestions/[id]`，`{ decision: 'accept', guidance: { title, body, tags?, models?, tiers?, always?, enabled? }, note? }` 或 `{ decision: 'reject', note }`。采纳在**一个事务**里：创建指引行 → 回写 `guidance_id/status/decided_by/decided_at` → 写两条审计（`suggestion_accept` 的 `target_user_id` 为提议人；`guidance_create`）。采纳后的指引 `enabled` 默认 `false`（草稿），与导入同理。
+- 界面：成员——基因抽屉里已发布的知识型基因有「提议给管理员」按钮（含上述确认），概览新增「我的提议」折叠列表（状态 + 管理员的理由）；管理员——指引页签顶部「待处理的提议 (n)」入口 → 列表 + 采纳（预填的编辑抽屉）/ 驳回（必填理由 ≤ 200）。
+- 隐私与注销：账号注销时提议随 `ON DELETE CASCADE` 清除；**已采纳的指引是管理员的副本，不随之删除**（界面确认文案已声明）。（v2-三期，RV3-5）**「清除我的智能数据」同样要带走提议**：`admin-service.ts::eraseUserAgentData(userId, 'all')`（管理员代清与 `/api/me/agent/data` 共用）追加 `DELETE FROM agent_org_suggestions WHERE user_id = ?`（含已处理行；已采纳的指引按设计保留）；`scope` 为 `genes / memories / runs` 时不动提议。FK 级联只覆盖账号注销，不覆盖这条路径。
+
+---
+
+## P3-10. I3-6 文档、README 与上线收口
+
+- **公开 API 文档**（`src/shared/api-docs/catalog.ts`）：`llm-agent` 章节 `body` 增一段「组织指引」（管理员可为组织配置只读参考；响应头与日志多 `guidance=<n>`；同一个 `x-aragon-agent: off` 可退出）；`agent-status` 示例的 `reflectionMode` 旁不新增字段（指引是否送达由请求头反映，不扩状态接口）；`DOCS_VERSION` `1.2.0` → **`1.3.0`**（被安装器与 `tests/unit/api-docs/*` 钉着，同步更新）。英文串不含汉字。
+- **成员页**：`AboutCard` 增一句「组织指引」；`/console/agent` 概览的只读卡即最重要的说明。
+- **README §17.10**：组织指引（是什么/不是什么/三条边界/灰度顺序第 ⑥ 步）、响应头 `guidance=<n>`、`agent_applied` 的 `o<n>` 段。
+- **计数钉死**（见 P3-11 与 P3-14.1）：路由、表、`request_logs` 列（不变）、README/索引行数、页签数、`TAB_IDS`、`AgentPlan` 夹具。**先读 memory `agent-router-layer` 的「Many existing tests pin counts」清单。**
+- **索引与记忆**：用脚本修正 `.claude-index/index.md` 与 `config.md` 的行数/文件清单（不走交互式 `project-indexer`），实施节点更新 memory。
+
+---
+
+## P3-11. 数据模型与配置变更汇总
+
+| 变更 | 批次 | 说明 |
+|---|---|---|
+| 表 `agent_org_guidance` | T1 | P3-5.2；`CREATE TABLE IF NOT EXISTS`，43 → 44 |
+| 表 `agent_org_suggestions` | T2 | P3-9；带 `user_id` FK，**必须**登记 `ACCOUNT_REFERENCES`（`cascade`）；44 → 45 |
+| `agent_config.guidance` | T1 | `{ enabled:false, budgetUnits:800, retrieveTopK:2 }`；`clampAgentConfig` 夹取；旧库缺省补全 |
+| `AgentPlan.tier` / `AgentPlan.guidance` | T1（I3-0） | 类型与夹具同步 |
+| `agent_runs.detail_json` | T1 | `reflection/advice` 行多 `delivered: boolean`、`expiresAt: number`（毫秒，v2-三期）；`inject` 行多 `guidance: {id,title,always}[]`；**无表结构变化** |
+| `request_logs.agent_applied` | T1 | 值域多一个段 `o<n>`（如 `r1o2g3m1`）；列不变，仍 30 列；`lib/logs.ts` 的长度上限（已为「防止塞小说」设限）足够 |
+| `AgentAuditAction` | T1/T2 | `guidance_create`、`guidance_update`、`guidance_delete`、`guidance_import`；T2：`suggestion_accept`、`suggestion_reject`（`agent_audit.action` 无 `CHECK`，免迁移） |
+| `AGENT_LIMITS` | T1/T2 | `guidanceCap: 100`、`guidanceImportMaxItems: 50`、`guidanceImportMaxBytes: 524_288`（**新命名，不复用**基因/记忆的 `*ImportMax*`，吸取 RV2-5 的教训）；T2：`suggestionPendingPerUser: 10`、`suggestionPendingCap: 200`、`suggestionRetentionDays: 90` |
+| `PERSISTED_SKIP_REASONS` / `SkipReason` | — | **无新增**（指引本身不产生「跳过」，只是不送） |
+| 无新环境变量、无新依赖、无新 `settings` 键 | — | 附录 A 不变 |
+
+**旧库升级**：全部为 `CREATE TABLE IF NOT EXISTS` 与 JSON 内字段，**无 `ALTER`、无数据迁移**；`AGENT_ADDITIVE_COLUMNS` 不动。
+
+---
+
+## P3-12. 文件 / 模块变更计划
+
+### P3-12.1 修改的既有文件
+
+| 文件 | 意图 |
+|---|---|
+| `src/lib/agent/types.ts` | `AgentPlan` 加 `tier`、`guidance`；`AgentAuditAction` 扩联合；`BudgetPlan.degraded` 的 `kind` 用到的联合在 `budget.ts` 内 |
+| `src/lib/agent/config.ts` | `AgentConfig.guidance`、默认值、`clampGuidance`（独立小函数，守圈复杂度） |
+| `src/lib/agent/limits.ts` | `AGENT_LIMITS` 新常量；`AGENT_BLOCK_VERSION_ORG`、`ORG_RULES` 不放这里（见 `blocks.ts`），仅放版本串常量 |
+| `src/lib/agent/ids.ts` | `newGuidanceId()`（`og_`）、`newSuggestionId()`（`sg_`，T2） |
+| `src/lib/agent/policy.ts` | `plan.tier`、`plan.guidance`（真值只在 `ok` 分支） |
+| `src/lib/agent/effect/arm.ts` | `hasWorkLeft` 计入 `plan.guidance`（F3-6） |
+| `src/lib/agent/inject/blocks.ts` | `GuidanceLine`、`<org_guidance>` 小节、`ORG_RULES`、有指引时的版本串 |
+| `src/lib/agent/inject/budget.ts` | `allocateGuidance` 一档；`degraded.kind += 'guidance'`；`BudgetPlan.guidance` |
+| `src/lib/agent/inject/compose.ts` | 透传 `guidance` 与 `limits.guidanceUnits` |
+| `src/lib/agent/inject/assemble.ts` | 调 `selectGuidance`（带独立 `try/catch`），`Assembly.guidance` |
+| `src/lib/agent/pipeline.ts` | 计数对象参数；`served.guidanceIds`；`inject` 行 `detail.guidance`；`InjectionOutcome.reviewRunId`，`tap` 收尾回调在 2xx 时推 `delivered` 项（v2-三期，RV3-4）；响应头/日志 `guidance` 段 |
+| `src/lib/agent/pipeline-finish.ts` | 异步 advice 行用 `result.runId` 作主键，`detail.delivered=false` + `expiresAt = createdAt + ttlSec × 1000` |
+| `src/lib/agent/pipeline-preflight.ts` | 预检 advice 行用同一个 `runId` 作主键，`detail.delivered=false` + `expiresAt = createdAt` |
+| `src/lib/agent/bookkeeping.ts` | `served.guidanceIds?`、`delivered` 项（R3-4） |
+| `src/lib/agent/run-feedback.ts` | 导出 `adviceDelivery`（四态）；等待/未送达 → `409`；分母只计已送达/旧行（`COALESCE(json_extract(…), 1) = 1`） |
+| `src/lib/agent/text.ts`、`src/lib/agent/learn/guard.ts`、`src/components/console/agent/agent-view.ts`（v2-三期） | R3-7：`org_guidance` 加入三处标签清单；`parseAgentApplied` 增 `o` 段（R3-3） |
+| `src/lib/agent/http.ts`、`src/app/api/me/agent/genes/import/route.ts`（v2-三期） | R3-6：抽出 `readCappedText`，基因导入改调它 |
+| `src/lib/agent/admin-service.ts`（v2-三期） | T1：`configView` 带出 `guidance`；T2：`eraseUserAgentData(…, 'all')` 追加删除 `agent_org_suggestions` |
+| `tests/unit/agent/docs-contract.test.ts`（v2-三期） | `headerValue` 对象参数化后同步（R3-3） |
+| `src/lib/agent/member-service.ts` | `previewInjection` 带指引来源；`PreviewDto.manifest.guidance` |
+| `src/lib/agent/dto.ts` | `GuidanceDto`、`MemberGuidanceDto`、`PreviewDto` 增字段、`AgentRunDto` 暴露 `delivered` |
+| `src/lib/agent/schema.ts` | 追加 `agent_org_guidance`（T2：`agent_org_suggestions`）DDL |
+| `src/lib/agent/maintenance.ts` | T2：清理已处理且超期的提议 |
+| `src/lib/media/assets/orphans.ts` | T2：登记 `agent_org_suggestions.user_id`（`cascade`） |
+| `src/lib/db.ts` | 仅当表清单需要显式列出时同步（先读：`AGENT_SCHEMA` 已被整体执行，大概率无需改） |
+| `src/shared/api-docs/catalog.ts` + 文案资源 | `llm-agent` 增段、`DOCS_VERSION` → `1.3.0`；安装器/文档契约测试同步 |
+| `src/components/console/intelligence/intelligence-view.ts` | `TAB_IDS`/`TAB_SLUGS` 加 `guidance`；池和提示的纯函数 |
+| `src/components/console/intelligence/IntelligencePanel.tsx` | 挂新页签 |
+| `src/components/console/intelligence/intelligence-copy.ts`、`intelligence-types.ts` | 中英文案、类型 |
+| `src/components/console/agent/OverviewTab.tsx`、`PreviewResult.tsx`、`ActivityRow.tsx`、`AdviceRating.tsx`、`AgentBadge.tsx`、`agent-copy.ts`、`agent-types.ts` | 组织指引只读卡、预览来源、活动行指引标题、未送达标记、`o<n>` 解析 |
+| `src/components/console/api/agent.ts`、`intelligence.ts`、`*-shapes.ts`、`routes.ts` | 新端点的客户端封装与形状 |
+| `src/components/console/agent/GeneDrawer.tsx`（T2） | 「提议给管理员」入口 |
+| `README.md`、`.claude-index/index.md`、`.claude-index/config.md` | §17.10；索引与行数 |
+
+### P3-12.2 新增文件
+
+| 文件 | 预估行数 | 意图 |
+|---|---|---|
+| `src/lib/agent/guidance/repository.ts` | ≈ 260 | CRUD、计数、`served_count` 自增、指纹查重 |
+| `src/lib/agent/guidance/validate.ts` | ≈ 130 | `validateGuidanceInput`（长度/标签/模型/档位/`screenSecrets`），写入、导入、采纳共用 |
+| `src/lib/agent/guidance/cache.ts` | ≈ 70 | 进程内单份缓存与失效 |
+| `src/lib/agent/guidance/select.ts` | ≈ 190 | `selectGuidance` / `explainGuidance` / `scopeOfPlan` |
+| `src/lib/agent/guidance/service.ts` | ≈ 200 | 管理员 CRUD 的业务封装（写审计、失效缓存、DTO 映射、`poolWarning`） |
+| `src/lib/agent/guidance/transfer.ts` | ≈ 150 | 导出与导入（草稿） |
+| `src/lib/agent/guidance/preview.ts` | ≈ 110 | 试算（只读） |
+| `src/lib/agent/suggestion/repository.ts`、`service.ts`（T2） | ≈ 200 + 230 | 提议存取、成员提交/撤回、管理员采纳（单事务）/驳回 |
+| `src/app/api/admin/agent/guidance/route.ts`、`[id]/route.ts`、`preview/route.ts`、`export/route.ts`、`import/route.ts` | 各 ≤ 70 | 5 个管理员路由 |
+| `src/app/api/me/agent/guidance/route.ts` | ≈ 40 | 成员只读 |
+| `src/app/api/me/agent/suggestions/route.ts`、`[id]/route.ts`、`src/app/api/admin/agent/suggestions/route.ts`、`[id]/route.ts`（T2） | 各 ≤ 70 | 4 个路由 |
+| `src/components/console/intelligence/GuidanceTab.tsx`、`GuidanceTable.tsx`、`GuidanceDrawer.tsx`、`GuidanceDryRun.tsx`、`GuidanceTransfer.tsx`、`GuidanceSettingsCard.tsx`、`use-guidance.ts` | 各 ≤ 250 | 管理员页签（不得挤进既有大文件） |
+| `src/components/console/agent/OrgGuidanceCard.tsx` | ≈ 120 | 成员只读卡 |
+| `src/components/console/intelligence/SuggestionQueue.tsx`、`src/components/console/agent/SuggestDialog.tsx`、`MySuggestions.tsx`（T2） | 各 ≤ 200 | 提议两端 |
+| `tests/unit/agent/**`（见 P3-14.1） | — | — |
+
+> 全部新增文件预估 ≤ 300 行、方法 ≤ 60 行；`GuidanceTab` 由「设置卡 / 表格 / 抽屉 / 试算 / 导入导出」五个组件拼成，**不得写成一个千行组件**。
+
+---
+
+## P3-13. 失败矩阵（三期新增路径的 fail-open 含义）
+
+| 失败点 | 表现 | 对请求的影响 |
+|---|---|---|
+| `guidance.enabled=false` | 路径不执行 | 与二期逐字节相同（AC-85） |
+| `loadGuidanceDocs` 读库失败 | 记 `inject_error` + 节流日志；`picks=[]` | 请求仍带基因/记忆；**不带指引** |
+| `selectGuidance` 超时（`partial`） | 只送 `always` | 少送检索条目，不失败 |
+| 某条 `vec` 损坏 / 长度不对 | `decodeVec` 返回 `null` → 即时 `embed` | 无影响 |
+| 条目放不下预算 | `degraded{kind:'guidance'}`，整条跳过 | 少送，活动流与试算可见 |
+| `injectEnvelope` 放置失败 | 沿用二期：`recordSkip`，不记 `served` | 请求原样转发；**不记指引的 `served`** |
+| 记账缓冲满 / flush 失败 | 丢最旧并计数 | `served_count`、`delivered` 偏低（保守） |
+| 管理员写入时 `screenSecrets` 命中 | `422 AGENT_SECRET_DETECTED`，不回显 | 不写库 |
+| 管理员导入文件超限 / 非法 JSON | `413 AGENT_PAYLOAD_TOO_LARGE` / `400 AGENT_VALIDATION` | 不写库（部分合法条目：逐条处理，已创建的保留为草稿） |
+| 采纳提议的事务失败 | 回滚，提议仍为 `pending` | 无半成品 |
+| 缓存失效后第一个请求 | 同步重建 ≤ 100 行 | 一次性亚毫秒级开销 |
+
+---
+
+## P3-14. 测试与验收标准
+
+### P3-14.1 测试文件规划（沿用既有单测 / UI / 集成三套配置）
+
+| 文件 | 内容 |
+|---|---|
+| `tests/unit/agent/budget-guidance-golden.test.ts` | **先于功能落地**；无指引字节基准；有指引的顺序、跳过不截断、`always` 先于检索、中文单位 |
+| `tests/unit/agent/guidance-repository.test.ts` | CRUD、指纹、上限、`served_count`、`revision` |
+| `tests/unit/agent/guidance-validate.test.ts` | 长度边界、标签、模型归一、档位、`screenSecrets` 不回显 |
+| `tests/unit/agent/guidance-select.test.ts` | 模型/档位过滤、管理员绕过档位、`always`、相关性、`partial`、`explain` 与 `select` 同源 |
+| `tests/unit/agent/guidance-pipeline.test.ts` | 开关关闭零触碰（spy）、成员总开关/退出头/管理员禁用不送、仅反思对照臂仍送、`served`、日志 `o<n>`、响应头 `guidance=<n>`、放置失败不记 `served` |
+| `tests/unit/agent/guidance-transfer.test.ts` | 导出形状、导入一律草稿、重复/密钥/超限、分块上限（复用 `IM2-22` 的读取函数） |
+| `tests/unit/agent/guidance-preview.test.ts` | 试算 == 实时（同输入逐字节）、`excluded` 原因、不写库 |
+| `tests/unit/agent/delivered.test.ts` | I3-4 全部断言（三态、2xx 才翻转、失败后放回、`COALESCE` 统计、行 id 对得上） |
+| `tests/unit/agent/guidance-fence.test.ts`（v2-三期） | AC-104：三处标签清单、伪造小节被中和、不含标签的文本字节不变 |
+| `tests/unit/agent/suggestion.test.ts`（T2） | 同意快照、仅知识型、上限、采纳单事务、驳回、撤回、注销级联、`ACCOUNT_REFERENCES` |
+| `tests/unit/agent/hotpath-budget.test.ts`（扩） | 新场景「指引开（100 条）」：常开断言 p95 < 60 ms，`AGENT_BENCH=1` 输出分位 |
+| `tests/unit/agent/isolation.test.ts`（扩） | 指引 API 对成员只读（`POST/PATCH/DELETE` 全部 403）；成员读不到 `models/tiers` 原始配置 |
+| `tests/unit/agent/policy-and-api.test.ts`（扩） | 管理员与成员路由守卫、信封、错误码 |
+| `tests/ui/**` | 管理员页签（8 个）、抽屉、试算、导入；成员只读卡；`o<n>` 徽标；未送达标记；T2 提议对话框与队列；中英文案覆盖 |
+| 既有计数钉死 | 路由清单（toolchain / airport-api / media admin-route-inventory）、`pages.test.ts` 导出清单、`ACCOUNT_REFERENCES`、README/索引行数（`readme-contract`）、`DOCS_VERSION` |
+
+### P3-14.2 验收标准（AC；`[T1]/[T2]` 为批次）
+
+**零回归与不变量**
+- **AC-85 [T1]** `guidance.enabled=false`（默认）：`resolveAgentPlan → assembleInjection → renderEnvelope` 的输出与二期**逐字节相同**；`loadGuidanceDocs` 的 spy **零调用**；一期/二期的全部 golden 与 pin 测试原样通过。
+- **AC-86 [T1]** `enabled=true` 但无条目命中：信封字节与二期相同（版本串仍为 `v1-2026-11`，无 `ORG_RULES`）。
+- **AC-87 [T1]** 有指引命中：信封头为 `v1-2026-11+org`，`<org_guidance>` 小节先于 `<memory>`；规则文本顺序为 `RULES → ORG_RULES → REVIEW_RULES`。
+
+**生效范围**
+- **AC-88 [T1]** 指引**不**让未被加持的请求变成被加持的：总开关关、管理员禁用、`x-aragon-agent: off`、模型未启用各一例，均不送指引；仅反思的对照臂**仍**收到指引（`hasWorkLeft`）。
+- **AC-89 [T1]** `selectGuidance` 按 `models`/`tiers` 过滤；管理员账号不按档位过滤；`always` 先入选；`explainGuidance` 的 `picks` 与 `selectGuidance` 完全一致；**试算与实时对同一输入逐字节相同**。
+- **AC-90 [T1]** 预算：放不下的条目整条跳过并出现在 `degraded{kind:'guidance'}`，**从不截断**；总额不超过 `inject.totalBudgetUnits`；`always` 先于检索条目消耗子池；审阅仍最优先；置顶记忆不受指引挤压（v2-三期，RV3-2：夹具含「`budgetUnits = 2000` + 审阅占 1200 单位 + 置顶记忆满载」，断言置顶记忆**全部**入选、指引只用剩余额度）。
+
+**写入与安全**
+- **AC-91 [T1]** 写入/导入/采纳三条路径都过 `screenSecrets`，命中 `422 AGENT_SECRET_DETECTED` 且**响应与日志都不含匹配文本**；重复指纹 `409`；超过 100 条 `409 AGENT_LIMIT_REACHED`。
+- **AC-92 [T1]** 导入的每一条都是 `enabled=0`；超过 50 条或 512 KiB 被拒；分块流在超限后立即停止读取（沿用 `IM2-22` 的断言方式）。
+- **AC-93 [T1]** 成员对指引**只读**：`/api/me/agent/guidance` 不暴露 `models_json`/`tiers_json` 原值；成员无法调用任何 `/api/admin/agent/guidance/**`；每次管理员写入产生一条审计，`detail` 不含正文。
+
+**透明与可观测**
+- **AC-94 [T1]** 有指引送达时：响应头多 `guidance=<n>`（只有计数）、`request_logs.agent_applied` 多 `o<n>`、`inject` 活动行 `detail.guidance` 含标题快照；预览页「依据」显示 `org` 来源；放置失败时不记 `served_count`。
+- **AC-95 [T1]** I3-4（v2-三期，RV3-3/4）：**三态**——刚写入的异步建议显示「等待送达」（不是「未送达」）、不可评分（`409 AGENT_CONFLICT`，`reason=awaiting_delivery`）；过期仍未送达显示「未送达」、不可评分（`reason=not_delivered`）；旧行（无 `delivered`）仍可评分；建议被注入**且上游 2xx** 后翻转为已送达，上游非 2xx 时**不翻转**且建议被放回待取槽；有帮助率分母只计已送达或旧行；`advice` 行 id 等于待注入建议的 `runId`（R3-5）。
+
+**界面与性能**
+- **AC-96 [T1]** 管理员页签（共 8 个）在 1280 / 390 px、浅/深色下无横向溢出、无控制台错误；抽屉的字符与**单位**计数器正确；超预算条目标红；三池之和提示在 3600 > 3200 时出现，且**不会自动保存**。
+- **AC-97 [T1]** 热路径（v2-三期，RV3-12）：「指引开（100 条）」`AGENT_BENCH=1` 下相对「指引关」的 p95 增量 **< 3 ms**（缓存命中；数字如实回填 P3-20，不为过线而改夹具）；常开断言 p95 < 60 ms；「全部关闭」p95 仍 < 1 ms；`guidance.enabled=false` 时仍是 0 次读库；过滤后无候选或 `retrieveTopK=0` 时不进入 `rankDocs`（spy 断言）。
+- **AC-98 [T1]** 英文串无汉字；中英文案键覆盖；公开文档 `1.3.0`，`docs-contract` 与安装器测试同步通过。
+
+**成员提议（T2）**
+- **AC-99 [T2]** 只有 `status='published'` 且 `type='knowledge'` 的基因可提议；提交即快照（之后改/删基因不影响提议）；`screenSecrets` 命中 `422`；每成员待处理 ≤ 10；同一基因同时只能有一条待处理提议。
+- **AC-100 [T2]** 采纳是**单事务**：创建草稿指引 + 回写提议 + 两条审计，任一失败整体回滚；驳回必须有理由；成员能看到状态与理由；撤回仅限 `pending`。
+- **AC-101 [T2]** 账号注销级联删除其提议，**已采纳的指引保留**；`ACCOUNT_REFERENCES` 结构测试通过（已登记）；（v2-三期，RV3-5）成员「清除全部智能数据」（`scope='all'`）也删除其全部提议行，`genes / memories / runs` 范围不动提议；`pending` 超期被置 `withdrawn`。
+
+**信封安全（v2-三期新增）**
+- **AC-104 [T1]**（RV3-1）`<org_guidance>` 在 `escapeFence`、`learn/guard.ts`、`agent-view.ts::splitPreviewBlock` 三处标签清单里：① 成员的记忆 / 基因 / 审阅文本里的 `<org_guidance>`、`</org_guidance>` 被中和，渲染出的信封里只有**一个**由管理员条目产生的 `<org_guidance>` 小节；② 学习器遇到含该标签的候选内容丢弃（`DropReason = 'injection_suspect'`）；③ 管理员正文里的 `</org_guidance>` 不能提前合上小节；④ 预览页把指引段标为 `org` 来源而不是 `other`；⑤ 不含该标签的文本经 `escapeFence` 的输出与二期**逐字节相同**。
+- **AC-105 [T1]**（RV3-6）响应头 / 日志徽标：只送了指引的请求（`agent_applied = 'o2'`）在日志表里有徽标；`r1o2g3m1` 与旧值 `r1g2m3` 都解析正确；`headerValue` 对象参数化后 `docs-contract.test.ts` 的既有断言原样通过。
+
+**收口**
+- **AC-102 [T1]** 全量验证：`tsc` 干净；单测、UI（含 users-admin-ui）、集成三套全绿（集成套件**独占机器**运行；已知的 `bash.exe` 路径 spawn 失败属环境问题，须在报告里单列，不得混入「全绿」）；`next build`；真实 `next start` HTTP 冒烟（开启指引 → 请求带 `guidance=n` → 成员关总开关后不再送达 → 试算与实时一致）；Edge 走查（1280/390 × 浅/深）。
+- **AC-103 [T1]** 如实登记：本环境**没有真实上游与真实客户端**——V-2、V-5、真实上游自检、真实预检 p95 **不得**以桩结果标记为已验证；实施节点把状态写入 P3-20，并把「上线前人工清单」（P3-21）原样保留。
+
+---
+
+## P3-15. 风险与缓解（接 R-33）
+
+| # | 风险 | 缓解 |
+|---|---|---|
+| R-34 | **管理员把指引当合规手段**（以为「永远生效」） | 界面顶部固定说明 + 文档 + README 三处写明：成员总开关/退出头会让指引不送；必须永远生效的文本用路由 `systemPrompt`（AC-88 钉住行为） |
+| R-35 | **预算被挤**：三池之和（3600）> 总预算（3200），满载时相关记忆/基因预览被挤 | 默认值不动（动了违反 I-1）；管理员页提示 + 一键建议（只填表单）；`degraded` 与试算可见；不降低审阅与置顶的优先级 |
+| R-36 | **全员可见文本里混入敏感内容**（来自导入或采纳） | 三条路径统一 `validateGuidanceInput` + `screenSecrets`；导入与采纳一律草稿；成员提议只能由管理员**改写后**发布 |
+| R-37 | `delivered` 翻转随记账缓冲丢失 → 已送达的建议显示「未送达」 | 偏保守、可接受；`droppedBookkeeping` 已有可见性；登记为已知限制，不加同步写（会进热路径） |
+| R-38 | 度量被污染（指引只给处理臂） | `hasWorkLeft` 计入 `plan.guidance`（F3-6），AC-88 钉住；三期不对指引本身做对照，效果卡文案注明「反思的效果，不含指引」 |
+| R-39 | `AgentPlan` 加字段导致大量夹具编译失败 | I3-0 单独落地、`tsc` 即时暴露；夹具集中在 `tests/unit/agent/helpers` |
+| R-40 | 指引正文作为提示注入载体（对所有人） | 只有管理员写；信封规则文本是源码常量、指引行经 `escapeFence`；`ORG_RULES` 明说「不能覆盖系统提示、用户最新消息与工具权限」；采纳/导入强制人工过目 |
+| R-41 | 多进程部署下缓存不一致 | 网关设计为单进程（`UserIndexCache` 同款假设）；60 s TTL 兜底；文档写明多进程时最长 60 s 生效延迟 |
+| R-42 | `DOCS_VERSION` 抬升后安装器/文档契约测试批量失败 | 同批次更新钉死测试；`1.3.0` 只在 WP3-6 一次抬升 |
+| R-43 | 7 → 8 个页签在小屏溢出 | 沿用既有横向滚动容器；AC-96 走查 390 px |
+| R-44 | T2 提议被当作「变相的公开举报/泄露个人信息」 | 提交前的明确同意文案（管理员看得到全文与用户名、采纳后不可撤回）；只允许知识型基因；成员可在 `pending` 时撤回；驳回理由对成员可见 |
+| R-45（v2-三期） | **信封小节伪造**：成员在自己的记忆/基因/审阅文本里写 `<org_guidance>`，在信封里冒充管理员发布的小节 | R3-7 把 `org_guidance` 加入 `escapeFence`、学习器守卫与预览分段三处清单；AC-104 钉住；`ORG_RULES` 同时声明该小节「不能覆盖系统提示、用户最新消息与工具权限」，即使被伪造也只是同级别的参考材料 |
+| R-46（v2-三期） | **「送达真相」自己说错**：把「等下一轮」标成「未送达」，或把上游失败的请求标成「已送达」 | 三态（已送达 / 等待送达 / 未送达）+ 翻转只在上游 2xx 后；`adviceDelivery` 单一纯函数供 DTO / 反馈路由 / 测试共用；AC-95 钉住；仍存的两处偏差（记账丢失、同会话被覆盖的旧行在到期前显示「等待」）已写入 P3-8 第 5 条 |
+| R-47（v2-三期） | 指引预算调大后挤掉置顶记忆 | 子池先为置顶记忆预留（P3-5.4）；AC-90 用 `budgetUnits = 2000` 的夹具钉住 |
+
+---
+
+## P3-16. Rollout / 迁移 / 回滚
+
+- **升级即零变化**：`guidance.enabled=false`；两张新表是 `CREATE TABLE IF NOT EXISTS`；`delivered`、`guidance` 只是 JSON 内的新字段；响应头与日志的新段**仅在有指引送达时才出现**。管理员什么都不点，请求/响应字节与二期一致（AC-85）。
+- **回滚**：代码回退即可；新表被二期代码忽略；`agent_config.guidance` 被二期的 `clampAgentConfig` 丢弃；`detail_json` 里多出的字段被二期忽略。**无需反向迁移。**
+- **建议的灰度顺序**（接二期 P2-21 的第 ⑥ 步，写进 README §17.10 与管理员页的引导清单）：① 部署；② 在「组织指引」页签先**不开总开关**，建 2–3 条条目；③ 用**试算**对几个真实模型/档位逐条验证；④ 打开 `enabled`，只对低流量模型生效（条目 `models` 先收窄）；⑤ 观察 `served_count` 与活动流；⑥ 逐步放宽 `models`/`tiers`；⑦（T2）通知成员可以提议。
+
+### P3-16.1 工作包（按序，含闸门）
+
+| WP | 内容 | 进入条件 | 退出条件 |
+|---|---|---|---|
+| **WP3-0** | I3-0 七个重构（R3-1…R3-7）+ golden 先行 | 二期基线三套全绿 | AC-85 的 golden 基准钉住；`tsc` 干净；**单独提交验证后**才继续 |
+| **WP3-1** | I3-1 后端：表/配置/缓存/检索/预算/信封/接缝/`served`/路由（CRUD + 成员只读） | WP3-0 | AC-85–94（后端部分） |
+| **WP3-2** | I3-1 前端：管理员页签（设置卡/表格/抽屉）+ 成员只读卡 + 预览来源 + 徽标 | WP3-1 | AC-96 的组件级部分；UI 套件绿 |
+| **WP3-3** | I3-2 试算 + I3-3 导入/导出（后端 + 抽屉） | WP3-1（`select.ts`） | AC-89、AC-92 |
+| **WP3-4** | I3-4 送达真相（与 WP3-2/3 无文件冲突，可并行） | WP3-0（R3-4、R3-5） | AC-95 |
+| **WP3-5** | I3-5 成员提议（可选） | WP3-1…4 与 WP3-6 完成，且 T1 的三套套件已绿过一次（v2-三期：T2 是有闸门的可选批次，否则整批登记路线图） | AC-99–101；若无时间**整批不做并在 P3-20 登记** |
+| **WP3-6** | I3-6 文档、README、计数钉死、索引与记忆 | WP3-1…4（T2 若做，其计数钉死与文档增量 +4 路由 / 44 → 45 表 / README 一行，在 WP3-5 内自行补齐，不回头重做 WP3-6）（v2-三期） | AC-98 |
+| **WP3-7** | 验证与登记：三套套件、`next build`、`next start` 冒烟、Edge 走查、**集成套件独占机器** | 最后收口 | AC-97、AC-102、AC-103 |
+
+> 来自既有教训：`tests/integration/vitest.config.ts` 的 `scripts-*` 用例启动 `next dev` 并改写 `.next`，耗时 > 10 分钟，**不要与 `next start` 冒烟并发**，跑完后 `env -u NODE_ENV npx next build` 重建；Windows 下 `NODE_ENV=production` 会弄坏 `next dev`；`connected-installer` 测试只在整套并行时才会 15 s 超时（单独跑通过）。见 memory `dev-environment-gotchas`、`agent-router-layer`。
+
+---
+
+## P3-17. 已知延后项、开放问题与默认答案
+
+**延后项（三期明确不做；这是路线图，不是遗漏）**
+1. **指引版本历史 / 回滚**：只有审计（标题 + 正文哈希）；真要回滚，导出包 + 导入是现成手段。
+2. **更细的指引维度**（按用户、按用户组、按 Key）：只有「模型 × 档位」两个维度；再多会让「到底谁收到了什么」变得不可预期。
+3. **指引的 A/B 对照**：反思有对照是因为它花 token 且价值不确定；指引是管理员的明确意图，不做对照。
+4. **LLM 自动改写或合并指引**：对全员文本，不引入不可解释的自动改写。
+5. **成员逐条关闭指引**：总开关与退出头已够用；单条关闭会让「组织知识」不可预期（沿用 P2-22）。
+6. **真实上游 / 真实客户端的验证**：不是功能缺口，是环境缺口——交付 P3-21 的人工清单。
+7. **自适应降频 / 自动调 `focus`**、**自动矫正（重生成）**：沿用一、二期的延后结论。
+
+**开放问题与默认答案（实施者无需再问）**
+
+| 问题 | 默认答案 |
+|---|---|
+| 指引的 `always` 是否绕过成员总开关？ | **不绕过**（I3-INV-3）；要绕过就用路由 `systemPrompt` |
+| 放不下的指引要不要截断？ | **不截断**，整条跳过并记录（I3-INV-4） |
+| 管理员账号按档位过滤指引吗？ | 不过滤（与现有「管理员绕过档位矩阵」一致） |
+| 导入的条目是否可直接启用？ | 不可，一律草稿 |
+| 指引能否被成员导出？ | 不能（成员能**读**自己适用的条目，导出是管理员的运维动作） |
+| 提议被采纳后，提议人要不要被署名？ | 不署名：指引里不存提议人（只存采纳它的管理员 id）；提议记录里保留提议人用于状态回显，90 天后清理 |
+| 采纳后的指引默认启用吗？ | 不，默认草稿（`enabled=0`），管理员再启用 |
+| `guidance` 是否要进 `GET /api/v1/agent` 状态？ | 不进；是否送达由响应头反映，状态接口不扩（避免把管理员配置泄露给客户端自检） |
+| 版本串要不要 bump？ | 不 bump；有指引时用 `+org` 后缀（F3-3） |
+
+---
+
+## P3-18. 附录 C 增补（稳定码，改名即破坏性变更）
+
+| 类别 | 新增 |
+|---|---|
+| 错误码（`AGENT_ERROR_STATUS`） | **无新增**（复用 `AGENT_VALIDATION / AGENT_NOT_FOUND / AGENT_CONFLICT / AGENT_LIMIT_REACHED / AGENT_SECRET_DETECTED / AGENT_PAYLOAD_TOO_LARGE / AGENT_CONFIRM_REQUIRED`） |
+| `AgentAuditAction` | `guidance_create`、`guidance_update`、`guidance_delete`、`guidance_import`；T2：`suggestion_accept`、`suggestion_reject` |
+| 预算降级 `kind` | `'guidance'` |
+| 响应头段 | `x-aragon-agent: reflection; guidance=<n>; gene=<n>; memory=<n>; wait=<ms>` |
+| `request_logs.agent_applied` 段 | `o<n>`（`r1o2g3m1`） |
+| 信封 | 小节 `<org_guidance>`；版本串 `v1-2026-11+org`；`ORG_RULES` |
+| 文件格式 | `format: 'aragon-guidance'`、`version: 1` |
+| ID 前缀 | `og_`（指引）、`sg_`（提议，T2） |
+| `agent_runs.detail` 字段 | `delivered: boolean`、`expiresAt: number`（reflection/advice 行）、`guidance: {id,title,always}[]`（inject 行） |
+| 反馈 409 的 `details.reason`（v2-三期） | `awaiting_delivery`、`not_delivered`（`AGENT_CONFLICT` 的细分，不是新错误码） |
+| 活动流建议行的投递态（v2-三期） | `delivered`、`waiting`、`undelivered`、`legacy`（`adviceDelivery` 的返回值，前端按此渲染） |
+| `DropReason` / 标签清单（v2-三期） | 无新增码；`org_guidance` 加入 `FENCE_TAG` / `INJECTION` / `SEGMENT_TAGS` |
+| 试算 `excluded.reason` | `disabled`、`model`、`tier`、`not_relevant`、`budget` |
+| 提议状态（T2） | `pending`、`accepted`、`rejected`、`withdrawn` |
+| `DOCS_VERSION` | `1.3.0` |
+
+---
+
+## P3-19. 给评审节点的核对清单（设计阶段无法验证、需回到代码/环境确认的断言）
+
+| # | 断言 | 怎么核对 |
+|---|---|---|
+| V3-1 | **V-9**：`allocateBudget` 现序为 审阅 → 置顶 → 基因正文 → 相关记忆 → 基因预览，可插入一档而不改变既有输出 | **已核对（设计节点）**：`budget.ts` 的 `allocateBudget` 顺序与 `Ledger` 语义如 P3-1 F3-1 所述；golden 测试（WP3-0）是最终证据 |
+| V3-2 | `AgentPlan` 的全部构造点：`policy.ts`、`effect/arm.ts` 展开、测试夹具 | `tsc` 即证；评审再 `grep "features:"` 对一遍 |
+| V3-3 | `appliedCode`/`headerValue` 的全部调用点与 `AgentBadge.tsx` 的解析器 | 评审 `grep`；解析器必须容忍**未知段**（向后兼容旧日志）。**评审核对（v2-三期）**：`appliedCode` / `headerValue` 的生产调用点只有 `pipeline.ts` 的 `inject()` 一处，测试调用点是 `docs-contract.test.ts:32`；前端解析器是 `agent-view.ts::parseAgentApplied`（`([rgm])(\d+)`，只含 `o` 段会被判为不可读）——已写入 R3-3 / AC-105（RV3-6） |
+| V3-4 | `request_logs.agent_applied` 的长度上限（`lib/logs.ts`）足够放 `r1o5g6m3` | 评审读 `logs.ts` 的上限常量 |
+| V3-5 | `node:sqlite` 的 `json_set(detail_json, '$.delivered', json('true'))` 写入后读出为布尔 `true` | **已实测（评审，v2-三期）**：Node 22.18 / SQLite 3.50.2 上 `json_set(d,'$.delivered',json('true'))` 写成 JSON `true`，`json_extract` 读出**整数 `1`**（不是布尔）；`detail_json` 非法 JSON 时抛 `malformed JSON`（`json_valid` 守卫必须保留）；`?1` 复用仍报 `column index out of range`。统计 SQL 用 `COALESCE(json_extract(…), 1) = 1` |
+| V3-6 | 基因导入里的**分块上限读取函数**可被指引导入直接复用（导出位置/签名） | 评审读 `src/app/api/me/agent/genes/import/route.ts` 与 `gene/transfer.ts`；若只是路由内私有，先抽成共享函数再用。**评审核对（v2-三期）：是文件私有的 `readCapped`，不可直接复用 → R3-6 抽到 `http.ts::readCappedText`（RV3-8）** |
+| V3-7 | 基因/记忆的**指纹函数**可被指引复用 | 评审读 `gene/validate.ts` / `gene/repository.ts`。**评审核对（v2-三期）：指纹函数在 `text.ts`，`geneFingerprint(name, trigger)` 与 `memoryFingerprint(body)` 的入参都不是「标题 + 正文」；复用的是其内核 `normalizeForFingerprint` + `sha256Hex`，新增 `guidanceFingerprint(title, body)`（`sha256(normalize(title) NUL normalize(body))`）放在 `text.ts`，不改既有两个函数** |
+| V3-8 | `ModelPolicyTable` 的模型选择器可抽成独立组件复用（不拷贝） | 评审读 `ModelPolicyTable.tsx`、`ModelPolicyDrawer.tsx`。**评审核对（v2-三期）：`ModelPolicyTable` 是行表格（`ModelRows / ModelCards`），**没有**可复用的「模型多选」控件**；新建小组件 `GuidanceModelPicker`（数据取自 `ModelPolicyTab` 已加载的同一份模型清单，实施者先读 `ModelPolicyTab.tsx`），不拷贝表格代码，也不为此重构 `ModelPolicyTable` |
+| V3-9 | `readTabFromSearch/TAB_IDS` 的所有使用点与页签数钉死测试（7 → 8） | 评审 `grep TAB_IDS` 与 `tests/ui` 中页签断言。**评审核对（v2-三期）**：`intelligence-view.ts`（`TAB_IDS` / `TAB_SLUGS`）、`IntelligencePanel.tsx`（`TAB_KEYS`）、`tests/ui/intelligence/render-i18n.test.tsx:214`（`TAB_KEYS` 键集合必须等于 `TAB_IDS`）；成员侧用的是另一个常量 `AGENT_TAB_IDS`，本期**不加成员页签**（只加概览卡），不受影响 |
+| V3-10 | `orphans.ts` 结构测试对「新表带 `user_id`」的要求（T2） | 评审读 `tests/unit/media/assets/orphans.test.ts`。**评审核对（v2-三期）**：`registers_every_table_holding_user_id_or_owner_user_id` 扫描全部表，凡含 `user_id` / `owner_user_id` 列而未登记者失败，故 `agent_org_suggestions.user_id` 必须登记（T2）；`agent_org_guidance.created_by` 不被扫描 |
+| V3-11 | `reflection/advice` 行的 `runId` 与 `PendingReview.runId` 是否为同一个 id | **已核对（设计节点）：不是**。`safeInsertRun` / `settle` 都没传 `id`，`insertRun` 用 `newRunId()` 另生成（`runs.ts:104`）；而 `reflection/run.ts:77` 的 `newRunId()` 只用于 `PendingReview`。设计因此新增 R3-5。评审请复核 `grep -n "runId" src/lib/agent` 的结论。**评审复核（v2-三期）：结论正确**；且 `insertRun` 本就接受 `input.id`，`bookkeeping` 的 `run` 项把整个 `AgentRunInput` 透传，R3-5 只需要在两处写行处补 `id`，不改任何接口 |
+| V3-12 | 预检路径：`runReview(…, { store: null })` 仍会生成 `result.runId`（`run.ts:77`），`settle()` 的 `result.runId ?? newRunId()` 兜底只在非 advice 时才会走到 | **已核对**；R3-5 要求预检也把这个值作行 id |
+
+---
+
+## P3-20. 评审与实施追加区
+
+> 实施节点（迭代 3，T1 已完成，T2 未做）追加：实施过程发现的方案缺陷、V3-1…V3-12 的核对结果、热路径实测、AC-102/103 的如实登记。
+
+### 实施过程发现的方案缺陷（IM3-n）
+
+| # | 位置 | 缺陷 / 缺口 | 修正后的做法 |
+|---|---|---|---|
+| IM3-1 | P3-5.4 `ORG_RULES` × `splitPreviewBlock` | `ORG_RULES` 的原文在行中**字面提到** `<org_guidance>`；成员预览的分段正则 `<(tag)…>…</\1>` 不锚定行首，会从规则句子中间起一个 `org` 段，把规则文本吞进去（`REVIEW_RULES` 提到 `<agent_review>` 同理，是既有的潜在问题）。 | 分段正则改为行首锚定（`^<(tag)…` + `m` 标志）；信封里每个小节标签都独占一行，故不影响真实小节；`tests/ui/agent/agent-view.test.ts` 钉住「规则句里的提及不起段」。`ORG_RULES` 措辞保持设计原文。 |
+| IM3-2 | P3-5.4 `explainGuidance(scope, conv, config)` | 试算需要解释**已停用**的条目（`reason='disabled'`），而缓存只装启用行。 | `explainGuidance(docs, scope, conv, config)` 多一个 `docs` 入参：试算传 `loadAllGuidanceDocs()`（全部行、不缓存），实时路径传缓存里的启用行；二者共用同一个 `classify` 内核，「试算 == 实时」由 `guidance-preview.test.ts` 逐字节断言（含 basic / premium / admin 三种账号）。 |
+| IM3-3 | P3-4 R3-2 golden | `BudgetPlan` 新增必填的 `guidance: []` 字段，golden 若直接快照整个 `plan` 会因新字段而失败，却与「无指引时字节不变」无关。 | golden 先用**改动前**的代码生成基准（文本 + 旧字段的 plan 快照），重构后快照里剔除 `guidance` 并单独断言它等于 `[]`；信封文本字节零差异。 |
+| IM3-4 | P3-5.2 `tiers` 归一 | 设计未说「三个档位全选」怎么存。 | `validate.ts` 把「全选」与「空」都归一为 `NULL`（= 全部档位），让界面的「全部」与存储一致、不出现两种等价表示。 |
+| IM3-5 | P3-5.7 设置卡 | 设计写「`GET guidance` 里的 `poolWarning` 驱动提示」，但管理员在表单里边改边看时服务端值已过期。 | 前端按**表单草稿**即时计算池和提示（同一个纯函数，`guidance-view.ts`），服务端的 `poolWarning` 仍返回但只作兜底；一键建议只填表单、不自动保存。 |
+| IM3-6 | P3-5.7 / i18n 规则 | `i18n-dictionary.test.ts` 要求每条 zh 文案含汉字，纯符号串（如 `{units} / {budget}`）不合规。 | 相关 zh 文案改写为含汉字的措辞；英文 `moreChips` 改为 `{count} more`。 |
+| IM3-7 | P3-5.7 前端测试 | 节点端 UI 套件没有 jsdom，抽屉（portal）在 `renderToStaticMarkup` 下不渲染。 | 把计数器、试算结果、导入摘要、送达标注等拆成可单独渲染的组件并分别测试；抽屉的打开/保存/删除交互**没有**节点端覆盖，由真实 HTTP 冒烟与 Edge 走查（见下，未执行）承担。 |
+| IM3-8 | 冒烟脚本 | 本环境没有真实浏览器走查的现成脚手架（`playwright-core` 不在全局）。 | 见「AC-102 登记」：浏览器走查**未做**，如实登记。 |
+
+### V3-1…V3-12 实施期核对结果
+
+| # | 结论 |
+|---|---|
+| V3-1 | 成立。`allocateBudget` 插入 `allocateGuidance` 一档后，无指引的四组夹具（空 / 审阅 / 置顶+相关记忆+基因 / 中文+通知）字节与重构前逐字一致（`budget-guidance-golden.test.ts` + 快照）。 |
+| V3-2 | `tsc` 干净；`AgentPlan` 构造点只有 `policy.ts` 与夹具（`preflight.test.ts`）。 |
+| V3-3 | 生产调用点仅 `pipeline.ts::inject()`；`headerValue` 对象参数化后 `docs-contract.test.ts` 同步；前端 `parseAgentApplied` 已加 `o` 段（含「只有 `o`」可读）。 |
+| V3-4 | `agent_applied` 上限 64 字符，`r1o5g6m3` 远小于上限。冒烟里真实日志出现 `o1`。 |
+| V3-5 | 与评审一致：`json_set(…, json('true'))` 写入、`json_extract` 读出整数 `1`；统计 SQL 用 `COALESCE(…,1)=1`；`json_valid` 守卫保留（`delivered.test.ts` 用损坏 JSON 行验证不抛错、不丢批）。 |
+| V3-6 | 抽出 `http.ts::readCappedText`，基因导入与指引导入共用；`guidance-transfer.test.ts` 断言超限后立即停止拉取（64 KiB 流只拉了几块）。 |
+| V3-7 | 新增 `text.ts::guidanceFingerprint`（复用 `normalizeForFingerprint` + `sha256Hex`），不改既有两个指纹函数。 |
+| V3-8 | `GuidanceModelPicker` 新建，数据取自 `ModelPolicyTab` 同一份清单，没有拷贝或重构 `ModelPolicyTable`。 |
+| V3-9 | `TAB_IDS` / `TAB_SLUGS` / `TAB_KEYS` 与页签数钉死测试已同步为 8。 |
+| V3-10 | T2 未做，`agent_org_suggestions` 不存在，故无 `ACCOUNT_REFERENCES` 变更；`agent_org_guidance.created_by` 不被扫描。 |
+| V3-11 / V3-12 | 属实并已修（R3-5）：异步与预检两处 advice 行都以 `result.runId` 作主键；`delivered.test.ts` 断言「建议被放回待取槽、第二次 2xx 才翻转、行 id === 待注入建议的 runId」。 |
+
+### 热路径实测（AC-97，如实回填；`AGENT_BENCH=1 npx vitest run tests/unit/agent/hotpath-budget.test.ts`，本机、桩上游，200 次迭代）
+
+| 场景 | p50 | p95 | p99 | max |
+|---|---|---|---|---|
+| 全部关闭 | 0.008 ms | 0.024 ms | 0.120 ms | 0.668 ms |
+| 预检关（反思 after，重度用户：300 基因 + 500 记忆） | 1.148 ms | 2.614 ms | 3.151 ms | 6.922 ms |
+| 指引关（库里存着 100 条，同一配置） | 1.036 ms | 1.996 ms | 2.547 ms | 7.043 ms |
+| **指引开（100 条，缓存命中）** | 1.013 ms | 1.953 ms | 2.490 ms | 6.800 ms |
+
+**p95 增量 ≈ −0.04 ms**（噪声量级，目标 < 3 ms：通过）。解读：100 条指引的整条检索（3 条 `always` 直接入选，其余 97 条走 `rankDocs`）与每请求 300 基因 + 500 记忆的检索相比可以忽略；此数字为单机桩环境数据，不代表真实上游下的端到端延迟。常开断言（p95 < 60 ms）与「全部关闭 p95 < 1 ms」均通过。
+
+### AC 状态
+
+| AC | 状态 |
+|---|---|
+| AC-85…94、AC-98、AC-104、AC-105 | 已验证（单测 + 真实 HTTP 冒烟；AC-96 的组件级部分见下） |
+| AC-95 | 已验证（`delivered.test.ts`：三态、2xx 才翻转、失败后放回、`COALESCE` 分母、行 id 对得上；旧行仍可评分） |
+| AC-96 | **部分**：组件级（计数器红线、`fits`、池和提示不自动保存、页签数 8）有节点端测试；1280 / 390 px × 浅 / 深色**浏览器走查未做**（见 AC-102） |
+| AC-97 | 已验证（见上表） |
+| AC-99…101（T2） | **未做**：成员提议升格整批下放，登记路线图（见「T2 状态」） |
+
+### AC-102 登记（全量验证）
+
+- `tsc --noEmit`：干净。
+- 单测：290 个文件 / 5811 通过 / 1 跳过（`npx vitest run`）。
+- UI + users-admin-ui：全部通过（`npx vitest run -c tests/ui/vitest.config.ts`，含索引 / README 钉死测试，已用脚本更新 `.claude-index` 与行数）。
+- `next build`：通过。
+- 真实 `next start` HTTP 冒烟（本机桩上游，独立 SQLite）：15/16 项通过，另一项是脚本自身把「创建 Key 返回 201」写成了断言（该接口返回 200，Key 本身可用，后续各步都用它完成）。已验证：指引关时上游请求不含 `org_guidance` 且响应头无 `x-aragon-agent`；经 `PATCH /config` 开启后上游收到 `v1-2026-11+org` 信封、响应头恰为 `guidance=1`（仅计数）；试算与实时同源；`x-aragon-agent: off` 不送；请求日志 `agent_applied = o1`；导出 `no-store` 附件；无 body 的 `DELETE` 返回 400（不挂起）、带 `{confirm:true}` 成功。
+- **集成套件（`tests/integration/vitest.config.ts`）未运行**：含 `scripts-*` 用例会启动 `next dev` 并改写 `.next`、耗时 > 10 分钟，且要求独占机器；本节点已用 `next build` 的产物做了冒烟，不能再破坏 `.next`。**不得**把「集成套件」记作已验证；`bash.exe` 路径 spawn 失败的环境问题也未复现检验。
+- **Edge / 浏览器走查（1280 / 390 × 浅 / 深）未做**：本环境没有现成的 `playwright-core` 脚手架，未安装新依赖（设计禁止）。组件级渲染由节点端测试覆盖，交互与视觉没有真人 / 真浏览器的证据。
+
+### AC-103 登记（环境缺口，没有以桩结果冒充已验证）
+
+V-2（Anthropic 对带 `tool_use` 历史是否要求声明 `tools`）、V-5（真实客户端信封标签表）、真实上游兼容性自检、真实预检 p95：**均未验证**，仍是上线前人工清单（P3-21）的 H-1…H-6，原样保留；热路径数字里的预检为桩 0 ms，不能当作真实 p95。
+
+### T2 状态（成员提议升格，I3-5）
+
+**未做，整批登记路线图。** 理由：设计把 T2 定为「T1 含 WP3-6 的三套套件绿过一次之后才进入」的有闸门批次；三套中的集成套件需要独占机器十余分钟且不应与冒烟并发，本节点未跑，故闸门未满足。T2 的前置（`AgentAuditAction` 的 `suggestion_*`、`suggestionPending*` 限额、`newSuggestionId`）**没有**先行落地，避免留下死代码；T2 开工时按 P3-9 / P3-11 / P3-12 一次性补齐，并同步路由 148 → 152、表 44 → 45、`ACCOUNT_REFERENCES`、`eraseUserAgentData(…, 'all')` 与 `pending` 超期撤回（RV3-5、RV3-14 是必做项）。
+
+---
+
+## P3-21. 上线前人工清单（本环境无法完成，必须由有真实上游/真实客户端的人执行）
+
+> 这些是前两期 V-2、V-5、AC-83 与预检 p95 留下的开放项。它们**不是代码缺陷**，是环境缺口；产品里已经为每一项备好了入口，只差有人去点。**未做之前，不得在对外文档里宣称这些已验证。**
+
+| # | 要做什么 | 入口 | 通过标准 |
+|---|---|---|---|
+| H-1 | 对每个要开启加持的**生产模型**跑一次「自检」 | 管理员页 → 模型 → 兼容性卡 / 批量自检 | 报告按目标分列；结论为「兼容」，或按建议显式改放置方式（不自动改） |
+| H-2 | 确认 Anthropic 对「含 `tool_use/tool_result` 的历史」是否要求声明 `tools`（V-2） | 自检的探测请求（已带 `noop` 工具） | 记录结论；若不要求，探测体可去掉 `noop` 工具（登记为后续简化） |
+| H-3 | 用真实客户端（Claude Code / Cursor / Cline / Codex 等）抓一份请求，核对 `CLIENT_ENVELOPE_TAGS` 与 `CLIENT_UNWRAP_TAGS`（V-5） | 概览页的「未知标签」计数（二期） | 未知标签清单里没有「用户真话被剥掉」的项；有则补表并加夹具 |
+| H-4 | 在低流量模型上把反思切到「预检」，观察一天的真实 p50/p95 | 概览页的预检延迟分位 | p95 在管理员可接受范围内，否则调 `preflightTimeoutMs` 或退回「异步」 |
+| H-5 | 开 10% 对照组跑两周，读「反思有用吗？」 | 概览页「效果」卡 | 样本达到 `effectMinSample` / `effectMinConversations` 后再下结论；`insufficient` 就继续等 |
+| H-6 | 三期：先建 2–3 条组织指引，用**试算**验证，再对低流量模型开启 | 「组织指引」页签 | 日志里出现 `o<n>`、成员预览页出现 `org` 来源、`served_count` 增长 |
+
+---
+
+## 评审结论（三期）
+
+**结论：有条件通过（三期 v2）。** 三期的取舍站得住：这是最后一轮迭代，设计把标准定为「上线时管理员和成员会不会信任它」，因此只做一件大事（组织指引）、一件还账（建议送达真相）、两件让大事可被信任的小事（试算、导入导出），外加一件可整批下放的闭环（成员提议升格）。不变量（I3-INV-1…8）、批次与下放顺序自洽；「指引不是第四个功能开关」「只搭便车」「放不下整条跳过不截断」「导入与采纳一律草稿」「默认值不动」与 I-1…I-5、I2-INV-1…7 相容；规模与「T1 必做 + T2 有闸门」相称，没有过度设计，也没有与 `CLAUDE.md` 的尺寸/命名/错误处理约定冲突之处（新增文件预估均 ≤ 300 行，`GuidanceTab` 已拆成五个组件）。
+
+评审发现 **P0 × 0、P1 × 6、P2 × 12**，**全部 P0/P1 已在三期正文修正**（修订处以「（v2-三期）」标注，索引见文首「评审记录（三期 v1 → v2）」）；不存在未解决的 P0/P1。设计节点自己点名的三项关键断言（行 id ≠ `runId`、对照臂污染、预算现序）经回到代码核对**全部属实**，V3-5 已在本机实测。这 6 个 P1 的共同点是：设计意图正确，但**按现码照做会留下伪造入口（RV3-1）、让自己的验收标准无法成立（RV3-2）、让「送达真相」本身不真（RV3-3、RV3-4），或在隐私与可观测性上留洞（RV3-5、RV3-6）**。
+
+**通过的理由**：① 与现码的接缝（`allocateBudget`/`Ledger`、`assembleInjection` 的共用入口、`bookkeeping` 的 `run` 项透传、`insertRun` 的 `id`、`tail.ts` 的前缀标记、`clampAgentConfig` 丢弃未知键、`eraseUserAgentData` 的范围）与本机 SQLite 方言逐项核对，凡有出入都已改成与现码一致的做法；② 「关闭即现状」「无命中即无变化」「只搭便车」「fail-open」「管理员是唯一指引写者」这几条根本性质在修订后更牢（信封标签三处同步、置顶记忆预留、翻转只在 2xx 后）；③ 每个 P1 都配了可执行的验收标准（AC-90/95/101 已追加断言，新增 AC-104、AC-105）。
+
+**有条件（实施期门槛，不阻塞下游开工）**
+
+1. **I3-0 先行重构单独落地并过 AC-1 与新 golden**：现在是七件事（R3-1…R3-7）。R3-2（预算/信封可选入参）回归面最大，`budget-guidance-golden.test.ts` 必须**先用现码生成基准**再重构；R3-3 要同步 `docs-contract.test.ts`；R3-5 是唯一改数据（advice 行 id）的一项，先于 I3-4 并带测试；R3-6、R3-7 各带自己的测试。**重构提交验证通过后才进入 WP3-1**。
+2. **`org_guidance` 的三处标签清单必须在任何指引内容能被写入之前落地**（R3-7 先于 WP3-1 的写入路由）：这是本次评审里安全面最大的一条，AC-104 是闸门。
+3. **「送达真相」必须以 2xx 为准、以三态呈现**（RV3-3/4）：不得把「等待送达」显示成「未送达」，不得在 `inject()` 里写库翻转；`adviceDelivery` 是唯一判定函数。
+4. **预算预留**（RV3-2）实现后必须有 `budgetUnits = 2000` + 满载置顶的断言；三池之和提示只在 `enabled=true` 时出现，一键建议只填表单。
+5. **AC-97 的实测数字如实回填 P3-20**：严格阈值（增量 < 3 ms）只在 `AGENT_BENCH=1` 下输出，常开断言保持宽松（p95 < 60 ms）；不为过线改夹具。
+6. **T2 是有闸门的可选批次**（WP3-5 进入条件已改）：T1（含 WP3-6）三套套件已绿过一次才允许开工；否则整批登记路线图，不影响三期退出。做 T2 时 `eraseUserAgentData(…, 'all')` 带走提议（RV3-5）、`pending` 超期自动撤回（RV3-14）是必做项。
+7. **环境缺口不得冒充已验证**（AC-103）：V-2、V-5、真实上游自检、真实预检 p95 在本环境**无法完成**，实施节点原样保留 P3-21 的人工清单；`bash.exe` 路径的集成测试失败属环境问题，须在报告里单列。
+8. **仍待实施期确认的三点**：`ModelPolicyTab` 的模型清单数据源（V3-8，决定 `GuidanceModelPicker` 的入参）；`rankDocs` 在仅 ≤ 100 条文档下的 IDF 质量（文档很少时词频区分度低，试算正是用来发现这类「不相关」误判的入口，不是本期要优化的内核）；页签 7 → 8 在 390 px 的横向滚动走查（AC-96）。

@@ -4,7 +4,8 @@ import { skipCounters } from '@/lib/agent/counters';
 import { conversationKey } from '@/lib/agent/digest/key';
 import { parseConversation } from '@/lib/agent/digest/messages';
 import { assignArm, hasWorkLeft, recordEffect } from '@/lib/agent/effect/arm';
-import { assembleInjection } from '@/lib/agent/inject/assemble';
+import { assembleInjection, type Assembly } from '@/lib/agent/inject/assemble';
+import type { BudgetPlan } from '@/lib/agent/inject/budget';
 import type { ReviewLine } from '@/lib/agent/inject/blocks';
 import { injectEnvelope } from '@/lib/agent/inject/tail';
 import { AGENT_HEADER, AGENT_LIMITS } from '@/lib/agent/limits';
@@ -114,9 +115,23 @@ function takeReview(plan: AgentPlan, convKey: string | null, conv: NeutralConver
   return null;
 }
 
-/** `r1g2m3`: reflection, gene and memory counts, zero segments omitted. */
-export function appliedCode(review: boolean, genes: number, memories: number): string | null {
-  const code = `${review ? 'r1' : ''}${genes > 0 ? `g${genes}` : ''}${memories > 0 ? `m${memories}` : ''}`;
+/** What one injection carried: counts only, so nothing identifying reaches headers or logs. */
+export interface AppliedCounts {
+  review: boolean;
+  genes: number;
+  memories: number;
+  guidance: number;
+}
+
+/** `r1o2g3m1`: reflection, guidance, gene and memory counts, zero segments omitted. */
+export function appliedCode(counts: AppliedCounts): string | null {
+  const { review, genes, memories, guidance } = counts;
+  const code = [
+    review ? 'r1' : '',
+    guidance > 0 ? `o${guidance}` : '',
+    genes > 0 ? `g${genes}` : '',
+    memories > 0 ? `m${memories}` : '',
+  ].join('');
   return code.length > 0 ? code : null;
 }
 
@@ -124,17 +139,13 @@ function waitSegment(waitedMs: number): string {
   return `wait=${Math.max(0, Math.round(waitedMs))}`;
 }
 
-/** `reflection; gene=2; memory=3`: counts only, never ids, content or model names. */
-export function headerValue(
-  review: boolean,
-  genes: number,
-  memories: number,
-  waitedMs: number | null = null,
-): string | null {
+/** `reflection; guidance=1; gene=2; memory=3`: counts only, never ids, content or model names. */
+export function headerValue(counts: AppliedCounts, waitedMs: number | null = null): string | null {
   const parts = [
-    review ? 'reflection' : '',
-    genes > 0 ? `gene=${genes}` : '',
-    memories > 0 ? `memory=${memories}` : '',
+    counts.review ? 'reflection' : '',
+    counts.guidance > 0 ? `guidance=${counts.guidance}` : '',
+    counts.genes > 0 ? `gene=${counts.genes}` : '',
+    counts.memories > 0 ? `memory=${counts.memories}` : '',
     waitedMs === null ? '' : waitSegment(waitedMs),
   ];
   const value = parts.filter(Boolean).join('; ');
@@ -147,7 +158,11 @@ interface InjectionOutcome {
   header: string | null;
   /** The envelope really went into the body (a notice-only envelope has no `applied` code). */
   injected: boolean;
+  /** The review that rode along; it counts as delivered only once the upstream answered 2xx. */
+  reviewRunId: string | null;
 }
+
+const NOT_INJECTED = { applied: null, header: null, injected: false, reviewRunId: null } as const;
 
 /** Put a taken review back for the next request; a preflight review was already spent. */
 function parkAgain(review: PendingReview | null): void {
@@ -170,7 +185,7 @@ function inject(
     notice,
   });
   const { text, plan: budget } = assembly.composition;
-  const none: InjectionOutcome = { body: input.body, applied: null, header: null, injected: false };
+  const none: InjectionOutcome = { ...NOT_INJECTED, body: input.body };
   if (text === null) {
     parkAgain(review);
     return none;
@@ -181,15 +196,32 @@ function inject(
     parkAgain(review);
     return none;
   }
-  const genes = budget.genes.length;
-  const memories = budget.memories.length;
+  const counts: AppliedCounts = {
+    review: budget.review,
+    genes: budget.genes.length,
+    memories: budget.memories.length,
+    guidance: budget.guidance.length,
+  };
+  recordInjection(plan, assembly, budget);
+  return {
+    body: placed.body,
+    applied: appliedCode(counts),
+    header: headerValue(counts),
+    injected: true,
+    reviewRunId: budget.review && review ? review.runId : null,
+  };
+}
+
+function recordInjection(plan: AgentPlan, assembly: Assembly, budget: BudgetPlan): void {
   bookkeeping().push({
     kind: 'served',
     userId: plan.userId,
     geneIds: budget.genes.map((gene) => gene.id),
     memoryIds: budget.memories.map((memory) => memory.id),
+    guidanceIds: budget.guidance.map((entry) => entry.id),
     at: Date.now(),
   });
+  const titles = new Map(assembly.guidance.map((entry) => [entry.id, entry.title]));
   bookkeeping().push({
     kind: 'run',
     run: {
@@ -203,18 +235,27 @@ function inject(
         genes: budget.genes,
         memories: budget.memories,
         review: budget.review,
+        ...(budget.guidance.length > 0
+          ? {
+              guidance: budget.guidance.map((entry) => ({
+                id: entry.id,
+                title: (titles.get(entry.id) ?? '').slice(0, 120),
+                always: entry.always,
+              })),
+            }
+          : {}),
         degraded: budget.degraded,
         units: budget.units,
         partial: assembly.partial,
       },
     },
   });
-  return {
-    body: placed.body,
-    applied: appliedCode(budget.review, genes, memories),
-    header: headerValue(budget.review, genes, memories),
-    injected: true,
-  };
+}
+
+/** The advice reached the model only if the upstream accepted the request (spec P3-8, RV3-4). */
+function markDelivered(plan: AgentPlan, outcome: InjectionOutcome): void {
+  if (!outcome.reviewRunId) return;
+  bookkeeping().push({ kind: 'delivered', userId: plan.userId, runId: outcome.reviewRunId });
 }
 
 function buildTurn(
@@ -239,6 +280,7 @@ function buildTurn(
           try {
             const failedStatus = turnOutcome.status < 200 || turnOutcome.status >= 300;
             if (failedStatus) parkAgain(review);
+            else markDelivered(plan, outcome);
             observeInjection(plan, outcome.injected, turnOutcome.status);
             finishAgentTurn({ plan, conv, convKey, outcome: turnOutcome, config });
           } catch (error) {
@@ -265,7 +307,7 @@ function composeTurn(
   waitedMs: number | null,
 ): AgentTurn {
   const { input, plan, conv, config } = parts;
-  let outcome: InjectionOutcome = { body: input.body, applied: null, header: null, injected: false };
+  let outcome: InjectionOutcome = { ...NOT_INJECTED, body: input.body };
   try {
     outcome = inject(input, plan, conv, config, review);
   } catch (error) {

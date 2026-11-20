@@ -29,6 +29,8 @@ function planOf(patch: Partial<AgentPlan> = {}): AgentPlan {
     keyId: 'k',
     modelKey: 'm',
     isAdmin: false,
+    tier: 'basic',
+    guidance: false,
     features: { reflection: true, gene: false, memory: false },
     learning: { gene: 'off', memory: 'off' },
     fast: { target: { kind: 'route', publicModelId: 'f' }, label: 'fast', protocol: 'anthropic' },

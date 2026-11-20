@@ -119,6 +119,8 @@ export interface AgentConfigView {
   };
   memory: { perUserCap: number; contextBudgetUnits: number; explicitCommands: boolean };
   inject: { placement: 'tail' | 'system'; totalBudgetUnits: number };
+  /** Organization guidance (spec P3-5.3): off by default. */
+  guidance: { enabled: boolean; budgetUnits: number; retrieveTopK: number };
   breaker: { maxConsecutiveFailures: number; cooldownSec: number };
   quotas: { fastCallsPerUserPerDay: number; learnPerUserPerDay: number };
   retention: { runsDays: number };
@@ -138,6 +140,7 @@ export interface AgentConfigPatch {
   gene?: Partial<AgentConfigView['gene']>;
   memory?: Partial<AgentConfigView['memory']>;
   inject?: Partial<AgentConfigView['inject']>;
+  guidance?: Partial<AgentConfigView['guidance']>;
   breaker?: Partial<AgentConfigView['breaker']>;
   quotas?: Partial<AgentConfigView['quotas']>;
   retention?: Partial<AgentConfigView['retention']>;
@@ -396,6 +399,7 @@ export const DEFAULT_CONFIG_VIEW: AgentConfigView = {
   },
   memory: { perUserCap: 500, contextBudgetUnits: 1200, explicitCommands: true },
   inject: { placement: 'tail', totalBudgetUnits: 3200 },
+  guidance: { enabled: false, budgetUnits: 800, retrieveTopK: 2 },
   breaker: { maxConsecutiveFailures: 5, cooldownSec: 300 },
   quotas: { fastCallsPerUserPerDay: 300, learnPerUserPerDay: 20 },
   retention: { runsDays: 30 },

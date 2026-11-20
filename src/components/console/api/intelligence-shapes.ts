@@ -122,6 +122,7 @@ export function normalizeConfig(raw: unknown): AgentConfigView {
   const gene = rec(r.gene);
   const memory = rec(r.memory);
   const inject = rec(r.inject);
+  const guidance = rec(r.guidance);
   const breaker = rec(r.breaker);
   const quotas = rec(r.quotas);
   const userDefaults = rec(r.userDefaults);
@@ -165,6 +166,11 @@ export function normalizeConfig(raw: unknown): AgentConfigView {
     inject: {
       placement: oneOf(inject.placement, ['tail', 'system'] as const, d.inject.placement),
       totalBudgetUnits: num(inject.totalBudgetUnits, d.inject.totalBudgetUnits),
+    },
+    guidance: {
+      enabled: bool(guidance.enabled, d.guidance.enabled),
+      budgetUnits: num(guidance.budgetUnits, d.guidance.budgetUnits),
+      retrieveTopK: num(guidance.retrieveTopK, d.guidance.retrieveTopK),
     },
     breaker: {
       maxConsecutiveFailures: num(breaker.maxConsecutiveFailures, d.breaker.maxConsecutiveFailures),

@@ -18,6 +18,7 @@ export const TAB_IDS = [
   'models',
   'fastModel',
   'tiers',
+  'guidance',
   'users',
   'activity',
   'advanced',
@@ -30,6 +31,7 @@ const TAB_SLUGS: Readonly<Record<TabId, string>> = {
   models: 'models',
   fastModel: 'fast-model',
   tiers: 'tiers',
+  guidance: 'guidance',
   users: 'users',
   activity: 'activity',
   advanced: 'advanced',
@@ -262,6 +264,8 @@ export const CONFIG_BOUNDS = {
   preflightTimeoutSec: { min: 1, max: 8 },
   ttlSec: { min: 60, max: 3600 },
   totalBudgetUnits: { min: 500, max: 8000 },
+  guidanceBudget: { min: 0, max: 2000 },
+  guidanceTopK: { min: 0, max: 5 },
   memoryPerUserCap: { min: 50, max: 5000 },
   memoryBudget: { min: 200, max: 3000 },
   geneTopK: { min: 1, max: 6 },
@@ -305,6 +309,7 @@ export function diffConfig(draft: AgentConfigView, base: AgentConfigView): Agent
     'gene',
     'memory',
     'inject',
+    'guidance',
     'breaker',
     'quotas',
     'retention',
@@ -323,6 +328,31 @@ export function diffConfig(draft: AgentConfigView, base: AgentConfigView): Agent
 
 export function isEmptyPatch(patch: AgentConfigPatch): boolean {
   return Object.keys(patch).length === 0;
+}
+
+/** The three budget pools the injected block draws from, and the total they share. */
+export interface PoolWarning {
+  sum: number;
+  total: number;
+  /** The total that would hold all three pools plus room for a review (never above the cap). */
+  suggestedTotal: number;
+}
+
+const POOL_REVIEW_ROOM = 400;
+
+/**
+ * Warn when memory + gene + guidance pools add up to more than the total budget (spec P3-5.4):
+ * a full request then squeezes the later tiers. Only meaningful while guidance is on, so it is
+ * `null` otherwise. The suggestion only fills a form field; nothing is saved by it.
+ */
+export function poolWarning(
+  config: Pick<AgentConfigView, 'memory' | 'gene' | 'guidance' | 'inject'>,
+): PoolWarning | null {
+  if (!config.guidance.enabled) return null;
+  const sum = config.memory.contextBudgetUnits + config.gene.contextBudgetUnits + config.guidance.budgetUnits;
+  const total = config.inject.totalBudgetUnits;
+  if (sum <= total) return null;
+  return { sum, total, suggestedTotal: Math.min(CONFIG_BOUNDS.totalBudgetUnits.max, sum + POOL_REVIEW_ROOM) };
 }
 
 /** `a:b` style key used for per-user pending sets. */

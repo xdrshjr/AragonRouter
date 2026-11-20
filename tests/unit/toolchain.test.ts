@@ -164,7 +164,7 @@ describe('toolchain: tsconfig.json / vitest.config.ts', () => {
   });
 });
 
-describe('toolchain: API route surface (C-ROUTE-INVENTORY: 142 routes under src/app/api)', () => {
+describe('toolchain: API route surface (C-ROUTE-INVENTORY: 148 routes under src/app/api)', () => {
   /**
    * C-ROUTE-INVENTORY: every documented handler, relative to `src/app/api`, with `/`
    * separators. The list is the contract `auth-api` publishes and `admin-users-api`
@@ -303,6 +303,11 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 142 routes under src/
     'admin/agent/effect/route.ts',
     'admin/agent/fast-model/route.ts',
     'admin/agent/fast-model/test/route.ts',
+    'admin/agent/guidance/[id]/route.ts',
+    'admin/agent/guidance/export/route.ts',
+    'admin/agent/guidance/import/route.ts',
+    'admin/agent/guidance/preview/route.ts',
+    'admin/agent/guidance/route.ts',
     'admin/agent/models/route.ts',
     'admin/agent/probe/route.ts',
     'admin/agent/runs/route.ts',
@@ -319,6 +324,7 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 142 routes under src/
     'me/agent/genes/export/route.ts',
     'me/agent/genes/import/route.ts',
     'me/agent/genes/route.ts',
+    'me/agent/guidance/route.ts',
     'me/agent/inbox/[kind]/[id]/route.ts',
     'me/agent/inbox/count/route.ts',
     'me/agent/inbox/route.ts',
@@ -347,11 +353,11 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 142 routes under src/
       .sort();
   }
 
-  it('keeps exactly the 142 documented route handlers in place', () => {
+  it('keeps exactly the 148 documented route handlers in place', () => {
     const routes = discoverRoutes();
     // A deleted route (or a stray one) must fail the build, not the console.
     expect(routes).toEqual(EXPECTED_ROUTES);
-    expect(routes).toHaveLength(142);
+    expect(routes).toHaveLength(148);
   });
 
   it('inventories the five catalog routes and the nine member routes', () => {
@@ -376,6 +382,7 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 142 routes under src/
       'me/agent/genes/export/route.ts',
       'me/agent/genes/import/route.ts',
       'me/agent/genes/route.ts',
+    'me/agent/guidance/route.ts',
       'me/agent/inbox/[kind]/[id]/route.ts',
       'me/agent/inbox/count/route.ts',
       'me/agent/inbox/route.ts',

@@ -39,6 +39,8 @@ export interface AgentConfig {
   };
   memory: { perUserCap: number; contextBudgetUnits: number; explicitCommands: boolean };
   inject: { placement: 'tail' | 'system'; totalBudgetUnits: number };
+  /** Organization guidance (spec P3-5.3): off by default, so upgrading changes nothing. */
+  guidance: { enabled: boolean; budgetUnits: number; retrieveTopK: number };
   breaker: { maxConsecutiveFailures: number; cooldownSec: number };
   quotas: { fastCallsPerUserPerDay: number; learnPerUserPerDay: number };
   retention: { runsDays: number };
@@ -71,6 +73,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   },
   memory: { perUserCap: 500, contextBudgetUnits: 1200, explicitCommands: true },
   inject: { placement: 'tail', totalBudgetUnits: 3200 },
+  guidance: { enabled: false, budgetUnits: 800, retrieveTopK: 2 },
   breaker: { maxConsecutiveFailures: 5, cooldownSec: 300 },
   quotas: { fastCallsPerUserPerDay: 300, learnPerUserPerDay: 20 },
   retention: { runsDays: 30 },
@@ -146,6 +149,14 @@ function clampGene(raw: Rec, d: AgentConfig['gene']): AgentConfig['gene'] {
   };
 }
 
+function clampGuidance(raw: Rec, d: AgentConfig['guidance']): AgentConfig['guidance'] {
+  return {
+    enabled: bool(raw.enabled, d.enabled),
+    budgetUnits: int(raw.budgetUnits, d.budgetUnits, 0, 2000),
+    retrieveTopK: int(raw.retrieveTopK, d.retrieveTopK, 0, 5),
+  };
+}
+
 /**
  * The single read/write gate of the configuration (spec 8.3): illegal values fall back to the
  * default, out-of-range values to the nearest bound, unknown keys are dropped, nothing throws.
@@ -183,6 +194,7 @@ export function clampAgentConfig(input: unknown, base: AgentConfig = DEFAULT_AGE
       placement: pick(inject.placement, ['tail', 'system'] as const, base.inject.placement),
       totalBudgetUnits: int(inject.totalBudgetUnits, base.inject.totalBudgetUnits, 500, 8000),
     },
+    guidance: clampGuidance(rec(raw.guidance), base.guidance),
     breaker: {
       maxConsecutiveFailures: int(breaker.maxConsecutiveFailures, base.breaker.maxConsecutiveFailures, 2, 20),
       cooldownSec: int(breaker.cooldownSec, base.breaker.cooldownSec, 30, 3600),

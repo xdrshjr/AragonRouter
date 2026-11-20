@@ -127,6 +127,17 @@ export interface Inbox {
 /** A member's rating of one reflection advice. */
 export type AdviceVerdict = 'helpful' | 'noise';
 
+/** Did the model ever see a reflection advice (spec P3-8). */
+export type AdviceDelivery = 'delivered' | 'waiting' | 'undelivered' | 'legacy';
+export const ADVICE_DELIVERIES: readonly AdviceDelivery[] = [
+  'delivered',
+  'waiting',
+  'undelivered',
+  'legacy',
+] as const;
+
+export type { MemberGuidance, MemberGuidanceItem } from '@/components/console/intelligence/guidance-types';
+
 export interface AgentRun {
   id: string;
   at: number;
@@ -143,6 +154,8 @@ export interface AgentRun {
   detail: Record<string, unknown>;
   /** The member's rating of this advice; `null` = unrated or not an advice row. */
   feedback: AdviceVerdict | null;
+  /** Reflection advice only; `null` for every other row (and for a server that predates it). */
+  delivery: AdviceDelivery | null;
 }
 
 export interface AgentPrefs {
@@ -199,12 +212,13 @@ export interface PreviewResult {
   block: string | null;
   lastUserText: string;
   manifest: {
+    guidance: { id: string; title: string; always: boolean }[];
     genes: { id: string; name: string; score: number; tier: 1 | 2 }[];
     memories: { id: string; title: string; score: number; pinned: boolean }[];
     units: number;
     budgetUnits: number;
   };
-  degraded: { id: string; kind: 'gene' | 'memory'; reason: string }[];
+  degraded: { id: string; kind: 'gene' | 'memory' | 'guidance'; reason: string }[];
 }
 
 export interface PreviewMessage {

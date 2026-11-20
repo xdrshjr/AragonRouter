@@ -162,9 +162,16 @@ describe('selection and the log badge code', () => {
   });
 
   it('parses r1g2m3 and refuses nonsense', () => {
-    expect(parseAgentApplied('r1g2m3')).toEqual({ reflection: 1, gene: 2, memory: 3 });
-    expect(parseAgentApplied('g4')).toEqual({ reflection: 0, gene: 4, memory: 0 });
+    expect(parseAgentApplied('r1g2m3')).toEqual({ reflection: 1, gene: 2, memory: 3, guidance: 0 });
+    expect(parseAgentApplied('g4')).toEqual({ reflection: 0, gene: 4, memory: 0, guidance: 0 });
     expect(parseAgentApplied('???')).toBeNull();
     expect(parseAgentApplied(null)).toBeNull();
+  });
+
+  it('reads the guidance segment, alone and mixed, and skips unknown segments (AC-105)', () => {
+    expect(parseAgentApplied('o2')).toEqual({ reflection: 0, gene: 0, memory: 0, guidance: 2 });
+    expect(parseAgentApplied('r1o2g3m1')).toEqual({ reflection: 1, gene: 3, memory: 1, guidance: 2 });
+    expect(parseAgentApplied('r1x9g2')).toEqual({ reflection: 1, gene: 2, memory: 0, guidance: 0 });
+    expect(parseAgentApplied('x9')).toBeNull();
   });
 });

@@ -16,6 +16,12 @@ import type {
   RunStatus,
   SkipReason,
 } from '@/components/console/intelligence/intelligence-types';
+import type {
+  DryRunTier,
+  ExcludedReason,
+  GuidanceImportReason,
+} from '@/components/console/intelligence/guidance-types';
+import type { PackProblem } from '@/components/console/intelligence/guidance-view';
 import type { TabId } from '@/components/console/intelligence/intelligence-view';
 import type { MessageKey } from '@/i18n/types';
 
@@ -24,6 +30,7 @@ export const TAB_KEYS: Readonly<Record<TabId, MessageKey>> = {
   models: 'intelligence.tabs.models',
   fastModel: 'intelligence.tabs.fastModel',
   tiers: 'intelligence.tabs.tiers',
+  guidance: 'intelligence.tabs.guidance',
   users: 'intelligence.tabs.users',
   activity: 'intelligence.tabs.activity',
   advanced: 'intelligence.tabs.advanced',
@@ -133,3 +140,42 @@ export function failureReasonKey(error: unknown): MessageKey {
   }
   return 'intelligence.failure.unknown';
 }
+
+/** Why a dry run did not deliver an entry. */
+export const EXCLUDED_REASON_KEYS: Readonly<Record<ExcludedReason, MessageKey>> = {
+  disabled: 'intelligence.guidance.reasonDisabled',
+  model: 'intelligence.guidance.reasonModel',
+  tier: 'intelligence.guidance.reasonTier',
+  not_relevant: 'intelligence.guidance.reasonNotRelevant',
+  budget: 'intelligence.guidance.reasonBudget',
+};
+
+export const DRY_RUN_TIER_KEYS: Readonly<Record<DryRunTier, MessageKey>> = {
+  basic: 'intelligence.tier.basic',
+  standard: 'intelligence.tier.standard',
+  premium: 'intelligence.tier.premium',
+  admin: 'intelligence.guidance.tierAdmin',
+};
+
+export const PACK_PROBLEM_KEYS: Readonly<Record<PackProblem, MessageKey | null>> = {
+  empty: null,
+  not_json: 'intelligence.guidance.problemNotJson',
+  not_pack: 'intelligence.guidance.problemNotPack',
+  too_many: 'intelligence.guidance.problemTooMany',
+  too_large: 'intelligence.guidance.problemTooLarge',
+};
+
+export const IMPORT_REJECT_KEYS: Readonly<Record<GuidanceImportReason, MessageKey>> = {
+  invalid: 'intelligence.guidance.rejectInvalid',
+  secret: 'intelligence.guidance.rejectSecret',
+  cap: 'intelligence.guidance.rejectCap',
+};
+
+/** The form fields a refused write can name, spelled for the error line. */
+export const GUIDANCE_FIELD_KEYS: Readonly<Record<string, MessageKey>> = {
+  title: 'intelligence.guidance.fieldTitle',
+  body: 'intelligence.guidance.fieldBody',
+  tags: 'intelligence.guidance.fieldTags',
+  models: 'intelligence.guidance.fieldModels',
+  tiers: 'intelligence.guidance.fieldTiers',
+};

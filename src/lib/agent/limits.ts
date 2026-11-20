@@ -6,6 +6,9 @@
 /** Version tag printed inside the injected envelope: bump it with any wording change. */
 export const AGENT_BLOCK_VERSION = 'v1-2026-11';
 
+/** Used only when the envelope carries organization guidance, so guidance-free envelopes keep their bytes. */
+export const AGENT_BLOCK_VERSION_ORG = 'v1-2026-11+org';
+
 export const MEMORY_COMMAND_PREFIXES: readonly string[] = [
   '#记住 ',
   '#记住：',
@@ -79,6 +82,10 @@ export const AGENT_LIMITS = {
   effectRetentionDays: 180,
   geneImportMaxGenes: 50,
   geneImportMaxBytes: 524_288,
+  /* ---- iteration 3 (spec P3-11): own names, never the gene / memory import limits ---- */
+  guidanceCap: 100,
+  guidanceImportMaxItems: 50,
+  guidanceImportMaxBytes: 524_288,
 } as const;
 
 export const GENE_LIMITS = {
@@ -91,6 +98,15 @@ export const GENE_LIMITS = {
   tagsMax: 8,
   tagMax: 24,
   whyMax: 200,
+} as const;
+
+export const GUIDANCE_LIMITS = {
+  titleMax: 120,
+  bodyMax: 800,
+  tagsMax: 8,
+  tagMax: 24,
+  modelsMax: 50,
+  modelMax: 200,
 } as const;
 
 export const MEMORY_LIMITS = {

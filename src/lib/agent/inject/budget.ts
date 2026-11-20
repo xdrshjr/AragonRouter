@@ -1,4 +1,4 @@
-import type { GeneLine, MemoryLine, ReviewLine } from '@/lib/agent/inject/blocks';
+import type { GeneLine, GuidanceLine, MemoryLine, ReviewLine } from '@/lib/agent/inject/blocks';
 import { clip, clipUnits, unitsOf } from '@/lib/agent/text';
 
 const BODY_UNITS = 700;
@@ -13,6 +13,8 @@ export interface BudgetLimits {
   memoryUnits: number;
   geneUnits: number;
   bodyTopK: number;
+  /** Sub-pool of organization guidance; absent means 0 (iteration-2 behaviour). */
+  guidanceUnits?: number;
 }
 
 export interface GeneCandidate {
@@ -31,8 +33,18 @@ export interface MemoryCandidate {
   score: number;
 }
 
+export interface GuidanceCandidate {
+  id: string;
+  title: string;
+  body: string;
+  always: boolean;
+  score: number;
+}
+
 export interface BudgetInput {
   review: ReviewLine | null;
+  /** Already ordered: `always` entries first, then the retrieved ones by score. */
+  guidance?: readonly GuidanceCandidate[];
   pinned: readonly MemoryCandidate[];
   related: readonly MemoryCandidate[];
   genes: readonly GeneCandidate[];
@@ -43,12 +55,14 @@ export interface BudgetPlan {
   review: boolean;
   memories: { id: string; units: number; pinned: boolean }[];
   genes: { id: string; tier: 1 | 2; score: number; units: number }[];
-  degraded: { id: string; kind: 'gene' | 'memory'; reason: 'budget' }[];
+  guidance: { id: string; units: number; always: boolean }[];
+  degraded: { id: string; kind: 'gene' | 'memory' | 'guidance'; reason: 'budget' }[];
   units: number;
 }
 
 export interface Allocation {
   review: ReviewLine | null;
+  guidance: GuidanceLine[];
   memories: MemoryLine[];
   genes: GeneLine[];
   plan: BudgetPlan;
@@ -74,6 +88,40 @@ function allocateReview(input: BudgetInput, ledger: Ledger, plan: BudgetPlan): R
   ledger.spend(units);
   plan.review = true;
   return { ...input.review, text };
+}
+
+/** Units the pinned memories are entitled to: guidance may never squeeze them out (RV3-2). */
+function pinnedReserve(input: BudgetInput): number {
+  const wanted = input.pinned.reduce(
+    (sum, memory) => sum + unitsOf(clipUnits(memory.body, BODY_UNITS)) + unitsOf(memory.title),
+    0,
+  );
+  return Math.min(wanted, Math.floor(input.limits.memoryUnits * PINNED_SHARE));
+}
+
+/**
+ * Organization guidance has its own hard cap and goes right after the review. An entry that does
+ * not fit is skipped whole and recorded: a truncated rule is more dangerous than a missing one.
+ */
+function allocateGuidance(input: BudgetInput, ledger: Ledger, plan: BudgetPlan): GuidanceLine[] {
+  const candidates = input.guidance ?? [];
+  if (candidates.length === 0) return [];
+  const room = Math.max(0, ledger.left - pinnedReserve(input));
+  const pool = Math.min(input.limits.guidanceUnits ?? 0, room);
+  const out: GuidanceLine[] = [];
+  let spent = 0;
+  for (const entry of candidates) {
+    const units = unitsOf(entry.title) + unitsOf(entry.body);
+    if (spent + units > pool) {
+      plan.degraded.push({ id: entry.id, kind: 'guidance', reason: 'budget' });
+      continue;
+    }
+    spent += units;
+    out.push({ id: entry.id, title: entry.title, body: entry.body });
+    plan.guidance.push({ id: entry.id, units, always: entry.always });
+  }
+  ledger.spend(spent);
+  return out;
 }
 
 function allocatePinned(input: BudgetInput, ledger: Ledger, plan: BudgetPlan): MemoryLine[] {
@@ -156,19 +204,21 @@ function allocatePreviews(
 }
 
 /**
- * Spend the injection budget in priority order (spec 5.4.2): review, pinned memories, gene
+ * Spend the injection budget in priority order (spec 5.4.2, P3-5.4): review, organization
+ * guidance (own sub-pool), pinned memories, gene
  * bodies, related memories, gene one-liners. A gene whose body does not fit is demoted to a
  * one-line preview before it is dropped. Pure; never throws.
  */
 export function allocateBudget(input: BudgetInput): Allocation {
   const ledger = new Ledger(input.limits.totalUnits);
-  const plan: BudgetPlan = { review: false, memories: [], genes: [], degraded: [], units: 0 };
+  const plan: BudgetPlan = { review: false, guidance: [], memories: [], genes: [], degraded: [], units: 0 };
   const review = allocateReview(input, ledger, plan);
+  const guidance = allocateGuidance(input, ledger, plan);
   const pinned = allocatePinned(input, ledger, plan);
   const pinnedUsed = plan.memories.reduce((sum, entry) => sum + entry.units, 0);
   const bodies = allocateGeneBodies(input, ledger, plan);
   const related = allocateRelated(input, ledger, plan, pinnedUsed);
   const previews = allocatePreviews(input, ledger, plan, new Set(bodies.map((gene) => gene.id)));
   plan.units = ledger.used;
-  return { review, memories: [...pinned, ...related], genes: [...bodies, ...previews], plan };
+  return { review, guidance, memories: [...pinned, ...related], genes: [...bodies, ...previews], plan };
 }

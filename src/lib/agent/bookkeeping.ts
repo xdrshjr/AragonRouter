@@ -4,7 +4,16 @@ import { AGENT_LIMITS } from '@/lib/agent/limits';
 import { insertRun, type AgentRunInput } from '@/lib/agent/runs';
 
 export type BookkeepingItem =
-  | { kind: 'served'; userId: string; geneIds: readonly string[]; memoryIds: readonly string[]; at: number }
+  | {
+      kind: 'served';
+      userId: string;
+      geneIds: readonly string[];
+      memoryIds: readonly string[];
+      /** Organization guidance is global (no owner), so its counter has no user scope. */
+      guidanceIds?: readonly string[];
+      at: number;
+    }
+  | { kind: 'delivered'; userId: string; runId: string }
   | { kind: 'run'; run: AgentRunInput }
   | ({ kind: 'effect' } & EffectDelta);
 
@@ -15,6 +24,15 @@ export interface BookkeepingOptions {
   /** Writes one batch; defaults to a single SQLite transaction. */
   sink?: (items: readonly BookkeepingItem[]) => void;
 }
+
+/**
+ * Mark a reflection advice as delivered (spec P3-8). Anonymous `?` placeholders only (`?1` reuse
+ * fails on node:sqlite); `json_valid` keeps a damaged row from raising `malformed JSON`.
+ */
+const DELIVERED_SQL = `UPDATE agent_runs
+     SET detail_json = json_set(detail_json, '$.delivered', json('true'))
+   WHERE id = ? AND user_id = ? AND kind = 'reflection' AND status = 'advice'
+     AND json_valid(detail_json)`;
 
 function writeBatch(items: readonly BookkeepingItem[]): void {
   const effects: EffectDelta[] = [];
@@ -28,6 +46,10 @@ function writeBatch(items: readonly BookkeepingItem[]): void {
         effects.push(item);
         continue;
       }
+      if (item.kind === 'delivered') {
+        execute(DELIVERED_SQL, [item.runId, item.userId]);
+        continue;
+      }
       for (const id of item.geneIds) {
         execute(
           'UPDATE agent_genes SET served_count = served_count + 1, last_served_at = ? WHERE id = ? AND user_id = ?',
@@ -39,6 +61,9 @@ function writeBatch(items: readonly BookkeepingItem[]): void {
           'UPDATE agent_memories SET served_count = served_count + 1, last_served_at = ? WHERE id = ? AND user_id = ?',
           [item.at, id, item.userId],
         );
+      }
+      for (const id of item.guidanceIds ?? []) {
+        execute('UPDATE agent_org_guidance SET served_count = served_count + 1 WHERE id = ?', [id]);
       }
     }
     for (const delta of sumEffectDeltas(effects)) upsertEffect(delta);

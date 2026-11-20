@@ -13,6 +13,10 @@ export function newGeneId(): string {
   return `gn_${suffix(8)}`;
 }
 
+export function newGuidanceId(): string {
+  return `og_${suffix(8)}`;
+}
+
 export function newMemoryId(): string {
   return `mem_${suffix(8)}`;
 }

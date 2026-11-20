@@ -1,22 +1,24 @@
-import type {
-  AgentFeature,
-  AgentOverview,
-  AgentPrefs,
-  AgentRun,
-  Gene,
-  GeneListItem,
-  GeneRevision,
-  GeneStatsDto,
-  ImportResult,
-  Inbox,
-  InboxItem,
-  LearningMode,
-  Memory,
-  PreviewResult,
-  RunKind,
-  RunStatus,
-  ScopeDto,
-  SignalKind,
+import {
+  ADVICE_DELIVERIES,
+  type AdviceDelivery,
+  type AgentFeature,
+  type AgentOverview,
+  type AgentPrefs,
+  type AgentRun,
+  type Gene,
+  type GeneListItem,
+  type GeneRevision,
+  type GeneStatsDto,
+  type ImportResult,
+  type Inbox,
+  type InboxItem,
+  type LearningMode,
+  type Memory,
+  type PreviewResult,
+  type RunKind,
+  type RunStatus,
+  type ScopeDto,
+  type SignalKind,
 } from '@/components/console/agent/agent-types';
 import { readIdentifier } from './shapes';
 
@@ -64,6 +66,18 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
   return typeof value === 'string' && (allowed as readonly string[]).includes(value)
     ? (value as T)
     : fallback;
+}
+
+/** The delivery state of an advice row; anything unknown reads as "not an advice row". */
+function deliveryOf(value: unknown): AdviceDelivery | null {
+  return typeof value === 'string' && (ADVICE_DELIVERIES as readonly string[]).includes(value)
+    ? (value as AdviceDelivery)
+    : null;
+}
+
+function degradedKind(value: unknown): 'gene' | 'memory' | 'guidance' {
+  if (value === 'memory' || value === 'guidance') return value;
+  return 'gene';
 }
 
 const SIGNALS = [
@@ -224,6 +238,7 @@ export function normalizeRun(value: unknown): AgentRun {
     turn: numOrNull(raw.turn),
     detail: rec(raw.detail),
     feedback: raw.feedback === 'helpful' || raw.feedback === 'noise' ? raw.feedback : null,
+    delivery: deliveryOf(raw.delivery),
   };
 }
 
@@ -314,6 +329,10 @@ export function normalizePreview(value: unknown): PreviewResult {
     block: textOrNull(raw.block),
     lastUserText: text(raw.lastUserText),
     manifest: {
+      guidance: (Array.isArray(manifest.guidance) ? manifest.guidance : []).map((entry) => {
+        const item = rec(entry);
+        return { id: text(item.id), title: text(item.title), always: bool(item.always) };
+      }),
       genes: (Array.isArray(manifest.genes) ? manifest.genes : []).map((entry) => {
         const item = rec(entry);
         return {
@@ -339,7 +358,7 @@ export function normalizePreview(value: unknown): PreviewResult {
       const item = rec(entry);
       return {
         id: text(item.id),
-        kind: item.kind === 'memory' ? ('memory' as const) : ('gene' as const),
+        kind: degradedKind(item.kind),
         reason: text(item.reason),
       };
     }),

@@ -10,6 +10,7 @@ import type { ReviewLine } from '@/lib/agent/inject/blocks';
 
 export interface ComposeInput {
   review: ReviewLine | null;
+  guidance?: BudgetInput['guidance'];
   pinned: readonly MemoryCandidate[];
   related: readonly MemoryCandidate[];
   genes: readonly GeneCandidate[];
@@ -35,6 +36,7 @@ export function composeInjection(input: ComposeInput): Composition {
     memories: allocation.memories,
     genes: allocation.genes,
     review: allocation.review,
+    guidance: allocation.guidance,
     notice: input.notice,
   });
   return { text, plan: allocation.plan };

@@ -173,6 +173,8 @@ export function resolveAgentPlan(input: PlanInput, config: AgentConfig = loadAge
       keyId: input.keyId,
       modelKey: input.modelKey,
       isAdmin: subject.isAdmin,
+      tier: subject.tier,
+      guidance: config.guidance.enabled,
       features,
       learning,
       fast: gate.fast,

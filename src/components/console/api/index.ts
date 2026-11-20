@@ -277,6 +277,16 @@ export {
   testFastModel,
 } from './intelligence';
 export type { AgentRunQuery, AgentUserQuery } from './intelligence';
+export {
+  createGuidance,
+  deleteGuidance,
+  dryRunGuidance,
+  exportGuidance,
+  getGuidanceList,
+  getMemberGuidance,
+  importGuidance,
+  updateGuidance,
+} from './guidance';
 export { listAgentProbes, runAgentProbe } from './intelligence-probe';
 export type { ProbeOverview } from './intelligence-probe';
 export { rateAgentAdvice } from './agent-feedback';

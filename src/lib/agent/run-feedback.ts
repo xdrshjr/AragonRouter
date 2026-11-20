@@ -1,6 +1,34 @@
 import { execute, queryAll } from '@/lib/db';
-import { notFoundError } from '@/lib/agent/errors';
+import { AgentError, notFoundError } from '@/lib/agent/errors';
 import { getRunOf, type AgentRun } from '@/lib/agent/runs';
+
+/** Whether the model ever saw a reflection advice (spec P3-8). */
+export type AdviceDelivery = 'delivered' | 'waiting' | 'undelivered' | 'legacy';
+
+/**
+ * The one place that turns an advice row's `detail` into a delivery state; the activity DTO, the
+ * feedback route and the tally all use it. `legacy` rows pre-date the flag and stay rateable.
+ */
+export function adviceDelivery(detail: Readonly<Record<string, unknown>>, now: number = Date.now()): AdviceDelivery {
+  const { delivered, expiresAt } = detail;
+  if (delivered === true) return 'delivered';
+  if (delivered !== false) return 'legacy';
+  return typeof expiresAt === 'number' && expiresAt > now ? 'waiting' : 'undelivered';
+}
+
+const NOT_RATEABLE: Record<'waiting' | 'undelivered', { reason: string; message: string }> = {
+  waiting: { reason: 'awaiting_delivery', message: 'the advice has not reached the model yet' },
+  undelivered: { reason: 'not_delivered', message: 'the advice never reached the model' },
+};
+
+function assertRateable(run: AgentRun | null): void {
+  if (!run || run.kind !== 'reflection' || run.status !== 'advice') return;
+  const state = adviceDelivery(run.detail);
+  if (state === 'waiting' || state === 'undelivered') {
+    const { reason, message } = NOT_RATEABLE[state];
+    throw new AgentError('AGENT_CONFLICT', message, { reason });
+  }
+}
 
 export type AdviceVerdict = 'helpful' | 'noise';
 export const ADVICE_VERDICTS: readonly AdviceVerdict[] = ['helpful', 'noise'] as const;
@@ -21,6 +49,7 @@ const SET_SQL = `UPDATE agent_runs
  * never reveals which ids exist.
  */
 export function setAdviceFeedback(userId: string, id: string, verdict: AdviceVerdict | null): AgentRun {
+  if (verdict !== null) assertRateable(getRunOf(userId, id));
   const changes = execute(SET_SQL, [verdict, verdict, id, userId]).changes;
   const run = changes > 0 ? getRunOf(userId, id) : null;
   if (!run) throw notFoundError('activity');
@@ -41,7 +70,8 @@ export function adviceTallySince(sinceMs: number, userId?: string): AdviceTally 
     `SELECT json_extract(detail_json, '$.feedback') AS rating, COUNT(*) AS n
        FROM agent_runs
       WHERE created_at >= ? AND kind = 'reflection' AND status = 'advice'
-        AND json_valid(detail_json) ${scope}
+        AND json_valid(detail_json)
+        AND COALESCE(json_extract(detail_json, '$.delivered'), 1) = 1 ${scope}
       GROUP BY rating`,
     params,
   );

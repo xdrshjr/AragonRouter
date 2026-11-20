@@ -9,6 +9,7 @@ import type {
   MemoryDto,
 } from '@/lib/agent/dto';
 import type { GeneRevision } from '@/lib/agent/gene/revisions';
+import { adviceDelivery } from '@/lib/agent/run-feedback';
 import type { AgentRun } from '@/lib/agent/runs';
 import type { Gene, MemoryNote } from '@/lib/agent/types';
 
@@ -142,6 +143,7 @@ export function toRunDto(run: AgentRun, keys: ReadonlyMap<string, string>): Agen
     turn: run.turn,
     detail: run.detail,
     feedback: feedbackOf(run),
+    delivery: run.kind === 'reflection' && run.status === 'advice' ? adviceDelivery(run.detail) : null,
   };
 }
 

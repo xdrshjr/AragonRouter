@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { ErrorState } from '@/components/ui/EmptyState';
 import { LoadingBlock } from '@/components/ui/Spinner';
 import { AboutCard } from '@/components/console/agent/AboutCard';
+import { OrgGuidanceCard } from '@/components/console/agent/OrgGuidanceCard';
 import { ActivityRow } from '@/components/console/agent/ActivityRow';
 import { describeAgentFailure } from '@/components/console/agent/agent-copy';
 import type { AgentOverview, AgentTab } from '@/components/console/agent/agent-types';
@@ -139,6 +140,7 @@ export function OverviewTab({ overview, onOpenTab }: OverviewTabProps): ReactNod
           ) : null}
         </Card>
       </div>
+      <OrgGuidanceCard overview={data} />
       <AboutCard />
     </div>
   );

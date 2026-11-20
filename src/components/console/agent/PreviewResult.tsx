@@ -20,6 +20,7 @@ import { useI18n } from '@/i18n/LocaleProvider';
 import type { MessageKey } from '@/i18n/types';
 
 const SEGMENT_KEYS: Readonly<Record<SegmentKind, MessageKey>> = {
+  org: 'agent.preview.segmentOrg',
   memory: 'agent.preview.segmentMemory',
   genes: 'agent.preview.segmentGenes',
   review: 'agent.preview.segmentReview',
@@ -27,12 +28,19 @@ const SEGMENT_KEYS: Readonly<Record<SegmentKind, MessageKey>> = {
   other: 'agent.preview.segmentOther',
 };
 
+const DEGRADED_KIND_KEYS = {
+  gene: 'agent.preview.kindGene',
+  memory: 'agent.preview.kindMemory',
+  guidance: 'agent.preview.kindOrg',
+} as const satisfies Record<PreviewData['degraded'][number]['kind'], MessageKey>;
+
 interface BasisRow {
   key: string;
   name: string;
   id: string;
   kind: MessageKey;
-  score: number;
+  /** `null` for guidance, which has no relevance score of its own in the manifest. */
+  score: number | null;
   shown: MessageKey;
 }
 
@@ -53,7 +61,15 @@ function basisRows(result: PreviewData): BasisRow[] {
     score: memory.score,
     shown: memory.pinned ? 'agent.preview.tierPinned' : 'agent.preview.tierFull',
   }));
-  return [...memories, ...genes];
+  const guidance = result.manifest.guidance.map((entry): BasisRow => ({
+    key: `org-${entry.id}`,
+    id: entry.id,
+    name: entry.title,
+    kind: 'agent.preview.kindOrg',
+    score: null,
+    shown: entry.always ? 'agent.preview.tierAlways' : 'agent.preview.tierRelevant',
+  }));
+  return [...guidance, ...memories, ...genes];
 }
 
 function BlockView({ block }: { block: string }): ReactNode {
@@ -63,7 +79,7 @@ function BlockView({ block }: { block: string }): ReactNode {
     <div className="space-y-2">
       {segments.map((segment, index) => (
         <div key={`${segment.kind}-${index}`} data-segment={segment.kind} className="space-y-1">
-          <Badge tone={segment.kind === 'review' ? 'brand' : 'neutral'}>{t(SEGMENT_KEYS[segment.kind])}</Badge>
+          <Badge tone={segment.kind === 'review' || segment.kind === 'org' ? 'brand' : 'neutral'}>{t(SEGMENT_KEYS[segment.kind])}</Badge>
           <pre className="mono whitespace-pre-wrap break-words rounded-md border border-border bg-surface-2 p-3 text-[11px] leading-5 text-text">
             {segment.text}
           </pre>
@@ -95,7 +111,7 @@ function BasisTable({ rows }: { rows: readonly BasisRow[] }): ReactNode {
               </TableCell>
               <TableCell className="text-xs text-muted">{t(row.kind)}</TableCell>
               <TableCell align="right" numeric className="text-xs text-muted">
-                {row.score.toFixed(2)}
+                {row.score === null ? '–' : row.score.toFixed(2)}
               </TableCell>
               <TableCell className="text-xs text-muted">{t(row.shown)}</TableCell>
             </TableRow>
@@ -155,7 +171,7 @@ export function PreviewResult({ result }: { result: PreviewData }): ReactNode {
             {result.degraded.map((entry) => (
               <li key={`${entry.kind}-${entry.id}`}>
                 {t('agent.preview.degradedLine', {
-                  kind: entry.kind === 'gene' ? t('agent.preview.kindGene') : t('agent.preview.kindMemory'),
+                  kind: t(DEGRADED_KIND_KEYS[entry.kind]),
                   id: entry.id,
                   reason: describeDegraded(t, entry.reason),
                 })}

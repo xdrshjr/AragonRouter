@@ -180,11 +180,15 @@ function settle(run: TicketRun, waited: Waited, waitedMs: number): PendingReview
   const { plan, convKey, turn, fast } = run;
   const { result, timedOut } = waited;
   const status = timedOut ? 'timeout' : result.status;
+  const adviceTaken = !timedOut && result.status === 'advice' && Boolean(result.text);
+  const runId = result.runId ?? newRunId();
+  const createdAt = Date.now();
   preflightGuard(fast.label).record(timedOut);
   recordTokens(plan.userId, 'fast', result.inputTokens, result.outputTokens);
   bookkeeping().push({
     kind: 'run',
     run: {
+      ...(adviceTaken ? { id: runId } : {}),
       userId: plan.userId,
       apiKeyId: plan.keyId,
       modelId: plan.modelKey,
@@ -201,10 +205,12 @@ function settle(run: TicketRun, waited: Waited, waitedMs: number): PendingReview
         mode: 'preflight',
         waitedMs,
         ...(result.text ? { advice: result.text.slice(0, 600) } : {}),
+        // A preflight advice is consumed by this very request, so "not delivered" is final now.
+        ...(adviceTaken ? { delivered: false, expiresAt: createdAt } : {}),
       },
     },
   });
-  if (timedOut || result.status !== 'advice' || !result.text) return null;
+  if (!adviceTaken || !result.text) return null;
   return {
     conversationKey: convKey,
     prefixCount: 0,
@@ -212,8 +218,8 @@ function settle(run: TicketRun, waited: Waited, waitedMs: number): PendingReview
     text: result.text,
     turn,
     fastLabel: fast.label,
-    runId: result.runId ?? newRunId(),
-    createdAt: Date.now(),
+    runId,
+    createdAt,
     ephemeral: true,
   };
 }

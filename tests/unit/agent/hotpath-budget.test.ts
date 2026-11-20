@@ -3,6 +3,8 @@ import { queryAll } from '@/lib/db';
 import { BookkeepingBuffer, bookkeeping, resetBookkeepingForTests } from '@/lib/agent/bookkeeping';
 import { resetSkipCountersForTests } from '@/lib/agent/counters';
 import { resetIndexCachesForTests } from '@/lib/agent/gene/index-cache';
+import { invalidateGuidanceCache } from '@/lib/agent/guidance/cache';
+import { createGuidance } from '@/lib/agent/guidance/repository';
 import { beginAgentTurn } from '@/lib/agent/pipeline';
 import { resetPolicyCachesForTests } from '@/lib/agent/policy-repo';
 import { resetPrefsCacheForTests } from '@/lib/agent/prefs';
@@ -30,6 +32,24 @@ const ITERATIONS = 200;
 const LOOSE_P95_MS = 60;
 
 let userId = '';
+const GUIDANCE_TOPICS = ['git', 'tests', 'lint', 'docker', 'sql', 'react', 'api', 'cache', 'auth', 'logs'];
+
+/** The full 100 entry set of spec P3-14.2 (AC-97): ten `always` rules plus ninety by topic. */
+function seedGuidance(): void {
+  for (let i = 0; i < AGENT_LIMITS.guidanceCap; i += 1) {
+    const topic = GUIDANCE_TOPICS[i % GUIDANCE_TOPICS.length] as string;
+    createGuidance(
+      {
+        title: `House rule ${i} for ${topic}`,
+        body: `For ${topic} work number ${i}: follow the team convention and keep the change small.`,
+        tags: [topic],
+        always: i < 3,
+      },
+      'admin-bench',
+    );
+  }
+  invalidateGuidanceCache();
+}
 
 function begin(body: Record<string, unknown>) {
   return beginAgentTurn({
@@ -84,6 +104,20 @@ describe('hot path budget (AC-71)', () => {
     });
     const { p95 } = percentiles(samples);
     expect(p95).toBeLessThan(LOOSE_P95_MS);
+  });
+
+  it('stays inside the loose P95 with 100 guidance entries switched on (AC-97)', () => {
+    installBenchProviders(false);
+    ({ userId } = seedHeavyUser());
+    configureBench({ enabled: true, guidance: { enabled: true } });
+    enableBenchModel(false);
+    seedGuidance();
+    begin(benchBody('warm the indexes'));
+    const samples = sampleMs((i) => {
+      const turn = begin(benchBody(`fix the failing git tests ${i}`));
+      expect(turn.applied).toMatch(/o\d/);
+    });
+    expect(percentiles(samples).p95).toBeLessThan(LOOSE_P95_MS);
   });
 
   it('degrades to a partial retrieval, still injects, and stays inside the budget', () => {
@@ -141,6 +175,18 @@ describe.runIf(process.env.AGENT_BENCH === '1')('hot path benchmark (AGENT_BENCH
       waits.push(performance.now() - started);
     }
     rows['preflight on (stub 0 ms)'] = percentiles(waits);
+
+    // Same configuration and the same 100 entries, only the switch differs: that is the cost.
+    seedGuidance();
+    configureBench({ reflection: { mode: 'after', everyTurns: 1 }, guidance: { enabled: false } });
+    begin(benchBody('warm again'));
+    rows['guidance off (100 entries stored)'] = percentiles(sampleMs((i) => begin(benchBody(`g-off ${i}`))));
+    configureBench({ guidance: { enabled: true } });
+    begin(benchBody('warm the guidance cache'));
+    rows['guidance on (100 entries)'] = percentiles(sampleMs((i) => begin(benchBody(`g-on ${i}`))));
+    const increment =
+      (rows['guidance on (100 entries)']?.p95 ?? 0) - (rows['guidance off (100 entries stored)']?.p95 ?? 0);
+    console.log(`guidance p95 increment: ${increment.toFixed(3)} ms (target < 3 ms)`);
 
     const table = Object.entries(rows).map(([name, p]) => ({
       scenario: name,
