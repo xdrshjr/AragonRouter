@@ -3,17 +3,21 @@ import { bookkeeping } from '@/lib/agent/bookkeeping';
 import { skipCounters } from '@/lib/agent/counters';
 import { conversationKey } from '@/lib/agent/digest/key';
 import { parseConversation } from '@/lib/agent/digest/messages';
+import { assignArm, hasWorkLeft, recordEffect } from '@/lib/agent/effect/arm';
 import { assembleInjection } from '@/lib/agent/inject/assemble';
 import type { ReviewLine } from '@/lib/agent/inject/blocks';
 import { injectEnvelope } from '@/lib/agent/inject/tail';
 import { AGENT_HEADER, AGENT_LIMITS } from '@/lib/agent/limits';
 import { detectMemoryCommand, saveMemoryCommand } from '@/lib/agent/memory/commands';
 import { finishAgentTurn } from '@/lib/agent/pipeline-finish';
+import { planPreflightTicket, type PreflightDeps } from '@/lib/agent/pipeline-preflight';
 import { resolveAgentPlan } from '@/lib/agent/policy';
 import { getPrefs } from '@/lib/agent/prefs';
+import { observeInjection } from '@/lib/agent/placement-watch';
 import { pendingReviews, type PendingReview } from '@/lib/agent/reflection/pending';
 import { recordSkip } from '@/lib/agent/skips';
 import { tapResponse } from '@/lib/agent/tap';
+import type { AgentTurn, PreflightTicket } from '@/lib/agent/turn-types';
 import {
   type AgentPlan,
   type NeutralConversation,
@@ -32,21 +36,13 @@ export interface BeginInput {
   conversationHint: string | null;
 }
 
-/** The result of looking at one request; `PASSTHROUGH` is the "nothing happened" value. */
-export interface AgentTurn {
-  /** False: the body is the caller's own object and the response must not be wrapped. */
-  active: boolean;
-  body: Json;
-  /** Compact code for `request_logs.agent_applied` (`r1g2m3`); `null` when nothing was injected. */
-  applied: string | null;
-  tap(response: Response, stream: boolean): Response;
-}
+export type { AgentTurn, PreflightTicket };
 
 const IDENTITY_TAP = (response: Response): Response => response;
 const HINT_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
 
 export function passthrough(body: Json): AgentTurn {
-  return { active: false, body, applied: null, tap: IDENTITY_TAP };
+  return { active: false, body, applied: null, tap: IDENTITY_TAP, preflight: null };
 }
 
 let lastErrorAt = 0;
@@ -124,9 +120,23 @@ export function appliedCode(review: boolean, genes: number, memories: number): s
   return code.length > 0 ? code : null;
 }
 
+function waitSegment(waitedMs: number): string {
+  return `wait=${Math.max(0, Math.round(waitedMs))}`;
+}
+
 /** `reflection; gene=2; memory=3`: counts only, never ids, content or model names. */
-export function headerValue(review: boolean, genes: number, memories: number): string | null {
-  const parts = [review ? 'reflection' : '', genes > 0 ? `gene=${genes}` : '', memories > 0 ? `memory=${memories}` : ''];
+export function headerValue(
+  review: boolean,
+  genes: number,
+  memories: number,
+  waitedMs: number | null = null,
+): string | null {
+  const parts = [
+    review ? 'reflection' : '',
+    genes > 0 ? `gene=${genes}` : '',
+    memories > 0 ? `memory=${memories}` : '',
+    waitedMs === null ? '' : waitSegment(waitedMs),
+  ];
   const value = parts.filter(Boolean).join('; ');
   return value.length > 0 ? value : null;
 }
@@ -135,6 +145,13 @@ interface InjectionOutcome {
   body: Json;
   applied: string | null;
   header: string | null;
+  /** The envelope really went into the body (a notice-only envelope has no `applied` code). */
+  injected: boolean;
+}
+
+/** Put a taken review back for the next request; a preflight review was already spent. */
+function parkAgain(review: PendingReview | null): void {
+  if (review && !review.ephemeral) pendingReviews().restore(review);
 }
 
 function inject(
@@ -153,15 +170,15 @@ function inject(
     notice,
   });
   const { text, plan: budget } = assembly.composition;
-  const none: InjectionOutcome = { body: input.body, applied: null, header: null };
+  const none: InjectionOutcome = { body: input.body, applied: null, header: null, injected: false };
   if (text === null) {
-    if (review) pendingReviews().restore(review);
+    parkAgain(review);
     return none;
   }
-  const placed = injectEnvelope(input.protocol, input.body, text, config.inject.placement);
+  const placed = injectEnvelope(input.protocol, input.body, text, plan.placement);
   if (!placed.ok) {
     recordSkip(placed.reason === 'no_user_tail' ? 'no_user_tail' : 'already_injected', plan);
-    if (review) pendingReviews().restore(review);
+    parkAgain(review);
     return none;
   }
   const genes = budget.genes.length;
@@ -196,6 +213,7 @@ function inject(
     body: placed.body,
     applied: appliedCode(budget.review, genes, memories),
     header: headerValue(budget.review, genes, memories),
+    injected: true,
   };
 }
 
@@ -212,6 +230,7 @@ function buildTurn(
     active: true,
     body: outcome.body,
     applied: outcome.applied,
+    preflight: null,
     tap(response, stream) {
       const wrapped = tapResponse(
         response,
@@ -219,7 +238,8 @@ function buildTurn(
         (turnOutcome) => {
           try {
             const failedStatus = turnOutcome.status < 200 || turnOutcome.status >= 300;
-            if (failedStatus && review) pendingReviews().restore(review);
+            if (failedStatus) parkAgain(review);
+            observeInjection(plan, outcome.injected, turnOutcome.status);
             finishAgentTurn({ plan, conv, convKey, outcome: turnOutcome, config });
           } catch (error) {
             reportFailure('finish', error);
@@ -228,6 +248,42 @@ function buildTurn(
       );
       return wrapped;
     },
+  };
+}
+
+interface TurnParts {
+  input: BeginInput;
+  plan: AgentPlan;
+  conv: NeutralConversation;
+  config: AgentConfig;
+}
+
+/** Inject (fail-open) and wrap the result in a turn; `waitedMs` is set by preflight only. */
+function composeTurn(
+  parts: TurnParts,
+  review: PendingReview | null,
+  waitedMs: number | null,
+): AgentTurn {
+  const { input, plan, conv, config } = parts;
+  let outcome: InjectionOutcome = { body: input.body, applied: null, header: null, injected: false };
+  try {
+    outcome = inject(input, plan, conv, config, review);
+  } catch (error) {
+    reportFailure('inject', error);
+    recordSkip('inject_error', plan);
+    parkAgain(review);
+  }
+  if (waitedMs !== null) {
+    const header = [outcome.header, waitSegment(waitedMs)].filter(Boolean).join('; ');
+    outcome = { ...outcome, header };
+  }
+  return buildTurn(input, plan, conv, review, outcome);
+}
+
+function preflightDeps(parts: TurnParts): PreflightDeps {
+  return {
+    compose: (review, waitedMs) => composeTurn(parts, review, waitedMs),
+    passthrough: () => passthrough(parts.input.body),
   };
 }
 
@@ -255,23 +311,24 @@ export function beginAgentTurn(input: BeginInput): AgentTurn {
       skipCounters().record(planned.reason);
       return passthrough(input.body);
     }
-    const { plan } = planned;
     const conv = parseConversation(input.protocol, input.body);
     if (!conv) {
       recordSkip('no_conversation', null);
       return passthrough(input.body);
     }
     const convKey = conversationKey(input.apiKeyId, conv, input.conversationHint);
-    const review = takeReview(plan, convKey, conv);
-    let outcome: InjectionOutcome = { body: input.body, applied: null, header: null };
-    try {
-      outcome = inject(input, plan, conv, config, review);
-    } catch (error) {
-      reportFailure('inject', error);
-      recordSkip('inject_error', plan);
-      if (review) pendingReviews().restore(review);
+    const { plan, arm } = assignArm(planned.plan, config, convKey);
+    recordEffect(plan, conv, arm);
+    if (arm === 'holdout' && !hasWorkLeft(plan)) return passthrough(input.body);
+    const parts: TurnParts = { input, plan, conv, config };
+    if (plan.reflection.mode === 'preflight') {
+      // Preflight reviews in the request itself; a review parked by an earlier mode is left to
+      // expire rather than consumed and overwritten.
+      const ticket = planPreflightTicket({ plan, conv, convKey, config }, preflightDeps(parts));
+      if (ticket) return { ...passthrough(input.body), active: true, preflight: ticket };
+      return composeTurn(parts, null, null);
     }
-    return buildTurn(input, plan, conv, review, outcome);
+    return composeTurn(parts, takeReview(plan, convKey, conv), null);
   } catch (error) {
     reportFailure('plan', error);
     skipCounters().record('plan_error');

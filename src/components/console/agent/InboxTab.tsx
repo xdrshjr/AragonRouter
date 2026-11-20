@@ -13,6 +13,7 @@ import type { InboxItem } from '@/components/console/agent/agent-types';
 import { selectionKey, toggleSelection } from '@/components/console/agent/agent-view';
 import { InboxCard } from '@/components/console/agent/InboxCard';
 import { InboxEditDialog } from '@/components/console/agent/InboxEditDialog';
+import { notifyAgentInboxChanged } from '@/components/console/me/use-agent-inbox-count';
 import { useAgentQuery, useFailureToast } from '@/components/console/agent/use-agent-query';
 import { useI18n } from '@/i18n/LocaleProvider';
 
@@ -75,6 +76,7 @@ export function InboxTab({ onChanged }: InboxTabProps): ReactNode {
     }
     query.refresh();
     onChanged();
+    notifyAgentInboxChanged();
   }
 
   if (query.loading) {

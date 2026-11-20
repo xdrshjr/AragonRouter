@@ -38,6 +38,8 @@ export function overviewFixture(patch: Partial<AgentOverview> = {}): AgentOvervi
     layerOn: true,
     masterOn: true,
     enabledModels: ['claude-sonnet-4'],
+    reflectionMode: 'after',
+    reflectionControlGroup: false,
     ...patch,
   };
 }
@@ -57,6 +59,7 @@ export function runFixture(patch: Partial<AgentRun> = {}): AgentRun {
     latencyMs: null,
     turn: null,
     detail: {},
+    feedback: null,
     ...patch,
   };
 }

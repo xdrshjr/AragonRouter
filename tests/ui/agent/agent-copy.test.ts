@@ -67,7 +67,7 @@ describe('error copy', () => {
 describe('enumeration tables', () => {
   it('covers every signal, feedback kind, run kind and run status', () => {
     expect(Object.keys(SIGNAL_KEYS).sort()).toEqual(
-      ['explicit_preference', 'periodic', 'recovery', 'user_correction'],
+      ['explicit_preference', 'import', 'periodic', 'recovery', 'user_correction'],
     );
     expect(Object.keys(FEEDBACK_KEYS).sort()).toEqual(['helped', 'misleading', 'not_applicable', 'outdated']);
     expect(Object.keys(RUN_KIND_KEYS).sort()).toEqual(['command', 'inject', 'learn', 'maintenance', 'reflection']);

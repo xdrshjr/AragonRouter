@@ -29,6 +29,7 @@ export function AgentSkillCard({ origin }: { origin: string | null }) {
         {t('docs.downloadReference')}</a>
     </div>
     <p className="mt-4 border-t border-border pt-3 text-xs leading-6 text-muted">
-      {t('docs.agentNext')}</p>
+      {t('docs.agentNext')}{' '}
+      <a href="#llm-agent" className="text-brand hover:underline">{t('docs.agentSectionLink')}</a></p>
   </aside>;
 }

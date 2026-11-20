@@ -12,7 +12,7 @@ import {
   type UsageDay,
 } from '@/components/console/intelligence/intelligence-types';
 import { objectOf } from './airports-shapes';
-import { bool, num, oneOf, rec, text } from './intelligence-shapes';
+import { bool, num, oneOf, readAdviceTally, rec, text } from './intelligence-shapes';
 import { readCount, readIdentifier, readOptionalCount, readOptionalText } from './shapes';
 
 /** Wire readers of the user, content and activity answers of the Intelligence console. */
@@ -72,6 +72,7 @@ export function normalizeUserDetail(raw: unknown): AdminUserDetail {
     disabledReason: readOptionalText(r.disabledReason),
     prefs: readPrefs(r.prefs),
     usage: readUsage(r.usage),
+    advice: readAdviceTally(r.advice),
   };
 }
 

@@ -1,10 +1,12 @@
 import { execute, withTransaction } from '@/lib/db';
+import { sumEffectDeltas, upsertEffect, type EffectDelta } from '@/lib/agent/effect/repository';
 import { AGENT_LIMITS } from '@/lib/agent/limits';
 import { insertRun, type AgentRunInput } from '@/lib/agent/runs';
 
 export type BookkeepingItem =
   | { kind: 'served'; userId: string; geneIds: readonly string[]; memoryIds: readonly string[]; at: number }
-  | { kind: 'run'; run: AgentRunInput };
+  | { kind: 'run'; run: AgentRunInput }
+  | ({ kind: 'effect' } & EffectDelta);
 
 export interface BookkeepingOptions {
   capacity?: number;
@@ -15,10 +17,15 @@ export interface BookkeepingOptions {
 }
 
 function writeBatch(items: readonly BookkeepingItem[]): void {
+  const effects: EffectDelta[] = [];
   withTransaction(() => {
     for (const item of items) {
       if (item.kind === 'run') {
         insertRun(item.run);
+        continue;
+      }
+      if (item.kind === 'effect') {
+        effects.push(item);
         continue;
       }
       for (const id of item.geneIds) {
@@ -34,6 +41,7 @@ function writeBatch(items: readonly BookkeepingItem[]): void {
         );
       }
     }
+    for (const delta of sumEffectDeltas(effects)) upsertEffect(delta);
   });
 }
 

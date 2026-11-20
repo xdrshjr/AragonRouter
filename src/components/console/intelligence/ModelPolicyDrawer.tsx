@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { FastModelPicker } from '@/components/console/intelligence/FastModelPicker';
+import { ProbePanel } from '@/components/console/intelligence/ProbePanel';
 import {
   FEATURE_HINT_KEYS,
   FEATURE_KEYS,
@@ -13,6 +14,8 @@ import {
   type FastTarget,
   type ModelPolicyInput,
   type ModelRow,
+  type Placement,
+  type ProbeReport,
 } from '@/components/console/intelligence/intelligence-types';
 import {
   CONFIG_BOUNDS,
@@ -22,6 +25,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Drawer } from '@/components/ui/Drawer';
 import { Field, Input, Textarea } from '@/components/ui/Input';
+import { Select } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
 import { useI18n } from '@/i18n/LocaleProvider';
 
@@ -36,6 +40,11 @@ export interface ModelPolicyDrawerProps {
   onClose: () => void;
   onSave: (input: ModelPolicyInput) => Promise<boolean>;
   onRestore: (modelId: string) => Promise<boolean>;
+  /** The latest stored compatibility report of this model, if any. */
+  probeReport: ProbeReport | null;
+  onProbeReport: (report: ProbeReport) => void;
+  /** Stores a placement at once (the probe's "apply" button); resolves to whether it saved. */
+  onApplyPlacement: (modelId: string, placement: Placement) => Promise<boolean>;
 }
 
 /** The policy of one public model; remounted per model so the draft never leaks between rows. */
@@ -52,6 +61,8 @@ export interface Draft {
   target: FastTarget | null;
   every: string;
   focus: string;
+  /** `null` follows the global placement. */
+  placement: Placement | null;
   note: string;
 }
 
@@ -66,6 +77,7 @@ function draftOf(row: ModelRow | null): Draft {
     target: row?.fastOverride ?? null,
     every: row?.reflectionEvery == null ? '' : String(row.reflectionEvery),
     focus: row?.focus ?? '',
+    placement: row?.placement ?? null,
     note: row?.note ?? '',
   };
 }
@@ -80,11 +92,12 @@ export function inputFromDraft(modelId: string, draft: Draft): ModelPolicyInput 
     reflectionEvery:
       every === '' ? null : clampNumber(every, CONFIG_BOUNDS.cadenceOverride, 1),
     focus: draft.focus.trim() === '' ? null : draft.focus.trim().slice(0, FOCUS_MAX),
+    placement: draft.placement,
     note: draft.note.trim(),
   };
 }
 
-function DrawerBody({ row, options, inheritedEvery, hasFastModel, onClose, onSave, onRestore }: ModelPolicyDrawerProps): ReactNode {
+function DrawerBody({ row, options, inheritedEvery, hasFastModel, onClose, onSave, onRestore, ...probe }: ModelPolicyDrawerProps): ReactNode {
   const { t } = useI18n();
   const [draft, setDraft] = useState<Draft>(() => draftOf(row));
   const [isBusy, setIsBusy] = useState(false);
@@ -181,6 +194,22 @@ function DrawerBody({ row, options, inheritedEvery, hasFastModel, onClose, onSav
           />
         </Field>
         <FocusField focus={draft.focus} onChange={(focus) => { patch({ focus }); }} />
+        <PlacementField
+          value={draft.placement}
+          onChange={(placement) => {
+            patch({ placement });
+          }}
+        />
+        <ProbePanel
+          modelId={row.modelId}
+          report={probe.probeReport}
+          onReport={probe.onProbeReport}
+          onApply={async (placement) => {
+            const saved = await probe.onApplyPlacement(row.modelId, placement);
+            if (saved) patch({ placement });
+            return saved;
+          }}
+        />
         <Field label={t('intelligence.drawer.note')} hint={t('intelligence.drawer.noteHint')}>
           <Input
             value={draft.note}
@@ -263,6 +292,36 @@ function OverrideChoice({ custom, onChange }: { custom: boolean; onChange: (cust
         <span>{t('intelligence.drawer.fastCustom')}</span>
       </label>
     </div>
+  );
+}
+
+function PlacementField({
+  value,
+  onChange,
+}: {
+  value: Placement | null;
+  onChange: (value: Placement | null) => void;
+}): ReactNode {
+  const { t } = useI18n();
+  return (
+    <Field label={t('intelligence.drawer.placement')} hint={t('intelligence.drawer.placementHint')}>
+      {({ id, describedBy }) => (
+        <Select
+          id={id}
+          aria-describedby={describedBy}
+          value={value ?? 'inherit'}
+          options={[
+            { value: 'inherit', label: t('intelligence.placement.inherit') },
+            { value: 'tail', label: t('intelligence.placement.tail') },
+            { value: 'system', label: t('intelligence.placement.system') },
+          ]}
+          onChange={(event) => {
+            const next = event.target.value;
+            onChange(next === 'tail' || next === 'system' ? next : null);
+          }}
+        />
+      )}
+    </Field>
   );
 }
 

@@ -34,6 +34,7 @@ export const docs = {
   'docs.installShell': 'Command shell',
   'docs.installCommand': 'Project installation command',
   'docs.installNote': 'Run in your project directory. Requires Node.js 22.5 or later.',
+  'docs.agentSectionLink': 'How Agent augmentation behaves for callers',
   'docs.agentNext': "Open Install to configure your gateway address and personal key together. " +
     "No additional environment setup is needed.",
   'docs.originPending': 'Resolving this gateway address…',
@@ -77,7 +78,13 @@ export const docs = {
   'docs.agentRouter.body':
     'For models an administrator has switched on, the router appends a short advisory block to the end of your last user message: notes you saved, relevant experience and, in long tasks, a second opinion from a fast reviewer. Your request is otherwise unchanged and the response is never rewritten. Send x-aragon-agent: off to skip it for one request, and x-aragon-conversation to separate conversations that start with the same text.',
   'docs.agentRouter.headers':
-    'When a request was augmented, the response carries x-aragon-agent with counts only, for example "reflection; gene=2; memory=3". GET /api/v1/agent reports what would apply to your key.',
+    'When a request was augmented, the response carries x-aragon-agent with counts only, for example "reflection; gene=2; memory=3". GET /api/v1/agent reports what would apply to your key. After a preflight wait the value ends with "; wait=<ms>".',
+  'docs.agentRouter.waiting':
+    'By default the reviewer runs after your response and its advice reaches the next request, so latency is unchanged. An administrator may instead choose preflight: only on a request that ends with a tool result, the router waits for the reviewer up to a limit the administrator sets, then forwards the request either way. When it waited, the header ends with "; wait=<ms>", for example "reflection; gene=2; wait=1840", and the request log duration includes that wait. GET /api/v1/agent shows reflectionMode per model ("after" or "preflight").',
+  'docs.agentRouter.remember':
+    'In a chat message, start a line with #remember followed by the text and the router saves it to your memory and has the model confirm in one sentence. Text that looks like a secret is refused and not saved.',
+  'docs.agentRouter.troubleshoot':
+    'No x-aragon-agent header usually means one of: the model is not switched on for your tier, your master switch is off, an administrator disabled the layer for you, the daily fast-model allowance is used up, the conversation has no user message to attach to, or the fast model is temporarily unavailable. Send x-aragon-agent: off to see whether the augmentation caused a problem. If an augmented request is answered with HTTP 400, ask the administrator to run the compatibility check for that model; the router never retries a request without the augmentation.',
   'docs.discovery.title': 'Discover models and capabilities',
   'docs.discovery.summary': 'Read live availability, limits, and personal quota before calling.',
   'docs.discovery.body':

@@ -9,18 +9,23 @@ import type {
   AdminUserDetailDto,
   AdminUserRowDto,
   BreakerDto,
+  CompatDto,
   FastModelOptionsDto,
 } from '@/lib/agent/dto';
 import { loadAgentConfig, type AgentConfig } from '@/lib/agent/config';
 import { bookkeeping } from '@/lib/agent/bookkeeping';
 import { skipCounters } from '@/lib/agent/counters';
+import { listUnknownTags } from '@/lib/agent/digest/unknown-tags';
 import { fastBreaker } from '@/lib/agent/fast/breaker';
 import { eraseGenes } from '@/lib/agent/gene/repository';
 import { eraseMemories } from '@/lib/agent/memory/repository';
+import { preflightSummary } from '@/lib/agent/preflight-stats';
+import { placementWatch } from '@/lib/agent/placement-watch';
 import { decodeOffset, encodeOffset, likePattern } from '@/lib/agent/paging';
 import { listModelPolicies, policyKey, type ModelPolicy } from '@/lib/agent/policy-repo';
 import { getPrefs } from '@/lib/agent/prefs';
 import { countRunsSince, dailyRunSeries, deleteRunsForUser, topModelsSince } from '@/lib/agent/runs';
+import { adviceTallySince } from '@/lib/agent/run-feedback';
 import { usageSince } from '@/lib/agent/usage';
 import type { AgentTier } from '@/lib/agent/types';
 
@@ -62,6 +67,7 @@ function rowOf(
     fastOverride: policy?.fastOverride ?? null,
     reflectionEvery: policy?.reflectionEvery ?? null,
     focus: policy?.focus ?? null,
+    placement: policy?.placement ?? null,
     note: policy?.note ?? '',
     orphan,
   };
@@ -118,6 +124,14 @@ export function fastModelOptions(config: AgentConfig = loadAgentConfig()): FastM
 
 /* ---- stats ------------------------------------------------------------------------------ */
 
+function compatView(since: number): CompatDto {
+  const suspects = placementWatch()
+    .snapshot()
+    .filter((row) => row.suspect)
+    .map(({ modelId, accepted, rejected }) => ({ modelId, accepted, rejected }));
+  return { suspects, unknownTags: listUnknownTags(), since };
+}
+
 export function adminStats(days: number, now: number = Date.now()): AdminStatsDto {
   const since = now - days * 86_400_000;
   const counts = countRunsSince(since);
@@ -143,7 +157,10 @@ export function adminStats(days: number, now: number = Date.now()): AdminStatsDt
     bySkip: skipCounters().snapshot(),
     bySkipSince: skipCounters().since,
     droppedBookkeeping: bookkeeping().droppedCount,
+    preflight: preflightSummary(since),
+    advice: adviceTallySince(since),
     enabledModels,
+    compat: compatView(skipCounters().since),
   };
 }
 
@@ -236,6 +253,7 @@ export function getAdminUser(userId: string): AdminUserDetailDto | null {
       },
     },
     usage: usageSince(userId, 30),
+    advice: adviceTallySince(Date.now() - 30 * 86_400_000, userId),
   };
 }
 

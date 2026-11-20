@@ -10,7 +10,12 @@ export type ScopeKind = 'user' | 'key';
 export type LearningMode = 'off' | 'suggest' | 'auto';
 export type MemoryLoad = 'pinned' | 'auto' | 'manual';
 export type MemorySource = 'user' | 'agent' | 'command' | 'import';
-export type SignalKind = 'user_correction' | 'explicit_preference' | 'recovery' | 'periodic';
+export type SignalKind =
+  | 'user_correction'
+  | 'explicit_preference'
+  | 'recovery'
+  | 'periodic'
+  | 'import';
 export type RunKind = 'inject' | 'reflection' | 'learn' | 'command' | 'maintenance';
 export type RunStatus =
   | 'ok'
@@ -119,6 +124,9 @@ export interface Inbox {
   total: number;
 }
 
+/** A member's rating of one reflection advice. */
+export type AdviceVerdict = 'helpful' | 'noise';
+
 export interface AgentRun {
   id: string;
   at: number;
@@ -133,6 +141,8 @@ export interface AgentRun {
   latencyMs: number | null;
   turn: number | null;
   detail: Record<string, unknown>;
+  /** The member's rating of this advice; `null` = unrated or not an advice row. */
+  feedback: AdviceVerdict | null;
 }
 
 export interface AgentPrefs {
@@ -176,6 +186,9 @@ export interface AgentOverview {
   layerOn: boolean;
   masterOn: boolean;
   enabledModels: string[];
+  reflectionMode: 'after' | 'preflight';
+  /** Some conversations get no reflection on purpose, to measure whether it helps. */
+  reflectionControlGroup: boolean;
 }
 
 export interface PreviewResult {

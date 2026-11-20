@@ -11,6 +11,8 @@ export interface PendingReview {
   fastLabel: string;
   runId: string;
   createdAt: number;
+  /** Used in the very request that produced it (preflight): never parked or restored. */
+  ephemeral?: boolean;
 }
 
 export type TakeResult =

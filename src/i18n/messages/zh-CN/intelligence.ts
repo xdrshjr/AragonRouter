@@ -113,6 +113,9 @@ export const intelligence: Record<keyof typeof EnIntelligence, string> = {
   'intelligence.skip.planError': '计划解析出错',
   'intelligence.skip.notOnboarded': '用户尚未选择学习方式',
   'intelligence.skip.injectError': '注入出错',
+  'intelligence.skip.preflightBusy': '同时等待的预检过多',
+  'intelligence.skip.preflightSlow': '预检连续超时，暂停等待',
+  'intelligence.skip.preflightAborted': '预检等待期间客户端已断开',
 
   // Features
   'intelligence.feature.reflection': '反思',
@@ -215,7 +218,15 @@ export const intelligence: Record<keyof typeof EnIntelligence, string> = {
   'intelligence.review.mode': '模式',
   'intelligence.review.modeAfter': '异步（推荐，不增加延迟）',
   'intelligence.review.modePreflight': '预检（当轮生效，最多等待 {seconds} 秒）',
-  'intelligence.review.modePreflightSoon': '即将推出',
+  'intelligence.overview.preflight': '预检等待',
+  'intelligence.overview.preflightWaits':
+    'p50 {p50} · p95 {p95} · 共 {count} 次等待，{timeouts} 次超时（7 天）',
+  'intelligence.overview.preflightNone': '暂无预检等待记录。',
+  'intelligence.review.preflightNote':
+    '预检会让 Agent 循环中每个带工具结果的请求先等快速模型，最长 {seconds} 秒；' +
+    '仅当快速模型的测试延迟明显低于该时限时使用。它也会对「其实是最后一轮」的请求白等一次。',
+  'intelligence.review.preflightSlow':
+    '最近一次测试耗时 {latency}，已超过 {seconds} 秒的时限：多数等待会超时，建议不会生效。',
   'intelligence.review.everyTurns': '每 N 轮评审一次',
   'intelligence.review.contextTurns': '查看最近 N 轮',
   'intelligence.review.maxChars': '建议长度（字）',
@@ -400,6 +411,98 @@ export const intelligence: Record<keyof typeof EnIntelligence, string> = {
   'intelligence.advanced.saveFailed': '无法保存设置',
   'intelligence.advanced.revert': '放弃修改',
   'intelligence.advanced.rangeHint': '范围 {min} 到 {max}',
+
+  // 反思有用吗？（效果卡、对照组）
+  'intelligence.skip.reflectionHoldout': '对照组（按设计不反思）',
+  'intelligence.effect.title': '反思有用吗？',
+  'intelligence.effect.subtitle': '对比「开启反思」与「对照组」两类会话的工具失败率。',
+  'intelligence.effect.model': '模型',
+  'intelligence.effect.allModels': '全部模型',
+  'intelligence.effect.range': '时间范围',
+  'intelligence.effect.days': '最近 {days} 天',
+  'intelligence.effect.barTreated': '开启反思',
+  'intelligence.effect.barHoldout': '对照组',
+  'intelligence.effect.barDetail': '工具失败率 {rate}，共 {results} 次工具结果',
+  'intelligence.effect.rateNone': '暂无数据',
+  'intelligence.effect.better':
+    '开启反思的会话工具失败率低 {points} 个百分点（保守区间 {low} 至 {high} 个百分点）。',
+  'intelligence.effect.worse':
+    '开启反思的会话工具失败率高 {points} 个百分点（保守区间 {low} 至 {high} 个百分点）。',
+  'intelligence.effect.noDifference':
+    '工具失败率无明显差异（保守区间 {low} 至 {high} 个百分点）。',
+  'intelligence.effect.insufficient': '数据还不足以下结论。',
+  'intelligence.effect.progress':
+    '较小一组已收集 {results} / {minResults} 次工具结果、{conversations} / {minConversations} 个会话。',
+  'intelligence.effect.cost': '每避免一次工具失败约消耗 {tokens} 个快速模型 token。',
+  'intelligence.effect.repeat':
+    '每个请求的重复调用：开启反思 {treated}，对照组 {control}。仅供查看，不参与结论。',
+  'intelligence.effect.caveat':
+    '同一会话内的结果高度相关，所以区间有意放宽。这是组间对比，不能证明因果。',
+  'intelligence.effect.off': '对照组未开启。留出一部分会话不做反思，才能度量反思是否有用。',
+  'intelligence.effect.enable': '去设置对照组',
+  'intelligence.effect.failed': '无法加载对比结果',
+  'intelligence.review.holdout': '对照组（%）',
+  'intelligence.review.holdoutHint':
+    '这部分会话不会获得反思建议，仅用于对比；基因与记忆照常生效。成员会看到相应说明。',
+  'intelligence.overview.helpfulRate': '被评为有帮助的建议',
+  'intelligence.overview.helpfulRateValue': '{count} 条评价中占 {percent}%',
+  'intelligence.overview.helpfulRateFew': '评价还不够多（{count} / {min}）',
+  'intelligence.user.advice': '建议评价',
+  'intelligence.user.adviceValue': '有帮助 {helpful}，噪音 {noise}，未评价 {unrated}',
+
+  // 兼容性自检与放置方式（二期）
+  'intelligence.skip.injectRejected': '上游拒绝了注入的文本',
+  'intelligence.drawer.placement': '附加文本放在哪里',
+  'intelligence.drawer.placementHint':
+    '“继承”沿用实例默认值。只有上游拒绝工具结果之后再跟文本时，才改用系统提示词。',
+  'intelligence.placement.inherit': '继承实例默认值',
+  'intelligence.placement.tail': '最后一条用户消息之后',
+  'intelligence.placement.system': '系统提示词中',
+  'intelligence.probe.title': '兼容性自检',
+  'intelligence.probe.hint': '向这个模型实际会走的上游发问：两种位置它分别接不接受注入的文本。',
+  'intelligence.probe.run': '运行自检',
+  'intelligence.probe.running': '检查中…',
+  'intelligence.probe.failed': '{model} 的自检没能运行',
+  'intelligence.probe.confirmTitle': '检查 {model}？',
+  'intelligence.probe.confirmBody':
+    '会向服务该模型的每个上游各发 1–2 次约 150 token 的请求：路由取第一个可用目标，普通模型取每个协议下最老的已启用提供商（流量实际走的那个）。若两种放置方式都被拒，会再发一次不带信封的请求，用来区分放置问题与工具历史问题。',
+  'intelligence.probe.confirmPool':
+    '请求与真实流量一样使用凭证池，失效的密钥会照常被计数。自检本身不会改动任何设置。',
+  'intelligence.probe.cancel': '取消',
+  'intelligence.probe.confirm': '发送自检',
+  'intelligence.probe.shapeTail': '消息之后',
+  'intelligence.probe.shapeSystem': '系统',
+  'intelligence.probe.verdictAccepted': '接受',
+  'intelligence.probe.verdictRejected': '拒绝',
+  'intelligence.probe.verdictInconclusive': '不明',
+  'intelligence.probe.notTried': '未尝试',
+  'intelligence.probe.recTail': '所有被检查的上游都接受默认位置，无需调整。',
+  'intelligence.probe.recSystem': '默认位置被拒绝，但系统提示词位置被接受。建议这个模型改用系统位置。',
+  'intelligence.probe.recNone': '有上游两种位置都拒绝。建议考虑为这个模型关闭加持。',
+  'intelligence.probe.recUnknown': '无法给出稳妥建议：有结果不明，或各上游结论不一致。请逐行查看。',
+  'intelligence.probe.apply': '改用“{placement}”',
+  'intelligence.probe.skipped': '另有 {count} 个提供商未检查。',
+  'intelligence.probe.checkedAt': '检查于 {when}。上游会变化，升级后请重新检查。',
+  'intelligence.probe.batchRun': '检查已启用的模型',
+  'intelligence.probe.batchProgress': '正在检查 {done}/{total}：{model}',
+  'intelligence.probe.batchCancel': '停止',
+  'intelligence.probe.batchDone': '已检查 {done} 个，{failed} 个没能运行。',
+  'intelligence.probe.batchStopped': '已在第 {done} 个后停止。',
+  'intelligence.probe.batchLabel': '兼容性自检进度',
+  'intelligence.probe.batchConfirm': '最多检查 {count} 个已启用的模型？每个都会发几次真实的小请求。',
+  'intelligence.probe.rowRefused': '拒绝默认位置',
+  'intelligence.models.placementBadge': '放置：{placement}',
+  'intelligence.compat.title': '兼容性',
+  'intelligence.compat.subtitle': '上游与客户端怎样对待附加文本',
+  'intelligence.compat.none': '没有发现注入被拒绝。',
+  'intelligence.compat.suspectsLabel': '可能在拒绝注入文本的模型',
+  'intelligence.compat.counts': '拒绝 {rejected} 次，接受 {accepted} 次（近 1 小时）',
+  'intelligence.compat.check': '去自检',
+  'intelligence.compat.suspectNote':
+    '400 也可能是客户端自己的错误（例如上下文过长），所以这只是提示而非结论。改动前请先运行自检。',
+  'intelligence.compat.tagsTitle': '未收录的客户端外壳标签',
+  'intelligence.compat.tagsHint':
+    '如果标签包着用户自己的话，请加入展开表；如果是客户端注入的上下文，请加入剥除表（limits.ts 里的两个常量）。',
 
   // Shared bits
   'intelligence.common.dash': '暂无数据',

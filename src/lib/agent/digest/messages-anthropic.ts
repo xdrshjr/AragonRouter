@@ -11,6 +11,8 @@ export interface ParsedMessage {
   /** Envelope-stripped text blocks in order (the last non-empty one drives `#remember`). */
   textBlocks: string[];
   fullText: string;
+  /** The first text block exactly as received (user messages only), for tag statistics. */
+  rawText: string;
 }
 
 function str(value: unknown): string {
@@ -70,7 +72,9 @@ export function parseAnthropicMessage(raw: unknown): ParsedMessage | null {
   const toolResults: ToolResultSketch[] = [];
   const textBlocks: string[] = [];
   const { content } = record;
+  let rawText = '';
   if (typeof content === 'string') {
+    if (role === 'user') rawText = content;
     textBlocks.push(role === 'user' ? stripClientEnvelopes(content) : singleLine(content));
   } else if (Array.isArray(content)) {
     for (const entry of content) {
@@ -78,6 +82,7 @@ export function parseAnthropicMessage(raw: unknown): ParsedMessage | null {
       const block = entry as Block;
       if (block.type === 'text') {
         const text = str(block.text);
+        if (role === 'user' && rawText === '') rawText = text;
         textBlocks.push(role === 'user' ? stripClientEnvelopes(text) : singleLine(text));
       } else if (block.type === 'tool_use' && role === 'assistant') toolCalls.push(sketchCall(block));
       else if (block.type === 'tool_result') toolResults.push(sketchResult(block));
@@ -86,5 +91,5 @@ export function parseAnthropicMessage(raw: unknown): ParsedMessage | null {
   const fullText = textBlocks.filter((text) => text.length > 0).join(' ').trim();
   const limit = role === 'user' ? AGENT_LIMITS.userTextChars : AGENT_LIMITS.assistantTextChars;
   const message: NeutralMessage = { role, text: clip(fullText, limit), toolCalls, toolResults };
-  return { message, textBlocks, fullText };
+  return { message, textBlocks, fullText, rawText };
 }

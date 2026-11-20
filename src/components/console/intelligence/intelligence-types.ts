@@ -45,6 +45,11 @@ export type SkipReason =
   | 'no_conversation'
   | 'plan_error'
   | 'not_onboarded'
+  | 'preflight_busy'
+  | 'preflight_slow'
+  | 'preflight_aborted'
+  | 'reflection_holdout'
+  | 'inject_rejected'
   | 'inject_error';
 
 export type RunKind = 'inject' | 'reflection' | 'learn' | 'command' | 'maintenance';
@@ -101,6 +106,8 @@ export interface AgentConfigView {
     when: 'agentic' | 'always';
     focus: string;
     ttlSec: number;
+    /** Percent of conversations kept without reflection as a control group; 0 = off. */
+    holdoutPercent: number;
   };
   gene: {
     retrieveTopK: number;
@@ -136,6 +143,10 @@ export interface AgentConfigPatch {
   retention?: Partial<AgentConfigView['retention']>;
 }
 
+/** Where the injected block goes in a request. */
+export type Placement = 'tail' | 'system';
+export const PLACEMENTS: readonly Placement[] = ['tail', 'system'] as const;
+
 export interface ModelRow {
   modelId: string;
   kind: 'model' | 'route';
@@ -147,6 +158,8 @@ export interface ModelRow {
   fastOverride: FastTarget | null;
   reflectionEvery: number | null;
   focus: string | null;
+  /** `null` follows the global placement. */
+  placement: Placement | null;
   note: string;
   orphan: boolean;
 }
@@ -160,6 +173,7 @@ export interface ModelPolicyInput {
   fastOverride?: FastTarget | null;
   reflectionEvery?: number | null;
   focus?: string | null;
+  placement?: Placement | null;
   note?: string;
   inherit?: true;
 }
@@ -203,6 +217,58 @@ export interface StatsSeriesPoint {
   failures: number;
 }
 
+export interface AdviceTally {
+  helpful: number;
+  noise: number;
+  unrated: number;
+}
+
+/** Below this many ratings the helpful share is noise, so the console says so instead. */
+export const MIN_RATED_ADVICE = 10;
+
+/** Sample sizes the server waits for before judging the control group (mirrors `AGENT_LIMITS`). */
+export const EFFECT_MIN_RESULTS = 300;
+export const EFFECT_MIN_CONVERSATIONS = 30;
+
+export interface PreflightStats {
+  count: number;
+  timeouts: number;
+  p50Ms: number | null;
+  p95Ms: number | null;
+}
+
+/** Models whose upstream seems to refuse the injected block, and unlisted client wrappers. */
+export interface CompatStats {
+  suspects: { modelId: string; accepted: number; rejected: number }[];
+  unknownTags: { tag: string; count: number }[];
+  since: number | null;
+}
+
+export type ProbeVerdict = 'accepted' | 'rejected' | 'inconclusive';
+export type ProbeRecommendation = Placement | 'none' | null;
+
+export interface ProbeShapeResult {
+  verdict: ProbeVerdict;
+  status: number | null;
+  excerpt: string;
+  latencyMs: number;
+}
+
+export interface ProbeTargetReport {
+  label: string;
+  protocol: 'anthropic' | 'openai';
+  shapes: { tail_after_tool: ProbeShapeResult; system: ProbeShapeResult | null };
+  recommendation: ProbeRecommendation;
+}
+
+export interface ProbeReport {
+  modelId: string;
+  at: number;
+  targets: ProbeTargetReport[];
+  skipped: number;
+  recommendation: ProbeRecommendation;
+}
+
 export interface AgentStats {
   series: StatsSeriesPoint[];
   totals: { injected: number; reviews: number; advice: number; learned: number; failures: number };
@@ -210,8 +276,14 @@ export interface AgentStats {
   byModel: { modelId: string; count: number }[];
   bySkip: { reason: SkipReason; count: number }[];
   bySkipSince: number | null;
+  /** Waits added by preflight reviews in the window. */
+  preflight: PreflightStats;
   droppedBookkeeping: number;
+  /** Reflection advice in the window by the members' own rating. */
+  advice: AdviceTally;
   enabledModels: { modelId: string; reflection: boolean; gene: boolean; memory: boolean }[];
+  /** Injection-shape health since `compat.since`. */
+  compat: CompatStats;
 }
 
 export type TierMatrix = Record<AgentFeature, Record<AgentTier, boolean>>;
@@ -252,6 +324,8 @@ export interface AdminUserDetail extends AdminUserRow {
   disabledReason: string | null;
   prefs: AdminUserPrefs;
   usage: UsageDay[];
+  /** This user's reflection advice over 30 days by their own rating. */
+  advice: AdviceTally;
 }
 
 export interface RevealedGene {
@@ -310,6 +384,7 @@ export const DEFAULT_CONFIG_VIEW: AgentConfigView = {
     when: 'agentic',
     focus: '',
     ttlSec: 600,
+    holdoutPercent: 0,
   },
   gene: {
     retrieveTopK: 3,

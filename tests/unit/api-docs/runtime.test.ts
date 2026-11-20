@@ -44,7 +44,7 @@ beforeEach(async () => {
   await mkdir(resolve(project, '.local'));
   await writeFile(resolve(project, 'scripts/aragon.mjs'), renderSkillRuntimeSource());
   await writeFile(resolve(project, 'connection.json'), JSON.stringify({ schemaVersion: 2,
-    baseUrl: origin, locale: 'en', docsVersion: '1.1.0', target: 'codex',
+    baseUrl: origin, locale: 'en', docsVersion: '1.2.0', target: 'codex',
     credentialsFile: '.local/credentials.json', artifactSha256: {
       skill: '0'.repeat(64), reference: '0'.repeat(64), runtime: '0'.repeat(64),
       gitignore: '0'.repeat(64) } }));

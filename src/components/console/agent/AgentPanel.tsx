@@ -112,11 +112,11 @@ function TabContent({ tab, controller, overview, onTab }: ContentProps): ReactNo
   const models = overview.data?.enabledModels ?? [];
   const refreshAll = overview.refresh;
   if (tab === 'overview') return <OverviewTab overview={overview} onOpenTab={onTab} />;
-  if (tab === 'genes') return <GenesTab onChanged={refreshAll} />;
+  if (tab === 'genes') return <GenesTab onChanged={refreshAll} onOpenInbox={() => onTab('inbox')} />;
   if (tab === 'memories') return <MemoriesTab onChanged={refreshAll} />;
   if (tab === 'inbox') return <InboxTab onChanged={refreshAll} />;
   if (tab === 'activity') return <ActivityTab />;
-  if (tab === 'preview') return <PreviewTab models={models} />;
+  if (tab === 'preview') return <PreviewTab models={models} reflectionMode={overview.data?.reflectionMode ?? 'after'} />;
   return <SettingsTab controller={controller} onErased={refreshAll} />;
 }
 

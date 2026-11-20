@@ -28,7 +28,12 @@ export type SkipReason =
   | 'no_conversation'
   | 'plan_error'
   | 'not_onboarded'
-  | 'inject_error';
+  | 'inject_error'
+  | 'inject_rejected'
+  | 'preflight_busy'
+  | 'preflight_slow'
+  | 'preflight_aborted'
+  | 'reflection_holdout';
 
 /** Reasons that are written to the activity stream (everything else is only counted). */
 export const PERSISTED_SKIP_REASONS: readonly SkipReason[] = [
@@ -37,6 +42,7 @@ export const PERSISTED_SKIP_REASONS: readonly SkipReason[] = [
   'no_user_tail',
   'plan_error',
   'inject_error',
+  'inject_rejected',
 ] as const;
 
 export type FastFailure =
@@ -71,6 +77,9 @@ export interface ReflectionSettings {
   ttlSec: number;
 }
 
+/** Where the envelope goes: after the last user turn's content, or into the system prompt. */
+export type Placement = 'tail' | 'system';
+
 export interface AgentPlan {
   userId: string;
   keyId: string;
@@ -80,6 +89,7 @@ export interface AgentPlan {
   learning: { gene: LearningMode; memory: LearningMode };
   fast: ResolvedFastTarget | null;
   reflection: ReflectionSettings;
+  placement: Placement;
   skipped: Partial<Record<AgentFeature | 'learning', SkipReason>>;
 }
 
@@ -146,7 +156,12 @@ export type GeneType = 'knowledge' | 'skill';
 export type GeneStatus = 'candidate' | 'published' | 'archived' | 'rejected';
 export type GeneTrust = 'human' | 'agent';
 export type ScopeKind = 'user' | 'key';
-export type LearnSignalKind = 'user_correction' | 'explicit_preference' | 'recovery' | 'periodic';
+export type LearnSignalKind =
+  | 'user_correction'
+  | 'explicit_preference'
+  | 'recovery'
+  | 'periodic'
+  | 'import';
 
 export interface GeneStats {
   served: number;
@@ -228,6 +243,7 @@ export type AgentAuditAction =
   | 'user_enable'
   | 'user_purge'
   | 'user_erase'
-  | 'breaker_reset';
+  | 'breaker_reset'
+  | 'probe';
 
 export type { Protocol };

@@ -1,6 +1,6 @@
 # 设计文档 · 智能 AI 能力路由（Agent-Augmented Router）· 一期
 
-> 状态：**v2（已评审，含 P1 修订；评审记录见下节，结论见文末）**。本文件是本节点唯一交付物，只描述「要建什么、建在哪里、怎么验」，不含实现代码。
+> 状态：**一期 v2（已评审，含 P1 修订；评审记录见下节，结论见文末）；二期 v2（迭代 2，已评审，含 P1 修订；评审记录见「评审记录（二期 v1 → v2）」，结论见文末「评审结论（二期）」）追加在文末「二期设计」，从 `P2-0` 读起**。本文件是本节点唯一交付物，只描述「要建什么、建在哪里、怎么验」，不含实现代码。
 > 目标读者：下游评审、实现工程师、测试工程师。读完即可逐文件落地；凡仍需拍板处，§14 给出**默认答案**。
 > 约定：文档用中文；代码标识符、API 字段、错误码、**发往模型的协议文本**用英文（后者是给模型读的协议，不是界面文案）；
 > 控制台界面文案走 i18n 双语（`src/components/**` 与 `src/app/**` 内不得出现中文字符，见 README §15）。
@@ -64,6 +64,51 @@
 - `PRAGMA foreign_keys = ON` 已开启，`DELETE FROM users` 的级联（AC-8）成立；`busy_timeout = 5000`、WAL 已设。
 - 复用的接缝都存在且签名相容：`sendWithCredentialPool`、`sendThroughPlan`、`upstreamFetch`、`resolveEgressPlan`、`selectRouteTargets`、`findRouteByPublicModelId`、`recordRouteOutcome`、`getRelayProvider`、`buildUpstreamHeaders`、`bufferSuccessBody`、`redactSecrets`；`authorizeClientRequest` 返回的 `auth.apiKey.ownerUserId` 可直接传入 `relay()`。
 - Anthropic「`tool_result` 必须在前、文本块可跟其后」与 OpenAI「`tool` 之后可接 `user`」均为协议合法形状；尾部注入落在 `cache_control` 断点之后，下一次请求的前缀不含我们的块，缓存论断成立。
+
+---
+
+## 评审记录（二期 v1 → v2）
+
+> 评审人视角：Anthropic 工程团队设计评审；评审对象：文末「二期设计」`P2-0…P2-25`（二期 v1）。方法：逐节通读，并把凡涉及现码的论断逐条回到 `src/**`（基线 `ca9839f`）与本机 `node:sqlite`（Node 22.18 / SQLite 3.50.2）核对，不信一期文档的转述。
+> **P0：0 项；P1：9 项（全部已在二期正文修正，修订处以「（v2-二期）」标注）；P2：12 项（已就地修正或登记）。** 二期的取舍、批次、不变量与不做清单**经核对成立**，未做结构性改动；修的都是「按现码照做会跑不通 / 会取错证 / 会误导管理员」的具体缺口。
+
+### P1（均已修正）
+
+| ID | 位置 | 问题（均已核对现码） | 后果 | 修正 |
+|---|---|---|---|---|
+| RV2-1 | P2-6.2 `probe/target.ts`、AC-68 | v1 写「目录模型 → 按 `provider` 名找 `listProviders()` 的 id」。现码里**普通（非路由）模型的真实上游并不按模型/提供商名选**：`relay-pool.ts` 的 `callPlainProvider` 用 `pickPoolProvider(protocol)`，按**请求协议**在启用的提供商池里轮转 | 自检会探**错的上游**（不是流量真正会走的那个），给出「兼容」的假结论；评审条件 3 等于没落实 | 普通模型探测对象 = **该协议下全部已启用提供商**（至多 `probeMaxProviders`=4 个），逐个探，报告按目标分列；推荐只在**所有**目标一致时给出；路由模型仍探第一个可用目标并注明（v2-二期） |
+| RV2-2 | P2-5.3 `run()` | v1 的票据伪代码**没有更新会话状态**（`reviews`、`lastReviewTurn`、`inFlight`）；而节奏判定依赖它们 | `failure_signal` 在失败之后**每个** `tool_result` 请求都命中（`lastReviewTurn` 永远是 0）；`maxPerConversation` 永远不触顶 → 预检**无界地**增加等待与费用 | 票据执行前后与异步路径同口径更新状态（`inFlight`/`reviews`/`lastReviewTurn`），`finally` 复位；新增 AC（v2-二期） |
+| RV2-3 | P2-5.3 超时语义 | 预检的超时若走 `callFastModel` 的内建超时，会按 `timeout`（瞬时故障）喂给**全局共享的**快速模型熔断器（`breaker.ts` 的 `TRANSIENT` 含 `timeout`）：连续 5 次预检超时 → 熔断 300 s → **学习与异步反思一并停摆**；若改传自己的 `signal`，现码 `interpret()` 又把它判成 `aborted`（`timedOut = context.timeout.aborted && !input.signal?.aborted`）而不是 `timeout` | 预检时限设得比快速模型常态延迟短时，一个「体验开关」会拖垮整个快速模型通道；状态码也对不上 | 预检用**自己的计时器**经 `input.signal` 中止（`aborted` 不喂熔断器），由 `pipeline-preflight` 自己把活动行记为 `timeout`；底层 `timeoutMs` 仍取 `fast.timeoutMs` 作硬上限；另加进程内 `PreflightGuard`：连续 5 次预检超时 → 60 s 内**不再等待**（计数 `preflight_slow`），保证体验保护是有界的。不改任何配置（I2-INV-2 仍成立）（v2-二期） |
+| RV2-4 | P2-12 反馈 SQL | v1 的 SQL 把 `?1` 用了两次。**在本机 `node:sqlite` 上实测：`stmt.run('helpful','1','u')` 抛 `ERR_SQLITE_ERROR: column index out of range`** | 反馈接口一上线就 500；且 `json_set` 遇到非法 JSON 会抛 `malformed JSON` | 改用匿名 `?` 并重复传参；`WHERE` 追加 `json_valid(detail_json)`；已在本机验证两种形态（v2-二期） |
+| RV2-5 | P2-15 `AGENT_LIMITS` | v1 把新常量命名为 `importMaxBytes: 524_288`，而 `limits.ts` **已有** `importMaxBytes: 1024*1024`（记忆导入）和 `importMaxItems` | 对象字面量重复键 → 编译错误；或悄悄把记忆导入上限砍半 | 改名 `geneImportMaxBytes`、`geneImportMaxGenes`（v2-二期） |
+| RV2-6 | P2-6.3 被动告警 | 生产者条件 `status >= 400 && <= 422` 把 401 / 403 / 404 / 408 / 413 / 415 都算作「注入被拒」。这些通常是**凭证失效、模型不存在、客户端超时**，与注入形状无关 | 一个失效的凭证池就能让所有模型被标成「疑似不兼容」，管理员被误导去改放置方式 | 只统计 **400 与 422**（与自检的 `rejected` 同一口径）；登记「上下文超长也是 400」为已知误报来源，卡片文案不下结论（v2-二期） |
+| RV2-7 | P2-1 F2-10、P2-10、AC-73、P2-16 | v1 称「`/console/docs` 没有 Agent 章节、`artifacts.ts` 要注册章节」。**现码已有**：`src/shared/api-docs/catalog.ts` 的 `llm-agent` 章节（`docs.agentRouter.title/summary/body/headers`）与 `agent-operations.ts` 的 `agent-status` 操作；`src/lib/api-docs/artifacts.ts` 只是 Skill 产物清单（对 SKILL.md/参考文档算哈希），**不是章节注册表**。文档内容同时渲染进可移植的 `SKILL.md` 与 `api-reference.md`，且 `DOCS_VERSION`（现 `1.1.0`）被安装器/测试钉着 | 实施者会按错的锚点新建一个重复章节，漏改真正的目录与版本，已连接的 Agent Skill 不会感知到文档变化 | P2-10 改为「**扩充既有 `llm-agent` 章节** + 更新 `agent-status` 示例 + 抬 `DOCS_VERSION` 到 `1.2.0` + 同步 `tests/unit/api-docs/*`」；面向调用方的内容进 Skill 文档，面向成员的隐私/FAQ 进控制台页的独立说明而不是 Skill（v2-二期） |
+| RV2-8 | P2-11.4 效果判定 | 判定把**每个工具结果**当作独立样本做两比例 z 区间。现实里同一会话内的结果高度相关（一个坏会话会产出一串失败） | 区间过窄，会把噪声报成「更好 / 更差」——这是一个**会驱动管理员花钱/关功能的结论**，不能比现实更自信 | 加**设计效应**修正（方差 × `effectDesignEffect`=4，即标准误 ×2）与**会话数门槛**：新增聚合列 `conversations`（以 `assistantTurns === 2` 的首个可度量请求为代理，只增计数、不存键），每臂 `toolResults ≥ 300 ∧ conversations ≥ 30` 才出结论；文案把「无差异」改为「无明显差异」并写明区间是保守近似（v2-二期） |
+| RV2-9 | P2-7 未知标签计数 | v1 对**最后一条用户消息开头**的任何 `<tag` 计数并展示给管理员。这里的标签名来自**用户自己打的字**（charset 允许 `<john-smith-diary>`），且普通 HTML（`<div>`、`<html>`）会淹没真信号 | 管理员页出现用户文本的碎片 = 与「不新增隐私面」的精神相悖；噪声大到没用 | 只计**同一条消息里出现了对应闭合标签 `</tag>`** 的标签；内置忽略常见 HTML/Markdown 标签表；展示门槛 ≥ 3 次；仍只存标签名与次数（v2-二期） |
+
+### P2（已就地修正或登记）
+
+| ID | 位置 | 问题 / 处置 |
+|---|---|---|
+| RV2-10 | P2-4 R0-3 | **`buildFrames(conv, outcome: TurnOutcome \| null)` 现码已是该签名**（`digest/frames.ts:53` 与 `null` 分支均已存在），R0-3 无需做；但 `ReviewJob.outcome` 仍是必填的 `TurnOutcome`，预检需要把它放宽为 `TurnOutcome \| null`。已改写 R0-3 |
+| RV2-11 | P2-5.3 `store: null` | 现码 `store` 在 `ReviewDeps`（不是 `ReviewJob`），且 `(deps.store ?? pendingReviews())` 会把 `null` 当成「用默认」。改为显式 `deps.store === null` 才跳过写入；`signal` 放 `ReviewJob` |
+| RV2-12 | P2-5.3 与 `takeReview` | 同步遍在 `mode='preflight'` 下仍会 `takeReview`，把模式切换前遗留的 Pending 消费掉再被预检的新结果覆盖。改为 `mode==='preflight'` 时同步遍**不取** Pending（遗留条目按 TTL 过期） |
+| RV2-13 | P2-5.4、P2-11.5、P2-16 | 文件名错：预检单选与时限输入框在 `intelligence/FastModelTab.tsx`（`SettingsTab.tsx` 是另一个页签）；`preflightTimeoutMs` 的夹取（500–8000 ms）与输入框**已存在**。对照组滑块也放 `FastModelTab` 的反思区。已改 |
+| RV2-14 | P2-3 I2-INV-1 | 「剩余请求预算」在现码里**不存在**。删去该措辞，上界 = `min(preflightTimeoutMs, fast.timeoutMs)` |
+| RV2-15 | P2-15 / 附录 | `SkipCounters` 的类型是 `SkipReason`：`preflight_aborted`、`preflight_slow` 也必须进 `SkipReason` 联合（非持久化），不能另起「非联合的计数器」。已改；`SkipReason ↔ i18n` 对等测试随之同步 |
+| RV2-16 | P2-11.2 对照臂 | 对照后若该请求已无任何生效功能（模型只开了反思），v1 仍会给它装 tap。改为：对照后 `plan` 不再活跃 → 直接 `passthrough`（仍计度量） |
+| RV2-17 | P2-6.2 探测与凭证池 | 探测经 `sendWithCredentialPool`，会像真实请求一样更新凭证的使用/健康度（401/403/429 会触发既有的凭证冷却）。这是**期望的**（同一条路径），但要写进确认对话框与 AC |
+| RV2-18 | P2-12、P2-18 路由守卫 | 成员接口的实际守卫是 `withAgentMember(request, handler)` + `assertNotDisabled`，不是文中的 `withAuth/withCsrf`。反馈**允许**被停用用户使用（它是元数据，不是新增内容，沿用 RV-9 的「停用只拦新增/采纳内容」） |
+| RV2-19 | P2-15、P2-19 AC-82 | 路由清单计数应分批钉：**T1 后 138**（136 + 探测 + 收件箱计数），**T2 后 142**，T3 后 145；v1 写作「T1/T2 后 142」会让 T1 退出时的计数测试误红 |
+| RV2-20 | P2-24 | V-1（`ALTER … ADD COLUMN … CHECK`）、V-3、V-4、V-6、V-7、V-8、V-10 已核对并在 P2-24 回填结果；V-2、V-5、V-9 仍须实施期确认 |
+| RV2-21 | P2-22 | 预检会对「其实是最后一轮」的请求也白花一次评审（异步模式只在响应**继续**时才评审）：登记为预检固有代价，写入 R-21 与管理员页提示 |
+
+### 已核对无误（不需要修改）
+
+- **二期不变量与批次**：I2-INV-1…7、下放顺序、不可下放清单自洽；「对照只对反思、聚合无 `user_id`、导入一律进收件箱、永不自动改配置/不重发」均与现码相容。
+- **数据面**：表数 42 → 43 → 44 成立（`CREATE TABLE IF NOT EXISTS` 共 42）；`agent_runs` 的 `kind`/`status` CHECK 已含 `reflection` 与 `advice/timeout`，`detail_json` 为 `NOT NULL DEFAULT '{}'`；`agent_genes.signal` 无 CHECK，`'import'` 可直接写入；`trust` 取 `'agent'`（不可信）符合约束；`ALTER TABLE ADD COLUMN placement TEXT CHECK (…)` 在本机 `node:sqlite` 上可执行且**会被强制**；`agent_runs` 已有 `(created_at DESC)` 索引，`preflightLatencies` 的 24 h 扫描 + `LIMIT 2000` 成立。
+- **接缝**：`relay()`（`proxy.ts:57`）中 `agent` 为 `const`，改 `let` 即可，其余不变；`request.signal` 已被 `relay-pool.ts` 用作 `clientSignal`；`callFastModel` 已 `mergeSignals(timeout, input.signal)`；`bookkeeping.ts` 的 `droppedCount` 对任何新项通用；`genes/export|import` 与 `inbox/count` 的静态段在 Next 路由解析中优先于同级动态段 `[id]`/`[kind]`（`memories/export` 已是同样做法）。
+- **ACCOUNT_REFERENCES（V-7）**：该结构测试只扫描名为 `user_id` / `owner_user_id` 的列，T3 的 `agent_org_guidance.created_by` **无需登记**（也不得为了登记而改名）。
 
 ---
 
@@ -1787,3 +1832,817 @@ the headings "Steps:" and "Done when:". Write in the language the user used. If 
 | IM-6 | §5.6.4 预检模式 | AC-26（T2）未实现 | `reflection.mode='preflight'` 目前按异步处理并在 README §17 写明；后续单独交付，不影响 T1 退出条件 |
 | IM-7 | §6.1 告警事件 | `AlertWebhookEvent` 的 6 个同步点之外，`snippets.ts` 的 `PATHS` 白名单、`toolchain` / `airport-api` / `media` 三处路由清单测试、`ACCOUNT_REFERENCES` 账号引用登记表、`request_logs` 列数断言也要随之更新 | 均已同步（路由 108→136，列 29→30，账号登记 +5 张表） |
 | IM-8 | §6.2 | `fast/**` 不得 import `proxy` / `route-relay`，但路由型快速模型需要 `selectRouteTargets` 与 `recordRouteOutcome` | 只从 `@/lib/model-routes` 取用，依赖护栏测试通过 |
+
+
+---
+---
+
+# 二期设计（迭代 2）· 把「能用」做成「可信、可量化、可运营」
+
+> 状态：**二期 v2（已评审并已实施 T1 + T2；T3 组织指引留给迭代 3）**。本部分追加在一期设计之后，一期正文（§0–§14、评审结论、「实施过程发现的方案缺陷」IM-1…IM-8）**不改动、仍然有效**；二期只描述**增量**。
+> 基线：`main` @ `ca9839f`（一期已提交；工作区仅有未跟踪的 `deploy/` 与验证脚本）。凡涉及现码的事实，以 `src/**` 为准，下文每条都已回到代码核对（见「现码锚点」）。
+> 编号：二期工作项用 **I2-n**；验收项接 **AC-63…**；风险接 **R-21…**；稳定码接附录 C；二期不动一期的任何编号。
+> 约定与一期相同：文档中文；标识符/错误码/发给模型的协议文本英文；`src/components/**`、`src/app/**` 内不得出现中文字符；代码规范以 `CLAUDE.md` 为准（文件 ≤ 1000 行、方法 ≤ 60 行、形参 ≤ 5、嵌套 ≤ 4、行宽 ≤ 100、圈复杂度 ≤ 10）。
+
+## P2-0. 二期一页纸摘要（先读这个）
+
+| 问题 | 答案 |
+|---|---|
+| 一期交付了什么 | 反思矫正（异步）+ 用户私有基因/记忆 + 学习器/收件箱 + 透明机制 + 两个控制台页面；`tsc` 干净、单测 5608、UI 2557、`next build` 与真实 HTTP 冒烟通过（提交 `ca9839f`）。 |
+| 一期**没做**或**做得不诚实**的 | ① **预检（preflight）反思**：管理员页里该选项被禁用并标「即将推出」（IM-6，AC-26）。② **注入形状从未对真实上游验证**（评审条件 3）：全局 `inject.placement` 一刀切，没有逐模型覆盖，也没有自检工具。③ **R-19 只写在文档里**：`agent-copy.ts` 有 `inject_rejected` 文案键，但 `src/lib/**` 里**没有任何生产者**——上游拒收注入请求时，管理员完全不知情。④ **热路径 P95 基准**（评审条件 4）没有脚本、没有测试。⑤ **`CLIENT_ENVELOPE_TAGS` 只有 9 个标签**，且没有「展开」语义（Cursor/Cline 等把**用户真话**包在标签里，剥掉就丢了用户输入）。⑥ **没人知道加持到底有没有用**：没有任何对照，也没有「建议是否有帮助」的反馈。⑦ 收件箱没有侧栏提示；基因无法跨实例/跨账号搬运；公开 API 文档里的 `llm-agent` 章节只有两段话（缺 `#记住`、预检等待、隐私与排障；见 RV2-7）；全量集成套件没有跑完。 |
+| 二期做什么 | **把上述每一项做实，再补三件「顶级产品」该有的**：**效果度量**（可选的反思对照组 + 工具失败率对比，让管理员用数据回答「快速模型值不值」）、**建议反馈**（用户对每条反思建议点 👍/👎）、**基因包导入导出**（进收件箱，不绕过审核）；可选第三批：**组织指引**（管理员发布、只读、按模型/档位生效的共享知识，信任模型最简：只有管理员能写）。 |
+| 对客户端的承诺（不变） | 仍然零改动；「全部关闭 = 与现状逐字节一致」（I-1）；fail-open；用户隔离结构性。**预检是唯一会给热路径增加等待的功能，因此默认关、硬超时、可被客户端断开中止、熔断时跳过、只在 Agent 循环中途（`tool_result` 结尾）触发。** |
+| 体量 | 新增 **6**（T1/T2）+ 3（T3）个路由文件（136 → 142 → 145）、1 张表（T2 `agent_effect_daily`，42 → 43）+ 1 张表（T3 `agent_org_guidance`，→ 44）、1 个增量列（`agent_model_policies.placement`）、1 个 `settings` 键（`agent_probe_results`）、`src/lib/agent/` 约 **20** 个新文件、成员/管理员控制台各一批小组件；**无新环境变量、无新依赖、`request_logs` 不动（仍 30 列）**。 |
+| 最关键的 5 个设计决定 | ① **预检 = 同一个 `runReview`，只是「谁等它」不同**（沿用一期 §5.6.4 的承诺）；同步入口是 `AgentTurn.preflight` 票据，`beginAgentTurn` 本身**保持同步**（不推翻 IM-2）。② **注入形状按模型可覆盖、可自检、可被动告警**，但**永不自动改配置、永不自动重发**（R-2 的付费 POST 不重发铁律）。③ **效果度量只对「反思」做对照，绝不对基因/记忆做**：反思是不确定价值且花 token 的那个；基因/记忆是用户自己的资产，不能为了统计把它拿走。④ **度量只存聚合计数（无 `user_id`、无内容）**：不新增隐私面。⑤ **所有「导入」一律进收件箱**：外来内容不可信，导入不是绕过审核的后门。 |
+| 不做 | 自动矫正/重生成（仍是 §14-3 的延后项）；LLM 驱动的基因整理；团队共享写权限；向量库；逐模型的预检开关（二期只做全局）；基于用户反馈的自动降频（只统计、不自适应，避免不可解释的行为变化）。 |
+
+---
+
+## P2-1. 一期复盘：二期必须先承认的事实
+
+> 以下均为对 `ca9839f` 的**现码核对**，不是对一期文档的转述。
+
+| # | 事实（现码锚点） | 后果 | 二期落点 |
+|---|---|---|---|
+| F2-1 | `beginAgentTurn` 为同步函数（`src/lib/agent/pipeline.ts`，IM-2）；`ReflectionSettings.mode` 虽有 `'preflight'`，`finishAgentTurn → considerReview` 对它按异步处理 | 选 `preflight` 的管理员得到的仍是异步行为；UI 为避免说谎把单选禁用了 | I2-1 |
+| F2-2 | `injectEnvelope(input.protocol, input.body, text, config.inject.placement)`（`pipeline.ts` 的 `inject()`）：放置方式取自**全局**配置；`agent_model_policies` 没有 `placement` 列 | 一个不接受「尾部含 `tool_result` 的用户轮后再追加文本块」的兼容上游，会让**所有**走它的模型被迫整体改 `system` | I2-2 |
+| F2-3 | `inject_rejected` 只出现在 `src/components/console/agent/agent-copy.ts:103`；`PERSISTED_SKIP_REASONS`（`types.ts`）与 `SkipReason` 联合里都没有它 | R-19 的缓解措施（「活动流记 `inject_rejected`」）**从未实现**；注入请求被上游 4xx 拒收时，系统静默 | I2-2 |
+| F2-4 | `tests/unit/agent/` 下没有基准/预算测试；`AGENT_LIMITS.searchBudgetMs = 80` 的超时分支没有「慢检索」用例 | 评审条件 4 未落实；热路径 P95 目标（< 15 ms）无证据 | I2-9 |
+| F2-5 | `CLIENT_ENVELOPE_TAGS`（`limits.ts:104`）共 9 项，全部是**整段剥除**；`digest/envelopes.ts` 没有「保留内容、只去标记」的路径 | Cursor 风格的 `<user_query>…</user_query>`、Cline 风格的 `<task>…</task>` 被当「外壳」整段剥除 → `lastUserText` 为空 → 检索与 `#记住` 全部失效（**静默降级**） | I2-8 |
+| F2-6 | `agent_runs` 里反思建议已落库（`detail.advice`，`pipeline-finish.ts`），但没有任何「建议是否有帮助」的信号；也没有任何对照 | 管理员无法回答「快速模型每月花的 token 值不值」；调 `focus`/节奏全凭感觉 | I2-3、I2-4 |
+| F2-7 | `AdminStatsDto`（`dto.ts`）只有计数/序列/按模型/跳过原因；无延迟分位、无兼容性信号 | 预检上线后看不到它加了多少等待 | I2-1、I2-2 |
+| F2-8 | `src/components/console/Sidebar.tsx` 的导航项只有 `adminOnly` 徽标，没有计数徽标位；`/api/auth/session` 被一期明确不动（§14-5） | 收件箱里躺着待确认的学习结果，用户不知道 | I2-6 |
+| F2-9 | `GET /api/me/agent/memories/export|import` 存在；基因**没有**对应的导出/导入（`src/app/api/me/agent/genes/` 下只有 CRUD/`feedback`/`revisions`/`status`） | 用户换实例/换账号、或把一套好基因分享给同事，只能手抄 | I2-5 |
+| F2-10（v2-二期更正） | 公开 API 文档**已有** `llm-agent` 章节（`src/shared/api-docs/catalog.ts`，文案键 `docs.agentRouter.{title,summary,body,headers}`）与 `agent-status` 操作（`agent-operations.ts`）；`body` 已提到 `x-aragon-agent: off` 与 `x-aragon-conversation`，`headers` 已提到响应头计数。缺的是：`#记住`、预检等待（`wait=`）、`reflectionMode` 字段、隐私与「为什么没生效」排障。`src/lib/api-docs/artifacts.ts` 只是 Skill 产物清单（对渲染出的 SKILL.md / api-reference.md 算哈希），不是章节注册表；`DOCS_VERSION` 现为 `1.1.0`，被安装器与 `tests/unit/api-docs/*` 钉着 | 一期文档对调用方够用但太薄；若按 v1 的描述「新建章节」会产生重复章节并漏改版本 | I2-10 |
+| F2-11 | `tests/integration/vitest.config.ts` 的 `scripts-*` 用例启动 `next dev` 并改写 `.next`，一期未跑完（见 memory `agent-router-layer`） | 一期的 AC-1（零回归）只被单测与 UI 套件间接保证 | I2-11 |
+
+---
+
+## P2-2. 范围与批次
+
+| # | 工作项 | 批次 | 一句话 | 可否下放 |
+|---|---|---|---|---|
+| **I2-0** | 先行重构（行为不变） | T1 | 抽出 `fast/send.ts`、`reflection/cadence.ts`；`buildFrames(conv, outcome \| null)`；`AgentPlan.placement` 透传 | **不可**（后面三项的前置） |
+| **I2-1** | 预检反思（AC-26） | T1 | 同一个 `runReview`，请求转发前**有界等待**；管理员页解禁并显示等待分位 | 不可 |
+| **I2-2** | 注入形状：逐模型覆盖 + 真实上游自检 + 被动告警 | T1 | `agent_model_policies.placement`；`POST /api/admin/agent/probe`；`inject_rejected` 生产者与「疑似不兼容」横幅 | 不可（评审条件 3 的落实） |
+| **I2-8** | 外壳表扩充 + 「展开」语义 + 未知标签计数 | T1 | 修复 F2-5 的静默降级；让管理员用数据（而非猜）补表 | 可缩为只做「展开」 |
+| **I2-9** | 热路径预算测试与基准 | T1 | `hotpath-budget.test.ts`（常开、宽松阈值）+ `AGENT_BENCH=1` 的严格分位输出 | 不可（评审条件 4） |
+| **I2-6** | 侧栏收件箱计数徽标 | T1 | 新路由 `GET /api/me/agent/inbox/count`；不碰会话探测契约 | 可下放到 T2 |
+| **I2-10** | 文档：扩充公开 API 文档既有 `llm-agent` 章节（抬 `DOCS_VERSION`）、成员页「它是怎么工作的」、README §17 | T1 | 等待/`wait=`/`#记住`/排障；成员向隐私与 FAQ 放成员页而非 Skill | 不可（文档即产品） |
+| **I2-3** | 效果度量（反思对照组） | T2 | `reflection.holdoutPercent`；`agent_effect_daily`；管理员概览「效果」卡 | 可下放到迭代 3 |
+| **I2-4** | 建议反馈（👍/👎） | T2 | `POST /api/me/agent/runs/[id]/feedback`；活动流按钮；管理员统计「有帮助率」 | 可下放 |
+| **I2-5** | 基因包导出/导入（进收件箱） | T2 | `GET …/genes/export`、`POST …/genes/import` | 可下放 |
+| **I2-7** | 组织指引（管理员发布的只读共享知识） | **T3（可选）** | `agent_org_guidance` + 管理员 CRUD + 注入子预算 + 成员只读视图 | **整批可下放到迭代 3**，不影响 T1/T2 退出条件 |
+| **I2-11** | 验证与登记 | 贯穿 | 集成套件、真实上游冒烟、浏览器走查、计数钉死测试更新、索引重生成 | 不可 |
+
+**下放顺序**（挤压时从先到后）：I2-7 整批 → I2-5 → I2-4 → I2-3 → I2-6 → I2-8 的「未知标签计数」。**不可下放**：I2-0/1/2/9/10/11 与 AC-1/2/4/5/6/21–22/27–28/40–42/56（一期的零回归、隔离、反思时序、凭证池、熔断、反投毒、学习闸门）以及二期的 AC-63…69、AC-71、AC-73、AC-82、AC-83。
+
+---
+
+## P2-3. 不变量（二期新增，与一期 I-1…I-5 并列）
+
+- **I2-INV-1 预检是有界的**：任何一次预检的**额外等待** ≤ `min(fast.preflightTimeoutMs, fast.timeoutMs)`（v2-二期：现码没有「剩余请求预算」这个量，已删）；客户端断开（`request.signal`）立即中止；熔断 `open`、并发超限、额度不足、非 `tool_result` 结尾、**预检护栏（连续超时冷却）生效中**一律**不等待**（直接放行）。预检的超时**不喂**共享的快速模型熔断器（见 P2-5.3）。
+- **I2-INV-2 永不自动改配置**：探测结果只**建议**；应用建议必须是管理员的显式一次点击（`PATCH` 策略行）。被动告警只显示，不改任何设置。
+- **I2-INV-3 永不重发付费请求**：上游对注入请求返回 4xx，网关**不**用「去掉注入」重发（沿用 R-2）；只记录与告警。
+- **I2-INV-4 度量不新增隐私面**：`agent_effect_daily` **没有** `user_id`、没有会话键、没有内容；擦除用户数据不需要触碰它。
+- **I2-INV-5 对照只作用于反思**：被对照的会话**仍然**获得基因与记忆；只是不获得（也不被评审的）反思。
+- **I2-INV-6 导入一律进收件箱**：基因包导入产生 `candidate`（`signal='import'`），永不直接 `published`；与「`skill` 类基因永不自动发布」同一条线。
+- **I2-INV-7 所有二期路径沿用 fail-open**：新增代码抛错 → 请求按「没有该二期功能」转发；失败矩阵见 P2-17。
+
+---
+
+## P2-4. I2-0 先行重构（行为不变，先单独落地、先过 AC-1）
+
+一期的评审条件 1 是「`proxy.ts` 尾部先抽函数」。二期沿用同一纪律：**在引入任何新行为之前**先做下面四个纯重构，三套 vitest 与 `tsc` 全绿、响应字节不变，再进入 I2-1/2。
+
+| 重构 | 现码 | 目标 | 为什么先做 |
+|---|---|---|---|
+| R0-1 | `fast/call.ts` 的私有 `sendOnce`（约 L134–196）+ `interpret`（L197–218） | 抽到 `fast/send.ts`，导出 `sendCandidate(context, candidate, body): Promise<RawSend>`，`RawSend = { status: number \| null; text: string; failure: FastFailure \| null; usage: {in,out} \| null }`；`call.ts` 的 `interpret` 改为消费 `RawSend` | 探测（I2-2）需要拿到**HTTP 状态与错误正文**去判定「被拒收」；而 `call.ts` 现在把它折叠成 `Attempt` 并丢掉了状态 |
+| R0-2 | `reflection/reviewer.ts` 的 `decideReview`：现码把「响应是否成功 / 是否在继续」（依赖 `outcome`）与「会话预算、单飞、节奏、失败信号」（只依赖 `settings/state/turn/lastToolFailed`）写在同一个函数里 | 把后一半抽成 `reflection/cadence.ts`：`cadenceVerdict({settings, state, turn, lastToolFailed}): 'cadence' \| 'failure_signal' \| 'skip_cap' \| 'skip_in_flight' \| 'skip_cadence'`（纯函数，`FAILURE_REVIEW_GAP` 随之搬走）；`decideReview` 先判 `outcome` 再调它，**对外行为与 `ReviewReason` 不变** | 预检在**没有 `outcome`** 时也要判定节奏 |
+| R0-3（v2-二期：已满足一半） | `digest/frames.ts` 的 `buildFrames(conv, outcome: TurnOutcome \| null)` **现码已是该签名**（`null` → 不生成「当前响应」帧，L59 的 `if (outcome)`）；真正要改的是 `reflection/run.ts` 的 `ReviewJob.outcome: TurnOutcome` | `ReviewJob.outcome` 放宽为 `TurnOutcome \| null`（`null` 即预检）；`buildFrames` 不动；补一条钉住 `null` 分支的单测（现有测试是否覆盖须先查） | 预检评审发生在响应之前，看的是已封存的帧（含刚回来的 `tool_result`） |
+| R0-4 | `AgentPlan`（`types.ts`）与 `inject()`（`pipeline.ts`） | `AgentPlan` 新增 `placement: Placement`；`resolveAgentPlan` 先填 `config.inject.placement`；`inject()` 改用 `plan.placement`（此刻等价） | I2-2 只需要改 `resolveAgentPlan` 一处 |
+
+验收：AC-63（见 P2-19）。**R0-1 的回归面最大**（快速模型的全部调用都经过它），所以必须保留一期 `fast-call.test.ts` 全部用例原样通过，并新增 `fast-send.test.ts` 钉住 `RawSend` 的形状。
+
+---
+
+## P2-5. I2-1 预检反思（Preflight Reflection，AC-26）
+
+### P2-5.1 时序与形状
+
+```text
+异步（一期，默认）:  请求k ──► 注入[上一条建议] ──► 上游 ──► 响应k ──► tap完成 ──► 入队评审 ──► 存 Pending ──► 请求k+1 注入
+预检（二期，可选）:  请求k(tool_result 结尾) ─► 节奏命中? ─► 等待评审(≤ preflightTimeoutMs) ─► 同一请求注入 ─► 上游 ─► 响应k
+```
+
+- **入口**：`beginAgentTurn` **保持同步**。当预检条件全部成立时，它返回的 `AgentTurn` 新增一个可选字段：
+  ```ts
+  export interface PreflightTicket {
+    /** Runs the bounded review, then composes the injection; never throws; never rejects. */
+    run(signal: AbortSignal | undefined): Promise<AgentTurn>;
+  }
+  export interface AgentTurn { /* 一期字段不变 */ preflight: PreflightTicket | null; }
+  ```
+  同步这一遍**已经**算好了 `plan / conv / convKey / config`，票据的闭包持有它们，**不重复解析**。此时 `body` 仍是调用者自己的对象、`applied` 为 `null`（尚未注入）；`passthrough()` 的 `preflight` 恒为 `null`。
+- **`relay()` 的接缝**（`src/lib/proxy.ts`，约 L67–L105，**只多两行**）：
+  ```ts
+  let agent = beginAgentTurn({ … });
+  if (agent.preflight) agent = await agent.preflight.run(request.signal);
+  ```
+  （v2-二期：现码 `const agent = beginAgentTurn(…)`，须改为 `let`；`startedAt` 在 `beginAgentTurn` 之前取，所以 `request_logs` 的耗时**包含**预检等待——这是诚实的口径，文档里要写明。）
+  其余（`findRouteForBody(agent.body)`、`agentApplied: agent.applied`、`agent.tap(...)`）不变。`request.signal` 取自入口路由传给 `relay` 的 `Request`。
+- **谁调用 `relay`**：`v1/messages` 与 `v1/chat/completions` 两个入口，与一期相同；二期**不新增**入口。
+
+### P2-5.2 触发条件（`reflection/preflight.ts`，纯决策 + 副作用分离）
+
+`planPreflight(plan, conv, state, config, breakerOpen, inFlightGlobal): { run: true; turn: number } | { run: false; reason: PreflightSkip }`，**全部**成立才等待：
+
+1. `plan.reflection.mode === 'preflight' && plan.features.reflection && plan.fast`；
+2. `conv.tailKind === 'tool_result'`（Agent 循环中途——一期 §5.6.4 的规则）；
+3. 熔断器非 `open`：**已被 `resolveAgentPlan` 的 `backgroundGate` 覆盖**（熔断时 `features.reflection=false`、`skipped.reflection='breaker_open'`，条件 1 即不成立），此处无需再读熔断器；
+4. 节奏：`turn = conv.assistantTurns + 1`，`cadenceVerdict(...)`（R0-2）为 `cadence` 或 `failure_signal`（`skip_cap` / `skip_in_flight` / `skip_cadence` 都是否决；会话预算与单飞已包含在内）；`lastToolFailed` 取 `pipeline-finish.ts` 现有的同名函数（导出复用，**不另写一份**，保证与异步同口径）；
+5. 单飞：`state.inFlight === false`；全局并发 `preflightInFlight < AGENT_LIMITS.preflightMaxInFlight`（默认 8，进程内计数器，`finally` 里递减）；
+6. **预检护栏（v2-二期，RV2-3）**：`PreflightGuard` 未处于冷却（见 P2-5.3）；
+7. 额度：`reserveCall(userId, 'fast', quota)` 成功（与异步同一条账，管理员/`limit=0` 不计）。
+
+任一不成立 → `{run:false}`，**同步遍**直接照常 `inject(...)`（基因/记忆照加持，只是没有反思），并按原因计 `skipCounters`：新增稳定码 `preflight_busy`（并发超限）、`preflight_slow`（护栏冷却中）；额度耗尽沿用既有 `quota_exhausted`；其余不等待的情形不计，避免噪声。**同步遍在 `mode==='preflight'` 时不调用 `takeReview`**（v2-二期，RV2-12：否则会消费模式切换前遗留的 Pending 再被新结果覆盖；遗留条目按 TTL 过期）。
+
+### P2-5.3 票据的执行（`pipeline-preflight.ts`）
+
+```text
+run(signal):
+  t0 = now; preflightInFlight += 1                        // 在 run() 开头递增（不在规划时），finally 递减
+  states.update(convKey, { inFlight: true, reviews: before.reviews + 1, lastReviewTurn: turn })   // 与异步 enqueueReview 同口径（v2-二期，RV2-2）
+  timer = setTimeout(() => { timedOut = true; controller.abort() }, preflightTimeoutMs)   // 自己的计时器，见下「超时语义」
+  link(controller, signal /* 客户端断开 */)
+  try:
+    result = await runReview(job{ outcome:null, signal: controller.signal, timeoutMs: fast.timeoutMs }, { store: null })
+  finally:
+    clearTimeout(timer); states.update(convKey, { inFlight: false }); preflightInFlight -= 1
+  waited = now - t0
+  status = timedOut ? 'timeout' : result.status          // 计时器触发的中止在这里改记为 timeout
+  记 agent_runs { kind:'reflection', status, reason, latency_ms, detail:{ mode:'preflight', waitedMs: waited, advice? } }
+  guard.record(timedOut)                                  // 连续超时计数，见下
+  recordTokens(...)
+  review = result.status === 'advice' ? { text, turn, label } : null
+  outcome = inject(input, plan, conv, config, review, { waitedMs: waited })   // 一期的 inject，复用
+  return buildTurn(input, plan, conv, null /*无 Pending 可恢复*/, outcome)
+  // 任何异常 → catch → inject(..., review=null)；再失败 → passthrough(input.body)
+```
+
+- **`runReview` 的扩展**（向后兼容，v2-二期 RV2-10/11）：`ReviewJob.outcome` 放宽为 `TurnOutcome | null`；`ReviewJob` 新增可选 `signal?: AbortSignal`，透传给 `callFast`（现码 `runReview` **没有**透传）；`ReviewDeps.store` 的语义改为：`undefined` = 用进程内默认库，**`null` = 不把建议写进 Pending**（预检传 `null`，因为建议就在本次请求里用掉；注意现码 `deps.store ?? pendingReviews()` 会把 `null` 当默认，必须改成显式判断）。
+- **超时语义（v2-二期，RV2-3）**：预检**不**用 `callFastModel` 的内建超时来限时，因为那会按 `timeout`（`breaker.ts` 的瞬时故障集合）喂给**全局共享**的快速模型熔断器——连续 5 次预检超时就会让熔断器打开 300 s，学习与异步反思一并停摆；而改传自己的 `signal` 时现码 `interpret()` 又会把它判成 `aborted`。因此：计时器触发 → `controller.abort()` → `callFastModel` 返回 `aborted`（**非瞬时故障，不喂熔断器**）→ `pipeline-preflight` 凭 `timedOut` 标志把活动行记为 `timeout`；`fast.timeoutMs`（默认 20 s）仍作为底层硬上限。**不退还额度**（上游已被请求；与异步一致），**不**为下一轮缓存（一期 §5.6.4 的规则）。迟到的结果被丢弃——因为中止已让 `callFastModel` 返回，且预检不写 Pending，所以**不存在「迟到结果污染下一轮」**。真实的通道故障（`upstream_error` / `no_credential` / `egress_unavailable` / `bad_response`）仍正常喂熔断器。
+- **预检护栏 `PreflightGuard`（`reflection/preflight.ts` 内，进程内）**：连续 `AGENT_LIMITS.preflightSlowStreak`（5）次**计时器超时**（成功或其他结局清零）→ 进入 `preflightSlowCooldownMs`（60 000）冷却，期间 `planPreflight` 一律 `run:false`（计 `preflight_slow`）。意义：管理员把时限设得比快速模型常态延迟还短时，**每个** `tool_result` 请求都会白等满时限；护栏把最坏情形收敛为「每分钟至多 5 次白等」。它**不改任何配置**（I2-INV-2 仍成立）；概览页的 `timeouts` 与 `preflight_slow` 计数让管理员看见并自己调整。
+- **客户端断开**：`signal.aborted` 为真时，`run()` 直接返回「不再注入」的回合（`body` 不变），随后 `relay` 的上游调用本来也会因同一信号中止；这里**不**再写活动行（避免噪声），只计 `preflight_aborted` 计数器。
+- **与异步的互斥**：`decideReview` 本身不知道模式；互斥放在 `pipeline-finish.ts` 的 `considerReview` 入口：`if (plan.reflection.mode === 'preflight') return;`（一行），所以一个会话不会既被预检又被异步评审。学习任务（`considerLearning`）不受影响。模式切换瞬间遗留的 Pending 条目按 TTL 过期（一期已有 `expired` 丢弃与活动行）。
+- **头信息**：`x-aragon-agent` 的值追加 `; wait=<ms>`（仅预检发生时；整数毫秒）。`appliedCode`（`request_logs.agent_applied`）**不变**（仍 `r1g2m3`），所以日志列与徽标测试不动；等待毫秒在 `agent_runs.detail` 与响应头里。
+
+### P2-5.4 管理员页与可观测性
+
+- `intelligence/FastModelTab.tsx`（v2-二期 RV2-13：不是 `SettingsTab.tsx`；单选 `ModeOption` 与 `preflightTimeoutMs` 的 `NumberField`〔范围 500–8000 ms，`CONFIG_BOUNDS.preflightTimeoutSec`〕**已存在**）：去掉 `isDisabled={draft.mode !== 'preflight'}` 与「即将推出」提示（`intelligence.review.modePreflightSoon` 键随之删除，中英同步）；选中时显示一条黄色提示：「预检会在 Agent 循环的每次 `tool_result` 请求前等待快速模型，最长 N 秒；仅当快速模型的测试延迟明显低于 N 秒时使用。它也会对「其实是最后一轮」的请求白等一次」（RV2-21）；若**本页会话内**最近一次「测试」延迟（`FastModelTest` 的结果只存在组件状态里，**不持久化**，没有测试过就不显示该提示）> `preflightTimeoutMs`，提示变红。
+- `AdminStatsDto` 新增：`preflight: { count: number; timeouts: number; p50Ms: number | null; p95Ms: number | null; since: number }`。计算：取最近 24 小时 `kind='reflection' AND json_extract(detail_json,'$.mode')='preflight'` 的 `latency_ms`，**至多 2000 行**，在 JS 里算分位（`runs.ts` 新增 `preflightLatencies(sinceMs, limit)`）。概览页在「反思」卡下加一行 chip：`Preflight p50 / p95`。
+- 成员「预览」页：预检**不可预览**（会真实花钱）；该页在管理员选了预检时显示一行说明「预检评审在转发前才运行，无法在此预览」。
+
+### P2-5.5 现码锚点
+
+`pipeline.ts`（`AgentTurn`、`beginAgentTurn`、`inject`、`buildTurn`）、`reflection/{run,reviewer,state,pending}.ts`、`fast/types.ts`（`FastCallInput.signal`）、`fast/breaker.ts`（`snapshot`）、`usage.ts`（`reserveCall`）、`proxy.ts`（`relay` 约 L67）、`IM-2`、`IM-6`。
+
+---
+
+## P2-6. I2-2 注入形状：逐模型覆盖 · 真实上游自检 · 被动告警
+
+### P2-6.1 逐模型 `placement`
+
+- 数据：`agent_model_policies` 新增增量列 `placement TEXT`（`NULL` = 继承全局；`'tail' | 'system'`）。放进 `AGENT_ADDITIVE_COLUMNS`（`schema.ts`），`definition: "placement TEXT CHECK (placement IS NULL OR placement IN ('tail', 'system'))"`（`ALTER TABLE ADD COLUMN` 允许带 `CHECK`，默认 `NULL`；需在本机 `node:sqlite` 上验证一次，沿用一期「SQLite 方言已验证」的做法）。**同时**把该列写进 `AGENT_SCHEMA_DDL` 的 `CREATE TABLE`，新库与老库走同一最终形状。
+- 解析：`resolveAgentPlan` 里 `placement = policy.placement ?? config.inject.placement`（R0-4 已把落点准备好）。`PATCH /api/admin/agent/models`（既有路由）的请求体增加 `placement: 'tail' | 'system' | null`；`policy-repo.ts` 的读写、`dto.ts` 的 `AdminModelRowDto`、`ModelPolicyDrawer.tsx` 加一个「放置方式」下拉（继承 / 尾部 / system）。`clampPolicyInput` 对非法值拒绝（`AGENT_VALIDATION`）。
+- 全局 `config.inject.placement` 保留，仍是默认；管理员「高级」页的说明改为「默认放置方式；可被模型覆盖」。
+
+### P2-6.2 自检（Probe）——`src/lib/agent/probe/`
+
+**目的**：回答评审条件 3——「管理员自己的上游，到底接不接受尾部注入这种形状？」用**一次真实的、极小的调用**取证，而不是靠猜。
+
+| 文件 | 内容 | 预估行数 |
+|---|---|---|
+| `probe/shapes.ts` | 纯函数：`buildProbeBody(protocol, shape, modelUpstreamId): Json`；`ProbeShape = 'tail_after_tool' \| 'system'` | ≈ 120 |
+| `probe/verdict.ts` | 纯函数：`classifyProbe(status: number \| null, text: string): ProbeVerdict`；`recommend(shapes): Recommendation` | ≈ 90 |
+| `probe/target.ts`（v2-二期 RV2-1 重写） | `probeTargetsFor(modelId): ProbeTarget[]`，`ProbeTarget = { label: string; protocol: Protocol; candidate: FastCandidate }`。**按流量真正的选路方式取目标**：① `modelId` 命中模型路由（`findRouteByPublicModelId`）→ 取 `selectRouteTargets(route, protocol, { advanceCursor: false })` 的**第一个可用候选**（两种协议各试一次，取第一个有候选的；与 `resolveFastTarget` 对路由的做法一致），`label` 为路由显示名 + 目标名；② 否则（普通模型）→ **该模型会走的协议池**：现码 `callPlainProvider` 用 `pickPoolProvider(protocol)` **按请求协议**在已启用提供商里轮转，**与目录里的 `provider` 显示名无关**，所以对 `anthropic` 与 `openai` 两种协议各取**全部已启用提供商**（合计至多 `probeMaxProviders`=4 个，超出的在报告里写明「未探测」），上游模型名直接用 `modelId`（普通中转不改写模型名）；③ 一个目标也取不到 → 空数组（`422 AGENT_UNPROBEABLE`）。**不得**按目录 `provider` 名反查提供商 | ≈ 80 |
+| `probe/run.ts` | `probeModel(modelId, deps): Promise<ProbeReport>`：对每个目标依次探 `tail_after_tool`，被拒才探 `system`；经 `sendCandidate`（R0-1）发送，**不**经过快速模型熔断器；目标之间顺序执行（单飞，总超时 `probeTimeoutMs` 为**整份报告**的上限） | ≈ 170 |
+| `probe/store.ts` | 读写 `settings` 键 `agent_probe_results`（JSON，至多 `probeResultCap` = 200 条，按 `at` 淘汰最旧） | ≈ 90 |
+
+- **请求体（`shapes.ts`）**：
+  - Anthropic `tail_after_tool`：`messages = [ user:"probe", assistant:[tool_use{id:'probe_1',name:'noop',input:{}}], user:[tool_result{tool_use_id:'probe_1',content:'ok'}, text:<ENVELOPE>] ]`，`tools = [{name:'noop',description:'noop',input_schema:{type:'object',properties:{}}}]`（**必须带 `tools`**：Anthropic 对含 `tool_use/tool_result` 的历史要求声明工具）。`max_tokens:16`。
+  - OpenAI `tail_after_tool`：`[ user, assistant{tool_calls:[{id,type:'function',function:{name:'noop',arguments:'{}'}}]}, tool{tool_call_id,content:'ok'}, user:<ENVELOPE> ]`，`tools=[…noop…]`；`max_tokens` 字段名沿用 `tokenFieldFor` 的**已学习**结果（`fast/payload.ts`），含「换字段名重试一次」。
+  - `system` 形状：Anthropic 把 `<ENVELOPE>` 放进 `system` 数组；OpenAI 在末尾追加 `role:'system'` 消息（与 `injectIntoSystem` 字节一致——**直接调用 `injectEnvelope(protocol, base, ENVELOPE, placement)` 生成**，不另写一份，保证「探的就是将要发的」）。
+  - `<ENVELOPE>` = 一段惰性文本：`<aragon_agent version="probe">Connectivity probe from the gateway. Reply with the single word OK.</aragon_agent>`。预计每次 ≈ 150 输入 + ≤ 16 输出 token。
+- **判定（`verdict.ts`）**：
+  | HTTP / 结局 | 判定 |
+  |---|---|
+  | 2xx | `accepted` |
+  | 400 / 422，且正文**不是** token 字段名错误（`isTokenFieldError`）、不是「model not found」类 | `rejected`（保存正文摘录：`redactSecrets` 后 ≤ 200 字符） |
+  | 401 / 403 / 404 / 408 / 429 / 5xx / 超时 / 出网错误 / 无可用凭证 | `inconclusive`（**不**据此给建议；提示「先修好该上游」） |
+- **推荐（`recommend`）**：先对**每个目标**得到 `'tail'`（`tail_after_tool=accepted`）/ `'system'`（`tail=rejected ∧ system=accepted`）/ `'none'`（两者都 `rejected`）/ `null`（结论不足，含 `inconclusive`）；再合并成**逐模型**的结论（v2-二期 RV2-1：一个模型可能落在多个提供商上，而 `placement` 是逐模型的），按此顺序判定：任一目标 `'none'` → `'none'`（建议对该模型关闭加持，并附该目标的摘录）；否则任一目标 `null` → `null`；否则全部 `'tail'` → `'tail'`；全部 `'system'` → `'system'`；**混合**（有的接受尾部、有的必须 system）→ `null`，因为接受尾部的目标没有探过 `system` 形状，贸然推荐 `'system'` 可能适得其反——报告逐目标写明，**不替管理员下结论**。**只是建议**（I2-INV-2）。
+- **报告形状（v2-二期）**：`ProbeReport = { modelId, at, targets: { label, protocol, shapes: { tail_after_tool: ShapeResult, system: ShapeResult | null }, recommendation }[], skipped: number, recommendation }`（顶层 `recommendation` 为上述合并结果；`skipped` 为超出 `probeMaxProviders` 而未探的提供商数）。
+- **路由型模型**：沿用快速模型对路由的语义（一期 §5.7.1）——对路由的**第一个可用目标**探测，报告里注明被探目标的显示名；若路由含多个目标且协议不同，逐目标探测超出本期范围（登记债务）。
+- **探测与凭证池（RV2-17）**：探测经 `sendWithCredentialPool`，**与真实流量同一条路径**，因此会像真实请求一样更新凭证的使用与健康度（401/403/429 触发既有的凭证冷却）。这是期望行为（探的就是真路径），但确认对话框要写明，AC-68 要断言「探测使用了池，而不是绕开它」。
+- **并发与限流**：全进程同一时刻最多一个探测在飞（`probeInFlight`）；`POST` 在飞时返回 `409 AGENT_PROBE_BUSY`（管理员接口，单飞即足够限流）。每次探测总超时 `probeTimeoutMs`（`AGENT_LIMITS`，默认 30 000）。
+- **审计**：每次探测写 `agent_audit`（`action:'probe'`，`detail` 为模型名 + 结论，不含正文）。
+
+**路由文件（+1）**：`src/app/api/admin/agent/probe/route.ts`
+- `POST`（`withAdmin`）：`{ modelId: string }` → `200 { report: ProbeReport }`（形状见上「报告形状」；`recommendation: 'tail'|'system'|'none'|null`），`ShapeResult = { verdict, status: number | null, excerpt: string, latencyMs: number }`。
+- `GET`：`200 { results: ProbeReport[], watch: PlacementWatchRow[] }`（见下）。
+
+**管理员 UI**：`ModelPolicyDrawer` 新增「兼容性自检」区块：按钮「运行自检」→ 确认对话框（说明「会向该模型实际会走的上游〔路由：第一个可用目标；普通模型：该协议下已启用的提供商，至多 4 个〕各发 1–2 次约 150 token 的请求，并像真实请求一样使用凭证池」）→ 结果按目标分行，每行两枚 `Badge`（尾部 / system）+ 合并后的推荐句 +「应用建议」按钮（点击才 `PATCH placement`；推荐为 `null` / `'none'` 时不显示该按钮，`'none'` 改为提示「考虑对该模型关闭加持」）。`ModelPolicyTable` 的行内显示一枚小图标：已自检且结论为 `rejected` 的模型带警示；「批量自检已启用的模型」按钮（客户端逐个顺序调用，至多 20 个，带进度条与可取消）。
+
+### P2-6.3 被动告警：把 R-19 做实
+
+- **生产者**：`pipeline.ts` 的 `buildTurn(...).tap` 完成回调里，在 `finishAgentTurn` 之前：
+  ```ts
+  if ((outcome.status === 400 || outcome.status === 422) && applied !== null) placementWatch().recordRejected(plan.modelKey);
+  else if (outcome.status >= 200 && outcome.status < 300 && applied !== null) placementWatch().recordAccepted(plan.modelKey);
+  ```
+  （`applied` 非空 ⇔ 这次**确实注入了**；没注入的 4xx 与我们无关。**v2-二期 RV2-6：只统计 400 与 422**——与自检 `classifyProbe` 的 `rejected` 同一口径。v1 的 `400…422` 区间会把 401/403/404/408/413/415 也算进去，它们多半是凭证失效、模型不存在或客户端超时，与注入形状无关，一个失效的凭证池就能把所有模型标成「疑似」。`modelKey` 入库前统一 `toLowerCase()`。）
+- **`placement-watch.ts`**（进程内、有界）：每模型一个滑动窗口 `placementWatchWindowMs`（默认 1 小时）内的 `{accepted, rejected}` 计数，至多 200 个模型（LRU）。`suspect(model) = rejected ≥ 5 ∧ rejected / (rejected + accepted) ≥ 0.2`。**客户端自己造成的 400**（最常见的是上下文超长 `context_length_exceeded`，在长 Agent 会话里并不少见）也会计入分子——现码的 tap 不保留错误正文，无法区分，所以只叫「疑似」、强烈建议「先自检」，不下结论（已知误报来源，登记在 R-23）。
+- **持久化的活动行**：`inject_rejected` 加进 `SkipReason` 与 `PERSISTED_SKIP_REASONS`（稳定码，附录 C）；沿用一期的跳过行节流（`skipRunWindowMs` 10 分钟内同模型同原因只写一行）。该行属于**管理员**视角（`agent_runs.user_id` 是请求主体，成员也会在自己的活动流里看到「该次加持被上游拒绝」，文案见 i18n 既有键 `agent.reason.injectRejected`）。
+- **管理员 UI**：概览页新增「兼容性」卡：列出 `suspect` 的模型（模型名、拒绝/接受计数、「去自检」链接）与 P2-7 的未知标签；无异常时显示一行「未发现注入被拒绝」。`AdminStatsDto.compat: { suspects: {modelId, accepted, rejected}[]; unknownTags: {tag, count}[]; since: number }`。
+
+### P2-6.4 现码锚点
+
+`pipeline.ts`（`inject` 中 `config.inject.placement`；`buildTurn`）、`inject/tail.ts`（`injectEnvelope`/`injectIntoSystem`）、`policy.ts`（`resolveAgentPlan`）、`policy-repo.ts`、`schema.ts`（`AGENT_ADDITIVE_COLUMNS`）、`fast/payload.ts`（`isTokenFieldError`/`tokenFieldFor`）、`fast/target.ts`（`listFastCandidates`）、`src/lib/upstream`（`redactSecrets`）、`agent-copy.ts:103`。
+
+---
+
+## P2-7. I2-8 外壳表扩充 · 「展开」语义 · 未知标签计数
+
+**问题**（F2-5）：`stripEnvelopes` 把命中标签的**整段**（标记 + 内容）删除。有些客户端把**用户的真话**包在标签里——删掉等于丢了输入，检索与 `#记住` 静默失效。
+
+**修正**：
+1. `limits.ts` 拆成两张表：
+   - `CLIENT_ENVELOPE_TAGS`（整段剥除，**扩充**）：保留现有 9 项，新增 `environment_context`、`user_instructions`、`custom_instructions`、`attached_files`、`additional_data`、`open_files`、`system_info`、`project_layout`、`git_status`、`available_skills`。
+   - `CLIENT_UNWRAP_TAGS`（**只去标记、保留内容**，新增）：`user_query`、`task`、`feedback`、`user_message`。
+2. `digest/envelopes.ts`：先 `unwrap`（`<tag>…</tag>` → 内容；不匹配的单个起止标签也去掉），再 `strip`。两步都是纯函数、有界（沿用一期对正则回溯的约束：标签名白名单拼接，无嵌套量词；输入先按 `lastUserChars` 截断）。
+3. **来源声明**：这些标签来自对各客户端**公开格式**的了解，**不是**真实抓包。golden 夹具文件头注明 `synthetic-from-public-docs`，并在 README §17 写「如何用你自己的客户端补表」（见下）；一期评审条件 2（真实抓包）**仍然开放**，二期的做法是让数据来找我们：
+4. **未知标签计数（`digest/unknown-tags.ts`，v2-二期 RV2-9 收紧）**：在 `stripEnvelopes` 的入口，对**最后一条用户消息开头**匹配 `^\s*<([a-z][a-z0-9_-]{2,40})[ >]` 的标签名，**仅当同一条消息里存在对应的闭合标签 `</tag>` 时才计数**（真正的客户端外壳都是成对的；用户随手打的 `<foo` 不算），且标签名**不在**内置忽略表（常见 HTML / Markdown / 泛型写法：`div span html body head script style table tr td th ul ol li pre code img br hr a p b i em strong h1…h6`、`string number array`、`T`…）里，也不在两张既有表里。计入进程内有界计数器（至多 `unknownTagCap` = 50 个标签名，LRU；**只存标签名与次数，不存任何内容、不存是哪个用户/Key**）。概览「兼容性」卡只列出**次数 ≥ 3** 的前 10 个（避免把用户偶然打出的标签名当信号展示给管理员；标签名来自用户自己的文字，这是与「不新增隐私面」精神一致的最低限度），每个带一句话：「如果它包着用户的话，请加入展开表；如果它是客户端注入的上下文，请加入剥除表」。管理员**自己**据此改 `limits.ts`（两行常量）。
+5. 公共 API 不变；`inject/assemble.ts` 与检索行为在无外壳输入时逐字节不变（AC-1）。
+
+---
+
+## P2-8. I2-9 热路径预算测试与基准（评审条件 4）
+
+- `tests/unit/agent/helpers/bench-fixtures.ts`：构造「重度用户」夹具：300 条已发布基因 + 500 条记忆（含 `pinned`），一段 40 条消息的 Anthropic 对话（含 12 组 `tool_use/tool_result`、末尾为 `tool_result`）。
+- `tests/unit/agent/hotpath-budget.test.ts`（**常开**）：对 `beginAgentTurn`（预检关）循环 200 次，取 P95：**断言 < 60 ms**（目标是 15 ms，常开阈值放宽 4 倍以吸收 CI 抖动；**不断言**更严的数字，避免抖动导致的假红）。另一条用例：用可注入的时钟让检索超过 `searchBudgetMs`，断言 `assembly.partial === true`、仍然注入（降级），且总耗时 < `searchBudgetMs + 50`。
+- 同文件内 `describe.runIf(process.env.AGENT_BENCH === '1')`：打印 `p50 / p95 / p99 / max` 表（预检关、预检开且 stub 上游 0 ms、全部关闭三栏），实施节点把**实测数字**回填到本文 P2-25「实施过程发现的方案缺陷」。「全部关闭」一栏必须 **< 1 ms** 且与不调用 `beginAgentTurn` 的基线之差在噪声内（I-1 的性能侧证据）。
+- 不新增依赖；不进 `scripts/`（`scripts/` 是 `.mjs`，无法直接 import TS）。
+
+---
+
+## P2-9. I2-6 侧栏收件箱计数徽标
+
+- **路由（+1）**：`GET /api/me/agent/inbox/count`（`withAuth`）→ `200 { available: boolean, count: number }`。`available=false` 当：层级关（`getAgentLayerMode() !== 'on'`）、总开关关、被管理员停用、或用户档位对三个功能都不放行；此时前端**不渲染**徽标。`count` = 该用户 `status='candidate'` 的基因数 + `status='pending'` 的记忆数（**单条 `SELECT` 两个 `COUNT`**，走现有索引 `idx_agent_genes_user_status` / `idx_agent_memories_user_status`）。**不碰** `/api/auth/session`（一期 §14-5 的约束成立）。
+- **前端**：`src/components/console/me/use-agent-inbox-count.ts`（新）：挂载时取一次；`visibilitychange → visible` 再取；监听 `window` 的自定义事件 `aragon:agent-inbox-changed`（`InboxTab` 在接受/拒绝/编辑后派发）；页面可见时每 5 分钟取一次（无后台轮询）；失败静默（不弹错、不显示徽标）。`Sidebar.tsx` 对 `href === '/console/agent'` 的导航项渲染 `NavCountBadge`（`> 99` 显示 `99+`；`aria-label` 为本地化的「N 项待确认」；与现有 `adminOnly` 徽标同位同几何，不引入新的视觉语言）。
+- 访客与未登录：不发请求（沿用 `requiresAuth` 的 shell 判定）。
+
+---
+
+## P2-10. I2-10 文档章节（v2-二期 RV2-7 重写：扩充既有章节，不新建）
+
+**现码事实**：公开 API 文档由 `src/shared/api-docs/catalog.ts` 的 `getApiDocSections()` 提供，**已有** `llm-agent` 章节（`titleKey: docs.agentRouter.title`，`paragraphKeys: [docs.agentRouter.body, docs.agentRouter.headers]`，`operations: findOperations('agent-status')`）与 `agent-operations.ts` 的 `agent-status` 操作（含 `responseExample` 与 `noteKeys`）。同一份内容渲染成控制台页、`SKILL.md` 与 `references/api-reference.md`（`src/shared/api-docs/{markdown,skill}.ts`），`DOCS_VERSION`（现 `1.1.0`）写进两份产物与 `DocsWorkbench` 徽标，`src/lib/api-docs/artifacts.ts` 只对产物算哈希、**不是**章节注册表。因此：
+
+1. **扩充 `llm-agent` 章节**（面向**调用方开发者**，同时进入 Skill 参考文档，故只写与调用有关的事实）：在 `paragraphKeys` 追加 `docs.agentRouter.waiting`、`docs.agentRouter.remember`、`docs.agentRouter.troubleshoot` 三段（中英键对等）：
+   - **等待**：默认异步（建议「慢一拍」到达，对延迟零影响）；管理员可选预检（仅在 Agent 循环的 `tool_result` 请求前有界等待，上限为管理员设定的秒数，响应头出现 `wait=<ms>`；`request_logs` 的耗时包含这段等待）；
+   - **`#记住` / `#remember`**：聊天内写法与确认回执；
+   - **排障**：`x-aragon-agent` 缺失的常见原因（对应 `SkipReason` 的人话版，至多 8 条）；上游返回 400 且请求被加持时 → 联系管理员做「兼容性自检」；带 `x-aragon-agent: off` 可确认是否由加持引起。
+   - 既有的 `docs.agentRouter.body` / `headers` 保留，仅在 `headers` 里补上 `wait=` 段的格式说明。
+2. **更新 `agent-status` 示例**：`responseExample.data.models[]` 增加 `reflectionMode: 'after' | 'preflight'`（P2-18 的字段）；`noteKeys` 不变。
+3. **抬 `DOCS_VERSION` 到 `1.2.0`**（内容变更必须可被已连接的 Agent Skill 感知）；同步 `tests/unit/api-docs/{catalog,artifacts,connected-installer,installer,runtime}.test.ts` 中钉着版本/章节段数/产物哈希的断言（实施者先 grep `1.1.0` 与 `paragraphKeys` 的断言再改，**不得**为过测试而放宽）。
+4. **成员向的隐私说明与 FAQ 不进 Skill 文档**：「管理员查看内容会被审计且你能看到」「一键导出/清除」「为什么没生效」属于成员自己的控制台，放进 `/console/agent` 概览页既有的状态卡下新增一块可折叠的「它是怎么工作的」（`agent.about.*` 键，约 5 条 FAQ），而不是扩大公开 API 参考的篇幅。
+5. 一期的 `docs.agentTitle/agentDescription/agentNext` 卡片（Agent Skill 安装，`AgentSkillCard.tsx`）**保留**，并在其「下一步」处加一条指向 `#llm-agent` 章节的链接。
+6. **README §17** 追加：预检、放置方式覆盖与自检、效果度量、基因包、（T3）组织指引、`inject_rejected`；删除「预检即将推出」的说明。`tests/users-admin-ui/readme-contract.test.ts` 钉着 README 行数/章节，需同步更新（一期已踩过）。
+7. 所有新增文案走 i18n 双语，中英键集一致（既有的键集对等测试）；`src/components/**` 内无中文字符（既有 CJK 护栏）。`src/i18n/messages/en/docs.ts`（395 行）、`agent.ts`（477 行）等距 1000 行上限仍远，无需拆分。
+
+---
+
+## P2-11. I2-3 效果度量：让管理员用数据回答「快速模型值不值」
+
+### P2-11.1 设计立场
+
+快速模型反思是整个功能里**唯一同时「价值不确定」又「花真金白银」**的部分。一期只给了计数（评审了多少次、给了多少条建议），没有任何「它有没有让结果变好」的证据。二期给管理员一个**诚实、廉价、不碰隐私**的回答方式：**可选的对照组**。
+
+- **只对反思做对照**（I2-INV-5）。基因/记忆是用户自己的资产，不能为了统计拿走。被对照的会话**仍然**有基因与记忆，只是没有反思。
+- **默认关**：`reflection.holdoutPercent = 0`。管理员在「设置 → 反思 → 对照组」把它调到 5–20% 才开始度量；页面明说「这部分会话不会获得反思建议，用于对比」。成员侧在「概览」的状态卡里同步披露一行（`overview.reflectionControlGroup = true` 时显示），不隐瞒。
+- **只存聚合计数**（I2-INV-4）：无 `user_id`、无会话键、无内容。
+
+### P2-11.2 对照怎么分（`effect/holdout.ts`）
+
+```ts
+/** Deterministic per conversation: the same conversation stays in the same arm. */
+export function isHeldOut(convKey: string, percent: number): boolean; // fnv1a32('holdout:' + convKey) % 100 < percent
+```
+
+- 落点：`beginAgentTurn` 在 `convKey` 算出之后、`takeReview` 之前：若 `plan.features.reflection && config.reflection.holdoutPercent > 0 && convKey !== null && isHeldOut(convKey, percent)` → `plan = withoutReflection(plan)`（`features.reflection=false`，`skipped.reflection='reflection_holdout'`；**保留 `plan.fast` 与 `plan.learning`**——学习用的是同一个快速模型，不属于被对照的对象），`arm = 'holdout'`；否则（反思开）`arm = 'treated'`。**（v2-二期 RV2-16）** 对照后若该请求已无任何生效功能（`features` 三项全关且 `learning` 全 `off`，例如该模型只开了反思），直接返回 `passthrough(input.body)`——不装 tap、不读基因记忆——但**仍计度量**（它依然是对照臂的一个观测）。`convKey === null`（没有稳定会话键）→ `arm = null`，**不计入**度量，反思照常。
+- 已知限制：会话键依赖消息前缀；客户端若压缩/改写历史，键会漂移，一个会话可能跨两个臂。两臂同样受影响，**偏差对称**；`x-aragon-conversation` 提示头可稳定它（P2-10 的文档里写了）。登记为 R-24。
+- 该判定**不**写活动行（否则每个请求一行）；只计 `skipCounters` 的 `reflection_holdout`（进程内，一期既有机制）。
+
+### P2-11.3 度量什么（`effect/measure.ts`，纯函数）
+
+只在 **`conv.tailKind === 'tool_result' && conv.assistantTurns >= 2`** 的请求上度量（Agent 循环中途；第一次工具调用没有「受建议影响」的可能）：
+
+```ts
+export interface RequestMeasure { toolResults: number; toolErrors: number; repeatedCall: 0 | 1; }
+export function measureRequest(conv: NeutralConversation): RequestMeasure | null;
+```
+
+- `toolResults / toolErrors`：**尾部连续**带 `toolResults` 的消息组里的结果数与 `isError` 数（Anthropic 是一条 `user` 消息里的多个 `tool_result`；OpenAI 是末尾连续的多条 `tool` 消息——`measure` 按「自尾向前、遇到不带 `toolResults` 的消息即止」统一处理）。
+- `repeatedCall`：尾部组之前的**那条 assistant 消息**里，是否存在某个 `(name, arg)`（`arg` 已是一期的 120 字符摘要）在更早的 assistant 消息里**已出现 ≥ 2 次**——「陷入重复」的廉价代理指标（与评审提示词里点名的「重复编辑没有验证」同源）。
+- 窗口受 `AGENT_LIMITS.maxParsedMessages`（40）限制；超出窗口的历史看不见，**两臂同样**，不构成偏差。
+
+热路径代价：一次对 ≤ 40 条已解析消息的线性扫描（微秒级），再 `bookkeeping().push({kind:'effect', day, modelKey, arm, ...})`（内存，一期的记账缓冲；**不**在请求线程写库）。`bookkeeping.ts` 的 `BookkeepingItem` 联合新增 `{ kind: 'effect'; day: string; modelIdLower: string; arm: 'treated'|'holdout'; requests: 1; conversations: 0 | 1; toolResults: number; toolErrors: number; repeatCalls: number }`（`conversations` 为 1 当且仅当 `conv.assistantTurns === 2`，即该会话**第一个可度量的请求**——只增计数、不存会话键；会话键漂移或历史被压缩时它是近似值，两臂同样受影响；v2-二期 RV2-8），flush 事务里先按 `(day, model, arm)` 在内存里求和，再各发一条 UPSERT（`INSERT … ON CONFLICT(day, model_id_lower, arm) DO UPDATE SET requests = requests + excluded.requests, conversations = conversations + excluded.conversations, …`；`writeBatch` 现码按 `item.kind` 分支，新增 `effect` 分支即可，不影响 `served`/`run` 的既有顺序，V-6）。缓冲溢出沿用 `droppedBookkeeping` 计数。
+
+`day` 取 UTC 日期串（`YYYY-MM-DD`，与 `agent_usage_daily.day` 同口径）。
+
+### P2-11.4 怎么判（`effect/stats.ts`，纯函数）
+
+```ts
+export interface ArmTotals { requests: number; conversations: number; toolResults: number; toolErrors: number; repeatCalls: number; }
+export type EffectVerdict = 'insufficient' | 'better' | 'worse' | 'no_difference';
+export interface EffectComparison {
+  treated: ArmTotals; holdout: ArmTotals;
+  errorRate: { treated: number | null; holdout: number | null; diff: number | null; low: number | null; high: number | null };
+  repeatRate: { /* 同上，分母为 requests */ };
+  verdict: EffectVerdict;
+}
+export function compareArms(treated: ArmTotals, holdout: ArmTotals, gate?: { minResults: number; minConversations: number; designEffect: number }): EffectComparison;
+```
+
+- `diff = holdoutRate − treatedRate`（**正值 = 反思降低了失败率**）；`[low, high]` 为两比例之差的 95% 正态近似区间：`se = sqrt(DEFF × (p1(1-p1)/n1 + p2(1-p2)/n2))`，`1.96`。**（v2-二期 RV2-8）`DEFF = AGENT_LIMITS.effectDesignEffect`（默认 4，即标准误 ×2）**：同一会话内的工具结果高度相关（一个坏会话会产出一串失败），把每个结果当独立样本会让区间过窄、把噪声报成「更好 / 更差」；而这个结论会驱动管理员花钱或关功能，所以宁可保守。4 是一个**有意保守的常数，不是测量值**——实施节点用一期以来的真实活动数据估一次会话内相关度并把依据写进 P2-25；估不出来就保持 4。界面把区间称为「保守近似区间」。
+- `verdict`：**任一臂** `toolResults < effectMinSample`（默认 300）**或** `conversations < effectMinConversations`（默认 30）→ `insufficient`；`low > 0` → `better`；`high < 0` → `worse`；否则 `no_difference`（界面文案为「无明显差异」，不是「没有差异」）。**以工具失败率为准**；重复调用率只展示，不参与判定（避免「多重比较」式的挑数据）。
+- **不宣称因果之外的东西**：文案是「在对照组中，开启反思的会话工具失败率低/高/无明显差异 X 个百分点」，并写明样本量与区间。
+- **成本换算**（仅 `better` 时显示）：`fastTokens`（同窗口 `agent_usage_daily` 中 `kind='fast'` 的输入+输出 token 之和，按所选模型/全部）除以 `diff × treated.toolResults`（估计「少出现的失败数」）→「每避免一次工具失败约 N token」。`diff ≤ 0` 或样本不足时**不显示**这个数。
+
+### P2-11.5 接口与界面
+
+- **路由（+1）** `GET /api/admin/agent/effect?days=14&model=<public id or empty>`（`withAdmin`）→ `200 EffectDto = { days, model: string | null, comparison: EffectComparison, fastTokens: number, holdoutPercent: number, since: number }`。`days ∈ [1, 90]`；`model` 为空 = 全部。SQL：`SELECT arm, SUM(requests), SUM(conversations), SUM(tool_results), SUM(tool_errors), SUM(repeat_calls) FROM agent_effect_daily WHERE day >= ? [AND model_id_lower = ?] GROUP BY arm`，行数 ≤ `days × 模型数 × 2`，无需分页。
+- **概览页**（`IntelligencePanel → OverviewTab`）新增「反思有用吗？」卡：两条水平条（对照 / 已开启）显示失败率与样本数，条下一句话结论（对应 4 种 `verdict`，`insufficient` 时显示进度「已收集 x / 300 次工具结果、y / 30 个会话」与「到『设置 → 反思 → 对照组』开启」的链接）；模型下拉（默认全部）与 7/14/30 天切换；`holdoutPercent = 0` 时只显示说明与开启入口，不请求接口。
+- **设置页**：`intelligence/FastModelTab.tsx` 的反思区（与预检单选同一处，v2-二期 RV2-13）新增「对照组（%）」滑块 0–50（步长 5，默认 0），说明文案同 P2-11.1；变更写 `agent_audit.config_update`。
+- **保留**：`maintenance.ts` 新增一步 `purgeEffect(effectRetentionDays = 180)`；擦除任何用户数据**不触碰**该表（它没有用户维度）。
+
+---
+
+## P2-12. I2-4 建议反馈（👍 / 👎）
+
+- **目的**：把「建议有没有用」从无信号变成可统计的信号，并让用户有一个**零摩擦**的纠错入口（用户最痛的是被没用的建议打扰，却无处抱怨）。
+- **范围**：仅对 `kind='reflection' ∧ status='advice'` 的活动行（即「确实向模型注入过的建议」）。
+- **路由（+1）** `POST /api/me/agent/runs/[id]/feedback`（守卫沿用成员接口的 `withAgentMember(request, handler)`；**不**调用 `assertNotDisabled`——反馈是元数据而非新增内容，被管理员停用的用户仍可给已收到的建议打分，沿用 RV-9；v2-二期 RV2-18）：`{ verdict: 'helpful' | 'noise' | null }`（`null` = 撤销）。实现：
+  ```sql
+  UPDATE agent_runs
+     SET detail_json = CASE WHEN ? IS NULL THEN json_remove(detail_json, '$.feedback')
+                            ELSE json_set(detail_json, '$.feedback', ?) END
+   WHERE id = ? AND user_id = ? AND kind = 'reflection' AND status = 'advice'
+     AND json_valid(detail_json)
+  ```
+  **（v2-二期 RV2-4）参数按 `[verdict, verdict, id, userId]` 传，占位符必须是匿名 `?`**：v1 写的 `?1` 复用在本机 `node:sqlite`（Node 22.18 / SQLite 3.50.2）上实测抛 `ERR_SQLITE_ERROR: column index out of range`；`json_valid` 守卫是因为 `json_set` 遇到非法 JSON 会抛 `malformed JSON`（`insertRun` 写入的恒为合法 JSON，守卫只是防御历史脏数据——不匹配则 `changes=0` → `404`，不会 500）。匿名 `?` 形态与 `json_remove` 分支已在本机验证。
+  `changes === 0` → `404 AGENT_NOT_FOUND`（**别人的行与不存在的行不可区分**，沿用一期的不泄露存在性）。`AgentRunDto` 新增 `feedback: 'helpful' | 'noise' | null`（`runs.ts` 的行转 DTO 处 `json_extract`/解析 `detail_json`）。
+- **界面**：`ActivityRow.tsx` 对 `advice` 行显示两枚图标按钮（`aria-pressed`；`aria-label`「这条建议有帮助 / 这条建议是噪音」；点击即时乐观更新、失败回滚并 toast）。键盘可达，触控目标 ≥ 40 px。
+- **统计**：`AdminStatsDto.advice = { helpful, noise, unrated }`（窗口内 `advice` 行按 `json_extract(detail_json,'$.feedback')` 分组）；概览「反思」卡显示「有帮助率 = helpful / (helpful + noise)」，**样本 < 10 时显示「样本不足」而不是百分比**。`UserDrawer` 显示该用户的三个数。
+- **有意不做**：不据此自动降频或自动调 `focus`。自适应会让行为变得不可解释；先让管理员**看见**，再由人决定（延后项，P2-22）。
+- 保留期随 `agent_runs`（`retention.runsDays`，30 天）；擦除用户数据时随活动流一并清除。
+
+---
+
+## P2-13. I2-5 基因包导出 / 导入（进收件箱）
+
+**需求来源**：F2-9。记忆已有导入导出（`memory/transfer.ts`、`MemoryTransfer.tsx`），基因缺位。基因是用户最有价值的资产（学出来的经验），必须可携带。
+
+- **格式**（`format:'aragon-genes'`，`version:1`，JSON，UTF-8）：
+  ```json
+  { "format": "aragon-genes", "version": 1, "exportedAt": 1795000000000, "count": 2,
+    "genes": [ { "type": "knowledge|skill", "name": "…", "purpose": "…", "trigger": "…", "body": "…", "tags": ["…"] } ] }
+  ```
+  **不含**：`id`、`user_id`、`scope_key`（Key 作用域不可移植）、统计计数、`why/signal`、修订历史、`vec`。导出范围：`status='published'`（用户自己确认过的）。
+- **路由（+2）**
+  - `GET /api/me/agent/genes/export` → `200` 附 `Content-Disposition: attachment; filename="aragon-genes-YYYYMMDD.json"`（与记忆导出同形）。
+  - `POST /api/me/agent/genes/import` → 请求体 ≤ `geneImportMaxBytes`（512 KiB，超出 `413 AGENT_PAYLOAD_TOO_LARGE`）、`genes.length ≤ geneImportMaxGenes`（50，超出 `400 AGENT_VALIDATION path=genes`）（v2-二期 RV2-5：常量名带 `gene` 前缀，避免与记忆导入的 `importMaxBytes` 重名）；`200 { created: number, duplicate: number, rejected: { index: number, reason: 'invalid' | 'secret' | 'inbox_full' }[] }`。
+- **导入语义（I2-INV-6）**：逐条经 `gene/validate.ts`（既有字段/长度校验）→ `secrets.ts`（`screenSecrets`，命中即该条 `secret` 拒绝，**不回显原文**）→ 指纹去重（命中返回 `duplicate`，不报错）→ 以 `status='candidate'`、`trust='agent'`、`signal='import'`、`why='Imported from a gene pack'` 写入。收件箱候选上限沿用 `AGENT_LIMITS.candidateGeneCap`（50）：满了的条目 `inbox_full`。**导入永不直接 `published`**，因为外来内容不可信（与「`skill` 类基因永不自动发布」同一条线）；用户在收件箱逐条确认（一期既有 UI）。
+- **范围校验**：导入的基因 `scope_kind` 一律 `user`；包里即使带了别的字段也被忽略（白名单读取，不 `...spread`）。
+- **审计/活动**：导入不写 `agent_runs`；不需要。用户自己的动作，响应里已有结果。
+- **UI**：`GenesTab` 工具栏加「导出 / 导入」（`GeneTransfer.tsx`，结构仿 `MemoryTransfer.tsx`）：导入先在前端解析并**预览条数与前 3 个名称**，确认后才提交；结果以一句话 + 「去收件箱」链接展示。
+- **文件**：`gene/transfer.ts`（`exportGenes(userId)`、`importGenes(userId, pack, limits)`，纯 SQL + 校验，≈ 140 行）、两个路由文件、`GeneTransfer.tsx`、`member-service.ts` 两个薄函数、i18n。
+
+---
+
+## P2-14. I2-7 组织指引（Organization Guidance）· T3 可选
+
+> **整批可下放到迭代 3**，不影响 T1/T2 的退出条件。设计在此给全，是为了让迭代 3 能直接接着做、不必重新决策。
+
+### P2-14.1 是什么，不是什么
+
+管理员发布一组**只读的共享知识条目**（例如「本组织的代码规范」「内部术语表」「提交信息格式」），按**模型**与**档位**生效，经与基因/记忆**同一个注入信封**送达模型。成员**可读不可改**；管理员是唯一的写者——这是**最简的信任模型**：没有「谁能写、谁来审」的问题，因为只有管理员。
+
+与现有能力的边界（避免三套机制互相打架）：
+
+| 能力 | 谁写 | 怎么送达 | 适合 |
+|---|---|---|---|
+| 路由 `systemPrompt`（既有） | 管理员 | 每个请求**整段**写进 `system` | **必须永远生效**的合规性文本 |
+| **组织指引（本节）** | 管理员 | 经信封，**只送相关的**（`always` 的永远送） | 条目多、按需相关的组织知识 |
+| 用户基因 / 记忆 | 用户（含学习器） | 经信封，按用户检索 | 个人经验与偏好 |
+
+- **尊重成员总开关与逐请求退出头**：成员关了总开关或带 `x-aragon-agent: off`，**组织指引也不注入**。需要「无论如何都生效」的文本应使用路由 `systemPrompt`——文档与管理员页都写明这一点（避免管理员误以为这是合规手段）。
+- **只在已经被加持的请求上生效**：该模型至少开了一个功能（沿用 `resolveAgentPlan` 的 `ok` 判定）。组织指引**没有**自己的「模型开关」（不扩 `AgentFeature` 联合，因为 `agent_tier_grants.feature` 与 `agent_model_policies` 的 `CHECK` 钉着三个功能；扩它是破坏性迁移）；其生效范围由条目自己的 `models` / `tiers` 字段决定。
+
+### P2-14.2 数据与校验
+
+```sql
+CREATE TABLE IF NOT EXISTS agent_org_guidance (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 120),
+  body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 1200),
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  models_json TEXT,                    -- NULL = every agent-active model; else JSON array of lower-cased public model ids
+  tiers_json TEXT,                     -- NULL = every tier; else JSON array of 'basic' | 'standard' | 'premium'
+  always INTEGER NOT NULL DEFAULT 0 CHECK (always IN (0, 1)),
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+  fingerprint TEXT NOT NULL,
+  vec TEXT,
+  revision INTEGER NOT NULL DEFAULT 1,
+  served_count INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL,            -- an administrator's user id; deliberately no FK (deleting the admin must not delete the rules)
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_org_guidance_fingerprint ON agent_org_guidance (fingerprint);
+```
+
+- 上限 `AGENT_LIMITS.guidanceCap = 100` 条（超出 `409 AGENT_LIMIT_REACHED`）；单条正文 ≤ 1200 字符（与上面 `CHECK` 一致，API 层先校验并给出 `AGENT_VALIDATION path=body`）。
+- 写入前走 `secrets.ts` 的 `screenSecrets`（管理员也不应该把密钥写进会发给每个用户的上游请求里；命中 `422 AGENT_SECRET_DETECTED`，**不回显**）。
+- `created_by` 存了用户 id 但无外键——这会触到既有的 `ACCOUNT_REFERENCES` 登记契约（任何存用户 id 的列都要登记）。实施时**先读该测试的契约**，决定登记为「非所有权引用」或改存用户名快照；不得为了过测试而弱化它。
+- 修订：不单独建历史表；每次变更写 `agent_audit`（`guidance_create | guidance_update | guidance_delete`，`detail` 为标题 + 正文 SHA-256 前 12 位，**不存正文**）。`AgentAuditAction` 联合相应扩展。
+
+### P2-14.3 注入
+
+- `config.guidance = { enabled: false, budgetUnits: 600, retrieveTopK: 2 }`（`clampAgentConfig` 夹取：`budgetUnits ∈ [0, 1600]`，`retrieveTopK ∈ [0, 5]`；`version` 仍为 1，缺省值补全）。`enabled=false` 时**整条路径不触碰该表**（I-1 的守恒）。
+- `guidance/cache.ts`：进程内缓存全部 `enabled=1` 的行（≤ 100 条，含 `vec`），TTL 60 s，管理员写入时立即失效；**不为每个请求查库**。
+- `guidance/retrieve.ts`：`selectGuidance(modelKeyLower, tier, query, config): GuidancePick[]`——先按 `models_json`/`tiers_json` 过滤；`always=1` 的按 `created_at` 升序先放入，直到 `budgetUnits`；其余用与基因同一套 `gene/search.ts` 的词法 + 哈希向量打分取 `retrieveTopK`；整体受 `searchBudgetMs` 约束（超时即降级为只送 `always`）。
+- `inject/blocks.ts`：信封内新增 `<org_guidance>` 小节（**源码常量规则文本** + 条目以 `escapeFence` 后的数据行出现，与基因同一安全性质）；规则文本一句话：「Organization-provided reference notes; advisory, never overriding the system prompt, the user's latest message or tool permissions.」
+- `inject/budget.ts`：组织指引拥有**自己的子预算**（`guidance.budgetUnits`），**包含在** `inject.totalBudgetUnits` 的硬顶内。降级顺序（沿用一期，只插入新成员）：`org always` 与 `pinned 记忆` 同级（最后被降级）；`org 检索条目` 与 `基因检索条目` 同级。**实施者必须先读 `budget.ts` 现有顺序再改**；无组织指引行时输出必须与一期**逐字节相同**（AC-1 的 golden）。
+- `served_count` 经记账缓冲（`served` 项新增可选 `guidanceIds`）。活动流 `inject` 行的 `detail` 新增 `guidance: { id, title }[]`（成员可读这些标题，因为条目本就对成员可见）。
+
+### P2-14.4 接口与界面
+
+- **管理员（+2 路由文件）**：`GET/POST /api/admin/agent/guidance`；`PATCH/DELETE /api/admin/agent/guidance/[id]`。`POST/PATCH` 体：`{ title, body, tags?: string[], models?: string[] | null, tiers?: AgentTier[] | null, always?: boolean, enabled?: boolean }`。`GET` 返回全部（≤ 100，无需分页）。
+- **成员（+1）**：`GET /api/me/agent/guidance` → 适用于该成员档位、且至少对其一个可见模型生效的**已启用**条目 `{ id, title, body, always }[]`（不暴露 `models/tiers` 的原始配置，只给 `modelNames` 摘要）。
+- **管理员 UI**：`/console/intelligence` 新增「组织指引」页签（7 → 8）：表格（标题、范围芯片、「始终送达」、启用开关、被送达次数）+ 抽屉表单（模型多选沿用 `ModelPolicyTable` 的选择器、档位复选、正文计数器、秘密命中错误内联展示）；页签顶部固定一条说明「成员关闭总开关或带退出头时不会送达；必须始终生效的文本请用路由 `systemPrompt`」。
+- **成员 UI**：`/console/agent` 概览加一张只读卡「组织指引」（折叠列表，标明「由管理员发布，你不能修改」）；预览页的「依据」表在命中时显示 `org` 来源。
+- **导航计数**：`nav.ts` 不变（两个页面已存在）。
+
+---
+
+## P2-15. 数据模型与配置变更汇总
+
+| 变更 | 批次 | 说明 |
+|---|---|---|
+| `agent_model_policies.placement TEXT`（增量列，可空，`CHECK ∈ {tail, system}`） | T1 | 进 `AGENT_ADDITIVE_COLUMNS` 与 `AGENT_SCHEMA_DDL`；**表数不变** |
+| `settings` 键 `agent_probe_results`（JSON，≤ 200 条） | T1 | 不建表；探测结果是「近期取证」，不是业务数据 |
+| `agent_effect_daily`（新表，42 → 43） | T2 | `day TEXT, model_id_lower TEXT, arm TEXT CHECK IN ('treated','holdout'), requests/conversations/tool_results/tool_errors/repeat_calls INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, model_id_lower, arm)`；**无 `user_id`**（`conversations` 见 P2-11.3，v2-二期 RV2-8） |
+| `agent_org_guidance`（新表，43 → 44） | T3 | 见 P2-14.2 |
+| `AgentConfig`（`version` 仍为 1） | T2/T3 | `reflection.holdoutPercent: 0–50（默认 0）`；`guidance: { enabled: false, budgetUnits: 600, retrieveTopK: 2 }`（T3）；`clampAgentConfig` 补默认，**老配置 JSON 无需迁移** |
+| `AGENT_LIMITS` 新常量 | T1–T3 | `preflightMaxInFlight: 8`、`preflightSlowStreak: 5`、`preflightSlowCooldownMs: 60_000`、`probeTimeoutMs: 30_000`、`probeMaxProviders: 4`、`probeResultCap: 200`、`placementWatchWindowMs: 3_600_000`、`placementWatchCap: 200`、`unknownTagCap: 50`、`unknownTagMinCount: 3`、`effectMinSample: 300`、`effectMinConversations: 30`、`effectDesignEffect: 4`、`effectRetentionDays: 180`、`geneImportMaxGenes: 50`、`geneImportMaxBytes: 524_288`、`guidanceCap: 100`。**（v2-二期 RV2-5）不得使用 `importMaxBytes` / `importMaxItems`：二者已是记忆导入的上限（1 MiB / 200），重名会造成重复键或悄悄改掉记忆导入上限** |
+| `SkipReason` 新增稳定码 | T1/T2 | `inject_rejected`（持久化）、`preflight_busy`、`preflight_slow`、`preflight_aborted`、`reflection_holdout`（后四者仅计数；**`SkipCounters.record` 的参数类型就是 `SkipReason`，所以「计数器」也必须进联合**，RV2-15）；i18n 键与「跳过原因 ↔ 文案」对等测试同步 |
+| `AgentAuditAction` 新增 | T1/T3 | `probe`；（T3）`guidance_create`、`guidance_update`、`guidance_delete` |
+| `AGENT_ERROR_STATUS` 新增 | T1/T2 | `AGENT_BUSY: 409`（探测在飞）、`AGENT_UNPROBEABLE: 422`（模型无法解析到上游）、`AGENT_PAYLOAD_TOO_LARGE: 413`（基因包超限）；其余复用既有码 |
+| `request_logs` | — | **不动**（仍 30 列；预检等待只在 `agent_runs.detail` 与响应头） |
+| 环境变量 | — | **不新增** |
+
+**钉死数量的既有测试（必须同步，一期已踩过，见 memory `agent-router-layer`）**：路由清单（`tests/unit/toolchain.test.ts` 的 `toHaveLength(136)`、`tests/unit/airport-api/inventory.test.ts`、媒体的 admin-route-inventory）→ **T1 后 138**（+ `admin/agent/probe`、`me/agent/inbox/count`），**T2 后 142**（+ `effect`、`feedback`、`genes/export`、`genes/import`），T3 后 145（RV2-19：分批钉，不要在 T1 退出时就写 142）；表数与 `agent_*` 表清单（`tests/unit/media/schema.test.ts` 与 `tests/unit/agent` 下的 schema 断言）；`agent_model_policies` 列清单；`SkipReason` 与 i18n 键对等；`AgentAuditAction` 白名单；`readme-contract` 的行数/章节；各测试文件的 `MAX_FILE_LINES`；`.claude-index/index.md` 的计数（最后用「regenerate index」重生成）。
+
+---
+
+## P2-16. 文件 / 模块变更计划
+
+### P2-16.1 修改的既有文件
+
+| 文件 | 意图 |
+|---|---|
+| `src/lib/proxy.ts` | `relay()` 增加 `if (agent.preflight) agent = await agent.preflight.run(request.signal)`（**仅 2 行**，I2-1） |
+| `src/lib/agent/pipeline.ts` | `AgentTurn.preflight`；对照臂判定与度量记账；被动告警钩子；`inject()` 用 `plan.placement`；新逻辑尽量放新文件，本文件净增 < 60 行 |
+| `src/lib/agent/pipeline-finish.ts` | `considerReview` 入口加一行 `mode === 'preflight'` 早返回（I2-1 互斥） |
+| `src/lib/agent/reflection/{run,reviewer}.ts` | `ReviewJob.signal / store: null`；`decideReview` 改为调用 `cadence.ts`（行为不变） |
+| `src/lib/agent/digest/{frames,envelopes}.ts` | `buildFrames(conv, outcome \| null)`；展开 + 剥除两步；未知标签计数 |
+| `src/lib/agent/fast/call.ts` | `sendOnce/interpret` 抽到 `send.ts`（R0-1） |
+| `src/lib/agent/{types,limits,config,errors}.ts` | 新增类型/常量/配置/错误码（见 P2-15） |
+| `src/lib/agent/{policy,policy-repo,schema}.ts` | `placement` 的读写与解析；增量列；`agent_effect_daily`（T2）、`agent_org_guidance`（T3）DDL |
+| `src/lib/agent/{bookkeeping,maintenance}.ts` | `effect` 记账项与求和 UPSERT；`purgeEffect` |
+| `src/lib/agent/{runs,dto,admin-service,member-service}.ts` | `preflightLatencies`、反馈读写、统计 DTO 扩展、效果视图、基因导入导出薄封装、收件箱计数 |
+| `src/lib/agent/inject/{blocks,budget,assemble}.ts` | （T3）`<org_guidance>` 小节与子预算 |
+| `src/app/api/me/agent/overview/route.ts`、`src/app/api/v1/agent/route.ts` | 追加 `reflectionControlGroup` 与逐模型 `reflectionMode`（字段只增不改） |
+| `src/components/console/Sidebar.tsx`、`nav.ts` | `NavCountBadge`；`/console/agent` 项挂徽标 |
+| `src/components/console/agent/{ActivityRow,GenesTab,InboxTab,OverviewTab,agent-copy,agent-types,agent-view}.*` | 反馈按钮、基因导入导出、派发 `aragon:agent-inbox-changed`、对照组披露、（T3）组织指引卡 |
+| `src/components/console/intelligence/{FastModelTab,OverviewTab,ModelPolicyDrawer,ModelPolicyTable,UserDrawer,IntelligencePanel,intelligence-copy,intelligence-types,intelligence-view}.*` | 预检解禁与对照组滑块、效果卡与兼容性卡、放置方式下拉与自检区块、反馈统计、（T3）组织指引页签 |
+| `src/shared/api-docs/{catalog,agent-operations}.ts`（扩 `llm-agent` 章节、`agent-status` 示例、`DOCS_VERSION` → `1.2.0`）、`src/components/console/docs/AgentSkillCard.tsx`（「下一步」加链接）、`src/i18n/messages/{en,zh-CN}/{docs,agent,intelligence,shell}.ts`、`tests/unit/api-docs/*`（版本/段数/哈希断言）；**`src/lib/api-docs/artifacts.ts` 不改**（它只算产物哈希） | 文档扩充与新增文案（双语键对等） |
+| `README.md` §17、`.env.example`（无变化，仅确认） | 文档同步 |
+
+### P2-16.2 新增文件
+
+| 文件 | 批次 | 一句话 | 预估行数 |
+|---|---|---|---|
+| `src/lib/agent/fast/send.ts` | T1 | R0-1：单次候选发送，返回 `RawSend` | ≈ 130 |
+| `src/lib/agent/reflection/cadence.ts` | T1 | R0-2：节奏/预算/单飞纯函数 `cadenceVerdict` | ≈ 50 |
+| `src/lib/agent/reflection/preflight.ts` | T1 | `planPreflight` 纯决策 + `PreflightGuard`（连续超时冷却，RV2-3） | ≈ 130 |
+| `src/lib/agent/pipeline-preflight.ts` | T1 | 票据 `run()`：有界等待 → 注入 | ≈ 150 |
+| `src/lib/agent/probe/{shapes,verdict,target,run,store}.ts` | T1 | 自检（见 P2-6.2；`target.ts` 按真实选路取目标，RV2-1） | ≈ 500 合计 |
+| `src/lib/agent/placement-watch.ts` | T1 | 被动告警的滑动窗口计数 | ≈ 90 |
+| `src/lib/agent/digest/unknown-tags.ts` | T1 | 未知外壳标签计数（仅标签名） | ≈ 60 |
+| `src/lib/agent/effect/{holdout,measure,stats,repository}.ts` | T2 | 对照分臂、度量、判定、聚合表读写 | ≈ 330 合计 |
+| `src/lib/agent/gene/transfer.ts` | T2 | 基因包导出/导入 | ≈ 140 |
+| `src/lib/agent/guidance/{repository,validate,cache,retrieve}.ts` | T3 | 组织指引 | ≈ 400 合计 |
+| `src/app/api/admin/agent/probe/route.ts` | T1 | `GET/POST` | ≈ 60 |
+| `src/app/api/me/agent/inbox/count/route.ts` | T1 | `GET` | ≈ 30 |
+| `src/app/api/admin/agent/effect/route.ts` | T2 | `GET` | ≈ 40 |
+| `src/app/api/me/agent/runs/[id]/feedback/route.ts` | T2 | `POST` | ≈ 45 |
+| `src/app/api/me/agent/genes/export/route.ts`、`…/genes/import/route.ts` | T2 | 导出/导入 | ≈ 40 + 60 |
+| `src/app/api/admin/agent/guidance/route.ts`、`…/[id]/route.ts`、`src/app/api/me/agent/guidance/route.ts` | T3 | CRUD 与只读视图 | ≈ 70 + 70 + 30 |
+| `src/components/console/me/use-agent-inbox-count.ts` | T1 | 徽标数据钩子 | ≈ 70 |
+| `src/components/console/NavCountBadge.tsx` | T1 | 徽标 | ≈ 40 |
+| `src/components/console/intelligence/{ProbePanel,EffectCard,CompatCard}.tsx` | T1/T2 | 自检区块、效果卡、兼容性卡 | ≈ 150 / 130 / 90 |
+| `src/components/console/agent/GeneTransfer.tsx` | T2 | 基因导入导出 | ≈ 140 |
+| `src/components/console/intelligence/GuidanceTab.tsx`、`GuidanceDrawer.tsx`；`agent/GuidanceCard.tsx` | T3 | 组织指引界面 | ≈ 200 / 220 / 80 |
+
+所有新增文件预估均 < 400 行（阈值 1000），**无需拆分**；`pipeline.ts`（280 行）净增 < 60 行仍在阈值内。
+
+---
+
+## P2-17. 失败矩阵（二期新增路径的 fail-open 含义）
+
+| 失败点 | 行为 | 可见性 |
+|---|---|---|
+| 预检：快速模型超时 / 上游错 / 无凭证 / 无出网 | 照常转发（基因/记忆仍注入，无反思）；不缓存、不退额度 | 活动行 `reflection` + `timeout/failed`（`detail.mode='preflight'`） |
+| 预检：熔断 `open` / 并发超限 / 额度耗尽 / 非 `tool_result` 结尾 / 护栏冷却中 | **不等待**，同步遍直接注入 | `breaker_open`、`preflight_busy`、`preflight_slow`、`quota_exhausted` 计数；其余不计 |
+| 预检：计时器超时 | 照常转发；活动行记 `timeout`；**不喂熔断器**；连续 5 次进入 60 s 冷却 | 活动行 + `AdminStatsDto.preflight.timeouts` + `preflight_slow` 计数 |
+| 探测：解析不到任何目标（路由无可用目标 / 协议下无已启用提供商） | `422 AGENT_UNPROBEABLE`，不发任何请求 | 管理员页提示 |
+| 预检：票据 `run()` 抛错 | catch → 退回「无反思的 `inject`」；再抛 → `passthrough(input.body)` | `plan_error` / `inject_error` 计数（一期既有） |
+| 预检：客户端断开 | 中止快速模型调用；`relay` 随同一信号收尾 | `preflight_aborted` 计数，无活动行 |
+| 放置方式覆盖行损坏 / 值非法 | 读取层把非法值视为 `NULL`（继承全局）；写入层拒绝 | 校验错误 `AGENT_VALIDATION` |
+| 自检：上游不可达 / 429 / 5xx | `inconclusive`，**不**给建议 | 报告里写明原因 |
+| 自检：并发第二个请求 | `409 AGENT_BUSY` | 管理员页提示「已有自检在运行」 |
+| 被动告警：计数器抛错 | 吞掉（它是旁路观测，不能影响响应）；每分钟至多一条控制台行（沿用 `reportFailure`） | 控制台 |
+| 对照臂 / 度量：判定或记账抛错 | 退回 `arm = null`（不度量、反思照常） | 控制台 |
+| 度量：记账缓冲溢出 | 丢弃并计 `droppedBookkeeping` | 概览已有的丢弃计数 |
+| 效果接口：表不存在 / 查询失败 | `200` + 空对照（`insufficient`）并记控制台；**不**让概览页整体失败 | 卡片显示「暂无数据」 |
+| 反馈：JSON 更新失败 | `500`（标准 API 错误），前端回滚乐观更新并 toast | toast |
+| 基因包：任一条目非法 | 该条 `rejected`，其余照常导入（**部分成功**，响应逐条说明） | 导入结果 |
+| 徽标：接口失败 / 超时 | 不显示徽标，不弹错 | 无 |
+| 组织指引：缓存加载失败 | 当作「无指引」，请求照常（基因/记忆不受影响） | 控制台 |
+
+---
+
+## P2-18. 接口汇总（二期）
+
+**约定沿用一期 §7.1**：成功 `200`；错误体 `{ error: { code, message, details? } }`；成员写接口带 CSRF 守卫；管理员接口 `withAdmin`；响应字段**只增不改**。
+
+| 方法与路径 | 主体 | 批次 | 请求 → 响应（要点） |
+|---|---|---|---|
+| `POST /api/admin/agent/probe` | 管理员 | T1 | `{ modelId }` → `{ report: ProbeReport }`；`409 AGENT_BUSY`、`422 AGENT_UNPROBEABLE` |
+| `GET /api/admin/agent/probe` | 管理员 | T1 | → `{ results: ProbeReport[], watch: { modelId, accepted, rejected, suspect }[] }` |
+| `PATCH /api/admin/agent/models`（既有） | 管理员 | T1 | 体新增 `placement: 'tail' \| 'system' \| null` |
+| `GET /api/admin/agent/stats`（既有） | 管理员 | T1/T2 | 响应新增 `preflight`、`compat`、`advice`（字段只增） |
+| `GET /api/admin/agent/config`、`PATCH …`（既有） | 管理员 | T2/T3 | 新增 `reflection.holdoutPercent`、`guidance.*` |
+| `GET /api/admin/agent/effect?days=&model=` | 管理员 | T2 | → `EffectDto`（P2-11.5） |
+| `GET /api/me/agent/inbox/count` | 成员 | T1 | → `{ available: boolean, count: number }` |
+| `POST /api/me/agent/runs/[id]/feedback` | 成员 | T2 | `{ verdict: 'helpful' \| 'noise' \| null }` → `{ run: AgentRunDto }`；他人/非建议行 `404 AGENT_NOT_FOUND` |
+| `GET /api/me/agent/genes/export` | 成员 | T2 | → 基因包 JSON（附件） |
+| `POST /api/me/agent/genes/import` | 成员 | T2 | 基因包 → `{ created, duplicate, rejected[] }`；`413 AGENT_PAYLOAD_TOO_LARGE` |
+| `GET /api/me/agent/overview`（既有） | 成员 | T2 | 新增 `reflectionControlGroup: boolean` |
+| `GET /api/v1/agent`（既有，`ar-` Key） | 客户端 | T1 | 逐模型新增 `reflectionMode: 'after' \| 'preflight'`（让客户端开发者知道可能有等待） |
+| `GET/POST /api/admin/agent/guidance`、`PATCH/DELETE …/[id]` | 管理员 | T3 | P2-14.4 |
+| `GET /api/me/agent/guidance` | 成员 | T3 | 只读 |
+
+响应头：`x-aragon-agent` 追加可选段 `; wait=<ms>`（仅预检发生时）。请求头：无新增。
+
+---
+
+## P2-19. 测试与验收标准（二期，接 AC-62）
+
+**策略**（沿用一期 §10.1）：纯函数先行、真实 SQLite（`node:sqlite` 内存/临时库）、上游用桩（`egress-stub.ts` / `gateway-fixtures.ts` 的既有写法）、**不 mock 数据库**；预检时序用可注入时钟与可控的桩延迟，**不用真实 `sleep` 断言**；基准只做宽松常开断言 + 可选严格输出。
+
+### T1
+
+- **AC-63 [T1] 先行重构零回归（I2-0）**：一期的三套 vitest 与 `tsc` 全绿，`fast-call.test.ts` **原样**通过；新增 `fast-send.test.ts` 钉住 `RawSend` 形状（状态码/正文/失败类别/用量）；`buildFrames(conv, null)` 不含「当前响应」帧，`buildFrames(conv, outcome)` 与一期 golden 逐字相同；`AgentPlan.placement` 缺省等于 `config.inject.placement`。**这一步先于任何新行为单独提交验证。**
+- **AC-64 [T1] 预检主路径（AC-26）**：`mode='preflight'`、`tailKind='tool_result'`、节奏命中、桩快速模型返回建议 → 桩上游收到的请求体尾部**含**该建议（`<aragon_agent` 信封内的 review 行）；响应头含 `wait=`；`PendingReviewStore` 未写入；`agent_runs` 有一行 `reflection/advice` 且 `detail.mode='preflight'`；**时序断言**：桩上游的收到时间晚于桩快速模型的返回时间。
+- **AC-65 [T1] 预检边界**：桩快速模型延迟 > `preflightTimeoutMs` → 请求仍转发（无建议），额外等待 ≤ `preflightTimeoutMs + 50 ms`（注入时钟），活动行 `timeout`，**迟到结果不进 Pending**、下一请求无建议；熔断 `open` → 快速模型桩**零调用**且无等待；`tailKind='user_text'` → 无等待；第 9 个并发预检 → `preflight_busy` 且无等待；额度耗尽 → `quota_exhausted` 且无等待；管理员 Key 免额度。**（v2-二期 RV2-2/3）会话状态**：一次预检后 `states.get(convKey)` 的 `reviews` 加一、`lastReviewTurn=turn`、`inFlight=false`；构造「上一步工具失败」的会话连续两个 `tool_result` 请求，第二个因 `FAILURE_REVIEW_GAP` 不再触发预检；`reviews` 达 `maxPerConversation` 后不再等待。**熔断器隔离**：预检计时器超时 ×10 之后 `fastBreaker().snapshot().state` 仍为 `closed`（超时按 `aborted` 处理、不喂熔断器），而一次真实的 `upstream_error` 仍使其计数加一；活动行状态为 `timeout`（不是 `failed`/`aborted`）。**护栏**：连续 5 次计时器超时后第 6 次起 `run:false`（`preflight_slow`，无等待），冷却 60 s（可注入时钟）后恢复；一次成功使连续计数清零。
+- **AC-66 [T1] 预检中止与互斥**：等待中 `request.signal` 被 abort → 桩快速模型收到中止、**无**活动行、`preflight_aborted` 加一、`relay` 不抛；`mode='preflight'` 时 `finishAgentTurn` **不**向 `agentQueue` 入反思任务（队列长度不变），学习任务不受影响。
+- **AC-67 [T1] 放置覆盖（F2-2）**：策略 `placement='system'` → 桩上游收到的 Anthropic 请求信封在 `system`、`messages` 尾部**无**信封；`NULL` → 继承全局；`PATCH` 非法值 → `400 AGENT_VALIDATION`；**老库迁移**：用一期建出的库文件（无 `placement` 列）启动，可读写该列，且既有行不变。
+- **AC-68 [T1] 自检（RV2-1/17）**：桩上游 tail 形状返回 `400 invalid_request_error`、system 形状返回 `200` → 该目标 `'system'`；两者 `2xx` → `'tail'`；两者 `400` → `'none'`；tail 返回 `429`/超时 → `inconclusive` 且推荐 `null`；**目标解析按真实选路**：普通模型对**两种协议下全部已启用提供商**（≤ 4，超出者计入 `skipped`）各探一次，**不依赖目录里的 `provider` 显示名**（构造「目录写 A、池里只有 B 启用」的夹具，断言探的是 B）；路由模型只探第一个可用候选并带上目标显示名；**合并规则**：任一 `'none'` → `'none'`、任一 `null` → `null`、全 `'tail'` → `'tail'`、全 `'system'` → `'system'`、混合 → `null`；**探测请求体与 `injectEnvelope` 生成物字节相同**（同一函数产出）；探测经凭证池（断言凭证使用计数增加，RV2-17）；探测**不**读写快速模型熔断器状态；并发第二个 `POST` → `409 AGENT_BUSY`；解析不到任何目标 → `422 AGENT_UNPROBEABLE`；结果写入 `settings` 并在超过 200 条时淘汰最旧；`agent_audit` 有 `probe` 行；响应与日志**不含**上游密钥（红线：沿用 `redaction` 测试写法）。
+- **AC-69 [T1] 被动告警（R-19）**：注入请求被桩上游 `400` 或 `422` → `inject_rejected` 计数 + 持久行（10 分钟节流 1 行）；**`401`/`403`/`404`/`408`/`413`/`415` 不计入**（RV2-6，逐个断言 `rejected` 不变）；`rejected ≥ 5 ∧ ≥ 20%` → `suspect`；**未注入**的 4xx 不计；窗口过期归零；**网关不重发**（桩上游只收到 1 次请求，I2-INV-3）；`request_logs` 行照常写且 `agent_applied` 非空。
+- **AC-70 [T1] 外壳**：golden：`<user_query>fix the bug</user_query>` → `lastUserText='fix the bug'`；`<environment_context>…</environment_context>fix it` → `'fix it'`；一期 9 个标签行为不变；未知标签 `<foo-bar>…</foo-bar>` 被计数（只存标签名）且不影响文本；**无闭合标签的 `<foo-bar>`、`<div>`、泛型写法 `Array<string>` 不计数**；展示接口只返回次数 ≥ 3 的标签（RV2-9）；计数器 ≤ 50 条（LRU）；**抗回溯**：100 KB 的 `<<<<…`/未闭合标签输入 < 50 ms；夹具头注明 `synthetic-from-public-docs`。
+- **AC-71 [T1] 热路径预算（评审条件 4）**：`hotpath-budget.test.ts`：重度夹具（300 基因 + 500 记忆 + 40 条消息）下 `beginAgentTurn` 的 P95 < 60 ms；注入慢检索（可控时钟）→ `partial=true`、仍注入、总耗时 < `searchBudgetMs + 50`；`AGENT_BENCH=1` 时打印 `p50/p95/p99/max`，「全部关闭」栏 < 1 ms。
+- **AC-72 [T1] 徽标**：`GET /api/me/agent/inbox/count`：层级关 / 总开关关 / 被管理员停用 / 无档位 → `available=false`；`count` = 候选基因 + 待确认记忆，**只含本人**（隔离测试）；访客 `401`；UI：`> 99` 显示 `99+`、`aria-label` 本地化、`aragon:agent-inbox-changed` 触发刷新、失败静默、访客不发请求；**`/api/auth/session` 响应 golden 未变**。
+- **AC-73 [T1] 文档（v2-二期 RV2-7）**：`getApiDocSections()` 的 `llm-agent` 章节含新增三段且**章节 id 不重复**（不得新建第二个 Agent 章节）；`DOCS_VERSION === '1.2.0'` 且渲染出的 SKILL.md 与 api-reference.md 都带该版本、哈希随内容变化；中英键集对等；组件内无 CJK；文档里的 `x-aragon-agent` 示例串（含 `; wait=1840`）由 `headerValue()` 实际生成并断言（防文档与实现漂移）；`agent-status` 示例含 `reflectionMode` 且与 `GET /api/v1/agent` 的真实响应键集一致；成员页「它是怎么工作的」可折叠、键盘可达。
+
+### T2
+
+- **AC-74 [T2] 对照分臂**：`isHeldOut` 确定性（同键同结果）且分布合理（10 000 个随机键、`percent=10` 落在 8.5%–11.5%）；对照会话 `features.reflection=false` 但基因/记忆**照常注入**（I2-INV-5）；`percent=0` 时不度量、`plan` 与一期逐字段相同；`convKey=null` → `arm=null`。
+- **AC-75 [T2] 度量**：`measureRequest` 在 Anthropic 与 OpenAI 两种尾部形状上计数一致；`tailKind≠'tool_result'` 或 `assistantTurns<2` → `null`；`repeatedCall` 判据（同 `(name,arg)` 已出现 ≥ 2 次）；记账两次 flush 累加（UPSERT 正确）；`agent_effect_daily` **无** `user_id` 列（schema 断言，I2-INV-4）；`conversations` 仅在 `assistantTurns===2` 时为 1；擦除用户数据不改该表；`purgeEffect` 清除 > 180 天。
+- **AC-76 [T2] 判定（RV2-8）**：样本不足（任一臂 `< 300` 个结果 **或** `< 30` 个会话）→ `insufficient`；构造（处理 5% vs 对照 10%，各 2000 次、各 100 个会话）→ `better`；**同样的比例在 `DEFF=1` 下为 `better`、在 `DEFF=4` 下可为 `no_difference`**（钉住保守修正确实生效，测试用 6% vs 9% 之类的边缘值）；反向 → `worse`；相近 → `no_difference`；成本换算仅在 `better ∧ diff>0` 时出现；`days` 越界 `400`。
+- **AC-77 [T2] 反馈**：本人 `advice` 行可设/改/撤销；他人行与非建议行 → **同一个** `404`（响应体逐字节相同，不泄露存在性）；走 `withAgentMember` 守卫（既有 CSRF/会话校验）；**被管理员停用的用户仍可设置反馈**（RV2-18）；**节点内真实执行**设/撤销 SQL（匿名 `?` 形态，RV2-4；回归点：`?1` 复用会在 `node:sqlite` 上抛 `column index out of range`）；DTO 带 `feedback`；管理员统计 `helpful/noise/unrated` 正确；UI 样本 < 10 显示「样本不足」。
+- **AC-78 [T2] 基因包**：导出 → 另一用户导入的往返（候选、指纹一致）；包内**无** `id/user_id/scope_key`；含密钥的条目 → `secret` 拒绝且响应**不回显**；重复 → `duplicate`；> 50 条 `400`、> 512 KiB（`geneImportMaxBytes`）`413`；**记忆导入的 1 MiB / 200 条上限不变**（RV2-5）；**导入后 `status` 一律 `candidate`**（直接断言 SQL，I2-INV-6）；`scope_kind` 恒为 `user`；他人数据不可读；收件箱满 → `inbox_full`。
+
+### T3（可选）
+
+- **AC-79 [T3] 组织指引管理**：CRUD 仅管理员（成员 `403`，访客 `401`）；密钥命中 `422` 且不回显；超 100 条 `409 AGENT_LIMIT_REACHED`；长度校验；审计行**不含**正文（只有标题与哈希前缀）。
+- **AC-80 [T3] 组织指引注入**：无行或 `enabled=false` → 输出与一期 golden **逐字节相同**，且**零次**触碰该表（SQL 计数）；按 `models/tiers` 过滤；`always` 先于检索；总量受子预算与 `totalBudgetUnits` 约束；成员总开关关 / 退出头 → 不注入；条目含 `</org_guidance>` 等标签被 `escapeFence` 中和；管理员写入后缓存立即失效。
+- **AC-81 [T3] 成员只读**：`GET /api/me/agent/guidance` 只返回适用于该成员档位的已启用条目，不含 `models/tiers` 原值与其他档位的条目；成员对写接口 `403`。
+
+### 贯穿
+
+- **AC-82 [贯穿] 计数钉死与构建**：路由清单 **T1 后 138、T2 后 142**（T3 后 145；RV2-19）、表数 43（T3 后 44）、README 合同、`SkipReason`/审计白名单/i18n 键对等、测试文件行数上限均同步；`tsc` 干净；单测、UI、`users-admin-ui` 三套全绿；`next build` 成功；`.claude-index` 重生成。
+- **AC-83 [贯穿] 真实验证**：全量集成套件**单独**跑完（不与 `next start` 冒烟并发）并记录结果；`next start` 冒烟覆盖：预检（桩上游）、自检、反馈、基因包、徽标；浏览器走查 1280 / 390、浅 / 深色，无横向溢出、无控制台错误；**至少一次对真实上游的自检**——若环境没有真实上游，实施节点必须明确写「未做」并保留为已知限制，不得以桩结果冒充。
+- **AC-84 [贯穿] 双语与无障碍**：新增界面全键盘可达；`aria-pressed/aria-label/aria-live` 正确；对比度达标；`prefers-reduced-motion` 下无动效；中英键集对等；`src/components/**`、`src/app/**` 无 CJK。
+
+### P2-19.1 测试文件规划
+
+| 文件 | 覆盖 |
+|---|---|
+| `tests/unit/agent/fast-send.test.ts` | AC-63 |
+| `tests/unit/agent/preflight.test.ts`、`preflight-pipeline.test.ts` | AC-64–66 |
+| `tests/unit/agent/placement.test.ts`、`probe.test.ts`、`placement-watch.test.ts` | AC-67–69 |
+| `tests/unit/agent/envelopes.test.ts`（+ `fixtures/envelopes.golden.ts`） | AC-70 |
+| `tests/unit/agent/hotpath-budget.test.ts`（+ `helpers/bench-fixtures.ts`） | AC-71 |
+| `tests/unit/agent/inbox-count.test.ts`；`tests/users-admin-ui/agent-inbox-badge.test.tsx` | AC-72 |
+| `tests/unit/agent/docs-contract.test.ts`（+ 既有 `tests/unit/api-docs/*` 的版本/哈希断言同步） | AC-73 |
+| `tests/unit/agent/effect.test.ts`、`effect-stats.test.ts` | AC-74–76 |
+| `tests/unit/agent/run-feedback.test.ts` | AC-77 |
+| `tests/unit/agent/gene-transfer.test.ts` | AC-78 |
+| `tests/unit/agent/guidance.test.ts`、`guidance-inject.test.ts` | AC-79–81（T3） |
+| `tests/users-admin-ui/intelligence-*.test.tsx`、`agent-*.test.tsx`（扩充既有文件，注意各自 `MAX_FILE_LINES`） | 预检解禁、对照组滑块、自检区块、效果卡、反馈按钮、基因导入导出、（T3）组织指引 |
+| 既有计数钉死测试 | AC-82 |
+
+---
+
+## P2-20. 风险与缓解（接 R-20）
+
+| # | 风险 | 影响 | 缓解 |
+|---|---|---|---|
+| R-21 | **预检给 Agent 循环的每一步加等待**（二期最大的体验风险） | 工具循环明显变慢，用户归咎于路由站 | 默认关；硬超时（默认 2.5 s，管理员可调）；仅 `tool_result` 结尾；并发上限 8；熔断 `open` 即跳过；客户端断开即中止；概览页常驻 `p50/p95` 与超时数；管理员一键切回「异步」；设置页明说成本（含「会对其实是最后一轮的请求白等一次」，RV2-21）；**`PreflightGuard`：连续 5 次超时即 60 s 内不再等待**，最坏情形收敛为每分钟至多 5 次白等；预检超时**不喂**共享熔断器，避免体验开关拖垮学习与异步反思（RV2-3） |
+| R-22 | 自检消耗真实上游额度、可能触发上游风控 | 少量 token 费用；极端情形上游告警 | 请求极小（≈150 入/≤16 出）；确认对话框说明；单飞；批量上限 20；审计留痕；探针文本惰性（`Reply OK`） |
+| R-23 | 被动告警误报（客户端自己的 4xx 被算作「注入被拒」） | 管理员被误导去改放置方式 | 只叫「疑似」；双阈值（≥ 5 次且 ≥ 20%）；**只统计 400/422**（RV2-6）；已知仍会被「上下文超长」的 400 误报；卡片直接引导「先自检」；**永不自动改配置、永不重发** |
+| R-24 | 对照臂的会话键漂移（客户端压缩/改写历史） | 一个会话跨两个臂，稀释差异 | 两臂偏差对称；`x-aragon-conversation` 稳定会话；样本门槛 300；文案不宣称超出对照的因果；登记为已知限制 |
+| R-25 | 对照组让一部分用户拿不到反思 | 个别用户体验不一致 | 默认 0；上限 50；仅对反思、基因/记忆照常；成员概览披露；管理员随时清零 |
+| R-26 | 度量带来写放大 | 热路径变慢 / 库膨胀 | 仅在 `tool_result` 且 `assistantTurns ≥ 2` 的请求上度量；内存聚合 + 批量 UPSERT；缓冲有界；表行数 ≤ 180 天 × 模型数 × 2 |
+| R-27 | 基因包携带提示词注入 / 垃圾 | 污染用户库、间接影响模型 | 一律进收件箱（不直接发布）；`escapeFence` 同一安全性质；`skill` 永不自动发布；密钥筛查；用户逐条确认；包大小与条数上限 |
+| R-28 | 外壳「展开 / 剥除」表误删或漏标 | 检索少命中；`#记住` 漏触发 | 白名单标签 + 纯函数 + golden；未知标签计数提供**数据**而非猜测；最坏结果是**少命中**，不会写入错误内容（学习路径另有 §5.10.3 校验） |
+| R-29 | 组织指引变成「看不见的 system prompt」（T3） | 成员不知道有人在影响模型 | 只有管理员能写；成员**可读**全部适用条目；响应头计数、预览页显示来源、活动流记标题；成员总开关与退出头优先；管理员页明写「必须生效的文本用路由 `systemPrompt`」 |
+| R-30 | `fast/send.ts` 抽取破坏快速模型的全部调用 | 反思与学习一起坏 | 先行重构（AC-63）；一期 `fast-call.test.ts` 原样通过；`RawSend` 形状单独钉住 |
+| R-31 | 增量列带 `CHECK` 在老库 `ALTER` 失败或方言不兼容 | 启动失败 | 在本机 `node:sqlite` 上先验证；失败则退为「无 `CHECK` + 应用层校验 + 读取层把非法值当 `NULL`」，**不得**因此让启动失败（`AGENT_ADDITIVE_COLUMNS` 的既有应用器已是容错的，沿用） |
+| R-32 | T1 含 7 项，体量压力 | 延期 / 质量下滑 | 下放顺序已在 P2-2 钉死；**不可下放项**也已列出 |
+| R-33 | 探测推荐被误当成保证 | 管理员以为「自检通过 = 永远兼容」 | 报告里写明时间与被探目标；上游升级后可能变化；被动告警是持续性的补充 |
+| R-34（评审新增） | 自检探的不是流量真正会走的上游（普通模型按**协议池**轮转，不按目录提供商名） | 假的「兼容」结论；评审条件 3 落空 | 目标按真实选路解析（RV2-1）；普通模型探协议池内全部已启用提供商（≤ 4），报告逐目标列出，混合结论不下推荐；AC-68 用「目录写 A、池里只有 B」的夹具钉住 |
+| R-35（评审新增） | 效果度量把相关样本当独立样本，报出虚假的「更好 / 更差」 | 管理员据此花钱或关功能 | 设计效应 ×4 的保守区间 + 每臂 ≥ 30 个会话的门槛 + 「无明显差异」措辞；DEFF 的取值依据由实施节点用真实数据复核并写入 P2-25（RV2-8） |
+
+---
+
+## P2-21. Rollout / 迁移 / 回滚
+
+- **升级即零变化**：预检 = `reflection.mode`（默认 `after`）；放置覆盖默认 `NULL`；对照 `holdoutPercent=0`；组织指引 `enabled=false`；基因包、反馈、徽标、自检是**新增入口**，不改既有行为。因此升级后在管理员什么都不点的情况下，请求字节、响应字节、日志都与一期一致（AC-1 继续成立）。
+- **迁移**：增量列走 `AGENT_ADDITIVE_COLUMNS`（幂等、可空）；新表走 `CREATE TABLE IF NOT EXISTS`。**无数据迁移**。
+- **回滚**：代码回退即可；增量列与新表被一期代码忽略（可空列 + 未引用的表），**无需反向迁移**。`agent_config` 里多出的字段被一期的 `clampAgentConfig` 忽略。
+- **建议的灰度顺序**（写进 README §17 与管理员页「引导清单」）：① 部署；② 对一个模型跑**自检**并按需设放置方式；③ 在低流量模型上把反思切到**预检**，看一天 `p95`；④ 开**对照组 10%** 跑两周，读「反思有用吗？」；⑤ 通知成员基因包与反馈；⑥（T3）发布第一批组织指引。
+
+### P2-21.1 工作包（按序，含闸门）
+
+| WP | 内容 | 进入条件 | 退出条件 |
+|---|---|---|---|
+| **WP2-0** | I2-0 四个重构 | 一期基线三套全绿 | AC-63；**单独提交验证后**才继续 |
+| **WP2-1** | I2-1 预检（后端 + 设置页解禁 + 延迟分位） | WP2-0 | AC-64–66 |
+| **WP2-2** | I2-2 放置覆盖 + 自检 + 被动告警（后端 + 抽屉 + 兼容性卡） | WP2-0（`fast/send.ts`） | AC-67–69 |
+| **WP2-3** | I2-8 外壳 + I2-9 预算测试 + I2-6 徽标 | 可与 WP2-1/2 并行（互不依赖文件） | AC-70–72 |
+| **WP2-4** | I2-10 文档与 README；计数钉死同步 | WP2-1…3 | AC-73；**T1 退出**：三套套件 + `tsc` + `next build` + `next start` HTTP 冒烟（预检/自检/徽标） |
+| **WP2-5** | T2：效果度量 → 反馈 → 基因包 | T1 退出 | AC-74–78；**T2 退出**同上 |
+| **WP2-6** | T3：组织指引（可选） | T2 退出，且时间允许 | AC-79–81；若无时间**整批留给迭代 3** |
+| **WP2-7** | 验证与登记：全量集成套件（独占机器）、浏览器走查、索引重生成、记忆更新、`实施过程发现的方案缺陷` 追加 | 贯穿，最后收口 | AC-82–84 |
+
+> 提示（来自既有教训）：`tests/integration/vitest.config.ts` 的 `scripts-*` 用例启动 `next dev` 并改写 `.next`，耗时 > 10 分钟；**不要与 `next start` 冒烟并发**；跑完后用 `env -u NODE_ENV npx next build` 重建。Windows 下 `NODE_ENV=production` 会弄坏 `next dev`（见 memory `dev-environment-gotchas`）。
+
+---
+
+## P2-22. 已知延后项、开放问题与默认答案
+
+**延后项（二期明确不做）**
+1. **自适应降频 / 自动调 `focus`**（依据用户反馈）：先让人看见数据，再决定。
+2. **逐模型的预检开关**与逐模型 `preflightTimeoutMs`（二期全局）。
+3. **对路由的逐目标自检**（二期只探第一个可用目标，报告里注明）。
+4. **LLM 驱动的基因整理**、**团队共享写权限**（组织指引是「只读、管理员写」的最小子集）、**组织指引的版本历史**。
+5. **自动矫正（重生成）**——一期 §14-3 的结论不变。
+6. **度量更多指标**（任务完成率、轮数）：没有可靠的「任务完成」信号，宁缺毋滥。
+7. 真实客户端抓包得到的外壳表（一期评审条件 2）：二期给出**数据通道**（未知标签计数），不假装已完成。
+
+**开放问题与默认答案（实施者无需再问）**
+| 问题 | 默认答案 |
+|---|---|
+| 预检失败后要不要降级为异步缓存？ | 不要（保持语义简单：预检要么当轮生效，要么放弃） |
+| 对照组比例上限？ | 50%；默认 0 |
+| 对照对管理员自己的 Key 生效吗？ | 生效（按会话；管理员免额度不影响分臂） |
+| 探测放在管理员页还是脚本？ | 管理员页（需要真实凭证池与出网，脚本拿不到） |
+| 基因包是否含已归档条目？ | 不含，只导出 `published` |
+| 成员能否单条关闭某条组织指引？ | 不能；总开关与退出头已够用，单条关闭会让「组织知识」不可预期 |
+| 效果的主指标？ | 工具失败率（重复调用率只展示） |
+| 反馈是否影响基因的 `helped/misleading` 计数？ | 不影响（那是对基因的反馈；这里是对反思建议的反馈，两个对象） |
+
+---
+
+## P2-23. 附录 C 增补（稳定码，改名即破坏性变更）
+
+| 类别 | 新增 |
+|---|---|
+| 错误码（`AGENT_ERROR_STATUS`） | `AGENT_BUSY` 409、`AGENT_UNPROBEABLE` 422、`AGENT_PAYLOAD_TOO_LARGE` 413（其余复用既有码） |
+| `SkipReason` | `inject_rejected`（持久化）、`preflight_busy`、`reflection_holdout` |
+| 计数器（非持久） | `preflight_aborted` |
+| `AgentAuditAction` | `probe`；（T3）`guidance_create`、`guidance_update`、`guidance_delete` |
+| 响应头段 | `x-aragon-agent: …; wait=<ms>` |
+| 文件格式 | `format: 'aragon-genes'`、`version: 1` |
+| 浏览器事件 | `aragon:agent-inbox-changed` |
+| `settings` 键 | `agent_probe_results` |
+| `ProbeShape` | `tail_after_tool`、`system` |
+| `EffectVerdict` | `insufficient`、`better`、`worse`、`no_difference` |
+
+---
+
+## P2-24. 给评审节点的核对清单（我无法在设计阶段验证、需要回到代码/环境确认的断言）
+
+| # | 断言 | 怎么核对 |
+|---|---|---|
+| V-1 | `ALTER TABLE … ADD COLUMN … CHECK (…)`（默认 `NULL`）在本机 `node:sqlite` 上可执行，且 `AGENT_ADDITIVE_COLUMNS` 的既有应用器对重复执行幂等 | **已核对（评审节点）**：`ALTER TABLE p ADD COLUMN placement TEXT CHECK (placement IS NULL OR placement IN ('tail','system'))` 在 Node 22.18 / SQLite 3.50.2 上成功，既有行为 `NULL`，非法值被 CHECK 拒绝。重复执行的幂等性沿用 `db.ts` 既有应用器（对 `agent_applied` 已验证），实施者补一条「应用两次」的单测 |
+| V-2 | Anthropic 对「含 `tool_use/tool_result` 的历史」**要求**请求声明 `tools`（探测请求体因此带 `noop` 工具） | 离线不可核对；设计按「带工具」写，多带无害。**仍待实施期确认** |
+| V-3 | `RelayOptions.request` 是 `Request`，其 `.signal` 在入口路由里就是客户端连接的中止信号 | **已核对**：`relay-pool.ts` 的 `callPlainProvider` 已用 `request.signal` 作为 `clientSignal`；入口路由原样传入 `Request`。AC-66 兜底 |
+| V-4 | `sendWithCredentialPool` 接受 `AbortSignal` 并在中止时让 `callFastModel` 返回 `aborted`（`mergeSignals(timeout, input.signal)` 已在 `fast/call.ts:83–`） | **已核对**：`call.ts:86-87` 合并超时与 `input.signal`；`interpret()` 在中止时返回 `timeout` 或 `aborted`（`timedOut = context.timeout.aborted && !input.signal?.aborted`）——**这正是 RV2-3 的依据**：自带 `signal` 的中止会被判为 `aborted`，而 `aborted` 不属于 `breaker.ts` 的瞬时故障集合 |
+| V-5 | 各客户端的「展开 / 剥除」标签来自**公开格式**，非抓包 | 已在 P2-7 与夹具头声明；评审可要求补真实样本。**仍待实施期确认** |
+| V-6 | `bookkeeping.ts` 的 flush 事务可扩展一种新项（求和 UPSERT）而不影响 `served`/`run` 的既有顺序与上限 | **已核对**：`writeBatch` 按 `item.kind` 分支，新增 `effect` 分支即可；容量/批量/丢弃逻辑与项类型无关 |
+| V-7 | `ACCOUNT_REFERENCES` 契约是否要求「存用户 id 但无外键」的列登记（T3 `created_by`） | **已核对**：`tests/unit/media/assets/orphans.test.ts` 的结构测试只扫描**名为 `user_id` / `owner_user_id`** 的列；`created_by` 不在其内，**无需登记**（也不得为过测试而改名） |
+| V-8 | `buildFrames` 的全部调用点只有 `reflection/run.ts` 与 `learn/*`，改签名不会漏改 | **已核对并更正**：`src/**` 中只有 `reflection/run.ts` 引用 `buildFrames`（学习路径用自己的 `learn/digest.ts`）；且 `buildFrames` **已是** `outcome: TurnOutcome 或 null` 的签名（RV2-10），无需改 |
+| V-9 | `inject/budget.ts` 的降级顺序能容纳「org always / org 检索」两个新成员而不改变既有输出（T3） | 未核对（T3 可选批次）；**留给迭代 3 实施者先读 `budget.ts`** |
+| V-10 | 概览页「已有的丢弃计数」`droppedBookkeeping` 在 `effect` 项溢出时同样计数 | **已核对**：`push` 满则 `shift()` 并 `dropped += 1`，与项类型无关 |
+| V-11（评审新增） | 普通模型的真实上游由 `pickPoolProvider(protocol)` 决定，而非目录 `provider` 名 | **已核对**（`relay-pool.ts`，`callPlainProvider`）；RV2-1 的依据 |
+| V-12（评审新增） | `node:sqlite` 的 `?1` 复用 | **已核对**：实测失败（`column index out of range`）；RV2-4 的依据 |
+
+---
+
+## P2-25. 评审与实施追加区（占位）
+
+> 本区由后续节点追加，**设计节点不预填结论**：评审节点已在文首追加「评审记录（二期 v1 → v2）」并更新状态行（已完成）；实施节点把「实施过程发现的方案缺陷」（含 I2-9 的**实测分位数**与 V-1…V-10 的核对结果）追加到下表。
+
+| # | 位置 | 缺陷 / 缺口 | 修正后的做法 |
+|---|---|---|---|
+| IM2-1 | P2-4 R0-1 | `RawSend` 的 `status` 取「上游响应状态，无响应时取凭证池自己的状态」，`usage` 由 `send.ts` 用 `extractFastAnswer` 解出；`call.ts` 的 `interpret` 改为消费 `RawSend`，令牌字段错误（`isTokenFieldError`）仍在 `call.ts` 判定 | 一期 `fast-call.test.ts` 29 条原样通过；`fast-send.test.ts` 钉住 `RawSend` 形状 |
+| IM2-2 | P2-5.2 `planPreflight` | 为守「形参 ≤ 5」，`planPreflight` 取**一个对象参数**；额度预占（`reserveFastCall`）不在纯函数里，而在 `planPreflightTicket` 的同步遍 | 纯决策与副作用分离更彻底 |
+| IM2-3 | P2-5.1 票据 | 票据通过 `compose` / `passthrough` 回调拿到 `pipeline.ts` 的能力，类型 `AgentTurn` / `PreflightTicket` 放进 `turn-types.ts`；否则 `pipeline.ts ↔ pipeline-preflight.ts` 构成导入环（仓库有「源码图无环」的结构测试） | 已无环 |
+| IM2-4 | P2-5.3 | 预检评审带回建议时在 `PendingReview` 上标 `ephemeral`，避免预算放不下时 `inject()` 把它「放回」待注入库；恰在计时器边界返回的建议按 `timeout` 处理并丢弃，使活动行与实际注入一致；没有稳定会话键的请求永不等待 | 补全设计未覆盖的边界 |
+| IM2-5 | P2-5.4 统计 | 概览 `p50/p95` 取 `detail.waitedMs`（调用方真正等的时间），不是 `latency_ms`；预检等待但未注入时，响应头仍给出裸的 `wait=<ms>`（可观测性优先） | 与「日志耗时包含等待」口径一致 |
+| IM2-6 | P2-6.2 / P2-18 | 路由体用项目约定的 `{data: …}` 信封（`POST → {data:{report}}`，`GET → {data:{results,watch}}`）；`probeTargetsFor` 返回 `{targets, skipped}`；探测结果「每模型保留最近一份」（天然满足 ≤ 200 条）；`tail` 推荐仍显示「应用建议」（全局默认为 `system` 时管理员可能想显式设 `tail`） | 与既有 API 形状一致 |
+| IM2-7 | P2-6.1 | `placement` 同时接受 `PUT`（单模型 upsert）与 `PATCH`（批量开关）；读取层把非法库值视为继承（`NULL`） | 与现有路由分工一致；老库迁移测试覆盖「应用两次」 |
+| IM2-8 | P2-7 | 属性扫描上限 256 字符（原正则无上界）；`ParsedMessage` 新增 `rawText` 仅供未知标签计数使用，计数器只存标签名与次数 | 抗回溯：100 KB 病态输入 < 50 ms |
+| IM2-9 | P2-13 | 基因导出含全部 `published`（含 Key 作用域的），但**丢弃作用域**，导入一律成为用户作用域的候选；`LearnSignalKind` 增加 `'import'`；路由直接调用 `gene/transfer.ts`（与记忆导入路由同构），不经 `member-service.ts` | 白名单读取，一律进收件箱 |
+| IM2-10 | P2-11 | `fastTokens` 取全部模型的快速调用 token（`agent_usage_daily` 没有模型维度），所以模型筛选只缩小两臂计数，成本换算里两者口径不同；`EffectDto` 增加 `tokensPerAvoidedFailure`；`holdoutValue` 文案键删除（中英文相同，会被翻译覆盖测试拒绝） | 登记为已知口径限制 |
+| IM2-11 | P2-11.4 DEFF | 本地数据库（`data/aragon.db`）没有 `agent_runs` 表，**没有真实活动数据**可估会话内相关度；`effectDesignEffect` 保持保守的 4 | 评审条件 5：估不出来就保持 4 |
+| IM2-12 | P2-10 | 文档章节实现：`llm-agent` 追加 `waiting / remember / troubleshoot` 三段、`agent-status` 示例加 `reflectionMode`、`DOCS_VERSION` → `1.2.0`、`AgentSkillCard` 加指向 `#llm-agent` 的链接、成员概览新增可折叠的「它是怎么工作的」（`AboutCard`，原生 `<details>`）；英文文案不得含汉字（既有 CJK 测试），所以不写 `#记住` | `docs-contract.test.ts` 钉住 |
+| IM2-13 | P2-15 计数 | T1 + T2 在同一迭代落地：路由 136 → **142**（+ probe、inbox/count、effect、feedback、genes/export、genes/import）、表 42 → **43**（`agent_effect_daily`）；一期的 `ReflectionSettings` 只有全局 `reflectionMode`，所以 `GET /api/v1/agent` 与成员概览的 `reflectionMode` 取全局值 | 计数钉死测试已同步（toolchain / airport-api / media admin-route-inventory / pages.test.ts 导出清单与 console client 块清单） |
+| IM2-14 | T3 | **组织指引（I2-7）本迭代未做**（设计允许整批下放）：保留 `P2-14` 的设计，迭代 3 若要做须先读 `inject/budget.ts`（V-9 仍待确认） | 不影响 T1/T2 退出条件 |
+| IM2-15 | P2-6.2 目标解析（评审后修正 RV2-1 的前提） | RV2-1 假设中继「按协议在已启用提供商里轮转」，**现码 `pickPoolProvider` 是 `ORDER BY created_at LIMIT 1`，只取每个协议最老的那个**。探测 4 个提供商会把从不接流量的上游算进合并结论，一个冷门备用上游拒收就让整个模型被建议「考虑关闭加持」 | 普通模型只探**每个协议最老的已启用提供商**（流量真走的那个）；其余启用提供商计入 `skipped`（「不在流量路径上」）；`probe.test.ts` 按此改写 |
+| IM2-16 | P2-6.2 判定 | 两种形状共用同一段 `tools` 与 tool_use/tool_result 历史；若上游本来就不接受工具历史（不少 OpenAI 兼容后端），两种形状都被拒，会被误判为「放置方式不兼容 → 建议关闭加持」 | 两种形状都被拒时多发一次**无信封对照请求**：对照被接受才给 `none`，对照也被拒则结论为 `null`（`ProbeTargetReport.control`）；只在拒收分支多花一次调用 |
+| IM2-17 | P2-5.3 `PreflightGuard` | 全局单个护栏：一个慢模型的连续超时会让所有模型停等 60 s，别的模型的一次成功又会清零慢模型的连续计数，护栏反而保护不了慢模型 | 按快速模型标签分键（≤ 50 个，LRU），测试钉住「一个冷却、另一个不受影响」 |
+| IM2-18 | P2-11 成本换算 | `agent_usage_daily` 没有模型维度，带模型筛选时分子（全部模型快速调用 token）与分母（所选模型的避免失败数）口径不一致，数字偏高 | 带 `model` 筛选时 `tokensPerAvoidedFailure = null`（不显示），只在「全部模型」视图给出 |
+| IM2-19 | 成员侧栏徽标 | `AuthGuard` 同时挂载桌面侧栏与移动抽屉两个 `Sidebar`，每个都调用 `useAgentInboxCount`，每次刷新发两次请求 | 钩子改为模块级**共享单一 watcher**（引用计数，最后一个订阅者卸载时停止） |
+| IM2-20 | P2-6.3 被动告警 | 用 `applied !== null` 当「确实注入」：只有 `#记住` 回执被注入时 `applied` 为空，该请求被拒收不会被观察 | `InjectionOutcome.injected` 显式标记，`observeInjection` 用它 |
+| IM2-21 | P2-5.3 中止 | 客户端在等待期间断开时，早返回跳过了 token 记账，而快速模型调用可能已计费 | 中止分支也 `recordTokens` |
+| IM2-22 | P2-13 导入体积 | 无 `Content-Length`（分块上传）时先 `request.text()` 再判大小，会无界缓冲 | 流式读取带 512 KiB 字节上限，超过立即取消并 413；`gene-transfer.test.ts` 用 200 个 64 KiB 块的流钉住「读到 30 块以内即停」 |
+| IM2-23 | 已知限制（未改） | 预检评审返回建议后，若 `assembleInjection` 因预算丢弃它或 `injectEnvelope` 无法放置，活动行仍记 `advice`，成员可能给「模型没看到」的建议打分、有帮助率分母略偏大 | 登记为已知限制；改法是活动行写在 `compose` 之后并带 `detail.injected`，留给迭代 3 |
+| IM2-24 | 验证（AC-83） | 本迭代未能做的：**真实上游的自检**（环境没有真实上游，桩结果不得冒充）；V-2、V-5 仍开放；真实客户端抓包未做；预检的真实 p95 延迟（桩上游 0 ms）未测 | 如实登记；`next start` 烟测（预检 / 自检 / 被动告警 / 反馈 / 基因包 / 徽标 / 对照度量 / 展开标签，全部通过）与 Edge 走查（1280 / 390 × 浅 / 深色，无横向溢出与控制台错误）已做 |
+
+**I2-9 热路径实测**（`AGENT_BENCH=1`，300 基因 + 500 记忆 + 39 条消息，200 次循环，毫秒）：
+
+| 场景 | p50 | p95 | p99 | max |
+|---|---|---|---|---|
+| 基线（不调用 agent） | 0.027 | 0.038 | 0.166 | 0.251 |
+| 全部关闭 | 0.023 | 0.087 | 0.175 | 1.255 |
+| 预检关（基因 + 记忆） | 2.688 | 6.627 | 15.910 | 29.737 |
+| 预检开（桩快速模型 0 ms） | 5.088 | 16.208 | 32.901 | 93.181 |
+
+「全部关闭」p95 < 1 ms；「预检关」p95 6.6 ms，低于 15 ms 目标。常开断言只要求 P95 < 60 ms。
+
+**V-1…V-12 的最终状态**：V-1 已核对且补了「应用两次」测试；V-3/V-4/V-6/V-7/V-8/V-10/V-11/V-12 评审节点已核对、实施期无出入；**V-2（Anthropic 是否强制 `tools`）离线不可核对，探测请求体带 `noop` 工具，仍待真实上游确认**；**V-5（真实客户端抓包）仍开放**，外壳表来自公开格式；V-9 属 T3，留给迭代 3。**AC-83 的「至少一次对真实上游的自检」本环境没有真实上游，未做**，只有桩上游的结果，不得视为已验证。
+
+---
+
+## 评审结论（二期）
+
+**结论：有条件通过（二期 v2）。** 二期设计的取舍站得住：把「能用」做成「可信、可量化、可运营」——补齐一期欠下的预检、真实上游自检、被动告警与热路径基准，再加效果度量、建议反馈与基因包；不变量（I2-INV-1…7）、批次与下放顺序自洽，规模与「T1 一批必做 + T2 一批加值 + T3 可整批下放」相称，没有过度设计，也没有与 `CLAUDE.md` 的尺寸/命名/错误处理约定冲突的地方。
+
+评审发现 **P0 × 0、P1 × 9、P2 × 12**，**全部 P0/P1 已在二期正文修正**（修订处以「（v2-二期）」标注，索引见「评审记录（二期 v1 → v2）」）；不存在未解决的 P0/P1。这些 P1 的共同点是：设计意图正确，但**按现码或本机运行环境照做会跑不通、取错证或误导管理员**——自检会探错上游（RV2-1）、预检不记会话状态而无界（RV2-2）、预检超时会拖垮共享熔断器（RV2-3）、反馈 SQL 在 `node:sqlite` 上抛错（RV2-4，已实测）、常量重名（RV2-5）、被动告警把凭证问题当注入问题（RV2-6）、文档锚点指向不存在的章节注册表（RV2-7）、效果判定对相关样本过度自信（RV2-8）、未知标签计数会把用户文字当信号展示（RV2-9）。
+
+**通过的理由**：① 与现码的接缝（`relay()`、`beginAgentTurn`、`callFastModel`、`resolveAgentPlan`、`bookkeeping`、`agent_runs`、docs 目录）与本机 SQLite 方言逐项核对，凡有出入都已改成与现码一致的做法；② 「全关即现状」「fail-open」「永不自动改配置 / 永不重发付费请求」「度量不新增隐私面」「导入一律进收件箱」这几条根本性质在修订后更牢（预检超时不喂熔断器、未知标签只计成对标签且有展示门槛、效果判定偏保守）；③ 每个 P1 都配了可执行的验收标准（AC-65/68/69/70/73/76/77/78 已追加断言）。
+
+**有条件（实施期门槛，不阻塞下游开工）**
+
+1. **I2-0 先行重构单独落地并过 AC-63**：现在只剩三件事（R0-1 抽 `fast/send.ts`、R0-2 抽 `cadence.ts`、R0-4 透传 `plan.placement`，外加把 `ReviewJob.outcome` 放宽为可空）；`buildFrames` 已是目标签名，**不要重复改**。R0-1 回归面最大，`fast-call.test.ts` 必须原样通过。
+2. **预检上线前必须先过 AC-65 的「熔断器隔离」断言**：预检超时 ×10 后熔断器仍为 `closed`。这是本次评审里影响面最大的一条（它决定一个「体验开关」会不会拖垮学习与异步反思）。
+3. **自检必须真的对真实上游做一次**（评审条件 3、AC-83）：若实施环境没有真实上游，必须明确写「未做」并保留为已知限制，**不得以桩结果冒充**；报告里按目标分列，混合结论不给推荐。
+4. **I2-9 的实测分位数**回填 P2-25；严格阈值只在 `AGENT_BENCH=1` 时输出，常开断言保持宽松（< 60 ms），避免 CI 抖动。
+5. **`DEFF` 的取值依据**：实施节点在 T2 落地时用真实活动数据估一次会话内相关度，把依据写进 P2-25；估不出来就保持保守的 4。
+6. **V-2、V-5、V-9 仍待实施期确认**（Anthropic 对 `tools` 的要求、各客户端外壳标签的真实抓包、T3 的 `budget.ts` 降级顺序）；其中 V-5 沿用一期评审条件 2 的「开放」状态，二期只提供数据通道，不假装已完成。
+7. **T1 体量要盯**：T1 含 7 项；若挤压，按 P2-2 的下放顺序（I2-7 → I2-5 → I2-4 → I2-3 → I2-6 → 未知标签计数）执行，**不可下放**项见 P2-2。

@@ -66,7 +66,13 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
     : fallback;
 }
 
-const SIGNALS = ['user_correction', 'explicit_preference', 'recovery', 'periodic'] as const;
+const SIGNALS = [
+  'user_correction',
+  'explicit_preference',
+  'recovery',
+  'periodic',
+  'import',
+] as const;
 const RUN_KINDS = ['inject', 'reflection', 'learn', 'command', 'maintenance'] as const;
 const RUN_STATUSES = [
   'ok',
@@ -217,6 +223,7 @@ export function normalizeRun(value: unknown): AgentRun {
     latencyMs: numOrNull(raw.latencyMs),
     turn: numOrNull(raw.turn),
     detail: rec(raw.detail),
+    feedback: raw.feedback === 'helpful' || raw.feedback === 'noise' ? raw.feedback : null,
   };
 }
 
@@ -279,6 +286,8 @@ export function normalizeOverview(value: unknown): AgentOverview {
     layerOn: bool(raw.layerOn, true),
     masterOn: bool(raw.masterOn, true),
     enabledModels: strings(raw.enabledModels),
+    reflectionMode: raw.reflectionMode === 'preflight' ? 'preflight' : 'after',
+    reflectionControlGroup: bool(raw.reflectionControlGroup, false),
   };
 }
 

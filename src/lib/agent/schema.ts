@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS agent_model_policies (
   fast_override_json TEXT,
   reflection_every INTEGER CHECK (reflection_every IS NULL OR reflection_every BETWEEN 1 AND 20),
   focus TEXT CHECK (focus IS NULL OR length(focus) <= 500),
+  placement TEXT CHECK (placement IS NULL OR placement IN ('tail', 'system')),
   note TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
@@ -152,6 +153,18 @@ CREATE TABLE IF NOT EXISTS agent_usage_daily (
   PRIMARY KEY (user_id, day, kind)
 );
 
+CREATE TABLE IF NOT EXISTS agent_effect_daily (
+  day TEXT NOT NULL,
+  model_id_lower TEXT NOT NULL,
+  arm TEXT NOT NULL CHECK (arm IN ('treated', 'holdout')),
+  requests INTEGER NOT NULL DEFAULT 0,
+  conversations INTEGER NOT NULL DEFAULT 0,
+  tool_results INTEGER NOT NULL DEFAULT 0,
+  tool_errors INTEGER NOT NULL DEFAULT 0,
+  repeat_calls INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, model_id_lower, arm)
+);
+
 CREATE TABLE IF NOT EXISTS agent_audit (
   id TEXT PRIMARY KEY,
   at INTEGER NOT NULL,
@@ -172,6 +185,12 @@ export interface AgentAdditiveColumn {
 
 export const AGENT_ADDITIVE_COLUMNS: readonly AgentAdditiveColumn[] = [
   { table: 'request_logs', column: 'agent_applied', definition: 'agent_applied TEXT' },
+  {
+    table: 'agent_model_policies',
+    column: 'placement',
+    definition:
+      "placement TEXT CHECK (placement IS NULL OR placement IN ('tail', 'system'))",
+  },
 ];
 
 /** Indexes that reference an additive column (none today; kept for symmetry with media). */

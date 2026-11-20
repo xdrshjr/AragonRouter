@@ -4,6 +4,7 @@ import { fastBreaker } from '@/lib/agent/fast/breaker';
 import { bookkeeping } from '@/lib/agent/bookkeeping';
 import { loadAgentConfig } from '@/lib/agent/config';
 import { pruneAudit } from '@/lib/agent/audit';
+import { purgeEffect } from '@/lib/agent/effect/repository';
 import { AGENT_LIMITS } from '@/lib/agent/limits';
 import { runGeneMaintenance } from '@/lib/agent/gene/maintenance';
 import { purgeMemoryTombstones } from '@/lib/agent/memory/repository';
@@ -17,6 +18,7 @@ export interface BeatResult {
   runsPruned: number;
   usagePruned: number;
   auditPruned: number;
+  effectPurged: number;
   memoryTombstones: number;
   pendingSwept: number;
   genes: ReturnType<typeof runGeneMaintenance>;
@@ -29,6 +31,7 @@ export function runMaintenanceBeat(now: number = Date.now()): BeatResult {
     runsPruned: pruneRuns(config.retention.runsDays, now),
     usagePruned: pruneUsage(AGENT_LIMITS.usageRetentionDays, now),
     auditPruned: pruneAudit(AGENT_LIMITS.auditRetentionDays, now),
+    effectPurged: purgeEffect(AGENT_LIMITS.effectRetentionDays, now),
     memoryTombstones: purgeMemoryTombstones(now),
     pendingSwept: pendingReviews().sweep(now),
     genes: runGeneMaintenance(now, {

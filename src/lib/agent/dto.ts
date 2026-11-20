@@ -6,6 +6,7 @@
  * The console keeps its own copies of these shapes (`components/console/api/*-shapes.ts`);
  * this file is the single source both sides are written against.
  */
+import type { EffectComparison } from '@/lib/agent/effect/stats';
 import type {
   AgentFeature,
   AgentRunKind,
@@ -132,6 +133,8 @@ export interface AgentRunDto {
   username?: string | null;
   /** Ids, counts and codes only; a reflection row also carries `advice` (<= 600 chars). */
   detail: Record<string, unknown>;
+  /** The member's rating of a reflection advice; `null` = unrated or not an advice row. */
+  feedback: 'helpful' | 'noise' | null;
 }
 
 export interface EffectivePrefsDto {
@@ -173,6 +176,10 @@ export interface OverviewDto {
   masterOn: boolean;
   /** Public model names for which at least one feature is on for this member. */
   enabledModels: string[];
+  /** Some conversations get no reflection on purpose, to measure whether it helps. */
+  reflectionControlGroup: boolean;
+  /** `preflight` makes tool-result requests wait briefly for a review (preview cannot show it). */
+  reflectionMode: 'after' | 'preflight';
 }
 
 export interface PreviewDto {
@@ -212,7 +219,14 @@ export interface ClientAgentStatusDto {
     geneLearning: LearningMode;
     memoryLearning: LearningMode;
   } | null;
-  models: { id: string; reflection: boolean; gene: boolean; memory: boolean }[];
+  models: {
+    id: string;
+    reflection: boolean;
+    /** `preflight`: a request may wait for a review; the response header then carries `wait=`. */
+    reflectionMode: 'after' | 'preflight';
+    gene: boolean;
+    memory: boolean;
+  }[];
   counts: { genes: number; memories: number; inbox: number };
 }
 
@@ -239,6 +253,8 @@ export interface AdminModelRowDto {
   fastOverride: FastTarget | null;
   reflectionEvery: number | null;
   focus: string | null;
+  /** `null` inherits the global placement. */
+  placement: 'tail' | 'system' | null;
   note: string;
   /** A policy row whose model no longer exists in the catalog. */
   orphan: boolean;
@@ -259,6 +275,23 @@ export interface FastModelTestDto {
   sample: string;
 }
 
+/** Injection-shape health: models that look refused by their upstream, and unlisted wrappers. */
+export interface CompatDto {
+  suspects: { modelId: string; accepted: number; rejected: number }[];
+  unknownTags: { tag: string; count: number }[];
+  /** Start of the observation window (epoch ms): both lists only cover the time since. */
+  since: number;
+}
+
+/** Waits added by preflight reviews in the stats window (`null` percentiles: no data). */
+export interface PreflightStatsDto {
+  count: number;
+  timeouts: number;
+  p50Ms: number | null;
+  p95Ms: number | null;
+  since: number;
+}
+
 export interface AdminStatsDto {
   series: { day: string; injected: number; reviews: number; advice: number; learnProposals: number; failures: number }[];
   totals: { injected: number; reviews: number; advice: number; learned: number; failures: number };
@@ -268,8 +301,26 @@ export interface AdminStatsDto {
   /** Process start (epoch ms): `bySkip` only covers the time since. */
   bySkipSince: number;
   droppedBookkeeping: number;
+  preflight: PreflightStatsDto;
+  /** Reflection advice in the window by member rating. */
+  advice: { helpful: number; noise: number; unrated: number };
   /** Public models with at least one feature on. */
   enabledModels: { modelId: string; reflection: boolean; gene: boolean; memory: boolean }[];
+  compat: CompatDto;
+}
+
+/** `GET /api/admin/agent/effect`: reflection arm against the control group. */
+export interface EffectDto {
+  days: number;
+  /** Public model id the numbers are limited to; `null` = every model. */
+  model: string | null;
+  comparison: EffectComparison;
+  /** Fast-model tokens over the window (all models: usage has no model axis). */
+  fastTokens: number;
+  /** Tokens spent per avoided tool failure; `null` unless reflection was shown to help. */
+  tokensPerAvoidedFailure: number | null;
+  holdoutPercent: number;
+  since: number;
 }
 
 export interface TierMatrixDto {
@@ -293,6 +344,8 @@ export interface AdminUserDetailDto extends AdminUserRowDto {
   disabledReason: string | null;
   prefs: Omit<PrefsDto, 'reveals' | 'fast' | 'layerOn' | 'masterOn'>;
   usage: { day: string; kind: 'fast' | 'learn'; calls: number; inputTokens: number; outputTokens: number }[];
+  /** This user's reflection advice over 30 days by their own rating. */
+  advice: { helpful: number; noise: number; unrated: number };
 }
 
 export interface AdminContentDto {

@@ -11,6 +11,7 @@ import { Tabs } from '@/components/ui/Tabs';
 import { listAgentGenes } from '@/components/console/api';
 import { describeAgentFailure } from '@/components/console/agent/agent-copy';
 import { GeneDrawer, NEW_GENE } from '@/components/console/agent/GeneDrawer';
+import { GeneTransfer } from '@/components/console/agent/GeneTransfer';
 import { GeneTable } from '@/components/console/agent/GeneTable';
 import { useCursorList, useDebouncedValue } from '@/components/console/agent/use-agent-query';
 import { useI18n } from '@/i18n/LocaleProvider';
@@ -21,10 +22,12 @@ const PAGE_SIZE = 30;
 export interface GenesTabProps {
   /** The overview counters are stale (a gene was created, accepted, archived, deleted). */
   onChanged: () => void;
+  /** Show the inbox tab (where imported genes wait). */
+  onOpenInbox?: () => void;
 }
 
 /** Search, filters, the gene table and the drawer that edits one gene. */
-export function GenesTab({ onChanged }: GenesTabProps): ReactNode {
+export function GenesTab({ onChanged, onOpenInbox }: GenesTabProps): ReactNode {
   const { t } = useI18n();
   const [status, setStatus] = useState<StatusFilter>('published');
   const [type, setType] = useState('');
@@ -52,9 +55,18 @@ export function GenesTab({ onChanged }: GenesTabProps): ReactNode {
             { value: 'archived', label: t('agent.genes.statusArchived') },
           ]}
         />
-        <Button size="sm" leftIcon={<Plus size={14} aria-hidden="true" />} onClick={() => setOpenId(NEW_GENE)}>
-          {t('agent.genes.new')}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <GeneTransfer
+            onImported={() => {
+              list.refresh();
+              onChanged();
+            }}
+            onOpenInbox={() => onOpenInbox?.()}
+          />
+          <Button size="sm" leftIcon={<Plus size={14} aria-hidden="true" />} onClick={() => setOpenId(NEW_GENE)}>
+            {t('agent.genes.new')}
+          </Button>
+        </div>
       </div>
       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
         <Input

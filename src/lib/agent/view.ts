@@ -120,6 +120,11 @@ export function memoryToInboxItem(memory: MemoryNote): InboxItemDto {
   };
 }
 
+function feedbackOf(run: AgentRun): 'helpful' | 'noise' | null {
+  const { feedback } = run.detail;
+  return feedback === 'helpful' || feedback === 'noise' ? feedback : null;
+}
+
 /** Member view of one activity row (advice text is the user's own data). */
 export function toRunDto(run: AgentRun, keys: ReadonlyMap<string, string>): AgentRunDto {
   return {
@@ -136,6 +141,7 @@ export function toRunDto(run: AgentRun, keys: ReadonlyMap<string, string>): Agen
     latencyMs: run.latencyMs,
     turn: run.turn,
     detail: run.detail,
+    feedback: feedbackOf(run),
   };
 }
 

@@ -9,11 +9,14 @@ import {
 } from '@/components/console/intelligence/intelligence-copy';
 import {
   AGENT_FEATURES,
+  MIN_RATED_ADVICE,
+  type AdviceTally,
   type AgentConfigView,
   type AgentStats,
 } from '@/components/console/intelligence/intelligence-types';
 import {
   checklistItems,
+  helpfulPercent,
   seriesValues,
   showChecklist,
   skipBars,
@@ -21,6 +24,9 @@ import {
   type ChecklistStep,
   type TabId,
 } from '@/components/console/intelligence/intelligence-view';
+import { CompatCard } from '@/components/console/intelligence/CompatCard';
+import { PreflightChip } from '@/components/console/intelligence/PreflightChip';
+import { EffectCard } from '@/components/console/intelligence/EffectCard';
 import { formatCompactNumber, formatNumber } from '@/components/console/format';
 import { StatCard } from '@/components/console/StatCard';
 import { useAdminQuery } from '@/components/console/use-admin-query';
@@ -74,10 +80,17 @@ export function OverviewTab(props: OverviewTabProps): ReactNode {
       ) : (
         <>
           <StatRow stats={stats} />
+          <PreflightChip stats={stats} isActive={props.config.reflection.mode === 'preflight'} />
+          <EffectCard
+            holdoutPercent={props.config.reflection.holdoutPercent}
+            models={(stats?.enabledModels ?? []).filter((m) => m.reflection).map((m) => m.modelId)}
+            onGoTab={props.onGoTab}
+          />
           <div className="grid gap-4 lg:grid-cols-2">
             <EnabledModelsCard stats={stats} onGoTab={props.onGoTab} />
             <SkipCard stats={stats} />
           </div>
+          <CompatCard stats={stats} onGoTab={props.onGoTab} />
         </>
       )}
     </div>
@@ -200,6 +213,7 @@ function StatRow({ stats }: { stats: AgentStats | null }): ReactNode {
             <span className="block">
               {noData ? t('intelligence.common.dash') : t('intelligence.overview.reviewsHint', { advice: formatNumber(stats?.totals.advice ?? 0) })}
             </span>
+            {stats ? <HelpfulRate advice={stats.advice} /> : null}
             <Sparkline values={seriesValues(stats, (p) => p.reviews)} label={labels.reviews} />
           </>
         }
@@ -232,6 +246,22 @@ function StatRow({ stats }: { stats: AgentStats | null }): ReactNode {
         }
       />
     </div>
+  );
+}
+
+/** Share of rated advice that members called helpful; a handful of ratings says nothing. */
+function HelpfulRate({ advice }: { advice: AdviceTally }): ReactNode {
+  const { t } = useI18n();
+  const rated = advice.helpful + advice.noise;
+  const percent = helpfulPercent(advice);
+  const text =
+    percent === null
+      ? t('intelligence.overview.helpfulRateFew', { count: rated, min: MIN_RATED_ADVICE })
+      : t('intelligence.overview.helpfulRateValue', { percent, count: formatNumber(rated) });
+  return (
+    <span className="block">
+      {t('intelligence.overview.helpfulRate')}: {text}
+    </span>
   );
 }
 

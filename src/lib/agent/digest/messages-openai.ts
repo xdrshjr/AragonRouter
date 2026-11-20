@@ -86,10 +86,10 @@ export function parseOpenAiMessage(raw: unknown): ParsedMessage | null {
         },
       ],
     };
-    return { message, textBlocks: [], fullText: '' };
+    return { message, textBlocks: [], fullText: '', rawText: '' };
   }
   const limit = role === 'user' ? AGENT_LIMITS.userTextChars : AGENT_LIMITS.assistantTextChars;
   const toolCalls = role === 'assistant' ? sketchCalls(record.tool_calls) : [];
   const message: NeutralMessage = { role, text: clip(fullText, limit), toolCalls, toolResults: [] };
-  return { message, textBlocks, fullText };
+  return { message, textBlocks, fullText, rawText: role === 'user' ? (parts[0] ?? '') : '' };
 }

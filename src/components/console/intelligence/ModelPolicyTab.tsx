@@ -8,6 +8,7 @@ import {
   patchAgentModels,
   putAgentModel,
 } from '@/components/console/api';
+import { BatchProbeBar } from '@/components/console/intelligence/BatchProbeBar';
 import { ModelPolicyDrawer } from '@/components/console/intelligence/ModelPolicyDrawer';
 import { ModelPolicyTable } from '@/components/console/intelligence/ModelPolicyTable';
 import type {
@@ -32,7 +33,9 @@ import {
   type ModelPreset,
   type ModelStateFilter,
 } from '@/components/console/intelligence/intelligence-view';
+import { batchCandidates, hasRefusal } from '@/components/console/intelligence/probe-view';
 import { useIntelligenceToasts } from '@/components/console/intelligence/use-intelligence-toast';
+import { useProbeReports } from '@/components/console/intelligence/use-probe-reports';
 import { useCardLayout } from '@/components/console/capabilities/use-card-layout';
 import { useAdminQuery } from '@/components/console/use-admin-query';
 import { Button } from '@/components/ui/Button';
@@ -183,16 +186,23 @@ function ModelWorkbench(props: WorkbenchProps): ReactNode {
   const { t } = useI18n();
   const narrow = useCardLayout();
   const writes = useModelWrites(props);
+  const probes = useProbeReports(props.refresh);
   const [filter, setFilter] = useState<ModelFilter>({ query: '', state: 'all', kind: 'all' });
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [openId, setOpenId] = useState<string | null>(null);
 
   const visible = filterModelRows(props.rows, filter);
   const open = props.rows.find((row) => row.modelId === openId) ?? null;
+  const refused = new Set(
+    props.rows
+      .filter((row) => hasRefusal(probes.reports.get(row.modelId.toLowerCase())))
+      .map((row) => row.modelId.toLowerCase()),
+  );
 
   return (
     <div className="space-y-3">
       <FilterBar filter={filter} onChange={setFilter} shown={visible.length} total={props.rows.length} />
+      <BatchProbeBar candidates={batchCandidates(props.rows)} batch={probes.batch} />
       {selected.size > 0 ? (
         <BulkBar
           count={selected.size}
@@ -228,6 +238,7 @@ function ModelWorkbench(props: WorkbenchProps): ReactNode {
             void writes.restore(id, true);
           }}
           onGoToFastModel={props.onGoToFastModel}
+          refused={refused}
         />
       )}
       <ModelPolicyDrawer
@@ -240,6 +251,9 @@ function ModelWorkbench(props: WorkbenchProps): ReactNode {
         }}
         onSave={writes.savePolicy}
         onRestore={(id) => writes.restore(id, false)}
+        probeReport={open ? (probes.reports.get(open.modelId.toLowerCase()) ?? null) : null}
+        onProbeReport={probes.record}
+        onApplyPlacement={probes.applyPlacement}
       />
     </div>
   );

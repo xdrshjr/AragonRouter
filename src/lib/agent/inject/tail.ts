@@ -1,6 +1,7 @@
+import type { Placement } from '@/lib/agent/types';
 import type { Protocol } from '@/lib/types';
 
-export type Placement = 'tail' | 'system';
+export type { Placement };
 type Json = Record<string, unknown>;
 
 export type TailResult =

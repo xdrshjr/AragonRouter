@@ -3,6 +3,7 @@ import {
   AGENT_TIERS,
   DEFAULT_CONFIG_VIEW,
   LEARNING_MODES,
+  type AdviceTally,
   type AgentConfigView,
   type AgentFeature,
   type AgentStats,
@@ -13,6 +14,11 @@ import {
   type FastModelTestResult,
   type FastTarget,
   type ModelRow,
+  type Placement,
+  type ProbeRecommendation,
+  type ProbeReport,
+  type ProbeShapeResult,
+  type ProbeVerdict,
   type SkipReason,
   type TierMatrix,
 } from '@/components/console/intelligence/intelligence-types';
@@ -141,6 +147,7 @@ export function normalizeConfig(raw: unknown): AgentConfigView {
       when: oneOf(reflection.when, ['agentic', 'always'] as const, d.reflection.when),
       focus: text(reflection.focus),
       ttlSec: num(reflection.ttlSec, d.reflection.ttlSec),
+    holdoutPercent: num(reflection.holdoutPercent, d.reflection.holdoutPercent),
     },
     gene: {
       retrieveTopK: num(gene.retrieveTopK, d.gene.retrieveTopK),
@@ -173,6 +180,10 @@ export function normalizeConfig(raw: unknown): AgentConfigView {
   };
 }
 
+export function readPlacement(value: unknown): Placement | null {
+  return value === 'tail' || value === 'system' ? value : null;
+}
+
 export function normalizeModelRow(raw: unknown): ModelRow {
   const r = objectOf(raw, 'agent model');
   return {
@@ -185,6 +196,7 @@ export function normalizeModelRow(raw: unknown): ModelRow {
     fastOverride: readFastTarget(r.fastOverride),
     reflectionEvery: readOptionalCount(r.reflectionEvery),
     focus: readOptionalText(r.focus),
+    placement: readPlacement(r.placement),
     note: text(r.note),
     orphan: bool(r.orphan, false),
   };
@@ -238,11 +250,35 @@ export function normalizeFastTest(raw: unknown): FastModelTestResult {
 }
 
 const SKIP_REASONS: readonly SkipReason[] = [
+  'preflight_busy', 'preflight_slow', 'preflight_aborted', 'reflection_holdout',
   'layer_off', 'master_off', 'no_subject', 'header_off', 'admin_disabled_user', 'user_off',
-  'tier_denied', 'model_not_enabled', 'feature_user_off', 'no_fast_model', 'breaker_open',
+  'inject_rejected', 'tier_denied', 'model_not_enabled', 'feature_user_off', 'no_fast_model', 'breaker_open',
   'quota_exhausted', 'no_user_tail', 'already_injected', 'no_conversation', 'plan_error',
   'not_onboarded', 'inject_error',
 ];
+
+export function readAdviceTally(raw: unknown): AdviceTally {
+  const r = rec(raw);
+  return { helpful: readCount(r.helpful), noise: readCount(r.noise), unrated: readCount(r.unrated) };
+}
+
+function normalizeCompat(raw: unknown): AgentStats['compat'] {
+  const r = rec(raw);
+  const list = (value: unknown): Rec[] => (Array.isArray(value) ? value.map(rec) : []);
+  return {
+    suspects: list(r.suspects)
+      .filter((p) => typeof p.modelId === 'string' && p.modelId.length > 0)
+      .map((p) => ({
+        modelId: text(p.modelId),
+        accepted: readCount(p.accepted),
+        rejected: readCount(p.rejected),
+      })),
+    unknownTags: list(r.unknownTags)
+      .filter((p) => typeof p.tag === 'string' && p.tag.length > 0)
+      .map((p) => ({ tag: text(p.tag), count: readCount(p.count) })),
+    since: readOptionalCount(r.since),
+  };
+}
 
 export function normalizeStats(raw: unknown): AgentStats {
   const r = objectOf(raw, 'agent stats');
@@ -278,7 +314,15 @@ export function normalizeStats(raw: unknown): AgentStats {
       .filter((p) => (SKIP_REASONS as readonly string[]).includes(String(p.reason)))
       .map((p) => ({ reason: p.reason as SkipReason, count: readCount(p.count) })),
     bySkipSince: readOptionalCount(r.bySkipSince),
+    preflight: {
+      count: readCount(rec(r.preflight).count),
+      timeouts: readCount(rec(r.preflight).timeouts),
+      p50Ms: readOptionalCount(rec(r.preflight).p50Ms),
+      p95Ms: readOptionalCount(rec(r.preflight).p95Ms),
+    },
     droppedBookkeeping: readCount(r.droppedBookkeeping),
+    compat: normalizeCompat(r.compat),
+    advice: readAdviceTally(r.advice),
     enabledModels: list(r.enabledModels).map((item) => {
       const p = rec(item);
       return {
@@ -286,6 +330,46 @@ export function normalizeStats(raw: unknown): AgentStats {
         reflection: bool(p.reflection, false),
         gene: bool(p.gene, false),
         memory: bool(p.memory, false),
+      };
+    }),
+  };
+}
+
+const VERDICTS: readonly ProbeVerdict[] = ['accepted', 'rejected', 'inconclusive'];
+
+function readShapeResult(raw: unknown): ProbeShapeResult {
+  const r = rec(raw);
+  return {
+    verdict: oneOf(r.verdict, VERDICTS, 'inconclusive'),
+    status: readOptionalCount(r.status),
+    excerpt: text(r.excerpt),
+    latencyMs: readCount(r.latencyMs),
+  };
+}
+
+function readRecommendation(value: unknown): ProbeRecommendation {
+  return value === 'tail' || value === 'system' || value === 'none' ? value : null;
+}
+
+export function normalizeProbeReport(raw: unknown): ProbeReport {
+  const r = objectOf(raw, 'probe report');
+  const targets = Array.isArray(r.targets) ? r.targets : [];
+  return {
+    modelId: readIdentifier(r.modelId, 'probe report'),
+    at: readCount(r.at),
+    skipped: readCount(r.skipped),
+    recommendation: readRecommendation(r.recommendation),
+    targets: targets.map((item) => {
+      const p = rec(item);
+      const shapes = rec(p.shapes);
+      return {
+        label: text(p.label),
+        protocol: p.protocol === 'openai' ? ('openai' as const) : ('anthropic' as const),
+        shapes: {
+          tail_after_tool: readShapeResult(shapes.tail_after_tool),
+          system: shapes.system ? readShapeResult(shapes.system) : null,
+        },
+        recommendation: readRecommendation(p.recommendation),
       };
     }),
   };

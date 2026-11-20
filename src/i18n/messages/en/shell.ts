@@ -11,6 +11,7 @@ export const shell = {
   'shell.sections.label': 'Console sections',
   'shell.badge.adminOnly': 'Admin only',
   'shell.badge.admin': 'Admin',
+  'shell.inbox.waiting': 'Items waiting for your review: {count}',
   'shell.role.admin': 'admin',
   'shell.role.member': 'member',
   'shell.session.checking': 'Checking your session',

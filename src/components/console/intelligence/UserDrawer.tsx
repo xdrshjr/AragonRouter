@@ -187,6 +187,14 @@ function UsageSection({ detail }: { detail: AdminUserDetail }): ReactNode {
   return (
     <section>
       <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted">{t('intelligence.user.usage')}</h3>
+      <p className="mb-2 text-xs text-muted">
+        {t('intelligence.user.advice')}:{' '}
+        {t('intelligence.user.adviceValue', {
+          helpful: detail.advice.helpful,
+          noise: detail.advice.noise,
+          unrated: detail.advice.unrated,
+        })}
+      </p>
       {detail.usage.length === 0 ? (
         <p className="text-sm text-muted">{t('intelligence.user.usageEmpty')}</p>
       ) : (

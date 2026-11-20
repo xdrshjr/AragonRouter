@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { getFastModelOptions } from '@/components/console/api';
+import { formatLatency } from '@/components/console/format';
 import { BreakerBadge } from '@/components/console/intelligence/BreakerBadge';
 import { FastModelPicker } from '@/components/console/intelligence/FastModelPicker';
 import { FastModelTest } from '@/components/console/intelligence/FastModelTest';
@@ -54,11 +55,17 @@ export function FastModelTab(props: FastModelTabProps): ReactNode {
       />
     );
   }
-  const loaded = options.data;
+  return <FastModelBody {...props} options={options.data} />;
+}
+
+/** Remembers the latest test latency of this page visit so the preflight hint can use it. */
+function FastModelBody(props: FastModelTabProps & { options: FastModelOptions }): ReactNode {
+  const [testedMs, setTestedMs] = useState<number | null>(null);
+  const loaded = props.options;
   return (
     <div className="space-y-4">
-      <TargetCard {...props} options={loaded} />
-      <ReflectionCard config={props.config} onSave={props.onSave} />
+      <TargetCard {...props} options={loaded} onTestLatency={setTestedMs} />
+      <ReflectionCard config={props.config} onSave={props.onSave} testedMs={testedMs} />
       <BreakerCard
         breaker={props.breaker}
         config={props.config}
@@ -69,9 +76,12 @@ export function FastModelTab(props: FastModelTabProps): ReactNode {
   );
 }
 
-type TargetCardProps = FastModelTabProps & { options: FastModelOptions };
+type TargetCardProps = FastModelTabProps & {
+  options: FastModelOptions;
+  onTestLatency: (latencyMs: number) => void;
+};
 
-function TargetCard({ config, options, onSave }: TargetCardProps): ReactNode {
+function TargetCard({ config, options, onSave, onTestLatency }: TargetCardProps): ReactNode {
   const { t } = useI18n();
   const toasts = useIntelligenceToasts();
   const stored = config.fast.target;
@@ -102,7 +112,11 @@ function TargetCard({ config, options, onSave }: TargetCardProps): ReactNode {
         <p className="rounded-md border border-border bg-surface-2 px-3 py-2 text-xs leading-5 text-muted">
           {t('intelligence.fast.privacy')} {t('intelligence.fast.sameModelHint')}
         </p>
-        <FastModelTest target={draft} hasSubject={isCompleteTarget(draft) || stored !== null} />
+        <FastModelTest
+          target={draft}
+          hasSubject={isCompleteTarget(draft) || stored !== null}
+          onLatency={onTestLatency}
+        />
         <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
@@ -133,10 +147,48 @@ function TargetCard({ config, options, onSave }: TargetCardProps): ReactNode {
   );
 }
 
+const HOLDOUT_MAX = 50;
+const HOLDOUT_STEP = 5;
+
+/** Share of conversations kept without reflection so the overview can measure whether it helps. */
+function HoldoutSlider({ percent, onChange }: { percent: number; onChange: (value: number) => void }): ReactNode {
+  const { t } = useI18n();
+  const id = useId();
+  const shown = `${percent}%`;
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <label htmlFor={id} className="text-xs font-medium text-text">
+          {t('intelligence.review.holdout')}
+        </label>
+        <span className="tabular text-xs text-muted">{shown}</span>
+      </div>
+      <input
+        id={id}
+        type="range"
+        min={0}
+        max={HOLDOUT_MAX}
+        step={HOLDOUT_STEP}
+        value={percent}
+        aria-valuetext={shown}
+        aria-describedby={`${id}-hint`}
+        className="h-6 w-full cursor-pointer accent-brand"
+        onChange={(event) => {
+          onChange(Number(event.target.value));
+        }}
+      />
+      <p id={`${id}-hint`} className="text-[11px] leading-4 text-muted">
+        {t('intelligence.review.holdoutHint')}
+      </p>
+    </div>
+  );
+}
+
 function ReflectionCard({
   config,
   onSave,
-}: Pick<FastModelTabProps, 'config' | 'onSave'>): ReactNode {
+  testedMs,
+}: Pick<FastModelTabProps, 'config' | 'onSave'> & { testedMs: number | null }): ReactNode {
   const { t } = useI18n();
   const toasts = useIntelligenceToasts();
   const [draft, setDraft] = useState(config.reflection);
@@ -181,14 +233,13 @@ function ReflectionCard({
           <ModeOption
             checked={draft.mode === 'preflight'}
             label={t('intelligence.review.modePreflight', { seconds })}
-            // Preflight is not delivered yet: the server treats it as asynchronous, so the
-            // option is shown but cannot be newly chosen (a saved value stays visible).
-            isDisabled={draft.mode !== 'preflight'}
-            hint={t('intelligence.review.modePreflightSoon')}
             onSelect={() => {
               set('mode', 'preflight');
             }}
           />
+          {draft.mode === 'preflight' ? (
+            <PreflightNote seconds={seconds} limitMs={timeoutMs} testedMs={testedMs} />
+          ) : null}
         </fieldset>
         <div className="grid gap-3 sm:grid-cols-2">
           <NumberField
@@ -233,6 +284,12 @@ function ReflectionCard({
             }}
           />
         </div>
+        <HoldoutSlider
+          percent={draft.holdoutPercent}
+          onChange={(value) => {
+            set('holdoutPercent', value);
+          }}
+        />
         <Button
           size="sm"
           disabled={!dirty}
@@ -253,34 +310,55 @@ function ModeOption({
   checked,
   label,
   onSelect,
-  isDisabled = false,
-  hint,
 }: {
   checked: boolean;
   label: string;
   onSelect: () => void;
-  isDisabled?: boolean;
-  hint?: string;
 }): ReactNode {
   return (
-    <label
-      className={`flex items-start gap-2 text-sm leading-6 ${
-        isDisabled ? 'cursor-not-allowed text-muted' : 'cursor-pointer text-text'
-      }`}
-    >
+    <label className="flex cursor-pointer items-start gap-2 text-sm leading-6 text-text">
       <input
         type="radio"
         name="review-mode"
         checked={checked}
-        disabled={isDisabled}
         onChange={onSelect}
         className="mt-1.5 h-3.5 w-3.5 accent-[color:var(--brand)]"
       />
-      <span>
-        {label}
-        {isDisabled && hint ? <span className="ml-2 text-xs text-muted">{hint}</span> : null}
-      </span>
+      <span>{label}</span>
     </label>
+  );
+}
+
+/**
+ * What preflight costs, in the administrator's own numbers. It turns red when this visit's last
+ * fast-model test was slower than the limit: most waits would then time out and be wasted.
+ */
+export function PreflightNote({
+  seconds,
+  limitMs,
+  testedMs,
+}: {
+  seconds: number;
+  limitMs: number;
+  testedMs: number | null;
+}): ReactNode {
+  const { t } = useI18n();
+  const slow = testedMs !== null && testedMs > limitMs;
+  const tone = slow
+    ? 'border-danger/40 bg-[color:var(--danger-soft)] text-[color:var(--danger-text)]'
+    : 'border-warning/40 bg-[color:var(--warning-soft)] text-warning';
+  return (
+    <div role="note" className={`rounded-md border px-3 py-2 text-xs leading-5 ${tone}`}>
+      <p>{t('intelligence.review.preflightNote', { seconds })}</p>
+      {slow ? (
+        <p className="mt-1 font-medium">
+          {t('intelligence.review.preflightSlow', {
+            latency: formatLatency(testedMs),
+            seconds,
+          })}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

@@ -8,6 +8,7 @@ export const shell: Record<keyof typeof EnShell, string> = {
   'shell.sections.label': '控制台分区',
   'shell.badge.adminOnly': '仅管理员',
   'shell.badge.admin': '管理员',
+  'shell.inbox.waiting': '{count} 项待确认',
   'shell.role.admin': '管理员',
   'shell.role.member': '成员',
   'shell.session.checking': '正在检查登录状态',

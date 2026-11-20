@@ -97,6 +97,8 @@ export function overviewDto(userId: string, now: number = Date.now()): OverviewD
     layerOn: getAgentLayerMode() === 'on',
     masterOn: config.enabled,
     enabledModels: enabledModelsFor(userId),
+    reflectionControlGroup: config.reflection.holdoutPercent > 0,
+    reflectionMode: config.reflection.mode,
   };
 }
 
@@ -210,6 +212,7 @@ export function clientStatus(ownerUserId: string | null): ClientAgentStatusDto {
     return {
       id,
       reflection: policy ? policy.reflection : config.defaults.reflection,
+      reflectionMode: config.reflection.mode,
       gene: policy ? policy.gene : config.defaults.gene,
       memory: policy ? policy.memory : config.defaults.memory,
     };

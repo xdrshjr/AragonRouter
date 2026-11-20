@@ -277,6 +277,11 @@ export {
   testFastModel,
 } from './intelligence';
 export type { AgentRunQuery, AgentUserQuery } from './intelligence';
+export { listAgentProbes, runAgentProbe } from './intelligence-probe';
+export type { ProbeOverview } from './intelligence-probe';
+export { rateAgentAdvice } from './agent-feedback';
+export { getAgentEffect } from './intelligence-effect';
+export type { EffectArm, EffectRate, EffectView, EffectVerdict } from './intelligence-effect';
 
 /**
  * The member "My Agent" client (`/api/me/agent/**`): genes, memories, inbox, activity,
@@ -289,12 +294,15 @@ export {
   deleteAgentMemory,
   eraseAgentData,
   exportAgentData,
+  exportAgentGenes,
   exportAgentMemories,
   getAgentGene,
   getAgentInbox,
+  getAgentInboxCount,
   getAgentMemory,
   getAgentOverview,
   getAgentPrefs,
+  importAgentGenes,
   importAgentMemories,
   listAgentGenes,
   listAgentMemories,
@@ -309,4 +317,4 @@ export {
   updateAgentGene,
   updateAgentMemory,
 } from './agent';
-export type { GeneQuery, InboxEdits, MemoryQuery, RunQuery } from './agent';
+export type { GeneImportOutcome, GeneQuery, InboxCount, InboxEdits, MemoryQuery, RunQuery } from './agent';

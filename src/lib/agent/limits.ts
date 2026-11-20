@@ -62,6 +62,23 @@ export const AGENT_LIMITS = {
   learnEveryTurns: 10,
   importMaxItems: 200,
   importMaxBytes: 1024 * 1024,
+  /* ---- iteration 2 (spec P2-15): never reuse importMaxBytes / importMaxItems, they belong to memory import ---- */
+  preflightMaxInFlight: 8,
+  preflightSlowStreak: 5,
+  preflightSlowCooldownMs: 60_000,
+  probeTimeoutMs: 30_000,
+  probeMaxProviders: 4,
+  probeResultCap: 200,
+  placementWatchWindowMs: 3_600_000,
+  placementWatchCap: 200,
+  unknownTagCap: 50,
+  unknownTagMinCount: 3,
+  effectMinSample: 300,
+  effectMinConversations: 30,
+  effectDesignEffect: 4,
+  effectRetentionDays: 180,
+  geneImportMaxGenes: 50,
+  geneImportMaxBytes: 524_288,
 } as const;
 
 export const GENE_LIMITS = {
@@ -100,7 +117,11 @@ export const GENE_SCORE = {
 export const AGENT_HEADER = 'x-aragon-agent';
 export const AGENT_CONVERSATION_HEADER = 'x-aragon-conversation';
 
-/** Tags a client wraps around boilerplate inside user messages; their content is dropped. */
+/**
+ * Tags a client wraps around boilerplate inside user messages; the whole block, content
+ * included, is dropped. The list comes from the clients' public formats, not from captured
+ * traffic (see the unknown-tag counter for how to extend it with real data).
+ */
 export const CLIENT_ENVELOPE_TAGS: readonly string[] = [
   'system-reminder',
   'user-prompt-submit-hook',
@@ -111,4 +132,25 @@ export const CLIENT_ENVELOPE_TAGS: readonly string[] = [
   'command-message',
   'command-name',
   'local-command-stdout',
+  'environment_context',
+  'user_instructions',
+  'custom_instructions',
+  'attached_files',
+  'additional_data',
+  'open_files',
+  'system_info',
+  'project_layout',
+  'git_status',
+  'available_skills',
+] as const;
+
+/**
+ * Tags a client wraps around what the user actually typed: only the markers are removed and
+ * the content is kept, otherwise retrieval and `#remember` would see an empty message.
+ */
+export const CLIENT_UNWRAP_TAGS: readonly string[] = [
+  'user_query',
+  'task',
+  'feedback',
+  'user_message',
 ] as const;

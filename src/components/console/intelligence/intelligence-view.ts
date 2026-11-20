@@ -1,12 +1,14 @@
-import type {
-  AgentConfigPatch,
-  AgentConfigView,
-  AgentFeature,
-  AgentStats,
-  BreakerInfo,
-  FastModelOptions,
-  FastTarget,
-  ModelRow,
+import {
+  MIN_RATED_ADVICE,
+  type AdviceTally,
+  type AgentConfigPatch,
+  type AgentConfigView,
+  type AgentFeature,
+  type AgentStats,
+  type BreakerInfo,
+  type FastModelOptions,
+  type FastTarget,
+  type ModelRow,
 } from '@/components/console/intelligence/intelligence-types';
 
 /** Pure helpers of the Intelligence panel: filtering, optimistic edits, clamps and geometry. */
@@ -345,4 +347,11 @@ export function revertFeature(
 /** Drop one row (a cleaned-up orphan). */
 export function withoutRow(rows: readonly ModelRow[], modelId: string): ModelRow[] {
   return rows.filter((row) => row.modelId !== modelId);
+}
+
+/** Percent of rated advice called helpful, or `null` while there are too few ratings to say. */
+export function helpfulPercent(advice: AdviceTally): number | null {
+  const rated = advice.helpful + advice.noise;
+  if (rated < MIN_RATED_ADVICE) return null;
+  return Math.round((advice.helpful / rated) * 100);
 }

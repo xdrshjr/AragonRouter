@@ -119,6 +119,9 @@ export const intelligence = {
   'intelligence.skip.planError': 'Planning error',
   'intelligence.skip.notOnboarded': 'User has not chosen learning yet',
   'intelligence.skip.injectError': 'Injection error',
+  'intelligence.skip.preflightBusy': 'Too many preflight waits at once',
+  'intelligence.skip.preflightSlow': 'Preflight paused after repeated timeouts',
+  'intelligence.skip.preflightAborted': 'Client left during a preflight wait',
 
   // Features
   'intelligence.feature.reflection': 'Reflection',
@@ -224,7 +227,17 @@ export const intelligence = {
   'intelligence.review.mode': 'Mode',
   'intelligence.review.modeAfter': 'Asynchronous (recommended, adds no latency)',
   'intelligence.review.modePreflight': 'Preflight (takes effect this turn, waits up to {seconds} s)',
-  'intelligence.review.modePreflightSoon': 'Coming soon',
+  'intelligence.overview.preflight': 'Preflight wait',
+  'intelligence.overview.preflightWaits':
+    'p50 {p50} · p95 {p95} · {count} waits, {timeouts} timed out (7 days)',
+  'intelligence.overview.preflightNone': 'No preflight waits recorded yet.',
+  'intelligence.review.preflightNote':
+    'Preflight makes every tool-result request wait for the fast model, up to {seconds} s. ' +
+    'Use it only when the fast model’s test latency is well below that. It also waits once for a ' +
+    'request that turns out to be the last turn.',
+  'intelligence.review.preflightSlow':
+    'The last test took {latency}, longer than the {seconds} s limit: most waits would time out ' +
+    'and the advice would be dropped.',
   'intelligence.review.everyTurns': 'Review every N turns',
   'intelligence.review.contextTurns': 'Look at the last N turns',
   'intelligence.review.maxChars': 'Advice length (characters)',
@@ -412,6 +425,102 @@ export const intelligence = {
   'intelligence.advanced.saveFailed': 'The settings could not be saved',
   'intelligence.advanced.revert': 'Revert changes',
   'intelligence.advanced.rangeHint': 'Range {min} to {max}',
+
+  // Does reflection help? (effect card, control group)
+  'intelligence.skip.reflectionHoldout': 'Control group (no reflection by design)',
+  'intelligence.effect.title': 'Does reflection help?',
+  'intelligence.effect.subtitle':
+    'Compares tool failure rates between conversations that got reflection and a control group that did not.',
+  'intelligence.effect.model': 'Model',
+  'intelligence.effect.allModels': 'All models',
+  'intelligence.effect.range': 'Time range',
+  'intelligence.effect.days': 'Last {days} days',
+  'intelligence.effect.barTreated': 'With reflection',
+  'intelligence.effect.barHoldout': 'Control group',
+  'intelligence.effect.barDetail': '{rate} tool failures, {results} tool results',
+  'intelligence.effect.rateNone': 'No data',
+  'intelligence.effect.better':
+    'Conversations with reflection had a tool failure rate {points} points lower (conservative range {low} to {high} points).',
+  'intelligence.effect.worse':
+    'Conversations with reflection had a tool failure rate {points} points higher (conservative range {low} to {high} points).',
+  'intelligence.effect.noDifference':
+    'No clear difference in tool failure rate (conservative range {low} to {high} points).',
+  'intelligence.effect.insufficient': 'Not enough data to judge yet.',
+  'intelligence.effect.progress':
+    'Collected {results} of {minResults} tool results and {conversations} of {minConversations} conversations in the smaller group.',
+  'intelligence.effect.cost': 'About {tokens} fast-model tokens per tool failure avoided.',
+  'intelligence.effect.repeat':
+    'Repeated calls per request: {treated} with reflection, {control} in the control group. Shown only, never used for the verdict.',
+  'intelligence.effect.caveat':
+    'The range is deliberately wide because results of one conversation are correlated. It compares groups; it does not prove cause.',
+  'intelligence.effect.off':
+    'The control group is off. Hold back a share of conversations from reflection to measure whether it helps.',
+  'intelligence.effect.enable': 'Set up the control group',
+  'intelligence.effect.failed': 'The comparison could not be loaded',
+  'intelligence.review.holdout': 'Control group (%)',
+  'intelligence.review.holdoutHint':
+    'This share of conversations gets no reflection advice and is used for comparison. Genes and memories still apply to them. Members see a note about it.',
+  'intelligence.overview.helpfulRate': 'Advice rated helpful',
+  'intelligence.overview.helpfulRateValue': '{percent}% of {count} ratings',
+  'intelligence.overview.helpfulRateFew': 'Not enough ratings yet ({count} of {min})',
+  'intelligence.user.advice': 'Advice ratings',
+  'intelligence.user.adviceValue': '{helpful} helpful, {noise} noise, {unrated} unrated',
+
+  // Compatibility check and placement (iteration 2)
+  'intelligence.skip.injectRejected': 'Upstream refused the injected text',
+  'intelligence.drawer.placement': 'Where the extra text goes',
+  'intelligence.drawer.placementHint':
+    'Inherit follows the instance default. Use system only for an upstream that refuses text after a tool result.',
+  'intelligence.placement.inherit': 'Inherit the instance default',
+  'intelligence.placement.tail': 'After the last user message',
+  'intelligence.placement.system': 'In the system prompt',
+  'intelligence.probe.title': 'Compatibility check',
+  'intelligence.probe.hint':
+    'Asks the upstream this model really goes to whether it accepts the injected text in each place.',
+  'intelligence.probe.run': 'Run check',
+  'intelligence.probe.running': 'Checking…',
+  'intelligence.probe.failed': 'The check for {model} could not run',
+  'intelligence.probe.confirmTitle': 'Check {model}?',
+  'intelligence.probe.confirmBody':
+    'This sends one or two requests of about 150 tokens to every upstream that serves this model: a route uses its first available target, a plain model uses the oldest enabled provider of each protocol, which is where its traffic goes. If both placements are refused, one more request without the envelope tells a placement problem from a tool-history one.',
+  'intelligence.probe.confirmPool':
+    'The requests use your credential pool like real traffic, so a failing key is counted as usual. Nothing is changed by the check itself.',
+  'intelligence.probe.cancel': 'Cancel',
+  'intelligence.probe.confirm': 'Send the check',
+  'intelligence.probe.shapeTail': 'After message',
+  'intelligence.probe.shapeSystem': 'System',
+  'intelligence.probe.verdictAccepted': 'accepted',
+  'intelligence.probe.verdictRejected': 'refused',
+  'intelligence.probe.verdictInconclusive': 'unclear',
+  'intelligence.probe.notTried': 'not tried',
+  'intelligence.probe.recTail': 'Every checked upstream accepts the default placement. No change needed.',
+  'intelligence.probe.recSystem': 'The default placement is refused but the system prompt is accepted. Use the system placement for this model.',
+  'intelligence.probe.recNone': 'An upstream refused both places. Consider turning the augmentations off for this model.',
+  'intelligence.probe.recUnknown': 'No safe recommendation: an answer was unclear, or the upstreams disagree. Read each row.',
+  'intelligence.probe.apply': 'Use “{placement}”',
+  'intelligence.probe.skipped': '{count} more provider(s) were not checked.',
+  'intelligence.probe.checkedAt': 'Checked {when}. Upstreams change; run it again after an upgrade.',
+  'intelligence.probe.batchRun': 'Check enabled models',
+  'intelligence.probe.batchProgress': 'Checking {done} of {total}: {model}',
+  'intelligence.probe.batchCancel': 'Stop',
+  'intelligence.probe.batchDone': '{done} checked, {failed} could not run.',
+  'intelligence.probe.batchStopped': 'Stopped after {done}.',
+  'intelligence.probe.batchLabel': 'Compatibility check progress',
+  'intelligence.probe.batchConfirm':
+    'Check up to {count} enabled models? Each check sends a few small real requests.',
+  'intelligence.probe.rowRefused': 'Refuses default placement',
+  'intelligence.models.placementBadge': 'Placement: {placement}',
+  'intelligence.compat.title': 'Compatibility',
+  'intelligence.compat.subtitle': 'How upstreams and clients take the extra text',
+  'intelligence.compat.none': 'No refused injection found.',
+  'intelligence.compat.suspectsLabel': 'Models that may be refusing the injected text',
+  'intelligence.compat.counts': '{rejected} refused, {accepted} accepted (last hour)',
+  'intelligence.compat.check': 'Go to the check',
+  'intelligence.compat.suspectNote':
+    'A 400 can also be the client’s own mistake, such as an over-long context, so this is a hint, not a verdict. Run the check before changing anything.',
+  'intelligence.compat.tagsTitle': 'Unlisted client wrapper tags',
+  'intelligence.compat.tagsHint':
+    'If a tag wraps the user’s own words, add it to the unwrap list; if it is context the client injects, add it to the strip list (two constants in limits.ts).',
 
   // Shared bits
   'intelligence.common.dash': 'No data',

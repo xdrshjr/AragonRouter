@@ -6,6 +6,8 @@ import { BrandMark } from '@/components/brand/BrandMark';
 import { Badge } from '@/components/ui/Badge';
 import { cn } from '@/components/ui/cn';
 import { useAuth } from '@/components/auth/auth-context';
+import { NavCountBadge } from '@/components/console/NavCountBadge';
+import { useAgentInboxCount } from '@/components/console/me/use-agent-inbox-count';
 import { visibleNavItems, isActivePath, type NavItem } from '@/components/console/nav';
 import { useI18n } from '@/i18n/LocaleProvider';
 
@@ -13,7 +15,13 @@ export interface SidebarProps {
   onNavigate?: () => void;
 }
 
-function NavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {
+const AGENT_HREF = '/console/agent';
+
+function NavLink({ item, onNavigate, count = 0 }: {
+  item: NavItem;
+  onNavigate?: () => void;
+  count?: number;
+}) {
   const pathname = usePathname();
   const { t } = useI18n();
   const active = isActivePath(pathname, item.href, item.exact);
@@ -33,6 +41,7 @@ function NavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void 
       {item.adminOnly ? <Badge tone="neutral" className="ml-auto">
         {t('shell.badge.admin')}
       </Badge> : null}
+      {item.href === AGENT_HREF ? <NavCountBadge count={count} /> : null}
     </Link>
   </li>;
 }
@@ -41,6 +50,7 @@ function NavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void 
 export function Sidebar({ onNavigate }: SidebarProps): React.ReactNode {
   const auth = useAuth();
   const { t } = useI18n();
+  const inboxCount = useAgentInboxCount(auth.user !== null);
   const items = visibleNavItems({ isAdmin: auth.isAdmin, isAuthenticated: auth.user !== null });
   const main = items.filter((item) => item.placement !== 'bottom');
   const bottom = items.filter((item) => item.placement === 'bottom');
@@ -62,7 +72,8 @@ export function Sidebar({ onNavigate }: SidebarProps): React.ReactNode {
         {t('shell.rail.guestHint')}
       </p> : null}
       <ul className="space-y-0.5">
-        {main.map((item) => <NavLink key={item.href} item={item} onNavigate={onNavigate} />)}
+        {main.map((item) => <NavLink key={item.href} item={item} onNavigate={onNavigate}
+          count={inboxCount} />)}
       </ul>
     </div>
     <div className="shrink-0 rounded-md border border-border bg-surface-2/60 px-2.5 py-2">

@@ -34,6 +34,7 @@ export const docs: Record<keyof typeof EnDocs, string> = {
   'docs.installShell': '命令环境',
   'docs.installCommand': '项目安装命令',
   'docs.installNote': '请在项目目录执行，需要 Node.js 22.5 或更新版本。',
+  'docs.agentSectionLink': '了解 Agent 加持对调用方的影响',
   'docs.agentNext': "前往安装页面，一次配置网关地址和个人 Key，无需额外设置环境变量。",
   'docs.originPending': '正在确认当前网关地址…',
   'docs.publicBadge': '公开参考文档',
@@ -67,7 +68,13 @@ export const docs: Record<keyof typeof EnDocs, string> = {
   'docs.agentRouter.body':
     '对管理员开启的模型，路由站会在你最后一条用户消息的末尾追加一小段建议性内容：你保存的记忆、相关经验，以及长任务里快速评审者给出的第二意见。请求的其余部分保持不变，响应也不会被改写。发送 x-aragon-agent: off 可对单次请求关闭；用 x-aragon-conversation 区分开头相同的不同会话。',
   'docs.agentRouter.headers':
-    '请求被加持时，响应会带 x-aragon-agent，只含计数，例如 “reflection; gene=2; memory=3”。GET /api/v1/agent 会告诉你这把 Key 会得到什么。',
+    '请求被加持时，响应会带 x-aragon-agent，只含计数，例如 “reflection; gene=2; memory=3”。GET /api/v1/agent 会告诉你这把 Key 会得到什么。发生预检等待后，该值会以 “; wait=<毫秒>” 结尾。',
+  'docs.agentRouter.waiting':
+    '默认情况下评审在响应之后运行，建议会在下一次请求时送达，延迟不变。管理员也可以选择“预检”：仅在以工具结果结尾的请求上，路由站会最多等待管理员设定的时长，无论是否拿到建议都会继续转发。发生等待时，响应头会以 “; wait=<毫秒>” 结尾，例如 “reflection; gene=2; wait=1840”，请求日志的耗时包含这段等待。GET /api/v1/agent 会逐模型给出 reflectionMode（“after” 或 “preflight”）。',
+  'docs.agentRouter.remember':
+    '在聊天消息中以 #记住（或 #remember）开头写一句话，路由站会把后面的内容保存到你的记忆，并让模型用一句话确认。看起来像密钥的内容会被拒绝，不会保存。',
+  'docs.agentRouter.troubleshoot':
+    '响应没有 x-aragon-agent 头，通常是以下原因之一：该模型未对你的档位开启、你关闭了总开关、管理员停用了你的 Agent 加持、今日快速模型额度已用完、对话里没有可附加的用户消息，或快速模型暂时不可用。发送 x-aragon-agent: off 可以确认问题是否由加持引起。如果被加持的请求返回 HTTP 400，请让管理员对该模型运行“兼容性自检”；路由站不会去掉加持后重发请求。',
   'docs.discovery.title': '发现模型与能力',
   'docs.discovery.summary': '调用前读取实时可用性、参数限制与个人额度。',
   'docs.discovery.body':

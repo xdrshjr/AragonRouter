@@ -22,6 +22,8 @@ const MAX_CONTEXT = 12;
 export interface PreviewTabProps {
   /** Public models enabled for the member; nothing else may be previewed. */
   models: readonly string[];
+  /** Preflight reviews run before forwarding and cannot be previewed (they cost a call). */
+  reflectionMode?: 'after' | 'preflight';
 }
 
 interface ContextEditorProps {
@@ -77,7 +79,7 @@ function ContextEditor({ rows, onChange }: ContextEditorProps): ReactNode {
 }
 
 /** Dry-run the injection for a message: the same selection a real request uses, nothing saved. */
-export function PreviewTab({ models }: PreviewTabProps): ReactNode {
+export function PreviewTab({ models, reflectionMode = 'after' }: PreviewTabProps): ReactNode {
   const { t } = useI18n();
   const [chosen, setChosen] = useState('');
   const [message, setMessage] = useState('');
@@ -117,6 +119,11 @@ export function PreviewTab({ models }: PreviewTabProps): ReactNode {
         <div>
           <h3 className="text-sm font-semibold text-text">{t('agent.preview.title')}</h3>
           <p className="mt-1 text-xs leading-5 text-muted">{t('agent.preview.description')}</p>
+          {reflectionMode === 'preflight' ? (
+            <p className="mt-1 text-xs leading-5 text-muted" data-testid="preview-preflight-note">
+              {t('agent.preview.preflightNote')}
+            </p>
+          ) : null}
         </div>
         <Field label={t('agent.preview.modelLabel')}>
           <Select

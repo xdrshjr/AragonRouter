@@ -177,6 +177,7 @@ export function resolveAgentPlan(input: PlanInput, config: AgentConfig = loadAge
       learning,
       fast: gate.fast,
       reflection: reflectionSettings(config, policy),
+      placement: policy?.placement ?? config.inject.placement,
       skipped,
     },
   };

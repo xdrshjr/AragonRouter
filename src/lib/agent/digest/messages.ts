@@ -1,5 +1,6 @@
 import { AGENT_LIMITS } from '@/lib/agent/limits';
 import { parseAnthropicMessage, type ParsedMessage } from '@/lib/agent/digest/messages-anthropic';
+import { unknownTags } from '@/lib/agent/digest/unknown-tags';
 import { parseOpenAiMessage } from '@/lib/agent/digest/messages-openai';
 import { clip } from '@/lib/agent/text';
 import type { NeutralConversation, Protocol, TailKind } from '@/lib/agent/types';
@@ -51,6 +52,15 @@ function lastNonEmpty(blocks: readonly string[]): string {
   return '';
 }
 
+/** Statistics must never be able to break parsing. */
+function noteTailTags(rawText: string): void {
+  try {
+    unknownTags().note(rawText);
+  } catch {
+    // best-effort observation only
+  }
+}
+
 function hasToolsDeclared(body: Record<string, unknown>): boolean {
   return Array.isArray(body.tools) && body.tools.length > 0;
 }
@@ -79,6 +89,7 @@ export function parseConversation(
   const tail = parsed[parsed.length - 1];
   // `#remember` is judged on the tail message only: an older message must never re-trigger it.
   const tailBlocks = tail?.message.role === 'user' ? tail.textBlocks : [];
+  if (tail?.message.role === 'user') noteTailTags(tail.rawText);
   return {
     protocol,
     messages,

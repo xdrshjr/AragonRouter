@@ -41,6 +41,7 @@ export const SIGNAL_KEYS: Readonly<Record<SignalKind, MessageKey>> = {
   explicit_preference: 'agent.inbox.signalPreference',
   recovery: 'agent.inbox.signalRecovery',
   periodic: 'agent.inbox.signalPeriodic',
+  import: 'agent.inbox.signalImport',
 };
 
 export const FEEDBACK_KEYS: Readonly<Record<GeneFeedbackKind, MessageKey>> = {

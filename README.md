@@ -2470,11 +2470,11 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 | --- | --- |
 | `x-aragon-agent: off` | 请求头：本次请求退出加持 |
 | `x-aragon-conversation: <id>` | 请求头（可选，≤ 64 字符 `[A-Za-z0-9._-]`）：显式区分会话；不带也能工作（会话键由首条用户消息推导） |
-| 响应头 `x-aragon-agent` | 仅在请求被加持时出现，**只含计数**，如 `reflection; gene=2; memory=3`；不含 ID、内容与模型名；对错误响应也会带 |
+| 响应头 `x-aragon-agent` | 仅在请求被加持时出现，**只含计数**，如 `reflection; gene=2; memory=3`；发生预检等待时以 `; wait=<毫秒>` 结尾（日志耗时包含这段等待）；不含 ID、内容与模型名；对错误响应也会带 |
 | `GET /api/v1/agent` | `ar-` Key 自检：层开关、总开关、是否有主体（系统 Key 为 `subject:false`）、逐模型三开关、条目计数 |
 | `request_logs.agent_applied` | 可空列，如 `r1g2m3`（反思 1 · 基因 2 · 记忆 3），日志页显示为小徽标；旧库启动时自动补列 |
 
-管理 API：`/api/admin/agent/{config,models,tiers,fast-model,fast-model/test,breaker,stats,runs,users,users/[id],users/[id]/content}`；成员 API：`/api/me/agent/{prefs,overview,genes,memories,inbox,runs,preview,data}` 及其子路径。成功 `{data}`，失败 `{error:{message,code}}`，错误码稳定（`AGENT_VALIDATION` / `AGENT_SECRET_DETECTED` / `AGENT_NOT_FOUND` / `AGENT_CONFLICT` / `AGENT_LIMIT_REACHED` / `AGENT_FAST_UNAVAILABLE` / `AGENT_FAST_FAILED` / `AGENT_DISABLED` / `AGENT_CONFIRM_REQUIRED`）。`/api/me/agent/**` 的所有响应带 `Cache-Control: no-store`。
+管理 API：`/api/admin/agent/{config,models,tiers,fast-model,fast-model/test,breaker,stats,runs,users,users/[id],users/[id]/content,probe,effect}`；成员 API：`/api/me/agent/{prefs,overview,genes,memories,inbox,runs,preview,data}` 及其子路径（二期新增 `inbox/count`、`runs/[id]/feedback`、`genes/export`、`genes/import`）。新增错误码：`AGENT_BUSY`(409)、`AGENT_UNPROBEABLE`(422)、`AGENT_PAYLOAD_TOO_LARGE`(413)。成功 `{data}`，失败 `{error:{message,code}}`，错误码稳定（`AGENT_VALIDATION` / `AGENT_SECRET_DETECTED` / `AGENT_NOT_FOUND` / `AGENT_CONFLICT` / `AGENT_LIMIT_REACHED` / `AGENT_FAST_UNAVAILABLE` / `AGENT_FAST_FAILED` / `AGENT_DISABLED` / `AGENT_CONFIRM_REQUIRED`）。`/api/me/agent/**` 的所有响应带 `Cache-Control: no-store`。
 
 ### 17.5 环境变量
 
@@ -2492,7 +2492,7 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 - **数据流向**：评审与学习会把**有界的会话摘要**发给快速模型所属的上游，它可能与用户的主模型属于不同厂商；摘要不含 `tool_result` 正文，学习输入**也不含助手文本**（只含用户自己的文本与工具名 / 失败标记）。管理台与成员「隐私」卡都明示这一点。
 - **管理员边界**：默认只看到聚合与元数据；查看内容必须确认并写 `agent_audit`；管理员不能编辑用户内容；停用某用户只拦「新增 / 采纳内容」，该用户随时仍能读取、导出、删除自己的数据。
 - **导出 / 清除**：「设置 → 数据」或 `GET /api/me/agent/data`（全量 JSON）、`DELETE /api/me/agent/data {confirm:true, scope?}`；清除不会重置每日额度或解除管理员的暂停。用户被删除时其 Agent 数据随外键级联清空，`agent_audit` 保留。
-- **新增 9 张表**（共 42 张）：`agent_model_policies`、`agent_tier_grants`、`agent_user_prefs`、`agent_genes`、`agent_gene_revisions`、`agent_memories`、`agent_runs`、`agent_usage_daily`、`agent_audit`；`request_logs` 增加可空列 `agent_applied`。表与列都是增量，**回滚代码无需删除**。
+- **新增 9 张表**（一期共 42 张；二期再加 `agent_effect_daily`，共 43 张）：`agent_model_policies`、`agent_tier_grants`、`agent_user_prefs`、`agent_genes`、`agent_gene_revisions`、`agent_memories`、`agent_runs`、`agent_usage_daily`、`agent_audit`；`request_logs` 增加可空列 `agent_applied`。表与列都是增量，**回滚代码无需删除**。
 
 ### 17.7 故障排查
 
@@ -2502,13 +2502,26 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 | 有记忆 / 基因注入，但没有反思 | 没配快速模型（`no_fast_model`）、熔断器已打开（`breaker_open`）或今日评审额度用尽（`quota_exhausted`）；反思只在「会话还在继续」（模型调了工具）且命中节奏时触发 |
 | 学习从不产出 | 用户没有完成首次引导（`not_onboarded`），或学习模式为「不学习」；先在「我的 Agent」点「确认并开始」 |
 | 评审建议没有出现在下一轮 | 客户端压缩 / 改写了历史（前缀不匹配，活动流记 `prefix_mismatch`），或建议已过期（默认 10 分钟） |
-| 上游对注入后的请求报 4xx | 个别兼容网关拒绝「tool 之后追加 user」：把「高级 → 放置方式」改为 `system`（会削弱提示缓存），或对该模型关闭加持 |
+| 上游对注入后的请求报 4xx | 个别兼容网关拒绝「tool 之后追加 user」：到「模型」页签打开该模型，运行**兼容性自检**，按建议把该模型的「放置方式」改为 `system`（会削弱提示缓存），或对该模型关闭加持；概览「兼容性」卡会把 400/422 占比高的模型标为「疑似」（网关永不自动改配置、永不去掉加持后重发） |
 | 日志里 `input_tokens` 变大 | 预期内（见成本一条）；调小总注入预算即可 |
 
 ### 17.8 已知限制
 
-- **只有异步（`after`）反思**：对第 k 轮响应的评审在后台进行，结果在**同一会话的下一次请求**生效；设计里的「预检（preflight，同步等待、当轮生效）」模式本期**未实现**（配置项 `reflection.mode` 保留，取 `preflight` 时按异步处理；管理控制台的该选项显示为「即将推出」且不可新选）。
+- **预检只管 Agent 循环中途**：`reflection.mode='preflight'` 只在以 `tool_result` 结尾的请求前等待，最长 `fast.preflightTimeoutMs`；第一轮与纯文本请求不等待，也不会为「其实是最后一轮」的请求省掉那一次等待。
 - 不改写响应、不自动重试 / 重新生成、不在路由站里执行工具、不注入 `tools` / `tool_choice`；基因没有 `tool` 类型，没有团队共享库。
 - 单实例：待注入评审、检索索引缓存与会话计数都在进程内存里（README §13 既定边界）；多实例部署时它们不共享，最坏结果是少一次评审，不会串用户。
 - 检索用 256 维哈希向量 + 词法混合，没有嵌入模型；中文用二元组分词，命中质量以「预览」页为准。
-- `CLIENT_ENVELOPE_TAGS`（客户端夹带的 `<system-reminder>` 等外壳标签表）来自常见客户端的样本，表外的标签只会让检索质量略降，不影响正确性。
+- `CLIENT_ENVELOPE_TAGS`（整段剥除）与 `CLIENT_UNWRAP_TAGS`（只去标记、保留用户的话）来自对各客户端**公开格式**的了解，**不是**真实抓包；表外的标签只会让检索质量略降，不影响正确性。概览「兼容性」卡会列出出现 ≥ 3 次、成对出现的未知标签名（只存标签名与次数，不存内容与用户）。用你自己的客户端补表：看卡片里的标签名，若它包着用户的话，把它加进 `CLIENT_UNWRAP_TAGS`；若它是客户端注入的上下文，加进 `CLIENT_ENVELOPE_TAGS`（`src/lib/agent/limits.ts` 两行常量）。
+
+### 17.9 二期：可信、可量化、可运营
+
+- **预检反思（`reflection.mode='preflight'`）**：「智能能力 → 快速模型」里选「预检」。同一个 `runReview`，只是请求转发前**有界等待**（`preflightTimeoutMs`，默认 2.5 s）。只在 `tool_result` 结尾、节奏命中、熔断未开、并发 < 8、额度够、护栏未冷却时等待；客户端断开立即中止。**预检超时不喂共享熔断器**（否则体验开关会拖垮学习与异步反思）；连续 5 次超时进入 60 s 冷却，最坏情形收敛为每分钟至多 5 次白等。概览页常驻 `p50 / p95` 与超时数。预检**不可在「预览」页预览**（会真实花钱）。
+- **放置方式覆盖与兼容性自检**：每个模型可单独设「放置方式」（继承 / 尾部 / system）。抽屉里的「兼容性自检」会按流量**真实的选路**对上游发 1–2 次约 150 token 的请求（路由：第一个可用目标；普通模型：流量真正会走的那个——每个协议下最老的已启用提供商），像真实请求一样用凭证池；若两种形状都被拒，会再发一次不带信封的对照请求，对照也被拒就不下结论；结论只是**建议**，由你点「应用建议」。全局只允许同时跑一个自检。
+- **被动告警**：被加持的请求被上游 `400/422` 拒收时，活动流记 `inject_rejected`，概览「兼容性」卡列出「疑似」模型（≥ 5 次且 ≥ 20%）。已知误报来源：客户端自己的 400（如上下文超长）。
+- **效果度量（可选）**：「设置 → 反思 → 对照组」设 5–20%：该比例的会话**不获得反思**（基因/记忆照常），概览页「反思有用吗？」比较两臂的工具失败率，用设计效应 ×4 的**保守区间**与「每臂 ≥ 300 个工具结果且 ≥ 30 个会话」的门槛；成员概览会披露对照组。表 `agent_effect_daily` **没有 user_id**，只存聚合计数。默认 0 = 关闭。
+- **建议反馈**：活动流里每条反思建议可点 👍/👎（`POST /api/me/agent/runs/[id]/feedback`）；管理员统计显示有帮助率（样本 < 10 显示「样本不足」）。不据此自动调任何设置。
+- **基因包**：基因页「导出 / 导入」。导出只含 `published` 基因的 `type/name/purpose/trigger/body/tags`；导入逐条校验与密钥筛查，一律进**收件箱**（`signal='import'`，永不直接发布）。
+- **侧栏徽标**：`GET /api/me/agent/inbox/count`，「我的 Agent」旁显示待确认条数；不改 `/api/auth/session`。
+- **建议的灰度顺序**：部署 → 对一个模型跑自检并按需设放置方式 → 在低流量模型把反思切到预检、看一天 `p95` → 开 10% 对照组跑两周 → 通知成员基因包与反馈。
+- **热路径基准**：`AGENT_BENCH=1 npx vitest run tests/unit/agent/hotpath-budget.test.ts` 打印 p50/p95/p99；常开断言只要求 P95 < 60 ms。
+- 未做（留给后续）：组织指引（管理员发布的只读共享知识）、自适应降频、逐模型预检开关。

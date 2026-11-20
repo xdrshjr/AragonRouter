@@ -29,11 +29,17 @@ function reserve(plan: AgentPlan, kind: UsageKind, config: AgentConfig): boolean
   return reserveCall(plan.userId, kind, quotaFor(plan, kind, config));
 }
 
+/** Reserve one fast-model call for a review (administrators and `limit = 0` are free). */
+export function reserveFastCall(plan: AgentPlan, config: AgentConfig): boolean {
+  return reserve(plan, 'fast', config);
+}
+
 function refund(plan: AgentPlan, kind: UsageKind, config: AgentConfig): void {
   if (quotaFor(plan, kind, config) > 0) refundCall(plan.userId, kind);
 }
 
-function lastToolFailed(conv: NeutralConversation): boolean {
+/** The previous turn's tool results contained a failure (shared with preflight). */
+export function lastToolFailed(conv: NeutralConversation): boolean {
   for (let index = conv.messages.length - 1; index >= 0; index -= 1) {
     const message = conv.messages[index];
     if (message && message.toolResults.length > 0) return message.toolResults.some((r) => r.isError);
@@ -101,6 +107,8 @@ function enqueueReview(context: FinishContext, fast: ResolvedFastTarget, turn: n
 function considerReview(context: FinishContext): void {
   const { plan, conv, convKey, outcome, config } = context;
   if (!plan.features.reflection || !plan.fast || !convKey) return;
+  // Preflight owns reviewing for this model: a conversation is never reviewed both ways.
+  if (plan.reflection.mode === 'preflight') return;
   const states = conversationStates();
   const decision = decideReview({
     settings: plan.reflection,

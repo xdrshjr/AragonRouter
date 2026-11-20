@@ -26,6 +26,8 @@ export interface AgentConfig {
     when: 'agentic' | 'always';
     focus: string;
     ttlSec: number;
+    /** Percent of conversations that get no reflection, kept as a measuring control (0 = off). */
+    holdoutPercent: number;
   };
   gene: {
     retrieveTopK: number;
@@ -57,6 +59,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     when: 'agentic',
     focus: '',
     ttlSec: 600,
+    holdoutPercent: 0,
   },
   gene: {
     retrieveTopK: 3,
@@ -128,6 +131,7 @@ function clampReflection(raw: Rec, d: AgentConfig['reflection']): AgentConfig['r
     when: pick(raw.when, ['agentic', 'always'] as const, d.when),
     focus,
     ttlSec: int(raw.ttlSec, d.ttlSec, 60, 3600),
+    holdoutPercent: int(raw.holdoutPercent, d.holdoutPercent, 0, 50),
   };
 }
 

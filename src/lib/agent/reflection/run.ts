@@ -21,17 +21,20 @@ export interface ReviewJob {
   modelKey: string;
   conversationKey: string;
   conv: NeutralConversation;
-  outcome: TurnOutcome;
+  /** `null` is a preflight review: it happens before any response exists. */
+  outcome: TurnOutcome | null;
   turn: number;
   fast: ResolvedFastTarget;
   settings: ReflectionSettings;
   timeoutMs: number;
+  signal?: AbortSignal;
 }
 
 export interface ReviewDeps {
   callFast?: (input: FastCallInput) => Promise<FastCallResult>;
   now?: () => number;
-  store?: PendingReviewStore;
+  /** `undefined`: the process-wide store; `null`: do not park the advice (preflight uses it at once). */
+  store?: PendingReviewStore | null;
 }
 
 export interface ReviewResult {
@@ -62,6 +65,7 @@ export async function runReview(job: ReviewJob, deps: ReviewDeps = {}): Promise<
     user,
     maxTokens: AGENT_LIMITS.reviewOutputTokens,
     timeoutMs: job.timeoutMs,
+    signal: job.signal,
   });
   if (!result.ok) {
     const status = result.reason === 'timeout' ? 'timeout' : 'failed';
@@ -72,7 +76,8 @@ export async function runReview(job: ReviewJob, deps: ReviewDeps = {}): Promise<
   if (critique.kind !== 'advice') return base;
   const runId = newRunId();
   const prefixCount = job.conv.messages.length;
-  (deps.store ?? pendingReviews()).put(
+  const store = deps.store === undefined ? pendingReviews() : deps.store;
+  store?.put(
     {
       conversationKey: job.conversationKey,
       prefixCount,

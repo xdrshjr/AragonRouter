@@ -1,7 +1,5 @@
+import { cadenceVerdict } from '@/lib/agent/reflection/cadence';
 import type { NeutralConversation, ReflectionSettings, TurnOutcome } from '@/lib/agent/types';
-
-/** Minimum number of turns between two failure-triggered reviews. */
-const FAILURE_REVIEW_GAP = 2;
 
 export type ReviewReason =
   | 'cadence'
@@ -42,11 +40,8 @@ export function decideReview(input: ReviewDecisionInput): ReviewDecision {
   if (!isSuccessful(outcome)) return veto('skip_incomplete');
   const continues = outcome.toolCalls.length > 0 || settings.when === 'always';
   if (!continues) return veto('skip_not_agentic');
-  if (state.reviews >= settings.maxPerConversation) return veto('skip_cap');
-  if (state.inFlight) return veto('skip_in_flight');
-  const onCadence = turn >= settings.everyTurns && turn % settings.everyTurns === 0;
-  if (onCadence) return { review: true, turn, reason: 'cadence' };
-  const failureDue = input.lastToolFailed && turn - state.lastReviewTurn >= FAILURE_REVIEW_GAP;
-  if (failureDue) return { review: true, turn, reason: 'failure_signal' };
-  return veto('skip_cadence');
+  const verdict = cadenceVerdict({ settings, state, turn, lastToolFailed: input.lastToolFailed });
+  return verdict === 'cadence' || verdict === 'failure_signal'
+    ? { review: true, turn, reason: verdict }
+    : veto(verdict);
 }

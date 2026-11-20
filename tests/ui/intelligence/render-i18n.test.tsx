@@ -107,6 +107,7 @@ function row(modelId: string, patch: Partial<ModelRow> = {}): ModelRow {
     fastOverride: null,
     reflectionEvery: null,
     focus: null,
+    placement: null,
     note: '',
     orphan: false,
     ...patch,
@@ -214,7 +215,7 @@ describe('copy tables', () => {
     expect(Object.keys(KIND_KEYS).sort()).toEqual([...RUN_KINDS].sort());
     expect(Object.keys(STATUS_KEYS).sort()).toEqual([...RUN_STATUSES].sort());
     expect(Object.keys(FAILURE_KEYS)).toHaveLength(8);
-    expect(Object.keys(SKIP_KEYS)).toHaveLength(18);
+    expect(Object.keys(SKIP_KEYS)).toHaveLength(23);
     expect(Object.keys(TIER_KEYS)).toHaveLength(3);
   });
 });

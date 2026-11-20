@@ -4,7 +4,7 @@ import { LLM_OPERATIONS } from './llm-operations';
 import { MEDIA_OPERATIONS } from './media-operations';
 import { RESOURCE_OPERATIONS } from './resource-operations';
 
-export const DOCS_VERSION = '1.1.0';
+export const DOCS_VERSION = '1.2.0';
 
 const OPERATIONS: readonly DocOperation[] = [
   ...LLM_OPERATIONS, ...AGENT_OPERATIONS, ...MEDIA_OPERATIONS, ...RESOURCE_OPERATIONS,
@@ -36,7 +36,8 @@ const SECTIONS = [
     operations: findOperations('anthropic-messages') },
   { id: 'llm-agent', groupKey: 'docs.group.llm', titleKey: 'docs.agentRouter.title',
     summaryKey: 'docs.agentRouter.summary',
-    paragraphKeys: ['docs.agentRouter.body', 'docs.agentRouter.headers'],
+    paragraphKeys: ['docs.agentRouter.body', 'docs.agentRouter.headers',
+      'docs.agentRouter.waiting', 'docs.agentRouter.remember', 'docs.agentRouter.troubleshoot'],
     operations: findOperations('agent-status') },
   { id: 'llm-streaming', groupKey: 'docs.group.llm', titleKey: 'docs.streaming.title',
     summaryKey: 'docs.streaming.summary', paragraphKeys: ['docs.streaming.body'], operations: [],

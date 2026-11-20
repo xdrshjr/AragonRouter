@@ -1,8 +1,4 @@
 import { getMaxUpstreamAttempts } from '@/lib/env';
-import { sendThroughPlan } from '@/lib/egress/attempts';
-import { resolveEgressPlan } from '@/lib/egress/binding';
-import { upstreamFetch } from '@/lib/egress/dispatch';
-import { EgressError } from '@/lib/egress/types';
 import { loadAgentConfig } from '@/lib/agent/config';
 import { fastBreaker } from '@/lib/agent/fast/breaker';
 import {
@@ -16,22 +12,12 @@ import {
 } from '@/lib/agent/fast/payload';
 import { listFastCandidates, type FastCandidate } from '@/lib/agent/fast/target';
 import type { FastCallInput, FastCallResult } from '@/lib/agent/fast/types';
-import { AGENT_LIMITS } from '@/lib/agent/limits';
-import type { FastFailure } from '@/lib/agent/types';
+import { sendCandidate, type RawSend } from '@/lib/agent/fast/send';
+import type { FastFailure, Protocol } from '@/lib/agent/types';
 import { recordRouteOutcome } from '@/lib/model-routes';
-import { mergeSignals, sendWithCredentialPool, type AttemptBudget } from '@/lib/provider-credentials';
-import { getRelayProvider } from '@/lib/providers';
-import {
-  RELAY_PATHS,
-  bufferSuccessBody,
-  buildUpstreamHeaders,
-  cancelUpstreamBody,
-  joinUpstreamUrl,
-  redactSecrets,
-} from '@/lib/upstream';
+import { mergeSignals, type AttemptBudget } from '@/lib/provider-credentials';
 
 const DETAIL_MAX = 200;
-const ERROR_READ_MAX = 4096;
 
 interface Failure {
   reason: FastFailure;
@@ -139,13 +125,6 @@ async function sendOnce(
 ): Promise<Attempt> {
   const { input } = context;
   const protocol = input.resolved.protocol;
-  const provider = getRelayProvider(candidate.providerId);
-  if (!provider) return failure('no_target', 'fast model provider no longer exists', true);
-  const plan = resolveEgressPlan(provider.id);
-  if (plan.mode === 'airport' && plan.summary.nodes === 0 && !plan.allowDirectFallback) {
-    return failure('egress_unavailable', 'the bound airport pool has no usable node', true);
-  }
-  const url = joinUpstreamUrl(provider.baseUrl, RELAY_PATHS[protocol]);
   const payload = JSON.stringify(
     buildFastBody(protocol, {
       model: candidate.upstreamModelId,
@@ -155,92 +134,34 @@ async function sendOnce(
       tokenField: field,
     }),
   );
-  const fetchImpl = input.fetchImpl ?? fetch;
-  try {
-    const pooled = await sendWithCredentialPool({
-      provider,
+  const raw = await sendCandidate(
+    {
+      protocol,
       budget: context.budget,
-      reserve,
-      clientSignal: context.signal,
-      send: async (apiKey, ctx) => {
-        const signal = mergeSignals(context.signal, ctx.extraSignal) ?? null;
-        const sent = await sendThroughPlan({
-          plan,
-          callIndex: ctx.callIndex,
-          sendOnce: (egress) =>
-            upstreamFetch(
-              url,
-              {
-                method: 'POST',
-                headers: buildUpstreamHeaders(protocol, apiKey, new Headers(), false),
-                body: payload,
-                signal,
-                cache: 'no-store',
-              },
-              { fetchImpl, egress, signal },
-            ),
-        });
-        return sent.response;
-      },
-    });
-    return await interpret(context, pooled);
-  } catch (error) {
-    if (error instanceof EgressError) {
-      return failure('egress_unavailable', redactSecrets(error.message, []), true);
-    }
-    return failure('no_credential', describe(error), true);
-  }
+      signal: context.signal,
+      timeout: context.timeout,
+      external: input.signal,
+      fetchImpl: input.fetchImpl,
+    },
+    candidate,
+    payload,
+    reserve,
+  );
+  return interpret(protocol, raw);
 }
 
-type Pooled = Awaited<ReturnType<typeof sendWithCredentialPool>>;
-
-async function interpret(context: CallContext, pooled: Pooled): Promise<Attempt> {
-  const secrets = pooled.attemptedKeys;
-  if (pooled.aborted || context.signal.aborted) {
-    await cancelUpstreamBody(pooled.response?.body ?? null);
-    const timedOut = context.timeout.aborted && !context.input.signal?.aborted;
-    return failure(timedOut ? 'timeout' : 'aborted', 'fast model call did not finish in time');
+function interpret(protocol: Protocol, raw: RawSend): Attempt {
+  const { failure: problem } = raw;
+  if (!problem) {
+    const answer = extractFastAnswer(protocol, raw.text);
+    if (!answer) return failure('bad_response', 'unreadable fast model answer', true);
+    return { ok: true, ...answer };
   }
-  if (pooled.served && pooled.response) return readAnswer(context, pooled.response, secrets);
-  const status = pooled.response?.status ?? pooled.failure?.status ?? 502;
-  const body = await readErrorText(pooled.response, secrets);
-  if (context.input.resolved.protocol === 'openai' && isTokenFieldError(status, body)) {
+  const channelFailure = problem.reason === 'upstream_error' || problem.reason === 'no_credential';
+  if (channelFailure && protocol === 'openai' && isTokenFieldError(raw.status ?? 502, raw.text)) {
     return failure('upstream_error', TOKEN_FIELD_MARK, false);
   }
-  if (pooled.failure?.kind === 'no_credential') {
-    return failure('no_credential', redactSecrets(pooled.failure.message, secrets), true);
-  }
-  const message = redactSecrets(pooled.failure?.message ?? '', secrets);
-  const detail = `upstream responded ${status}${message ? `: ${message}` : ''}${body ? ` ${body}` : ''}`;
-  const retryable = pooled.targetRetryable || !pooled.response || status >= 500;
-  return failure('upstream_error', redactSecrets(detail, secrets), retryable);
-}
-
-async function readErrorText(response: Response | null, secrets: string[]): Promise<string> {
-  if (!response?.body) return '';
-  try {
-    const text = (await response.text()).slice(0, ERROR_READ_MAX);
-    return redactSecrets(text, secrets);
-  } catch {
-    return '';
-  }
-}
-
-async function readAnswer(
-  context: CallContext,
-  response: Response,
-  secrets: string[],
-): Promise<Attempt> {
-  if (!response.body) return failure('bad_response', 'empty fast model answer', true);
-  const buffered = await bufferSuccessBody(response.body, AGENT_LIMITS.fastResponseBytes);
-  if (buffered.kind === 'passthrough') {
-    await buffered.stream.cancel().catch(() => undefined);
-    return failure('bad_response', 'fast model answer is too large', true);
-  }
-  const text = new TextDecoder().decode(buffered.bytes);
-  const answer = extractFastAnswer(context.input.resolved.protocol, text);
-  if (!answer) return failure('bad_response', redactSecrets('unreadable fast model answer', secrets), true);
-  return { ok: true, ...answer };
+  return failure(problem.reason, problem.detail, raw.retryable);
 }
 
 function describe(error: unknown): string {

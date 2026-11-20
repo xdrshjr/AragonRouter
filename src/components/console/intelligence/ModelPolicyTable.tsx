@@ -42,6 +42,8 @@ export interface ModelPolicyTableProps {
   onOpen: (modelId: string) => void;
   onCleanup: (modelId: string) => void;
   onGoToFastModel: () => void;
+  /** Lower-cased ids of models a compatibility check found an upstream refusing. */
+  refused?: ReadonlySet<string>;
 }
 
 /** The catalog models and routes with their three inline switches. */
@@ -49,7 +51,7 @@ export function ModelPolicyTable(props: ModelPolicyTableProps): ReactNode {
   return props.narrow ? <ModelCards {...props} /> : <ModelRows {...props} />;
 }
 
-function RowBadges({ row }: { row: ModelRow }): ReactNode {
+function RowBadges({ row, isRefused }: { row: ModelRow; isRefused: boolean }): ReactNode {
   const { t } = useI18n();
   const state = modelState(row);
   return (
@@ -72,6 +74,18 @@ function RowBadges({ row }: { row: ModelRow }): ReactNode {
       {row.orphan ? (
         <Badge size="sm" tone="warning">
           {t('intelligence.models.orphan')}
+        </Badge>
+      ) : null}
+      {row.placement ? (
+        <Badge size="sm" tone="info">
+          {t('intelligence.models.placementBadge', {
+            placement: t(`intelligence.placement.${row.placement}`),
+          })}
+        </Badge>
+      ) : null}
+      {isRefused ? (
+        <Badge size="sm" tone="warning">
+          {t('intelligence.probe.rowRefused')}
         </Badge>
       ) : null}
     </span>
@@ -178,7 +192,7 @@ function ModelRows(props: ModelPolicyTableProps): ReactNode {
                 {row.modelId}
               </button>
               <div className="mt-1">
-                <RowBadges row={row} />
+                <RowBadges row={row} isRefused={props.refused?.has(row.modelId.toLowerCase()) === true} />
               </div>
               {needsFastModelHint(row, props.hasFastModel) ? (
                 <NoFastHint onGo={props.onGoToFastModel} />
@@ -245,7 +259,7 @@ function ModelCards(props: ModelPolicyTableProps): ReactNode {
                 {row.modelId}
               </button>
               <div className="mt-1">
-                <RowBadges row={row} />
+                <RowBadges row={row} isRefused={props.refused?.has(row.modelId.toLowerCase()) === true} />
               </div>
             </div>
             {row.orphan ? (

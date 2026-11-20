@@ -64,7 +64,7 @@ export async function relay(options: RelayOptions): Promise<RelayResult> {
   const startedAt = Date.now();
   // The agent layer decides first and never throws: with it off, `agent.body` is `body` itself
   // and the response is left untouched (invariant I-1).
-  const agent = beginAgentTurn({
+  let agent = beginAgentTurn({
     protocol,
     request,
     body,
@@ -72,6 +72,8 @@ export async function relay(options: RelayOptions): Promise<RelayResult> {
     ownerUserId: options.ownerUserId ?? null,
     conversationHint: options.conversationHint ?? null,
   });
+  // Preflight (opt-in per administrator): wait, bounded, for a review of this very request.
+  if (agent.preflight) agent = await agent.preflight.run(request.signal);
   const logBase: RelayLogBase = {
     protocol,
     path,

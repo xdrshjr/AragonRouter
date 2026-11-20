@@ -18,6 +18,8 @@ export interface FastModelTestProps {
   target: FastTarget | null;
   /** True when something is stored or drafted, so a test has a subject. */
   hasSubject: boolean;
+  /** Told the latency of every successful test (the page uses it to judge a preflight limit). */
+  onLatency?: (latencyMs: number) => void;
 }
 
 type Outcome =
@@ -27,7 +29,7 @@ type Outcome =
   | { kind: 'failed'; reason: ReturnType<typeof failureReasonKey> };
 
 /** The test button and its verdict: latency, tokens and the sample reply, or a localized reason. */
-export function FastModelTest({ target, hasSubject }: FastModelTestProps): ReactNode {
+export function FastModelTest({ target, hasSubject, onLatency }: FastModelTestProps): ReactNode {
   const { t } = useI18n();
   const [outcome, setOutcome] = useState<Outcome>({ kind: 'idle' });
 
@@ -36,6 +38,7 @@ export function FastModelTest({ target, hasSubject }: FastModelTestProps): React
     try {
       const result = await testFastModel(isCompleteTarget(target) ? target : null);
       setOutcome({ kind: 'ok', result });
+      onLatency?.(result.latencyMs);
     } catch (cause) {
       setOutcome({ kind: 'failed', reason: failureReasonKey(cause) });
     }

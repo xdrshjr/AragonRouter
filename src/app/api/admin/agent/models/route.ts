@@ -55,6 +55,13 @@ function readPolicyPatch(body: Record<string, unknown>): PolicyPatch {
     }
     patch.focus = focus === '' ? null : (focus as string | null);
   }
+  if ('placement' in body) {
+    const placement = body.placement;
+    if (placement !== null && placement !== 'tail' && placement !== 'system') {
+      throw validationError('placement', 'placement must be tail, system or null');
+    }
+    patch.placement = placement;
+  }
   if (typeof body.note === 'string') patch.note = body.note.slice(0, 500);
   return patch;
 }

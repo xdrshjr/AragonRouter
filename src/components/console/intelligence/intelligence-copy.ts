@@ -71,6 +71,11 @@ export const SKIP_KEYS: Readonly<Record<SkipReason, MessageKey>> = {
   no_conversation: 'intelligence.skip.noConversation',
   plan_error: 'intelligence.skip.planError',
   not_onboarded: 'intelligence.skip.notOnboarded',
+  preflight_busy: 'intelligence.skip.preflightBusy',
+  preflight_slow: 'intelligence.skip.preflightSlow',
+  preflight_aborted: 'intelligence.skip.preflightAborted',
+  reflection_holdout: 'intelligence.skip.reflectionHoldout',
+  inject_rejected: 'intelligence.skip.injectRejected',
   inject_error: 'intelligence.skip.injectError',
 };
 

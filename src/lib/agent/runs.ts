@@ -300,3 +300,28 @@ export function lastRunAt(userId: string): number | null {
 export function deleteRunsForUser(userId: string): number {
   return execute('DELETE FROM agent_runs WHERE user_id = ?', [userId]).changes;
 }
+
+/** One of a user's own activity rows; `null` for a missing id and for somebody else's. */
+export function getRunOf(userId: string, id: string): AgentRun | null {
+  const row = queryOne<RunRow>('SELECT * FROM agent_runs WHERE id = ? AND user_id = ?', [id, userId]);
+  return row ? toRun(row) : null;
+}
+
+export interface PreflightWait {
+  waitedMs: number;
+  timedOut: boolean;
+}
+
+/**
+ * Waits caused by preflight reviews since `sinceMs`, newest first, at most `limit` rows. The
+ * percentiles are computed by the caller in JS: SQLite has no percentile and 2000 rows is cheap.
+ */
+export function preflightWaits(sinceMs: number, limit = 2000): PreflightWait[] {
+  return queryAll<{ waited: number | null; status: string }>(
+    `SELECT json_extract(detail_json, '$.waitedMs') AS waited, status FROM agent_runs
+     WHERE kind = 'reflection' AND created_at >= ? AND json_valid(detail_json)
+       AND json_extract(detail_json, '$.mode') = 'preflight'
+     ORDER BY created_at DESC LIMIT ?`,
+    [sinceMs, limit],
+  ).map((row) => ({ waitedMs: Number(row.waited ?? 0), timedOut: row.status === 'timeout' }));
+}

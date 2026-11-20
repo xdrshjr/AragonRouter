@@ -239,10 +239,53 @@ export async function exportAgentMemories(
   return requestMeBlob(`${BASE}/memories/export?format=${format}`, { signal });
 }
 
+/** `GET /genes/export`: the published genes as a downloadable pack. */
+export async function exportAgentGenes(signal?: AbortSignal): Promise<BlobResponse> {
+  return requestMeBlob(`${BASE}/genes/export`, { signal });
+}
+
+export interface GeneImportOutcome {
+  created: number;
+  duplicate: number;
+  rejected: { index: number; reason: string }[];
+}
+
+/** `POST /genes/import`: a parsed pack; every gene lands in the inbox as a candidate. */
+export async function importAgentGenes(pack: unknown, signal?: AbortSignal): Promise<GeneImportOutcome> {
+  const raw = await sendData('/genes/import', 'POST', pack, signal);
+  const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const rejected = Array.isArray(record.rejected) ? record.rejected : [];
+  return {
+    created: typeof record.created === 'number' ? record.created : 0,
+    duplicate: typeof record.duplicate === 'number' ? record.duplicate : 0,
+    rejected: rejected.map((entry) => {
+      const item = typeof entry === 'object' && entry !== null ? (entry as Record<string, unknown>) : {};
+      return {
+        index: typeof item.index === 'number' ? item.index : 0,
+        reason: typeof item.reason === 'string' ? item.reason : 'invalid',
+      };
+    }),
+  };
+}
+
 /* ---- inbox, activity, preview --------------------------------------------------- */
 
 export async function getAgentInbox(limit = 50, signal?: AbortSignal): Promise<Inbox> {
   return normalizeInbox(await getData(`/inbox${buildQuery({}, limit)}`, signal));
+}
+
+export interface InboxCount {
+  /** False: the sidebar renders no badge at all. */
+  available: boolean;
+  count: number;
+}
+
+/** How many learned items wait for a decision (the sidebar badge); never throws on odd shapes. */
+export async function getAgentInboxCount(signal?: AbortSignal): Promise<InboxCount> {
+  const raw = await getData('/inbox/count', signal);
+  const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const count = typeof record.count === 'number' && record.count > 0 ? Math.floor(record.count) : 0;
+  return { available: record.available === true, count };
 }
 
 export interface InboxEdits {

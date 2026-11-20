@@ -1,6 +1,12 @@
 import { execute, queryAll, queryOne, withTransaction } from '@/lib/db';
 import { clampFastTarget } from '@/lib/agent/config';
-import { AGENT_FEATURES, type AgentFeature, type AgentTier, type FastTarget } from '@/lib/agent/types';
+import {
+  AGENT_FEATURES,
+  type AgentFeature,
+  type AgentTier,
+  type FastTarget,
+  type Placement,
+} from '@/lib/agent/types';
 
 const TIERS: readonly AgentTier[] = ['basic', 'standard', 'premium'] as const;
 const CACHE_MS = 2000;
@@ -14,6 +20,8 @@ export interface ModelPolicy {
   fastOverride: FastTarget | null;
   reflectionEvery: number | null;
   focus: string | null;
+  /** `null` inherits the global `inject.placement`. */
+  placement: Placement | null;
   note: string;
   createdAt: number;
   updatedAt: number;
@@ -28,6 +36,7 @@ interface PolicyRow {
   fast_override_json: string | null;
   reflection_every: number | null;
   focus: string | null;
+  placement?: string | null;
   note: string;
   created_at: number;
   updated_at: number;
@@ -42,6 +51,11 @@ function parseTarget(raw: string | null): FastTarget | null {
   }
 }
 
+/** A damaged stored value reads as "inherit" rather than breaking the plan. */
+function parsePlacement(raw: string | null | undefined): Placement | null {
+  return raw === 'tail' || raw === 'system' ? raw : null;
+}
+
 function toPolicy(row: PolicyRow): ModelPolicy {
   return {
     modelId: row.model_id,
@@ -52,6 +66,7 @@ function toPolicy(row: PolicyRow): ModelPolicy {
     fastOverride: parseTarget(row.fast_override_json),
     reflectionEvery: row.reflection_every === null ? null : Number(row.reflection_every),
     focus: row.focus,
+    placement: parsePlacement(row.placement),
     note: row.note,
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
@@ -82,6 +97,8 @@ export interface PolicyPatch {
   fastOverride?: FastTarget | null;
   reflectionEvery?: number | null;
   focus?: string | null;
+  /** `null` clears the override (inherit the global placement). */
+  placement?: Placement | null;
   note?: string;
 }
 
@@ -97,17 +114,18 @@ export function upsertModelPolicy(modelId: string, patch: PolicyPatch, now: numb
     reflectionEvery:
       patch.reflectionEvery === undefined ? (current?.reflectionEvery ?? null) : patch.reflectionEvery,
     focus: patch.focus === undefined ? (current?.focus ?? null) : patch.focus,
+    placement: patch.placement === undefined ? (current?.placement ?? null) : patch.placement,
     note: patch.note ?? current?.note ?? '',
   };
   execute(
     `INSERT INTO agent_model_policies
        (model_id_lower, model_id, reflection, gene, memory, fast_override_json, reflection_every,
-        focus, note, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        focus, placement, note, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (model_id_lower) DO UPDATE SET
        reflection = excluded.reflection, gene = excluded.gene, memory = excluded.memory,
        fast_override_json = excluded.fast_override_json, reflection_every = excluded.reflection_every,
-       focus = excluded.focus, note = excluded.note, updated_at = excluded.updated_at`,
+       focus = excluded.focus, placement = excluded.placement, note = excluded.note, updated_at = excluded.updated_at`,
     [
       key,
       current?.modelId ?? modelId.trim(),
@@ -117,6 +135,7 @@ export function upsertModelPolicy(modelId: string, patch: PolicyPatch, now: numb
       next.fastOverride ? JSON.stringify(next.fastOverride) : null,
       next.reflectionEvery,
       next.focus,
+      next.placement,
       next.note,
       current?.createdAt ?? now,
       now,

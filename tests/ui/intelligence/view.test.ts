@@ -49,6 +49,7 @@ function row(modelId: string, patch: Partial<ModelRow> = {}): ModelRow {
     fastOverride: null,
     reflectionEvery: null,
     focus: null,
+    placement: null,
     note: '',
     orphan: false,
     ...patch,
@@ -169,6 +170,9 @@ describe('onboarding checklist', () => {
     bySkip: [],
     bySkipSince: null,
     droppedBookkeeping: 0,
+    advice: { helpful: 0, noise: 0, unrated: 0 },
+    preflight: { count: 0, timeouts: 0, p50Ms: null, p95Ms: null },
+    compat: { suspects: [], unknownTags: [], since: null },
     enabledModels: Array.from({ length: enabled }, (_, i) => ({
       modelId: `m${i}`,
       reflection: true,

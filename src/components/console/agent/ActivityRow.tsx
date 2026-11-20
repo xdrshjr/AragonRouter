@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
+import { AdviceRating } from '@/components/console/agent/AdviceRating';
 import { describeRun, RUN_STATUS_KEYS } from '@/components/console/agent/agent-copy';
 import type { AgentRun, RunStatus } from '@/components/console/agent/agent-types';
 import { formatClock, isoOf, runAdvice } from '@/components/console/agent/agent-view';
@@ -56,14 +57,17 @@ export function ActivityRow({ run, showTime = true }: ActivityRowProps): ReactNo
         {meta.length > 0 ? <p className="break-words text-[11px] text-muted">{meta.join(' · ')}</p> : null}
         {advice ? (
           <div>
-            <button
-              type="button"
-              aria-expanded={open}
-              onClick={() => setOpen((current) => !current)}
-              className="text-xs text-brand hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
-            >
-              {open ? t('agent.activity.hideAdvice') : t('agent.activity.showAdvice')}
-            </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => setOpen((current) => !current)}
+                className="text-xs text-brand hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
+              >
+                {open ? t('agent.activity.hideAdvice') : t('agent.activity.showAdvice')}
+              </button>
+              {run.status === 'advice' ? <AdviceRating run={run} /> : null}
+            </div>
             {open ? (
               <blockquote className="mt-1.5 rounded-md border border-border bg-surface-2 p-3 text-xs leading-5 text-text">
                 <span className="mb-1 block text-[11px] text-muted">{t('agent.activity.adviceLabel')}</span>
