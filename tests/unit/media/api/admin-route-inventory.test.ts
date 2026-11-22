@@ -17,9 +17,10 @@ const API_ROOT = path.join(process.cwd(), 'src/app/api');
 // 6 of its third (organization guidance: 5 administrator routes and 1 member route).
 // Capability awareness adds two administrator routes (settings snapshot, dry run) to the agent
 // layer and one client route (the capability guide) to the media plane.
-// Subscription & billing adds 21 more (spec 6.2), which is not part of the media plane.
-const BASELINE_ROUTES = 130;
-const TOTAL_ROUTES = 172;
+// Subscription & billing adds 21 more (spec 6.2) and its second iteration 2 CSV exports, which
+// are not part of the media plane.
+const BASELINE_ROUTES = 132;
+const TOTAL_ROUTES = 174;
 const DOC_ROUTES = ['docs/reference/route.ts', 'docs/skill/route.ts', 'docs/manifest/route.ts',
   'docs/runtime/route.ts','me/skill-installs/route.ts','me/skill-installs/[id]/route.ts',
   'skill/install/redeem/route.ts','skill/install/complete/route.ts'];

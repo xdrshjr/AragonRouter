@@ -23,6 +23,8 @@ import { CurrentPlanCard } from '@/components/console/billing/CurrentPlanCard';
 import { OrderHistory } from '@/components/console/billing/OrderHistory';
 import { PendingOrderBanner } from '@/components/console/billing/PendingOrderBanner';
 import { PlanGrid } from '@/components/console/billing/PlanGrid';
+import { QuotaBanner } from '@/components/console/billing/QuotaBanner';
+import { ReceiptDialog } from '@/components/console/billing/ReceiptDialog';
 import {
   emitBillingChanged,
   useBilling,
@@ -78,6 +80,7 @@ function MemberBilling(): ReactNode {
   const [periods, setPeriods] = useState(1);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [orderToCancel, setOrderToCancel] = useState<OrderView | null>(null);
+  const [receiptOrder, setReceiptOrder] = useState<OrderView | null>(null);
   const gridRef = useRef<HTMLElement | null>(null);
   const cancelSubscription = useAsyncAction();
   const cancelOrder = useAsyncAction();
@@ -154,6 +157,7 @@ function MemberBilling(): ReactNode {
               }}
             />
           ) : null}
+          <QuotaBanner data={data} plans={plans} onUpgrade={scrollToPlans} />
           <CurrentPlanCard
             data={data}
             onRenew={() => {
@@ -187,6 +191,13 @@ function MemberBilling(): ReactNode {
         onCancel={(order) => {
           cancelOrder.reset();
           setOrderToCancel(order);
+        }}
+        onReceipt={setReceiptOrder}
+      />
+      <ReceiptDialog
+        order={receiptOrder}
+        onClose={() => {
+          setReceiptOrder(null);
         }}
       />
       {data !== null && plans !== null ? (

@@ -20,7 +20,11 @@ import type {
 export const PERIOD_CHOICES: readonly number[] = [1, 3, 6, 12];
 
 export type CheckoutStep = 'confirm' | 'pay' | 'result';
-export type CheckoutOutcome = 'success' | 'failed' | 'cancelled' | 'expired';
+/**
+ * `received` = the money arrived but the subscription did not change (a skipped fulfilment
+ * waiting for an administrator). It is deliberately not `success` (B-15).
+ */
+export type CheckoutOutcome = 'success' | 'received' | 'failed' | 'cancelled' | 'expired';
 
 export type QuoteState =
   | { status: 'idle' }
@@ -47,7 +51,12 @@ export interface CheckoutState {
 
 export type CheckoutEvent =
   | { type: 'open'; planId: PlanId; periods?: number; payType?: PayType }
-  | { type: 'resume'; order: OrderView; pay: PayInstruction | null }
+  | {
+      type: 'resume';
+      order: OrderView;
+      pay: PayInstruction | null;
+      subscription?: SubscriptionState | null;
+    }
   | { type: 'setPeriods'; periods: number }
   | { type: 'setPayType'; payType: PayType }
   | { type: 'quoteLoading' }
@@ -82,9 +91,14 @@ const OUTCOMES: Readonly<Record<Exclude<OrderStatus, 'pending'>, CheckoutOutcome
   refunded: 'failed',
 };
 
-/** The result a settled order stands for; `null` while it is still pending. */
-export function outcomeOfStatus(status: OrderStatus): CheckoutOutcome | null {
-  return status === 'pending' ? null : OUTCOMES[status];
+/**
+ * The result a settled order stands for; `null` while it is still pending. A paid order only
+ * counts as success once it was delivered: `pending_review` is "received" (B-15).
+ */
+export function outcomeOfOrder(order: OrderView): CheckoutOutcome | null {
+  if (order.status === 'pending') return null;
+  if (order.status === 'paid' && order.delivery === 'pending_review') return 'received';
+  return OUTCOMES[order.status];
 }
 
 /** True when `value` is one of the offered lengths. */
@@ -97,7 +111,7 @@ function settle(
   order: OrderView,
   subscription: SubscriptionState | null,
 ): CheckoutState {
-  const outcome = outcomeOfStatus(order.status);
+  const outcome = outcomeOfOrder(order);
   if (outcome === null) return { ...state, order, busy: false, error: null };
   return {
     ...state,
@@ -120,8 +134,8 @@ export function checkoutReducer(state: CheckoutState, event: CheckoutEvent): Che
         periods: event.periods !== undefined && isValidPeriods(event.periods) ? event.periods : 1,
         payType: event.payType ?? 'alipay',
       };
-    case 'resume':
-      return {
+    case 'resume': {
+      const resumed: CheckoutState = {
         ...INITIAL_CHECKOUT,
         step: 'pay',
         planId: event.order.planId,
@@ -129,6 +143,9 @@ export function checkoutReducer(state: CheckoutState, event: CheckoutEvent): Che
         order: event.order,
         pay: event.pay,
       };
+      // An order that is no longer pending goes through the same door as a polled one.
+      return settle(resumed, event.order, event.subscription ?? null);
+    }
     case 'setPeriods':
       if (state.step !== 'confirm' || !isValidPeriods(event.periods)) return state;
       return { ...state, periods: event.periods, quote: { status: 'idle' }, error: null };

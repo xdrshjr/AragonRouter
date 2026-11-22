@@ -1,6 +1,7 @@
 import { execute, queryAll, queryOne, withTransaction } from '@/lib/db';
 import { getUserById } from '@/lib/users';
 import { BillingError, badRequest, conflict } from './errors';
+import { EXHAUSTED_FROM_WHERE, exhaustionParams } from './exhaustion';
 import { appendEvent } from './events';
 import { getOrder } from './orders';
 import { getPlan } from './plans';
@@ -350,6 +351,8 @@ export interface ListSubscriptionsFilter {
   plan?: string;
   status?: string;
   q?: string;
+  /** `exhausted` = members at or over a plan limit in their current window (RW2-1). */
+  usage?: string;
   limit?: number;
   cursor?: string | null;
 }
@@ -398,6 +401,11 @@ export function listSubscriptions(
     const clause = STATUS_CLAUSES[filter.status];
     if (!clause) throw badRequest('invalid_request', 'unknown status filter');
     bind(clause);
+  }
+  if (filter.usage) {
+    if (filter.usage !== 'exhausted') throw badRequest('invalid_request', 'unknown usage filter');
+    where.push(`u.id IN (SELECT u.id ${EXHAUSTED_FROM_WHERE})`);
+    params.push(...exhaustionParams(now));
   }
   if (filter.q) {
     where.push("u.username_lower LIKE ? ESCAPE '\\'");

@@ -108,7 +108,10 @@ export const docs = {
     'GET /api/v1/plan returns the plan of the key owner (plan, period, limits, usage, exempt). ' +
     'Monthly requests, monthly tokens and requests per minute are counted on the two LLM ' +
     'endpoints only; a refused call answers 429 with plan_quota_exceeded or plan_rate_limited ' +
-    'before any upstream is contacted. Read usage.resetsAt to know when the window rolls over. ' +
+    'before any upstream is contacted. The 429 body carries error.code, plan, limit, window, ' +
+    'resets_at (quota) or retry_after_s (per minute) and upgrade_url. A quota refusal sends ' +
+    'x-should-retry: false (do not retry until resets_at); a per-minute refusal sends ' +
+    'Retry-After. Read usage.resetsAt to know when the window rolls over. ' +
     'Administrators and system keys answer exempt=true with zero limits.',
   'docs.discovery.limits':
     'GET /api/v1/capabilities returns six entries with id, kind, label, enabled, ' +

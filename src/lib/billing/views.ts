@@ -19,13 +19,25 @@ export interface OrderView {
   createdAt: number;
   expiresAt: number;
   paidAt: number | null;
+  /** When an administrator recorded the refund (receipts). */
+  refundedAt: number | null;
   failureReason: string | null;
+  /** Gateway order number (receipts); only ever shown to the order's own user or an admin. */
+  tradeNo: string | null;
+  delivery: OrderDelivery;
+  /** The money arrived after the order's own validity window had run out. */
+  paidLate: boolean;
 }
+
+/**
+ * Whether a paid order actually changed the subscription (B-15): `pending_review` is the paid
+ * but skipped / unresolved case that the member surface must never present as success.
+ */
+export type OrderDelivery = 'delivered' | 'pending_review' | 'not_applicable';
 
 export interface AdminOrderRow extends OrderView {
   userId: string;
   username: string;
-  tradeNo: string | null;
   needsAttention: boolean;
   notifiedAt: number | null;
   fulfilledAt: number | null;
@@ -34,6 +46,11 @@ export interface AdminOrderRow extends OrderView {
 /** A paid order the fulfilment skipped (spec 5.3.1) and nobody has resolved yet. */
 export function needsAttention(order: PaymentOrder): boolean {
   return order.status === 'paid' && order.fulfilledAt === null;
+}
+
+export function deliveryOf(order: PaymentOrder): OrderDelivery {
+  if (order.status !== 'paid') return 'not_applicable';
+  return order.fulfilledAt === null ? 'pending_review' : 'delivered';
 }
 
 export function toOrderView(order: PaymentOrder): OrderView {
@@ -53,7 +70,11 @@ export function toOrderView(order: PaymentOrder): OrderView {
     createdAt: order.createdAt,
     expiresAt: order.expiresAt,
     paidAt: order.paidAt,
+    refundedAt: order.refundedAt,
     failureReason: order.failureReason,
+    tradeNo: order.tradeNo,
+    delivery: deliveryOf(order),
+    paidLate: order.paidAt !== null && order.paidAt > order.expiresAt,
   };
 }
 
@@ -62,7 +83,6 @@ export function toAdminOrderRow(order: PaymentOrder): AdminOrderRow {
     ...toOrderView(order),
     userId: order.userId,
     username: getUserById(order.userId)?.username ?? order.usernameSnapshot,
-    tradeNo: order.tradeNo,
     needsAttention: needsAttention(order),
     notifiedAt: order.notifiedAt,
     fulfilledAt: order.fulfilledAt,

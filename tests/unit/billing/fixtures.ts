@@ -9,6 +9,7 @@ import { settleOrder } from '@/lib/billing/settle';
 import type { PaymentOrder } from '@/lib/billing/types';
 import { newId } from '@/lib/crypto';
 import { getDb } from '@/lib/db';
+import { resetHealthThrottleForTests } from '@/lib/billing/health';
 import { stopBillingMaintenanceForTests } from '@/lib/billing/maintenance';
 import { bootstrapAdmin, createMemberUser, prepareTestEnv } from '../test-helpers';
 
@@ -22,6 +23,7 @@ export function setupBilling(): { adminId: string } {
   prepareTestEnv();
   getDb();
   resetRpmWindowsForTests();
+  resetHealthThrottleForTests();
   stopBillingMaintenanceForTests();
   return { adminId: bootstrapAdmin().id };
 }

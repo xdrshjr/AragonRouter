@@ -94,7 +94,9 @@ export const docs: Record<keyof typeof EnDocs, string> = {
   'docs.discovery.plan':
     'GET /api/v1/plan 返回密钥所有者的套餐信息（plan、period、limits、usage、exempt）。' +
     '每月请求数、每月 Token 数和每分钟请求数只在两个 LLM 入口上计数；被拒绝的调用在触达任何上游之前' +
-    '返回 429（plan_quota_exceeded 或 plan_rate_limited）。读取 usage.resetsAt 可知额度窗口何时重置。' +
+    '返回 429（plan_quota_exceeded 或 plan_rate_limited）。429 响应体含 error.code、plan、limit、window、' +
+    'resets_at（额度）或 retry_after_s（每分钟）与 upgrade_url；额度用尽带 x-should-retry: false' +
+    '（在 resets_at 之前不要重试），每分钟限流带 Retry-After。读取 usage.resetsAt 可知额度窗口何时重置。' +
     '管理员与系统级密钥返回 exempt=true 且限额为 0。',
   'docs.discovery.limits':
     'GET /api/v1/capabilities 返回六项，包含 id、kind、label、enabled、available、unavailableReas' +

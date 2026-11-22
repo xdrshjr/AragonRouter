@@ -55,13 +55,17 @@ function deviceOf(): 'pc' | 'mobile' {
   return isNarrow ? 'mobile' : 'pc';
 }
 
-/** The quote of the current plan and period: fetched whenever either changes. */
-function useQuote(state: CheckoutState, dispatch: (event: CheckoutEvent) => void): void {
+/**
+ * The quote of the current plan and period: fetched whenever either changes. The effect is
+ * keyed on the request itself, never on the quote's own status: dispatching `quoteLoading`
+ * would otherwise flip a dependency and the cleanup would abort the request just started.
+ */
+export function useQuote(state: CheckoutState, dispatch: (event: CheckoutEvent) => void): void {
   const { t } = useI18n();
-  const { step, planId, periods, quote } = state;
-  const wantsQuote = step === 'confirm' && planId !== null && quote.status === 'idle';
+  const { step, planId, periods } = state;
+  const isQuoteIdle = state.quote.status === 'idle';
   useEffect(() => {
-    if (!wantsQuote || planId === null) return;
+    if (step !== 'confirm' || planId === null || !isQuoteIdle) return;
     const controller = new AbortController();
     dispatch({ type: 'quoteLoading' });
     getSubscriptionQuote(planId, periods, controller.signal)
@@ -75,9 +79,10 @@ function useQuote(state: CheckoutState, dispatch: (event: CheckoutEvent) => void
     return () => {
       controller.abort();
     };
-    // `dispatch` is stable; the quote is requested once per (plan, periods) while idle.
+    // `dispatch` is stable; `isQuoteIdle` is read once per (step, plan, periods) change, and
+    // `setPeriods` resets the quote to idle in the same update that changes `periods`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantsQuote, planId, periods]);
+  }, [step, planId, periods]);
 }
 
 /** Load the order a "continue paying" click points at. */
@@ -95,10 +100,10 @@ function useResume(
         if (detail.order.status === 'pending') {
           dispatch({ type: 'resume', order: detail.order, pay: detail.pay });
         } else {
-          dispatch({ type: 'resume', order: detail.order, pay: null });
           dispatch({
-            type: 'orderSettled',
+            type: 'resume',
             order: detail.order,
+            pay: null,
             subscription: detail.subscription,
           });
         }

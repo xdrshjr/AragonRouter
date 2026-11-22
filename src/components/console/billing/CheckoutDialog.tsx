@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { LoadingBlock } from '@/components/ui/Spinner';
@@ -16,6 +16,7 @@ import {
   type CheckoutTarget,
 } from '@/components/console/billing/use-checkout';
 import { NARROW_QUERY, useMediaQuery } from '@/components/console/use-media-query';
+import { ORDERS_ANCHOR } from '@/components/console/billing/OrderHistory';
 import { useI18n } from '@/i18n/LocaleProvider';
 import type { MessageKey } from '@/i18n/types';
 
@@ -129,6 +130,13 @@ export function CheckoutDialog({ target, data, plans, onClose }: CheckoutDialogP
   const checkout = useCheckout(target, data, onClose);
   const { state } = checkout;
   const plan = plans.find((candidate) => candidate.id === state.planId) ?? null;
+  const { finish } = checkout;
+  const viewOrders = useCallback(() => {
+    finish();
+    window.setTimeout(() => {
+      document.getElementById(ORDERS_ANCHOR)?.scrollIntoView({ behavior: 'smooth' });
+    }, 0);
+  }, [finish]);
   const isResuming = target?.kind === 'resume' && state.order === null && state.error === null;
   return (
     <Modal
@@ -151,7 +159,9 @@ export function CheckoutDialog({ target, data, plans, onClose }: CheckoutDialogP
         />
       ) : null}
       {state.step === 'pay' ? <PayStep checkout={checkout} /> : null}
-      {state.step === 'result' ? <CheckoutResult state={state} /> : null}
+      {state.step === 'result' ? (
+        <CheckoutResult state={state} onViewOrders={viewOrders} />
+      ) : null}
     </Modal>
   );
 }

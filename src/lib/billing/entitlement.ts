@@ -2,7 +2,7 @@ import { execute, queryOne } from '@/lib/db';
 import { insertRequestLog } from '@/lib/logs';
 import { RELAY_PATHS } from '@/lib/upstream';
 import type { Protocol } from '@/lib/types';
-import { isEnforcementOn } from './config';
+import { isEnforcementOn, readBillingConfig } from './config';
 import { monthStartUtc, nextMonthStartUtc, windowStartOf } from './pricing';
 import { resolveEntitlement } from './subscriptions';
 import { ensureUsageRow } from './usage';
@@ -64,12 +64,36 @@ function limitsOf(plan: BillingPlan | null): EffectiveLimits {
   return { requests: plan.monthlyRequestLimit, tokens: plan.monthlyTokenLimit, rpm: plan.rpmLimit };
 }
 
+/** Machine-readable part of a 429 (spec 15.3 W2-4); `message` keeps its legacy prefix. */
+interface DenyFields {
+  code: 'plan_quota_exceeded' | 'plan_rate_limited';
+  plan: string;
+  limit: number;
+  window: 'cycle' | 'minute';
+  resets_at?: string;
+  retry_after_s?: number;
+}
+
+/** Where a refused caller should go to change plan: absolute when `siteUrl` is configured. */
+function upgradeUrl(): string {
+  try {
+    const siteUrl = readBillingConfig().siteUrl;
+    return siteUrl ? `${siteUrl}/console/billing` : '/console/billing';
+  } catch {
+    return '/console/billing';
+  }
+}
+
 function deny(
   message: string,
   headers: Record<string, string>,
   type = 'rate_limit_error',
+  fields?: DenyFields,
 ): Response {
-  return new Response(JSON.stringify({ type: 'error', error: { type, message } }), {
+  const error = fields
+    ? { type, message, ...fields, upgrade_url: upgradeUrl() }
+    : { type, message };
+  return new Response(JSON.stringify({ type: 'error', error }), {
     status: type === 'api_error' ? 500 : 429,
     headers: {
       'content-type': 'application/json; charset=utf-8',
@@ -155,14 +179,17 @@ function resetIso(entitlement: Entitlement, now: number): string {
   return new Date(end).toISOString();
 }
 
-function rpmDenial(userId: string, limit: number, now: number): Response | null {
+function rpmDenial(userId: string, limit: number, planId: string, now: number): Response | null {
   const hits = recentHits(userId, now);
   if (limit <= 0 || hits.length < limit) return null;
   const oldest = Math.min(...hits);
   const retry = Math.max(1, Math.ceil((oldest + RPM_WINDOW_MS - now) / 1000));
-  return deny(`plan_rate_limited: your plan allows ${limit} requests per minute`, {
-    'retry-after': String(retry),
-  });
+  return deny(
+    `plan_rate_limited: your plan allows ${limit} requests per minute`,
+    { 'retry-after': String(retry) },
+    'rate_limit_error',
+    { code: 'plan_rate_limited', plan: planId, limit, window: 'minute', retry_after_s: retry },
+  );
 }
 
 /**
@@ -188,7 +215,8 @@ export function authorizePlanUsage(
     ? limitsOf(entitlement.failedClosed ? null : entitlement.plan)
     : { requests: 0, tokens: 0, rpm: 0 };
 
-  const rpmResponse = rpmDenial(userId, limits.rpm, now);
+  const planId = entitlement.failedClosed ? 'free' : entitlement.plan.id;
+  const rpmResponse = rpmDenial(userId, limits.rpm, planId, now);
   if (rpmResponse) {
     recordPlanDenial(request, apiKey.id, model, 'plan_rate_limited');
     return { ok: false, response: rpmResponse };
@@ -202,15 +230,21 @@ export function authorizePlanUsage(
   }
   if (refusal) {
     recordPlanDenial(request, apiKey.id, model, 'plan_quota_exceeded');
-    const what =
-      refusal === 'requests'
-        ? `request limit of ${limits.requests}`
-        : `token limit of ${limits.tokens}`;
+    const limit = refusal === 'requests' ? limits.requests : limits.tokens;
+    const what = refusal === 'requests' ? `request limit of ${limit}` : `token limit of ${limit}`;
+    const resetsAt = resetIso(entitlement, now);
     return {
       ok: false,
       response: deny(
-        `plan_quota_exceeded: monthly ${what} reached; upgrade or wait until ${resetIso(entitlement, now)}`,
-        { 'x-aragon-plan': entitlement.failedClosed ? 'free' : entitlement.plan.id },
+        `plan_quota_exceeded: monthly ${what} reached; upgrade or wait until ${resetsAt}`,
+        {
+          'x-aragon-plan': planId,
+          'x-aragon-plan-resets-at': resetsAt,
+          // Official SDKs retry 429 by default whether or not Retry-After is present.
+          'x-should-retry': 'false',
+        },
+        'rate_limit_error',
+        { code: 'plan_quota_exceeded', plan: planId, limit, window: 'cycle', resets_at: resetsAt },
       ),
     };
   }

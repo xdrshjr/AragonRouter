@@ -1,5 +1,6 @@
 import { appendEvent } from '../events';
 import { readBillingConfig, readZPayCredentials, type ZPayCredentials } from '../config';
+import { recordNotify } from '../health';
 import { findOrderByOutTradeNo } from '../orders';
 import { parseMoneyToCents } from '../pricing';
 import { settleOrder, type SettleEvidence, type SettleResult } from '../settle';
@@ -90,6 +91,7 @@ export async function handleZPayNotify(
   const credentials = deps.credentials(); // 2: credentials only, never the current mode (RV-2)
   if (!credentials) return FAIL;
   if (!verifySign(params, credentials.key)) return FAIL; // 3: before any database access (B-5)
+  recordNotify(); // a verified callback proves the notify URL is reachable from ZPay
   if (params.pid !== credentials.pid) return FAIL; // 4
   if (params.trade_status !== 'TRADE_SUCCESS') return SUCCESS; // 5
   const order = deps.findOrder(params.out_trade_no ?? ''); // 6

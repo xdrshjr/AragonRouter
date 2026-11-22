@@ -31,6 +31,7 @@ export const EVENT_KIND_KEYS: Readonly<Record<BillingEventKind, MessageKey>> = {
   fulfillment_drift: 'billing.event.fulfillmentDrift',
   fulfillment_skipped: 'billing.event.fulfillmentSkipped',
   fulfillment_resolved: 'billing.event.fulfillmentResolved',
+  admin_export: 'billing.event.adminExport',
 };
 
 /** Kinds that need an administrator's eye: money moved but the subscription did not follow. */

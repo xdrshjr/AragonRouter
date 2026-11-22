@@ -78,13 +78,13 @@ describe('the current plan card', () => {
     expect(html).toContain('Expiring soon');
   });
 
-  it('explains an exhausted quota and when it resets', () => {
+  it('marks an exhausted meter on the card; the explanation is the quota banner (top-tier safe)', () => {
     const html = card(
       mySubscription({
         usage: { ...mySubscription().usage, requests: 50_000 },
       }),
     );
-    expect(html).toContain('used up your plan');
+    expect(html).not.toContain('upgrade to keep going');
     expect(html).toContain('Limit reached');
   });
 
@@ -311,7 +311,11 @@ describe('checkout', () => {
         }),
         {
           type: 'orderSettled',
-          order: orderView({ status, failureReason: status === 'failed' ? 'declined' : null }),
+          order: orderView({
+            status,
+            provider: 'zpay',
+            failureReason: status === 'failed' ? 'declined' : null,
+          }),
           subscription: subscriptionState({ periodEnd: NOW + 30 * 86_400_000 }),
         },
       );
@@ -321,6 +325,19 @@ describe('checkout', () => {
     expect(settle('paid')).toContain('Advanced is active until');
     expect(settle('failed')).toContain('Nothing was charged');
     expect(settle('failed')).toContain('declined');
+    // a simulated order's fixed English reason is never shown (walkthrough: it leaked into zh)
+    expect(
+      renderWithLocale(
+        <CheckoutResult
+          state={checkoutReducer(INITIAL_CHECKOUT, {
+            type: 'resume',
+            order: orderView({ status: 'failed', provider: 'mock', failureReason: 'simulated payment failure' }),
+            pay: null,
+          })}
+        />,
+        'en',
+      ),
+    ).not.toContain('simulated payment failure');
     expect(settle('cancelled')).toContain('Order cancelled');
     expect(settle('expired')).toContain('Order expired');
     expect(settle('paid')).toContain('aria-live="polite"');
@@ -341,7 +358,7 @@ describe('the order history', () => {
   });
   const render = (state: OrderHistoryState): string =>
     renderToStaticMarkup(
-      <OrderHistory history={state} onContinue={noop} onCancel={noop} />,
+      <OrderHistory history={state} onContinue={noop} onCancel={noop} onReceipt={noop} />,
     );
 
   it('shows an empty state before the first order', () => {

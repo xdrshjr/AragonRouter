@@ -6,11 +6,13 @@ import * as adminEvents from '@/app/api/admin/billing/events/route';
 import * as adminOrderRefund from '@/app/api/admin/billing/orders/[id]/mark-refunded/route';
 import * as adminOrderRequery from '@/app/api/admin/billing/orders/[id]/requery/route';
 import * as adminOrder from '@/app/api/admin/billing/orders/[id]/route';
+import * as adminOrdersExport from '@/app/api/admin/billing/orders/export/route';
 import * as adminOrders from '@/app/api/admin/billing/orders/route';
 import * as adminOverview from '@/app/api/admin/billing/overview/route';
 import * as adminPlan from '@/app/api/admin/billing/plans/[id]/route';
 import * as adminPlans from '@/app/api/admin/billing/plans/route';
 import * as adminSub from '@/app/api/admin/billing/subscriptions/[userId]/route';
+import * as adminSubsExport from '@/app/api/admin/billing/subscriptions/export/route';
 import * as adminSubs from '@/app/api/admin/billing/subscriptions/route';
 import * as adminUser from '@/app/api/admin/users/[id]/route';
 import * as publicPlans from '@/app/api/billing/plans/route';
@@ -116,6 +118,18 @@ const ADMIN_CASES: Case[] = [
     method: 'DELETE',
     url: '/api/admin/billing/subscriptions/x',
     ctx: { userId: 'x' },
+  },
+  {
+    name: 'orders export',
+    handler: adminOrdersExport.GET as unknown as Handler,
+    method: 'GET',
+    url: '/api/admin/billing/orders/export',
+  },
+  {
+    name: 'subscriptions export',
+    handler: adminSubsExport.GET as unknown as Handler,
+    method: 'GET',
+    url: '/api/admin/billing/subscriptions/export',
   },
   {
     name: 'orders GET',

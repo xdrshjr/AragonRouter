@@ -12,7 +12,7 @@ import {
   effectivePayType,
   isValidPeriods,
   keepsOrderOnClose,
-  outcomeOfStatus,
+  outcomeOfOrder,
   type CheckoutEvent,
   type CheckoutState,
 } from '@/components/console/billing/checkout-state';
@@ -141,12 +141,45 @@ describe('the result step', () => {
   );
 
   it('maps every settled status to one outcome', () => {
-    expect(outcomeOfStatus('pending')).toBeNull();
-    expect(outcomeOfStatus('paid')).toBe('success');
-    expect(outcomeOfStatus('failed')).toBe('failed');
-    expect(outcomeOfStatus('cancelled')).toBe('cancelled');
-    expect(outcomeOfStatus('expired')).toBe('expired');
-    expect(outcomeOfStatus('refunded')).toBe('failed');
+    const of = (patch: Parameters<typeof orderView>[0]) => outcomeOfOrder(orderView(patch));
+    expect(of({ status: 'pending' })).toBeNull();
+    expect(of({ status: 'paid', delivery: 'delivered' })).toBe('success');
+    expect(of({ status: 'failed' })).toBe('failed');
+    expect(of({ status: 'cancelled' })).toBe('cancelled');
+    expect(of({ status: 'expired' })).toBe('expired');
+    expect(of({ status: 'refunded' })).toBe('failed');
+  });
+
+  it('never calls a paid but undelivered order a success (B-15)', () => {
+    expect(outcomeOfOrder(orderView({ status: 'paid', delivery: 'pending_review' }))).toBe(
+      'received',
+    );
+    // An older server that sends no delivery state keeps the legacy reading.
+    expect(outcomeOfOrder(orderView({ status: 'paid', delivery: 'not_applicable' }))).toBe(
+      'success',
+    );
+  });
+
+  it('shows received, not success, when a polled / mock-pay order was skipped', () => {
+    const held = orderView({ status: 'paid', delivery: 'pending_review' });
+    const done = run([{ type: 'orderSettled', order: held, subscription: null }], created);
+    expect(done).toMatchObject({ step: 'result', outcome: 'received', busy: false });
+  });
+
+  it('shows received when a resumed order turns out paid but undelivered', () => {
+    const held = orderView({ status: 'paid', delivery: 'pending_review' });
+    const resumed = run([{ type: 'resume', order: held, pay: null, subscription: null }]);
+    expect(resumed).toMatchObject({ step: 'result', outcome: 'received', order: held });
+  });
+
+  it('shows success when a resumed order was delivered, and failure states likewise', () => {
+    const paid = orderView({ status: 'paid', delivery: 'delivered' });
+    const subscription = subscriptionState();
+    const resumed = run([{ type: 'resume', order: paid, pay: null, subscription }]);
+    expect(resumed).toMatchObject({ step: 'result', outcome: 'success' });
+    expect(resumed.subscription).toBe(subscription);
+    const expired = run([{ type: 'resume', order: orderView({ status: 'expired' }), pay: null }]);
+    expect(expired).toMatchObject({ step: 'result', outcome: 'expired' });
   });
 
   it('shows success with the subscription the payment created', () => {

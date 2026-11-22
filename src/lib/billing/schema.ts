@@ -97,6 +97,8 @@ CREATE TABLE IF NOT EXISTS subscription_events (
 
 CREATE INDEX IF NOT EXISTS idx_sub_events_user ON subscription_events (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sub_events_created ON subscription_events (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sub_events_order
+  ON subscription_events (order_id, kind) WHERE order_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS plan_usage (
   user_id TEXT NOT NULL,

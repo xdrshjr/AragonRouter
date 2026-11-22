@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/Table';
 import {
   PLAN_IDS,
+  adminSubscriptionsExportUrl,
   listAdminSubscriptions,
   type AdminSubscriptionRow,
   type PlanId,
@@ -35,6 +36,7 @@ import {
 } from '@/components/console/billing/billing-copy';
 import { formatEpochDate } from '@/components/console/billing/billing-format';
 import { PlanBadge } from '@/components/console/billing/PlanBadge';
+import { ExportCsvLink } from '@/components/console/subscriptions/ExportCsvLink';
 import { MiniUsage } from '@/components/console/subscriptions/MiniUsage';
 import {
   EMPTY_SUBSCRIPTION_FILTERS,
@@ -60,6 +62,8 @@ const FILTER_STATUS_KEYS: Readonly<Record<SubscriptionStatusFilter, MessageKey>>
 export interface SubscriptionsTabProps {
   /** Bumped by the panel after any change, so the list reads again. */
   version: number;
+  /** Filters the tab starts with (the overview's "members at their limit" shortcut). */
+  initialFilters?: SubscriptionFilters;
   onManage: (userId: string) => void;
   onGrant: () => void;
 }
@@ -68,10 +72,12 @@ function FilterBar({
   filters,
   onChange,
   onGrant,
+  exportHref,
 }: {
   filters: SubscriptionFilters;
   onChange: (next: SubscriptionFilters) => void;
   onGrant: () => void;
+  exportHref: string;
 }): ReactNode {
   const { t } = useI18n();
   const planOptions = [
@@ -81,6 +87,10 @@ function FilterBar({
   const statusOptions = [
     { value: '', label: t('billing.admin.filter.anyStatus') },
     ...SUBSCRIPTION_STATUS_FILTERS.map((id) => ({ value: id, label: t(FILTER_STATUS_KEYS[id]) })),
+  ];
+  const usageOptions = [
+    { value: '', label: t('billing.filter.anyUsage') },
+    { value: 'exhausted', label: t('billing.filter.usageExhausted') },
   ];
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -114,15 +124,26 @@ function FilterBar({
           onChange({ ...filters, status: event.target.value as SubscriptionStatusFilter | '' });
         }}
       />
-      <Button
-        className="ml-auto"
-        size="sm"
-        variant="primary"
-        leftIcon={<Gift size={13} aria-hidden="true" />}
-        onClick={onGrant}
-      >
-        {t('billing.admin.grant.open')}
-      </Button>
+      <Select
+        block={false}
+        aria-label={t('billing.filter.usage')}
+        value={filters.usage ?? ''}
+        options={usageOptions}
+        onChange={(event) => {
+          onChange({ ...filters, usage: event.target.value as 'exhausted' | '' });
+        }}
+      />
+      <span className="ml-auto inline-flex flex-wrap items-center gap-2">
+        <ExportCsvLink href={exportHref} />
+        <Button
+          size="sm"
+          variant="primary"
+          leftIcon={<Gift size={13} aria-hidden="true" />}
+          onClick={onGrant}
+        >
+          {t('billing.admin.grant.open')}
+        </Button>
+      </span>
     </div>
   );
 }
@@ -201,9 +222,14 @@ function SubscriptionRow({
  * filtered by plan, state or name, paged by cursor, with the entry to grant a subscription and
  * to open one account's drawer.
  */
-export function SubscriptionsTab({ version, onManage, onGrant }: SubscriptionsTabProps): ReactNode {
+export function SubscriptionsTab({
+  version,
+  initialFilters = EMPTY_SUBSCRIPTION_FILTERS,
+  onManage,
+  onGrant,
+}: SubscriptionsTabProps): ReactNode {
   const { t } = useI18n();
-  const [filters, setFilters] = useState<SubscriptionFilters>(EMPTY_SUBSCRIPTION_FILTERS);
+  const [filters, setFilters] = useState<SubscriptionFilters>(initialFilters);
   const settled = useDebouncedValue(filters, SEARCH_DEBOUNCE_MS);
   const list = usePagedList(
     (cursor, signal) => listAdminSubscriptions(toSubscriptionsQuery(settled, cursor), signal),
@@ -212,7 +238,12 @@ export function SubscriptionsTab({ version, onManage, onGrant }: SubscriptionsTa
   const hasFilters = hasSubscriptionFilters(filters);
   return (
     <div className="space-y-3">
-      <FilterBar filters={filters} onChange={setFilters} onGrant={onGrant} />
+      <FilterBar
+        filters={filters}
+        onChange={setFilters}
+        onGrant={onGrant}
+        exportHref={adminSubscriptionsExportUrl(toSubscriptionsQuery(filters, null))}
+      />
       <Card flush className="overflow-hidden">
         {list.error !== null && list.rows.length === 0 ? (
           <div className="p-4">

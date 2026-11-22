@@ -19,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 
 const root = process.cwd();
 const apiRoot = path.join(root, 'src/app/api');
-const EXPECTED_TOTAL = 172;
+const EXPECTED_TOTAL = 174;
 
 /** The fourteen `route.ts` files this work package adds, relative to `src/app/api`. */
 const EGRESS_ROUTES = [
@@ -53,11 +53,12 @@ function discoverRoutes(): string[] {
 }
 
 describe('C-EGRESS handler inventory', () => {
-  it('counts 172 route handlers under src/app/api', () => {
+  it('counts 174 route handlers under src/app/api', () => {
     // 52 before this work package, plus the 14 of the airport egress pool, plus the key
     // pool's restore endpoint (C-CRED-DELETE) makes 67; the AI media capability plane adds 33
     // (11 client, 20 administration, 2 member); capability awareness adds the guide and two
-    // administrator routes; subscription & billing adds 21 (3 public / client, 6 member, 12 admin).
+    // administrator routes; subscription & billing adds 21 (3 public / client, 6 member, 12 admin) and its second
+    // iteration the two administrator CSV exports.
     expect(discoverRoutes()).toHaveLength(EXPECTED_TOTAL);
   });
 
@@ -80,7 +81,7 @@ describe('C-EGRESS handler inventory', () => {
     for (const route of discoverRoutes()) {
       expect(source, `${route} is missing from the toolchain inventory`).toContain(`'${route}'`);
     }
-    expect(source).toContain('expect(routes).toHaveLength(172);');
+    expect(source).toContain('expect(routes).toHaveLength(174);');
     expect(source).not.toContain('toHaveLength(52)');
   });
 

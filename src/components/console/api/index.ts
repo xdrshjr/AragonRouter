@@ -367,6 +367,8 @@ export {
   listAdminSubscriptions,
   listBillingEvents,
   markAdminOrderRefunded,
+  adminOrdersExportUrl,
+  adminSubscriptionsExportUrl,
   requeryAdminOrder,
   revokeAdminSubscription,
   testBillingConnection,
@@ -383,6 +385,7 @@ export type {
 } from './billing-admin';
 export {
   MODEL_TIERS,
+  ORDER_DELIVERIES,
   ORDER_STATUSES,
   PAY_TYPES,
   PLAN_IDS,
@@ -394,6 +397,7 @@ export type {
   ModelTier,
   MySubscription,
   OrderAction,
+  OrderDelivery,
   OrderDetail,
   OrderPayType,
   OrderStatus,
@@ -431,7 +435,9 @@ export type {
   ConnectionTest,
   GrantSubscriptionInput,
   MarkRefundedInput,
+  PaymentHealthView,
   RequeryResult,
+  RevenueDay,
   UpdateSubscriptionInput,
   ZpayConfigView,
 } from './billing-admin-shapes';

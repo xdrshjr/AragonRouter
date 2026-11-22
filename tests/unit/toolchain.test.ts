@@ -164,7 +164,7 @@ describe('toolchain: tsconfig.json / vitest.config.ts', () => {
   });
 });
 
-describe('toolchain: API route surface (C-ROUTE-INVENTORY: 172 routes under src/app/api)', () => {
+describe('toolchain: API route surface (C-ROUTE-INVENTORY: 174 routes under src/app/api)', () => {
   /**
    * C-ROUTE-INVENTORY: every documented handler, relative to `src/app/api`, with `/`
    * separators. The list is the contract `auth-api` publishes and `admin-users-api`
@@ -189,7 +189,9 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 172 routes under src/
    * `admin/media-assets*`, the capability-level activity feed included) and the 2 member routes
    * under `me/media`, which is the 100. Subscription & billing then adds 21 (spec 6.2): 3 public /
    * client routes (`billing/plans`, `billing/zpay/notify`, `v1/plan`), 6 member routes and 12
-   * administration routes under `admin/billing`, which is the 172 asserted below.
+   * administration routes under `admin/billing`, which is the 172 of that release; the second billing
+   * iteration adds the two administrator CSV exports (`admin/billing/orders/export`,
+   * `admin/billing/subscriptions/export`), which is the 174 asserted below.
    */
   const EXPECTED_ROUTES = [
     'admin/airports/route.ts',
@@ -349,11 +351,13 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 172 routes under src/
     'admin/billing/orders/[id]/mark-refunded/route.ts',
     'admin/billing/orders/[id]/requery/route.ts',
     'admin/billing/orders/[id]/route.ts',
+    'admin/billing/orders/export/route.ts',
     'admin/billing/orders/route.ts',
     'admin/billing/overview/route.ts',
     'admin/billing/plans/[id]/route.ts',
     'admin/billing/plans/route.ts',
     'admin/billing/subscriptions/[userId]/route.ts',
+    'admin/billing/subscriptions/export/route.ts',
     'admin/billing/subscriptions/route.ts',
     'billing/plans/route.ts',
     'billing/zpay/notify/route.ts',
@@ -379,11 +383,11 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 172 routes under src/
       .sort();
   }
 
-  it('keeps exactly the 172 documented route handlers in place', () => {
+  it('keeps exactly the 174 documented route handlers in place', () => {
     const routes = discoverRoutes();
     // A deleted route (or a stray one) must fail the build, not the console.
     expect(routes).toEqual(EXPECTED_ROUTES);
-    expect(routes).toHaveLength(172);
+    expect(routes).toHaveLength(174);
   });
 
   it('inventories the five catalog routes and the nine member routes', () => {

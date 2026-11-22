@@ -184,16 +184,24 @@ export function insertPendingOrder(input: InsertOrderInput, now: number): Paymen
   return created;
 }
 
-/** Order flow budget: at most this many orders per user per hour (spec 7.2). */
-export const ORDERS_PER_HOUR = 10;
+/**
+ * Order flow budget per user per hour (spec 7.2). The limit protects the real gateway, so
+ * the default mock mode gets a roomier budget: demos that pick and cancel plans repeatedly
+ * must not look like a broken product (W2-8).
+ */
+export const ORDERS_PER_HOUR_REAL = 10;
+export const ORDERS_PER_HOUR_MOCK = 30;
+/** Old name, kept so existing references keep compiling. */
+export const ORDERS_PER_HOUR = ORDERS_PER_HOUR_REAL;
 
 /** 429 when the user created too many orders in the last hour. */
-export function assertOrderRate(userId: string, now: number): void {
+export function assertOrderRate(userId: string, now: number, provider: ProviderId = 'zpay'): void {
   const row = queryOne<{ n: number }>(
     'SELECT COUNT(*) AS n FROM payment_orders WHERE user_id = ? AND created_at >= ?',
     [userId, now - 3_600_000],
   );
-  if (row && Number(row.n) >= ORDERS_PER_HOUR) {
+  const limit = provider === 'mock' ? ORDERS_PER_HOUR_MOCK : ORDERS_PER_HOUR_REAL;
+  if (row && Number(row.n) >= limit) {
     throw new BillingError('order_rate_limited', 'too many orders: try again later', 429);
   }
 }
@@ -445,8 +453,25 @@ export function listQueryCandidates(now: number, limit: number): PaymentOrder[] 
     `SELECT * FROM payment_orders
       WHERE provider = 'zpay' AND status = 'pending' AND created_at < ?
         AND (last_queried_at IS NULL OR last_queried_at < ?)
-      ORDER BY created_at ASC LIMIT ?`,
+      ORDER BY COALESCE(last_queried_at, 0) ASC, created_at ASC LIMIT ?`,
     [now - 20_000, now - 15_000, limit],
+  ).map(toOrder);
+}
+
+/**
+ * Closed ZPay orders created at or after `since` that may still receive late money (W2-1).
+ * Orders that already raised an `amount_mismatch` alert are left out so they are not asked
+ * about again; the least recently queried come first so none starves.
+ */
+export function listLateSweepCandidates(since: number, limit: number): PaymentOrder[] {
+  return queryAll<OrderRow>(
+    `SELECT * FROM payment_orders o
+      WHERE provider = 'zpay' AND status IN ('expired', 'cancelled') AND created_at >= ?
+        AND NOT EXISTS (
+          SELECT 1 FROM subscription_events e
+           WHERE e.order_id = o.id AND e.kind = 'amount_mismatch')
+      ORDER BY COALESCE(last_queried_at, 0) ASC LIMIT ?`,
+    [since, limit],
   ).map(toOrder);
 }
 

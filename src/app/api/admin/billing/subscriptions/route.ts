@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Users with their plan:
- * `?plan=&status=active|free|expired|expiring|permanent&q=&limit=&cursor=`.
+ * `?plan=&status=active|free|expired|expiring|permanent&q=&usage=exhausted&limit=&cursor=`.
  */
 export async function GET(request: Request): Promise<Response> {
   return withAdmin(request, (incoming) =>
@@ -17,6 +17,7 @@ export async function GET(request: Request): Promise<Response> {
         plan: readParam(url, 'plan'),
         status: readParam(url, 'status'),
         q: readParam(url, 'q'),
+        usage: readParam(url, 'usage'),
         limit: readLimit(url, 25),
         cursor: readParam(url, 'cursor'),
       });

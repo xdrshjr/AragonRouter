@@ -118,6 +118,92 @@ describe('monthly request limit', () => {
   });
 });
 
+describe('structured 429 bodies (W2-4)', () => {
+  interface DeniedBody {
+    error: Record<string, unknown> & { message: string };
+  }
+  async function refusal(result: ReturnType<typeof gate>) {
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected a refusal');
+    return { headers: result.response.headers, body: (await result.response.json()) as DeniedBody };
+  }
+
+  it('quota exhaustion carries code, plan, limit, window, resets_at and upgrade_url (RW2-3)', async () => {
+    const user = member();
+    const key = keyFor(user.id);
+    updatePlan('free', { monthlyRequestLimit: 1, rpmLimit: 0 }, 'a');
+    gate(key, user.id);
+    const { headers, body } = await refusal(gate(key, user.id));
+    expect(body.error).toMatchObject({
+      type: 'rate_limit_error',
+      code: 'plan_quota_exceeded',
+      plan: 'free',
+      limit: 1,
+      window: 'cycle',
+      upgrade_url: '/console/billing',
+    });
+    expect(body.error.message).toMatch(/^plan_quota_exceeded: monthly request limit of 1 reached/);
+    expect(new Date(String(body.error.resets_at)).toISOString()).toBe(body.error.resets_at);
+    expect(headers.get('x-aragon-plan-resets-at')).toBe(body.error.resets_at);
+    expect(headers.get('x-should-retry')).toBe('false');
+    expect(headers.get('retry-after')).toBeNull();
+  });
+
+  it('reports the token limit that triggered the refusal', async () => {
+    const user = member();
+    const key = keyFor(user.id);
+    updatePlan('free', { monthlyTokenLimit: 100, monthlyRequestLimit: 0, rpmLimit: 0 }, 'a');
+    execute(
+      'INSERT INTO plan_usage (user_id, window_start, requests, input_tokens, output_tokens, updated_at) VALUES (?, ?, 1, 60, 60, 0)',
+      [user.id, windowNow(user.id)],
+    );
+    const { body } = await refusal(gate(key, user.id));
+    expect(body.error).toMatchObject({ code: 'plan_quota_exceeded', limit: 100 });
+  });
+
+  it('RPM carries retry_after_s, keeps Retry-After and never sets x-should-retry', async () => {
+    const user = member();
+    const key = keyFor(user.id);
+    updatePlan('free', { rpmLimit: 1, monthlyRequestLimit: 0 }, 'a');
+    const t = 1_000_000_000_000;
+    gate(key, user.id, t);
+    const { headers, body } = await refusal(gate(key, user.id, t + 1000));
+    expect(body.error).toMatchObject({
+      code: 'plan_rate_limited',
+      plan: 'free',
+      limit: 1,
+      window: 'minute',
+      retry_after_s: 59,
+    });
+    expect(headers.get('retry-after')).toBe('59');
+    expect(headers.get('x-should-retry')).toBeNull();
+    expect(body.error.message).toMatch(/^plan_rate_limited: your plan allows 1 requests per minute/);
+  });
+
+  it('builds upgrade_url from the configured site URL', async () => {
+    updateBillingConfig({ siteUrl: 'https://router.example.com' }, adminId);
+    const user = member();
+    const key = keyFor(user.id);
+    updatePlan('free', { monthlyRequestLimit: 1, rpmLimit: 0 }, 'a');
+    gate(key, user.id);
+    const { body } = await refusal(gate(key, user.id));
+    expect(body.error.upgrade_url).toBe('https://router.example.com/console/billing');
+  });
+
+  it('names the free plan when the entitlement lookup failed closed', async () => {
+    const user = member();
+    const key = keyFor(user.id);
+    execute('ALTER TABLE billing_plans RENAME TO plans_hidden');
+    try {
+      for (let i = 0; i < 10; i += 1) gate(key, user.id, 1_000_000_000_000 + i);
+      const { body } = await refusal(gate(key, user.id, 1_000_000_000_100));
+      expect(body.error).toMatchObject({ plan: 'free', code: 'plan_rate_limited' });
+    } finally {
+      execute('ALTER TABLE plans_hidden RENAME TO billing_plans');
+    }
+  });
+});
+
 describe('monthly token limit', () => {
   it('refuses once the window has reached the limit, counting only successful calls', () => {
     const user = member();

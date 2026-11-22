@@ -126,6 +126,7 @@ export const EVENT_KINDS = [
   'fulfillment_drift',
   'fulfillment_skipped',
   'fulfillment_resolved',
+  'admin_export',
 ] as const;
 
 export type SubscriptionEventKind = (typeof EVENT_KINDS)[number];

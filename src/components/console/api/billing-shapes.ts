@@ -135,6 +135,13 @@ export interface PlanActions {
   downgradeBlocked: PlanId[];
 }
 
+/**
+ * Whether a paid order really changed the subscription: `pending_review` (paid but skipped or
+ * not yet handled) must never be shown to the member as a success.
+ */
+export const ORDER_DELIVERIES = ['delivered', 'pending_review', 'not_applicable'] as const;
+export type OrderDelivery = (typeof ORDER_DELIVERIES)[number];
+
 export interface OrderView {
   id: string;
   outTradeNo: string;
@@ -151,7 +158,14 @@ export interface OrderView {
   createdAt: number;
   expiresAt: number;
   paidAt: number | null;
+  /** Set once an administrator recorded a refund; `null` for older servers. */
+  refundedAt: number | null;
   failureReason: string | null;
+  /** Gateway order number, for receipts; `null` for an older server or a mock order. */
+  tradeNo: string | null;
+  delivery: OrderDelivery;
+  /** The money arrived after the order's own validity window had run out. */
+  paidLate: boolean;
 }
 
 export interface MySubscription {
@@ -294,7 +308,11 @@ export function readOrderView(raw: unknown): OrderView {
     createdAt: num(record.createdAt),
     expiresAt: num(record.expiresAt),
     paidAt: numOrNull(record.paidAt),
+    refundedAt: numOrNull(record.refundedAt),
     failureReason: textOrNull(record.failureReason),
+    tradeNo: textOrNull(record.tradeNo),
+    delivery: oneOf(record.delivery, ORDER_DELIVERIES, 'not_applicable'),
+    paidLate: flag(record.paidLate),
   };
 }
 

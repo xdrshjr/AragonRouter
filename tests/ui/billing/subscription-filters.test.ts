@@ -153,11 +153,11 @@ describe('order filters', () => {
 });
 
 describe('which buttons an order row gets (spec 9.2)', () => {
-  it('re-queries only real-payment orders that are not settled yet', () => {
-    for (const status of ['pending', 'expired', 'failed'] as const) {
+  it('re-queries only real-payment orders that are not settled yet (a cancelled one can still receive late money, W2-1)', () => {
+    for (const status of ['pending', 'expired', 'failed', 'cancelled'] as const) {
       expect(adminOrderActions(adminOrder({ provider: 'zpay', status })).canRequery, status).toBe(true);
     }
-    for (const status of ['paid', 'cancelled', 'refunded'] as const) {
+    for (const status of ['paid', 'refunded'] as const) {
       expect(adminOrderActions(adminOrder({ provider: 'zpay', status })).canRequery, status).toBe(false);
     }
     expect(adminOrderActions(adminOrder({ provider: 'mock', status: 'pending' })).canRequery).toBe(false);

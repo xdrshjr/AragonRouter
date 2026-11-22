@@ -17,11 +17,12 @@ import {
 } from '@/components/ui/Table';
 import type { OrderView } from '@/components/console/api';
 import {
-  ORDER_STATUS_KEYS,
-  ORDER_STATUS_TONES,
   PAY_TYPE_KEYS,
   describeBillingError,
+  hasReceipt,
+  orderBadgeOf,
   orderRowActions,
+  showsLatePaymentHint,
 } from '@/components/console/billing/billing-copy';
 import {
   formatCents,
@@ -33,10 +34,14 @@ import type { OrderHistoryState } from '@/components/console/billing/use-billing
 import { useNow } from '@/components/console/use-now';
 import { useI18n } from '@/i18n/LocaleProvider';
 
+/** The id of the history heading: "view order history" scrolls to it. */
+export const ORDERS_ANCHOR = 'billing-orders-title';
+
 export interface OrderHistoryProps {
   history: OrderHistoryState;
   onContinue: (order: OrderView) => void;
   onCancel: (order: OrderView) => void;
+  onReceipt: (order: OrderView) => void;
 }
 
 interface RowProps {
@@ -44,9 +49,40 @@ interface RowProps {
   now: number;
   onContinue: (order: OrderView) => void;
   onCancel: (order: OrderView) => void;
+  onReceipt: (order: OrderView) => void;
 }
 
-function OrderRow({ order, now, onContinue, onCancel }: RowProps): ReactNode {
+/** Status badge plus the small words that explain a late or undelivered payment. */
+function StatusCell({ order }: { order: OrderView }): ReactNode {
+  const { t } = useI18n();
+  const badge = orderBadgeOf(order);
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge tone={badge.tone} dot>
+          {t(badge.key)}
+        </Badge>
+        {order.paidLate ? (
+          <Badge tone="info" title={t('billing.orders.paidLateHint')}>
+            {t('billing.orders.paidLate')}
+          </Badge>
+        ) : null}
+      </div>
+      {order.delivery === 'pending_review' ? (
+        <p className="max-w-[16rem] text-[11px] leading-4 text-muted">
+          {t('billing.orders.pendingReviewHint')}
+        </p>
+      ) : null}
+      {showsLatePaymentHint(order) ? (
+        <p className="max-w-[16rem] text-[11px] leading-4 text-muted">
+          {t('billing.orders.closedHint')}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function OrderRow({ order, now, onContinue, onCancel, onReceipt }: RowProps): ReactNode {
   const { t, locale } = useI18n();
   const actions = orderRowActions(order, now);
   const plan = pickLocalized(order.planName, locale);
@@ -71,9 +107,7 @@ function OrderRow({ order, now, onContinue, onCancel }: RowProps): ReactNode {
         )}
       </TableCell>
       <TableCell>
-        <Badge tone={ORDER_STATUS_TONES[order.status]} dot>
-          {t(ORDER_STATUS_KEYS[order.status])}
-        </Badge>
+        <StatusCell order={order} />
       </TableCell>
       <TableCell align="right">
         <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -87,6 +121,18 @@ function OrderRow({ order, now, onContinue, onCancel }: RowProps): ReactNode {
               }}
             >
               {t('billing.cta.continuePay')}
+            </Button>
+          ) : null}
+          {hasReceipt(order) ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={t('billing.orders.receiptAria', { number: order.outTradeNo })}
+              onClick={() => {
+                onReceipt(order);
+              }}
+            >
+              {t('billing.orders.receipt')}
             </Button>
           ) : null}
           {actions.canCancel ? (
@@ -112,14 +158,19 @@ function OrderRow({ order, now, onContinue, onCancel }: RowProps): ReactNode {
  * for a pending order - "continue paying" and "cancel". Simulated orders carry the fixed mock
  * mark; failures of the list or of "load more" are reported where they happened.
  */
-export function OrderHistory({ history, onContinue, onCancel }: OrderHistoryProps): ReactNode {
+export function OrderHistory({
+  history,
+  onContinue,
+  onCancel,
+  onReceipt,
+}: OrderHistoryProps): ReactNode {
   const { t } = useI18n();
   const now = useNow();
   const { orders, loading, error } = history;
   return (
-    <Card flush className="overflow-hidden" role="region" aria-labelledby="billing-orders-title">
+    <Card flush className="overflow-hidden" role="region" aria-labelledby={ORDERS_ANCHOR}>
       <div className="border-b border-border p-4">
-        <h3 id="billing-orders-title" className="text-base font-semibold leading-6 text-text">
+        <h3 id={ORDERS_ANCHOR} className="text-base font-semibold leading-6 text-text">
           {t('billing.orders.title')}
         </h3>
         <p className="text-xs leading-5 text-muted">{t('billing.orders.description')}</p>
@@ -165,6 +216,7 @@ export function OrderHistory({ history, onContinue, onCancel }: OrderHistoryProp
                 now={now}
                 onContinue={onContinue}
                 onCancel={onCancel}
+                onReceipt={onReceipt}
               />
             ))}
           </TableBody>

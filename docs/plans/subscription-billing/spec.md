@@ -1,9 +1,38 @@
 # 用户订阅与支付（Subscription & Billing）设计文档
 
-> 版本：**v2**（v1 初稿 + 设计评审修订，见下方「评审记录」与文末「评审结论」）　·　日期：2026-11-22　·　slug：`subscription-billing`
+> 版本：**v4**（= v3 的 §15 第 2 轮加固设计 + 第 2 轮设计评审修订，即 §15 的"v2"；第 1 轮 v1→v2 见下方「评审记录」与文末「评审结论」，第 2 轮见「评审记录（第 2 轮）」与文末「评审结论（第 2 轮）」）　·　日期：2026-11-22　·　slug：`subscription-billing`
 > 适用仓库：AragonRouter（Next.js 15 App Router + `node:sqlite` 单进程自托管网关）
 > 语言：中文（与任务描述一致）；代码标识符、错误码、路由、列名保持英文，界面文案走 `billing.*` 中英双语 i18n。
 > 本文只含设计，不含实现代码；所有"现状"断言均已在 2026-11-22 对照仓库源码核实（引用处标了文件）。
+
+---
+
+## 评审记录（第 2 轮：§15，设计评审节点，v3 → v4）
+
+评审方式：逐节通读 §15（W2-1…W2-9、不变量、接口、测试、风险），并把其"现状"断言对照**已提交源码**（`a0c3371`）逐条核实：`maintenance.ts`、`orders.ts`（含 `listQueryCandidates` / `touchQueried` / `updated_at` 写入点）、`settle.ts`（`payableFrom` / `applyPaidOrder` / `recordOutcome`）、`providers/{index,zpay,notify}.ts`、`entitlement.ts`（`deny`、`reserveRequest`、`resetIso`）、`pricing.ts::windowStartOf`、`subscription-admin.ts::listSubscriptions`、`views.ts`、`overview.ts`、`events.ts`、`schema.ts`、`checkout-state.ts`、`billing-admin-shapes.ts` / `event-copy.ts`，以及 `Z-PAY-Install` 技能的回调重试表。结论：**无 P0**；发现 **3 个 P1、11 个 P2、2 个 P3**，P1 / P2 均已在 §15 正文修订（右列给出落点）。
+
+已核实无误（不再赘述）：RD-1（队列只查 `pending`，到期时只问一次网关）、RD-2（`paidAccordingToGateway` 无超时参数，串行 await，≈ 17.5 min 上界成立）、RD-3（`OrderView` 无交付状态、`checkout-state` 把 `paid` 一律映成 `success`）、`settleOrder` 对 `expired / cancelled` 已可入账、`touchQueried` 不写 `updated_at`（故 `updatedAt` 可作"关闭时刻"）、`subscription_events.user_id` 可空（`admin_export` 无需绑定用户）、`settings` 表为自由键值（无白名单，`billing.health.*` 无需注册；`SEALED_SETTINGS` 是轮换脚本里的密文键清单，健康键不得进入）、`/api/admin/billing/orders/[id]` 与静态段 `export` 在 Next 路由里不冲突、`idx_orders_created` 足以支撑清扫查询、`csvCell` 当前只在 `provider-credentials/export.ts` 内。
+
+| ID | 严重度 | 位置 | 问题（依据） | 处置（落点） |
+|----|--------|------|--------------|--------------|
+| RW2-1 | **P1** | W2-6 `exhaustedMembers` 与"用量 ≥ 100%"过滤 | 原文"一条联表 SQL，走 `plan_usage` 主键"**不可实现**：`plan_usage` 主键是 `(user_id, window_start)`，而 `window_start` 是**计算值**（付费：`period_start + floor((now − period_start)/30d) × 30d`；免费 / 无行 / 已过期：UTC 自然月，见 `windowStartOf`）；免费成员**没有 `subscriptions` 行**，其上限来自默认套餐。按"当前月"直接联表会让所有付费成员的用量读成 0，横幅 / 计数 / 过滤静默失真。且 `listSubscriptions` 是 `users LEFT JOIN subscriptions` 的游标分页，没有任何 `plan_usage` 连接。 | W2-6 改为：一个共用 SQL 片段 `EXHAUSTED_WHERE`（整数算术算出窗口起点，LEFT JOIN 套餐与默认免费套餐），同时被概览计数与列表过滤使用，并加"计数 = 过滤结果集"一致性测试 |
+| RW2-2 | **P1** | W2-1 / W2-2 三态 `ask` | `ask(): 'paid' \| 'unpaid' \| 'unknown'` 无法表达"网关说已付但金额不符"（现 `paidAccordingToGateway` 把它并入 `false`，**什么事件都不写**）；W2-1 与测试表却要求"金额不符 ⇒ `amount_mismatch`、不履约"——设计自相矛盾，按字面实现会把金额不符判成 `unpaid` 并在迟到窗口内被反复查询、永不告警。另外清扫按 1/5/30 分钟阶梯重复查询同一单，若每次都写事件，单单最多约 76 条（10×1 min + 22×5 min + 44×30 min）。 | `ask` 改四态（加 `mismatch`，带网关金额）；`amount_mismatch` 每单**至多写一次**（写前查是否已有该订单的同类事件）；之后该单不再进入清扫候选（W2-1、W2-2、测试） |
+| RW2-3 | **P1** | W2-4 额度用尽不加 `Retry-After` 的理由 | 理由"官方 SDK 会对 429 自动重试，数天的等待只会制造无效重试风暴"**技术前提不成立**：Anthropic / OpenAI 官方 SDK 对 429 **无论有无 `Retry-After`** 都默认重试 2 次（`Retry-After` 只影响间隔，且只认 ≤ 60 s）。去掉头并不能阻止重试；每次重试都会再写一行 `plan_quota_exceeded` 429 审计日志（`recordPlanDenial`），一次调用 = 3 行。两家 SDK 都支持响应头 `x-should-retry: false` 来关闭重试。 | 额度用尽的 429 增加 `x-should-retry: false`（RPM 的 429 不加，重试是期望行为）；仍不加 `Retry-After`；AC-18 与测试同步（W2-4） |
+| RW2-4 | P2 | W2-1 编排 | "逐个 `touchQueried` → 经熔断器查询"：熔断后被跳过的候选也已被 `touch`，下次清扫要等 `lateSweepIntervalMs`（最长 30 min）——网关恢复后迟到付款者白白多等最多 30 分钟。 | 只在**真正发出请求**时 `touchQueried`（W2-1） |
+| RW2-5 | P2 | W2-3 `received` 终态 | `checkout-state.ts` 的 `outcomeOfStatus(status)` 只看状态，`settle()` 是轮询、`mock-pay` 响应、`resume` 三条路径的**唯一汇合点**；只在"轮询"处特判会让 `mock-pay`（默认模式！）的 `paid + skipped` 仍显示成功，B-15 不成立。另外 `CheckoutResult.tsx` 的 `OUTCOMES: Record<CheckoutOutcome, …>` 与 `billing-copy.ts` 的状态语气表是穷尽 Record，加成员会编译失败，需列入文件计划。管理员"标记已处理"（`fulfillment_resolved`）会把 `fulfilled_at` 置位，此后 `delivery='delivered'`，语义应是"已处理"而非"已开通"。 | W2-3 补实现说明：`outcomeOfStatus` 改为接收 `OrderView`；三条路径共用；`received` 加入两个 Record；已处理文案 |
+| RW2-6 | P2 | W2-6 健康键节流 | "每键至多 1 次 / 60 s"会让状态翻转滞后：`ok@t0`（已写）→ `fail@t0+10 s`（写）→ `ok@t0+20 s`（被节流）⇒ 卡片显示 `lastGatewayFailAt > lastGatewayOkAt` 的警告，直到下一次成功调用且过了节流窗；低流量时可长达数分钟。 | 状态**翻转**（ok↔fail）立即写，同态重复才节流（W2-6） |
+| RW2-7 | P2 | W2-5 事件种类同步 | 事件种类在**三处**各有一份清单：`types.ts::EVENT_KINDS`、`components/console/api/billing-admin-shapes.ts::BILLING_EVENT_KINDS`、`event-copy.ts::EVENT_KIND_KEYS`（穷尽 Record）。设计只列了前者与 `event-copy`；漏改 `billing-admin-shapes.ts` 时前端读取器会把 `admin_export` 当作未知种类。 | §15.4 文件计划与 W2-5 补上第三处 |
+| RW2-8 | P2 | W2-4 文档同步"实施节点先 grep 再定" | 已核实：`src/i18n/messages/{zh-CN,en}/docs.ts` 明确写了"429（`plan_quota_exceeded` 或 `plan_rate_limited`）"。新增 `error.code/…` 与 `x-should-retry` 属参考文档内容变化，不是"可能"。 | 定为必须更新中英文文案，`DOCS_VERSION` 1.5.0 → 1.6.0，同步两处钉子（W2-4） |
+| RW2-9 | P2 | §15.1 RD-1 前提 | "二维码在订单有效期之后**仍可扫码支付**"被写成已核实事实。`Z-PAY-Install` 技能与协议文档**没有**给出二维码 / 订单有效期；已知的只有回调重试表（0/15/15/30/180/1800×4/3600 s，累计约 3.1 小时；第 1 轮 RV-2 写的"约 2 小时"偏短）。 | 改写为"未验证，按最坏情形设计"，新增 R-22；24 小时窗口保留为保守常量（W2-1、§15.8） |
+| RW2-10 | P2 | W2-5 订阅导出 | `listSubscriptions` 的 `limit` 被钳到 ≤ 100（游标分页），5000 行导出必须循环取页；"过滤与列表一致"与"管理员不导出"需明确是先过滤后剔除。 | W2-5 写明游标循环、剔除管理员后再计数与截断 |
+| RW2-11 | P2 | W2-7 打印 | "用 Tailwind `print:` 变体隐藏其余内容"对**门户渲染**的对话框不成立（页面根与弹窗是兄弟节点，无法从弹窗内部给兄弟加变体）。 | 改为一条全局 `@media print` 规则（`globals.css`）+ `data-print-root` 白名单；列入文件计划与走查（W2-7） |
+| RW2-12 | P2 | W2-2 / `listQueryCandidates` | 慢网关下预算每拍只够问前几单；现有 `ORDER BY created_at ASC` 让最老的几单每拍都先被问（15 s 节流一过又合格），**较新的待支付单饿死**。清扫查询已按 `COALESCE(last_queried_at,0)` 排序，待支付查询没有。 | 待支付候选改为 `ORDER BY COALESCE(last_queried_at,0) ASC, created_at ASC`（W2-2） |
+| RW2-13 | P2 | W2-6 "网关最近成功" | `queryOrder` 对 HTTP 200 + `code≠1`（如商户号 / 密钥错误）只返回 `paid=false`，装饰器会记为"成功"；清扫也会把一切判成 `unpaid`。"成功"只代表**网关可达**，不代表凭证有效。 | 卡片文案用"网关可达"；凭证有效性仍由设置页"测试连接"（`ping` 的 `bad_credentials`）判定，写明（W2-6） |
+| RW2-14 | P2 | W2-1 / RV-2 | 未写明清扫是否依赖当前支付模式。 | 明确：**只依赖 ZPay 凭证完整，不看模式**（沿 RV-2）；凭证不完整时整段跳过（W2-1） |
+| RW2-15 | P3 | W2-4 "最高档死胡同" | 企业版默认 `monthly_*_limit = 0`（不限量），默认配置下**不会用尽**；该分支仅在管理员给企业版设了上限后出现。 | 保留（成本仅一个文案分支），在 W2-4 注明触发条件，避免走查时按默认数据找不到该场景（W2-9 场景 4 需先改企业版上限造数据） |
+| RW2-16 | P3 | W2-9 | 走查工具脚本放暂存目录不入库是对的，但仓库里 `docs/plans/**/verify/` 已有他处遗留的未跟踪脚本；本功能只提交 `walkthrough.md`，不得顺手 `git add` 目录。 | 在 W2-9 加一句 |
+
+**范围与规模评估（right-sizing）**：9 个工作包相对"顶级产品"目标合理——3 个 P1 稳健性缺陷（RD-1…3）与验证债务（RD-8）是必须项；W2-5…W2-7（导出 / 健康与趋势 / 收据）属运营刚需或低成本补全，且都不新增表 / 列 / 错误码；"加量包"继续延后的理由成立。最重的两块是 `RevenueTrend` SVG 与 `ReceiptDialog` 打印，均为纯前端、可独立降级，不拖累后端 AC。未发现过度设计。
 
 ---
 
@@ -1093,7 +1122,7 @@ interface Entitlement {
 
 ## 附录 C · 事件种类（`subscription_events.kind`）
 
-`activated` `renewed` `upgraded` `canceled` `expired` `admin_grant` `admin_update` `admin_revoke` `order_created` `order_paid` `order_failed` `order_cancelled` `order_expired` `order_refunded` `amount_mismatch` `plan_updated` `config_updated` `mode_changed` `tier_manual_override` `legacy_backfill` `fulfillment_drift` `fulfillment_skipped` `fulfillment_resolved`（后三者见 §5.3.1）。
+`activated` `renewed` `upgraded` `canceled` `expired` `admin_grant` `admin_update` `admin_revoke` `order_created` `order_paid` `order_failed` `order_cancelled` `order_expired` `order_refunded` `amount_mismatch` `plan_updated` `config_updated` `mode_changed` `tier_manual_override` `legacy_backfill` `fulfillment_drift` `fulfillment_skipped` `fulfillment_resolved`（后三者见 §5.3.1）；第 2 轮新增 `admin_export`（§15.3 W2-5）。
 
 ## 附录 D · 稳定码（改名即破坏性变更，必须写进变更日志）
 
@@ -1155,3 +1184,370 @@ v1 的整体方向、分层、红线（R1–R3）、状态机与协议细节（Z
 | IM-16 | 账号编辑对话框保存时会把表单里的旧 `tier` 一并提交，可能覆盖订阅投影。 | 编辑对话框改为只读 `TierReadout`，保存不再发送 `tier`；创建账号仍可选档位。 |
 
 **未完成 / 未验证（诚实记录）**：真实 ZPay 商户联调、真机 H5 支付、浏览器走查（亮 / 暗 / 360 px 截图，AC-13 的视觉部分）**未执行**，仅有 UI 纯逻辑 / 渲染测试与 `next start` 运行期冒烟（公开接口、守卫 401、两个页面 200）。`.claude-index` 未更新（由后续 regenerate index 节点负责），UI 套件中 `tests/users-admin-ui/readme-contract.test.ts` 的 7 条 index/config 契约因此仍失败，须在该节点之后转绿。
+
+---
+
+## 15. 第 2 轮（迭代 2）：加固、运营与走查（v3）
+
+> 版本 v3 · 2026-11-22。第 1 轮（§1–§14 + IM-1…IM-16）已实现并提交（`a0c3371`，189 个文件）。本节只写**第 2 轮的增量**：不重述 §1–§14，也不推翻其中任何决定。所有"现状"断言都已对照提交后的源码核实，每条缺陷都带文件依据。
+> 约定：本轮缺陷编号 `RD-n`，工作包 `W2-n`，验收 `AC-15…AC-26`，新增风险 `R-17…R-21`，新增不变量 `B-13…B-15`。
+
+### 15.0 本轮摘要
+
+第 1 轮交付了完整闭环（4 套餐、mock / ZPay、订单与订阅状态机、闸门、成员页、管理员页、设置卡片）。本轮不再加"新大功能"，目标是把它从"设计与单测正确"推到"真实环境下稳、可运营、看得见"：
+
+1. **补掉 3 个已核实的稳健性缺陷**：迟到付款在回调不可达时会丢（RD-1）；ZPay 抖动会把维护节拍拖到十几分钟（RD-2）；订单"已收款但未履约"时成员看到的却是"订阅已生效"（RD-3）。
+2. **让额度可感知、可行动**：被拒请求带结构化字段，控制台在 80% / 100% 时提示，企业版（最高档）用完额度不再是死胡同（RD-4）。
+3. **补上运营所需**：订单 / 订阅 CSV 导出、支付通道健康（最近回调 / 最近网关成功或失败）、30 天收入趋势、成员收据（RD-5…RD-7）。
+4. **清偿验证债务**：第 1 轮从未做过的浏览器走查（亮 / 暗 / 360 px、键盘、中英）、`.claude-index` 完整重生成、钉子同步（RD-8）。
+
+**本轮明确不做**：用户自助"加量包"（见 §15.10，含扩展草案）、向 ZPay 发起真实退款、自动续费、套餐增删、邮件 / 站内信通知、真实 ZPay 商户联调（仍是未验证项，诚实标注，R-5 不变）。
+
+**红线沿用**：R1–R3 不变；本轮新增的清扫与熔断**不得**改变"ZPay 不可达时绝不开通"（R1）——任何"查询失败 / 超时"都按"未知"处理，既不履约也不把订单判为已付。
+
+### 15.1 对第 1 轮实现的核查结论
+
+| ID | 严重度 | 位置（已读源码） | 问题 | 处置 |
+|----|--------|------------------|------|------|
+| RD-1 | **P1** | `maintenance.ts::queryOpenOrders` 只查 `status='pending'`（`orders.ts::listQueryCandidates`）；`expireDueOrders` 在订单到期那一刻查一次网关后即判 `expired` | ZPay 的二维码在我方 30 分钟订单有效期之后（以及订单被新单取代 / 取消之后）**可能仍可扫码支付**（评审 RW2-9：技能 / 协议文档未给出二维码有效期，**此前提未验证**，按最坏情形设计，见 R-22；已知的只有回调重试表，累计约 3.1 小时）。自托管常在内网 / NAT 后，ZPay 的 GET 回调到不了（这是最常见的部署形态）。此时过期订单的付款只能靠回调，回调不到 ⇒ 钱已收、订阅不开，只能等管理员发现并点"重新查询"。违背 R2 的精神（"付款必到账"）。`settleOrder` 本身已允许 `expired / cancelled` 入账（`payableFrom`），缺的是"主动去问"。 | **W2-1** 迟到付款清扫 |
+| RD-2 | **P1** | `maintenance.ts::paidAccordingToGateway` 无超时参数 ⇒ 落到 `ZPAY_QUERY_TIMEOUT_MS = 15 s`；`expireDueOrders` 最多 50 单、`queryOpenOrders` 最多 20 单，**串行 await** | ZPay 不可达或变慢时，一拍最长 ≈ (50 + 20) × 15 s ≈ 17 分钟；`beating` 守卫使后续节拍被跳过，订阅到期、清理、订单过期全部被拖住（订阅到期还有惰性兜底，订单过期与清理没有）。 | **W2-2** 节拍熔断与时限 |
+| RD-3 | **P1** | `views.ts::OrderView` 无 `fulfilledAt`；`checkout-state.ts` 中 `paid → 'success'`；`settle.ts::applyPaidOrder` 在"永久授予生效 / 已持有更高档"时返回 `skipped`，订单为 `paid` 而 `fulfilled_at IS NULL` | 成员付了款，订阅未变更（被跳过），结账页却显示"成功"，订单列表显示"已支付"，没有任何"待处理"提示。管理员页有 `needsAttention`，成员侧没有。IM-14 的描述（"`OrderView` 没有 `fulfilledAt`"）至今成立，只在管理员行（`AdminOrderRow`）补了字段。 | **W2-3** 成员可见的交付状态 |
+| RD-4 | P2 | `entitlement.ts::deny` 的响应体仅 `{type:'error', error:{type,message}}`；`resetIso` 只拼进 message 文本 | Agent / SDK 无法程序化区分"配额用尽"与"RPM"，也拿不到重置时间与升级入口，只能解析自然语言。最高档（企业版）用尽额度后，界面既无提示也无出路。 | **W2-4** 结构化拒绝 + 额度横幅 |
+| RD-5 | P2 | 全仓库 `admin/billing/**` 无导出路由；`provider-credentials/export.ts` 已有防公式注入的 `csvCell`，但只能在该模块内用 | 财务对账、月度核对都靠截图 / 手抄。 | **W2-5** 管理员 CSV 导出 |
+| RD-6 | P2 | `overview.ts` 只有 30 天合计与待处理数；回调是否到达、网关最近是否可达**没有任何持久化信号** | 管理员无法判断"回调为什么没来"（RD-1 的根因诊断）；没有趋势。 | **W2-6** 支付健康 + 收入趋势 |
+| RD-7 | P3 | `components/console/billing/OrderHistory.tsx` 只有列表，无可打印的单据 | "订单历史"在产品上缺最后一环：收据。 | **W2-7** 成员收据 |
+| RD-8 | P2 | 记忆与 §"未完成"：浏览器走查、真机 H5、`.claude-index` 完整重生成均未做；`index.md` / `config.md` 为手工补丁 | 视觉与交互缺陷（对比度、折行、360 px、键盘、焦点）只靠纯逻辑测试发现不了。 | **W2-9** 走查与债务清零 |
+| RD-9 | P3 | `orders.ts::ORDERS_PER_HOUR = 10`，对 mock 同样生效；计数含已取消 / 已被取代的单 | 默认就是模拟支付——演示 / 验收时反复"选套餐 → 取消"十次即 429 `order_rate_limited`，像是产品坏了。限流本是为了保护真实网关。 | **W2-8** 分档限流 |
+
+**已核实无误、本轮不改的第 1 轮行为**（避免重复劳动）：`settleOrder` 单事务 + 条件 `UPDATE`；回调十步且模式无关（RV-2）；`reserveRequest` 原子预占；`finalizePlanRequest` 5xx 退还；`windowStartOf` 周期；`applySubscriptionChange` 同事务投影 `users.tier`；管理员 `updateSubscription` 的 `resolveOrderId`；`clientip` 校验；ZPay 请求不含 `return_url`、查询用 `key` 参数而非签名（与 `Z-PAY-Install` 技能一致）。
+
+**已知且接受的语义（写进 README §18，不当缺陷）**：升级会重置计量窗口（新 `period_start` ⇒ 新 `plan_usage` 行，用户升级后额度从零计）；管理员改套餐同理；免费用户购买后额度重新计；取消订阅回到免费版的 UTC 自然月窗口（该窗口的旧计数保留）。
+
+### 15.2 新增不变量
+
+| # | 不变量 | 守护手段 |
+|---|--------|----------|
+| B-13 | **"未知"永远不等于"已付"，也不等于"未付"**：网关查询失败 / 超时 / 熔断跳过，只能让订单保持当前状态并留待下次清扫；不得因此履约，也不得把迟到窗口内的订单永久判死 | `late-sweep.test`：网关抛错 / 挂起 ⇒ 订单不变、无事件 |
+| B-14 | **迟到清扫只对 `provider='zpay'` 且 `status IN ('expired','cancelled')` 且在窗口内的订单发起查询**；`failed`（从未拿到支付指引）与 `mock` 订单永不被清扫履约 | 同上，表驱动 |
+| B-15 | **成员面不得把"已收款但未交付"呈现为成功**：成功页 / 成功文案只由 `delivery==='delivered'` 触发 | UI 状态机测试 |
+
+### 15.3 工作包设计
+
+#### W2-1 迟到付款清扫（RD-1）
+
+新文件 `src/lib/billing/late-sweep.ts`（纯函数 + 一个编排函数，行数 < 150）：
+
+- 常量：`LATE_SWEEP_WINDOW_MS = 24 * 3_600_000`（自 `created_at` 起算）；`LATE_SWEEP_BATCH = 10`；`LATE_SWEEP_CANDIDATE_CAP = 50`。
+- **纯函数** `lateSweepIntervalMs(sinceClosedMs: number): number`：`< 10 min → 60_000`；`< 2 h → 300_000`；其余 `1_800_000`。
+- **纯函数** `isLateSweepDue(order, now): boolean`：`provider==='zpay'` 且 `status ∈ {expired, cancelled}` 且 `now - createdAt < WINDOW` 且（`lastQueriedAt===null` 或 `now - lastQueriedAt >= lateSweepIntervalMs(now - order.updatedAt)`）。`updatedAt` 即订单被关闭的时刻（`expireOrder` / `cancelOrder` / `supersedePendingOrder` 都写它；`touchQueried` 只写 `last_queried_at`，不会污染它）。
+- 仓储 `orders.ts` 新增 `listLateSweepCandidates(now, cap)`：`SELECT * FROM payment_orders o WHERE provider='zpay' AND status IN ('expired','cancelled') AND created_at >= ? AND NOT EXISTS (SELECT 1 FROM subscription_events e WHERE e.order_id = o.id AND e.kind = 'amount_mismatch') ORDER BY COALESCE(last_queried_at,0) ASC LIMIT ?`。订单侧走既有 `idx_orders_created`（24 小时窗口内行数很小）。`subscription_events` 现有索引只有 `(user_id, created_at)` 与 `(created_at)`，**没有 `order_id` 索引**（已核对 `schema.ts`；管理员事件页按订单过滤同样是全表扫描），而 `NOT EXISTS` 每拍最多对 50 个候选各探一次、保留期 730 天的事件表会让它退化成 50 次全表扫描。因此本轮**新增一条幂等的部分索引** `CREATE INDEX IF NOT EXISTS idx_sub_events_order ON subscription_events (order_id, kind) WHERE order_id IS NOT NULL`（进 `BILLING_SCHEMA_DDL`，纯加法、可回滚——旧代码忽略它），同时顺带加速既有的"按订单过滤事件"（评审 RW2-2 的伴生修订，见 §15.6）。
+- 编排 `sweepLateOrders(now, breaker)`：取候选 → `isLateSweepDue` 过滤 → 取前 `LATE_SWEEP_BATCH` 个 → 逐个经熔断器（W2-2）`ask`。`touchQueried` **只在熔断器真正发出请求时**调用（评审 RW2-4：熔断后被跳过的候选不得被 `touch`，否则其下一次清扫会被 `lateSweepIntervalMs` 白白推迟至多 30 分钟）。结果分派：
+  - `paid` → `settleOrder(id, {source:'maintenance', actor:'system', tradeNo})`；
+  - `mismatch`（网关已付但金额不等）→ **不履约**，写一条 `amount_mismatch` 事件（`detail` 含双方金额，沿用 `notify.ts` 的 `recordMismatch` 文案）；**每单至多写一次**——写前 `SELECT 1 FROM subscription_events WHERE order_id=? AND kind='amount_mismatch' LIMIT 1`，已有则只静默（评审 RW2-2：否则阶梯清扫会让单单最多约 76 条事件）；且 `listLateSweepCandidates` 用 `NOT EXISTS (… amount_mismatch …)` 排除已告警的订单，不再反复查询；
+  - `unpaid` → 无事；`unknown` → 无事（B-13）。
+  返回 `{ checked, settled, mismatched }`。
+- 清扫**只依赖 ZPay 凭证完整，不看当前支付模式**（沿 RV-2：模式切回模拟后，在途真实付款仍须入账）；凭证不完整时整段跳过。
+- `settleOrder` 无需改动：`payableFrom` 已含 `expired / cancelled`，事件 `order_paid` 的 `detail` 已写 `maintenance; was expired`。
+- `maintenance.ts::runBillingBeat` 在 `queryOpenOrders` 之后调用，`BeatSummary` 增 `lateSettled: number`。`BILLING_JOBS=off` 时同样不跑（与其它节拍一致）；此时迟到付款仍可由回调与管理员"重新查询"处理。
+- 管理员订单"重新查询"（`requeryOrder`）已支持任意 ZPay 订单，不改。
+- **UI 文案**：`QrPayment` 倒计时旁加一句"请在有效期内完成支付；超时后如已付款，系统会在数分钟内自动开通"；过期 / 已取消订单行加同义提示。成员订单行对迟到到账的单显示"迟到到账"标签（见 W2-3 的 `paidLate`）。
+
+#### W2-2 节拍熔断与时限（RD-2）
+
+只改 `maintenance.ts`（拆出 `gateway-breaker.ts` 保持文件 < 1000 行与函数 < 60 行）：
+
+- `MAINTENANCE_QUERY_TIMEOUT_MS = 5_000`，所有节拍内的网关查询都传 `{ timeoutMs }`（`QueryOptions` 已支持）。
+- `createGatewayBreaker(budgetMs = 20_000, now = Date.now)`：`tripped` 在**第一次**网关异常（不可达 / 超时 / 非 2xx，即 `queryOrder` 抛错）后置位；`elapsed > budgetMs` 也置位。注意 HTTP 200 + 业务 `code≠1`（"订单不存在"等）**不是异常**——`queryOrder` 返回 `paid=false`，只算 `unpaid`，不熔断（否则每拍遇到第一张未付单就熔断，清扫形同虚设）。`ask(order): Promise<GatewayAnswer>`，其中 `GatewayAnswer = { state: 'paid'; tradeNo: string \| null } \| { state: 'mismatch'; gatewayCents: number \| null } \| { state: 'unpaid' } \| { state: 'unknown' }`：已熔断直接返回 `unknown`（不发请求，也不 `touchQueried`）；`paid` = 网关 `paid` 且金额整数分相等；`mismatch` = 网关 `paid` 但金额不等（评审 RW2-2）。**一个熔断器只服务一拍。**
+- `expireDueOrders`：`paid` ⇒ 履约；`mismatch` ⇒ 写一次 `amount_mismatch`（规则同 W2-1）并仍按 TTL 本地置 `expired`；`unpaid` / `unknown` ⇒ 仍按 TTL 本地置 `expired`（B-13：之后由 W2-1 清扫补救）。`queryOpenOrders` / `sweepLateOrders`：`unknown` ⇒ 跳过，不改状态。
+- `listQueryCandidates` 的排序由 `ORDER BY created_at ASC` 改为 `ORDER BY COALESCE(last_queried_at,0) ASC, created_at ASC`（评审 RW2-12：慢网关下预算每拍只够问前几单，旧排序会让最老的几单每拍先被问、较新的待支付单饿死）。
+- 单拍耗时超过 30 s 记一条 `console.warn('[billing] beat took Nms')`，供运维发现。
+- `runBillingBeat(now?, deps?)`：`deps = { gateway?: PaymentProvider; clock?: () => number }` 仅供测试注入（形参 2 个，符合 ≤ 5）。
+- 注意：`prune`、订阅到期两项**与网关无关**，必须排在网关相关工作之前或独立 `guarded`，保证网关再慢也不影响它们（现顺序已是订阅到期在前、清理在后；改为清理也在网关工作之前）。
+
+#### W2-3 成员可见的交付状态（RD-3，B-15）
+
+- `views.ts`：`OrderView` 增 `tradeNo: string | null`（成员自己的订单，收据需要；`AdminOrderRow` 去掉重复字段）、`delivery: 'delivered' | 'pending_review' | 'not_applicable'`、`paidLate: boolean`。纯函数 `deliveryOf(order)`：`status==='paid'`：`fulfilledAt!==null → delivered`，否则 `pending_review`；其它状态 `not_applicable`（含 `refunded`）。`paidLate = paidAt !== null && paidAt > expiresAt`。
+- 前端 `api/billing.ts` 解析与 `OrderView` 类型同步（缺省值：`delivery='not_applicable'`、`paidLate=false`，对旧响应宽容）。
+- `checkout-state.ts`：轮询得到 `paid` 且 `delivery==='pending_review'` ⇒ 进入新的 `received` 终态（文案"已收到付款，订阅暂未变更，管理员会尽快处理"，中性色而非成功色，带"复制订单号"按钮与指向订单历史的链接）；只有 `delivered` 才进 `success`。`OrderHistory` 状态标签同理：`已支付 · 待处理`（warning）。
+- **实现要点（评审 RW2-5）**：`checkout-state.ts::settle()` 是轮询（`orderSettled`）、`mock-pay` 响应（同一事件）与 `resume` 三条路径的**唯一汇合点**，所以特判必须放在这里而不是轮询处：`outcomeOfStatus(status)` 改为 `outcomeOfOrder(order: OrderView)`（`paid` 时看 `order.delivery`），`CheckoutOutcome` 增加 `'received'`；穷尽 Record 必须同步——`checkout-state.ts::OUTCOMES`、`CheckoutResult.tsx::OUTCOMES`、`billing-copy.ts` 的状态语气表（编译期会拦住漏项）。默认的模拟支付流程同样会走到这里（例如：先开订单、管理员随后授予永久订阅、成员再点"支付成功" ⇒ `paid` + `skipped`），不能只覆盖 ZPay。
+- 管理员"标记已处理"（`fulfillment_resolved`）会置 `fulfilled_at`，此后 `delivery==='delivered'`；订单历史对该态只写"已支付"，**不**写"已开通"（订阅并非由本单开通），避免误导。
+- **不**向成员泄漏 `fulfillment_skipped` 的内部原因文本（"a permanent grant is active"），统一用"原因：当前订阅状态与此订单不匹配"一句，细节只给管理员。
+- 管理员页：`OrdersTab` 的 `needsAttention` 行为不变；订阅抽屉里"标记已处理"沿用 `resolveOrderId`。
+
+#### W2-4 结构化拒绝与额度横幅（RD-4）
+
+**服务端（`entitlement.ts`）**：`deny()` 新增可选 `fields`，响应体变为 `{ type:'error', error:{ type, message, code, plan, limit, resets_at?, retry_after_s?, upgrade_url } }`：
+
+| 场景 | `code` | 其它字段 |
+|------|--------|----------|
+| 请求数 / token 额度用尽 | `plan_quota_exceeded` | `plan`（失败即关闭时为 `free`）、`limit`（触发的那个上限）、`window:'cycle'`、`resets_at`（ISO） |
+| RPM | `plan_rate_limited` | `plan`、`limit`、`window:'minute'`、`retry_after_s`（与 `Retry-After` 头同值） |
+
+- `message` 文本与 `plan_quota_exceeded:` / `plan_rate_limited:` 前缀**保持不变**（既有测试与日志检索依赖）。
+- `upgrade_url`：配置了 `siteUrl` 时为 `<siteUrl>/console/billing`，否则相对路径 `/console/billing`。
+- 响应头新增 `x-aragon-plan-resets-at`（仅额度用尽）；额度用尽**不加 `Retry-After`**（数天的等待对客户端没有意义，官方 SDK 也只认 ≤ 60 s 的值），**但加 `x-should-retry: false`**——评审 RW2-3 更正：官方 Anthropic / OpenAI SDK 对 429 默认重试 2 次，**与有无 `Retry-After` 无关**，去掉头并不能阻止重试；每次重试还会再写一行 `plan_quota_exceeded` 的 429 审计日志（一次调用 3 行）。`x-should-retry: false` 是这两家 SDK 都认的关闭重试头。RPM 的 429 **不加**该头（重试是期望行为），其 `Retry-After` 保持。
+- `x-aragon-plan` 头目前只在额度用尽的响应上有、RPM 的没有；结构化体里的 `plan` 字段对两种拒绝都给，不再依赖该头。
+- 两个协议共用同一形状（现状即如此）。不含任何内部 id / 计数以外的信息。
+- **文档同步（评审 RW2-8，已核实为必做）**：`src/i18n/messages/{zh-CN,en}/docs.ts` 已写明"429（`plan_quota_exceeded` 或 `plan_rate_limited`）"。更新这两处说明：429 体含 `error.code / plan / limit / window / resets_at | retry_after_s / upgrade_url`，额度用尽带 `x-should-retry: false`、RPM 带 `Retry-After`；`DOCS_VERSION` `1.5.0 → 1.6.0`，同步 `docs-contract.test.ts` / `catalog.test.ts` 的钉子（先 `grep` 实际断言再改）。
+
+**客户端（成员页 / 顶栏）**：
+
+- 新组件 `QuotaBanner`（`components/console/billing/`，纯展示 + 纯函数 `quotaBannerOf(subscription)` 决定级别）：取请求数与 token 两个计量中**更差**的一个，用既有 `describeUsage`：`warning`（≥ 80%）显示"本周期请求额度已用 {n}%，将于 {date} 重置"+ [升级套餐]；`exhausted` 显示危险色横幅，**不可关闭**，文案"额度已用尽，调用将返回 429，直到 {date}"+ [升级套餐]。
+- **最高档死胡同**（评审 RW2-15：企业版默认上限为 0 = 不限量，默认数据下不会触发，仅在管理员给最高档设了上限后出现；走查造数据时须先改该上限）：当前计划已是价格最高的可购买套餐（`isHigherTier` 无更高目标）时，CTA 改为"联系管理员调整额度"（`mailto` 不使用；仅文案 + 复制 `upgrade` 信息按钮，不引入新联系渠道），并在管理员侧见 W2-6 的"额度用尽用户"计数。
+- `warning` 横幅可按"周期"关闭：`localStorage` 键 `billing.quota.dismissed:<planId>:<resetsAt>`，读写全部 `try/catch`，失败即不记忆（B 要求：存储不可用时页面仍正确渲染）。
+- `PlanChip`（顶栏）在 `warning / exhausted` 时加一个小圆点 + `aria-label` 补充"额度即将用尽 / 已用尽"，不依赖颜色单独传达。
+- 管理员无横幅（不受限，PD-7）。
+
+#### W2-5 管理员 CSV 导出（RD-5）
+
+- **抽取共用 CSV 工具**：把 `provider-credentials/export.ts` 里的 `csvCell`、`FORMULA_LEAD` 与 BOM 常量**原样**移到 `src/lib/csv.ts`（纯函数），`provider-credentials/export.ts` 改为从中导入并保持原导出名（`export { csvCell } from '@/lib/csv'`），使既有测试不动。billing 不得 import `provider-credentials`（避免模块孤岛 / 环）。
+- 新路由（均 `withAdmin`，GET，`cache-control: no-store`，`content-type: text/csv; charset=utf-8`，`content-disposition: attachment; filename="aragon-orders-<UTC日期>.csv"`，文件名只由日期生成，不含任何用户输入）：
+  - `GET /api/admin/billing/orders/export`：过滤参数与列表一致（`status, provider, q, from, to, needsAttention, userId`），**最多 5000 行**，超出时返回前 5000 行并带头 `x-aragon-export-truncated: true`。列：`orderNo, username, plan, periods, action, list_yuan, credit_yuan, amount_yuan, provider, pay_type, status, trade_no, created_at, paid_at, expires_at, refunded_at, delivery, failure_reason`。金额用 `formatCents`，时间为 ISO-8601 UTC。
+  - `GET /api/admin/billing/subscriptions/export`：过滤参数与订阅列表一致（`plan, status, source, q`）；列：`username, plan, status, source, period_start, period_end, days_left, requests_used, requests_limit, tokens_used, tokens_limit`；管理员账号不导出。
+- 所有文本单元格经 `csvCell`（公式前缀 `=+-@\t\r` 被加 `'`）。**不含**任何密钥、`payUrl`、二维码链接。
+- 审计：每次导出写一条 `subscription_events`，`kind='admin_export'`、`actor='admin:<id>'`、`detail='orders rows=N filters=…'`（过滤串截断 120 字符、已清洗）。新增事件种类需同步**三处**清单（评审 RW2-7）：`types.ts::EVENT_KINDS`、`components/console/api/billing-admin-shapes.ts::BILLING_EVENT_KINDS`、`components/console/subscriptions/event-copy.ts::EVENT_KIND_KEYS`（穷尽 Record，中英文案），以及附录 C 与"每个种类都有文案"的既有测试。`event-copy.ts::eventTone` 对 `admin_` 前缀已落到 `info`，无需改色。
+- **订阅导出的取数（评审 RW2-10）**：`listSubscriptions` 把 `limit` 钳到 ≤ 100 且为游标分页，导出用同一过滤参数**循环取页**至多 50 页（5000 行），**先剔除管理员再计数与截断**，所以 `x-aragon-export-truncated` 以"剔除后仍有更多行"为准；每行的用量经 `buildAdminRow` 取（5000 行 × 2 次主键点查，同步执行在毫秒级，可接受）。订单导出同理按 `listOrders` 的游标取页。
+- UI：`OrdersTab` / `SubscriptionsTab` 工具栏各加一个"导出 CSV"次级按钮，实现为 `<a href="…?<当前过滤>" download>`（同源 GET，Cookie 鉴权，不走 `fetch`，无需 Blob）；点击后在按钮旁 3 秒内显示"已开始下载"的 `aria-live` 提示。
+- 路由数 **172 → 174**。
+
+#### W2-6 支付健康与收入趋势（RD-6）
+
+- **无新表。** 使用 `settings` 新键（明文，非密钥，不入 `SEALED_SETTINGS`）：`billing.health.last_notify_at`、`billing.health.last_gateway_ok_at`、`billing.health.last_gateway_fail_at`、`billing.health.last_gateway_fail_reason`（经 `scrubSecrets`，≤ 120 字符）。
+- 写入口 `recordGateway(kind, now, reason?)`（`health.ts`）：进程内记住上一次落库的状态与时间；**状态翻转（ok↔fail）立即落库，同态重复每键至多 1 次 / 60 s**（避免高频回调 / 轮询写放大，同时不让翻转滞后——评审 RW2-6：纯节流会在"失败后很快恢复"时让卡片长时间显示 `failAt > okAt` 的过期警告）；失败只 `console.warn`，**永不抛**。
+- **语义声明（评审 RW2-13）**："网关最近成功"= **HTTP 层可达且返回可解析 JSON**，**不**代表凭证有效（商户号 / 密钥错误时 ZPay 返回 HTTP 200 + 业务错误码，`queryOrder` 只得 `paid=false`，会记为成功）。卡片文案用"网关可达 / 网关不可达"，不写"支付正常"；凭证有效性仍只由设置页"测试连接"（`ping` → `bad_credentials`）判定，卡片旁放"去测试连接"链接。
+- 钩子位置：`providers/index.ts::getProviderFor('zpay')` 返回的 provider 外包一层装饰器，记录 `createPayment` / `queryOrder` 的成功与失败（`zpay.ts` 保持"不读库"）；`providers/notify.ts` 在**验签通过之后**记 `last_notify_at`（验签失败不记，避免被伪造请求刷新）。
+- `overview.ts`：`BillingOverview` 增 `health: { lastNotifyAt, lastGatewayOkAt, lastGatewayFailAt, lastGatewayFailReason, lateSettled7d, exhaustedMembers }` 与 `series30d: Array<{ day: 'YYYY-MM-DD'; realCents: number; mockCents: number; orders: number }>`（**稠密**30 项，UTC 日，缺日补 0；一条 `GROUP BY date(paid_at/1000,'unixepoch'), provider`）。`lateSettled7d` = 近 7 天 `paid_at > expires_at` 的已付单数；`exhaustedMembers` = 当前计量窗口内请求数或 token 已达上限的非管理员用户数（上限 0 视为不限）。**实现规约（评审 RW2-1，原"一条联表 SQL 走 `plan_usage` 主键"不可实现）**：`plan_usage` 主键是 `(user_id, window_start)`，`window_start` 是计算值，必须与 `windowStartOf` 逐位一致。新建 `src/lib/billing/exhaustion.ts`，导出**一个**共用 SQL 片段 `EXHAUSTED_FROM_WHERE`，被概览计数与列表过滤共同使用（二者永不分叉）：
+    - 以 `users u LEFT JOIN subscriptions s ON s.user_id = u.id` 为底，`LEFT JOIN billing_plans bp ON bp.id = CASE WHEN s.user_id IS NOT NULL AND s.plan_id != 'free' AND (s.period_end IS NULL OR s.period_end > @now) THEN s.plan_id ELSE @freeId END`（`@freeId` = 默认套餐 id，取 `is_default=1`，与 `getDefaultPlan` 一致；无行 / 免费 / 已过期的成员都落到它）；
+    - 窗口起点用整数算术：活跃付费 → `s.period_start + (MAX(0, @now - s.period_start) / 2592000000) * 2592000000`（SQLite 整数除法，对非负数等价于 `floor`；`MAX(0, …)` 对应 `windowStartOf` 的 `Math.max(0, elapsed)`，管理员把 `period_start` 设到未来时不出负窗口；常量即 `USAGE_CYCLE_DAYS × DAY_MS`，从 `pricing.ts` 导入后绑定，不手写）；其余 → `@monthStart`（TS 侧由 `monthStartUtc(now)` 算好后绑定）；再 `LEFT JOIN plan_usage pu ON pu.user_id = u.id AND pu.window_start = <上式>`；
+    - 条件：`u.role != 'admin' AND ((bp.monthly_request_limit > 0 AND COALESCE(pu.requests,0) >= bp.monthly_request_limit) OR (bp.monthly_token_limit > 0 AND COALESCE(pu.input_tokens,0)+COALESCE(pu.output_tokens,0) >= bp.monthly_token_limit))`。
+    - 测试（`overview.test.ts` / `subscription-filters`）：免费成员（无 `subscriptions` 行）用尽、付费成员在第 2 个 30 天周期用尽、永久授权成员用尽、上限 0 不计、管理员不计、**`windowStartOf` 与 SQL 窗口表达式在随机 `periodStart / now` 上逐点相等**、**计数 = 过滤结果集大小**。
+- UI `OverviewStrip`：
+  - 新"支付通道"卡：mock 模式显示"模拟支付"（沿用 `MockBadge`）；zpay 模式显示"最近回调 {相对时间 / 从未}"、"网关最近成功 {…}"，若 `lastGatewayFailAt > lastGatewayOkAt` 显示警告 + 失败原因；`lastNotifyAt` 为空且存在已付 ZPay 订单时显示提示"尚未收到过回调：请确认 ZPay 商户后台的回调地址是公网 HTTPS；未收到回调时，系统会通过主动查询与迟到清扫兜底"。
+  - 30 天趋势：内联 SVG 柱状图（`role="img"` + `aria-label` 概述 + 一张 `sr-only` 的数据表）。真实收入用品牌实心柱，模拟收入用**描边空心柱**（不能只靠颜色区分，且两者永不叠加成一个总数）；零值日不画柱但保留刻度；暗色主题走既有 token。
+- `exhaustedMembers > 0` 时概览卡显示一个可点击的计数，链接到订阅列表并预置"用量 ≥ 100%"过滤（过滤沿用 `subscription-filters.ts`，若无该维度则本轮新增 `usage=exhausted` 过滤参数，列表路由处理同一语义）。
+
+#### W2-7 成员收据（RD-7）
+
+- 新组件 `ReceiptDialog`（`components/console/billing/`）：对 `paid` / `refunded` 订单，在订单行提供"收据"按钮，弹窗内容来自 `OrderView`（订单号、套餐、期数、动作、原价、抵扣、实付、支付渠道、`tradeNo`、支付时间、状态）。零新增接口。
+- **模拟订单**：弹窗顶部固定 `MockBadge` 的"模拟支付 · 非真实交易凭证"，并带斜向水印文字；真实订单无水印。
+- 打印（评审 RW2-11）：弹窗经门户渲染，与页面根是**兄弟节点**，无法在弹窗内部用 Tailwind `print:` 变体隐藏页面其余部分。改为在全局样式（`src/app/globals.css`）加一条 `@media print` 规则：`body * { visibility: hidden }`，`[data-print-root], [data-print-root] * { visibility: visible }`，`[data-print-root] { position: absolute; inset: 0; margin: 0 }`，并隐藏弹窗遮罩与按钮（`[data-print-hide]`）。弹窗根节点带 `data-print-root`；纸面为单页 A4 竖版、黑白可读（走查用 `page.pdf()` 校验页数 = 1，含 360 px 视口下打开的情形）；按钮"打印 / 保存为 PDF"调用 `window.print()`。
+- 可达性：焦点陷阱与 Esc 沿用 `Dialog`；金额为文本而非图片。
+- 已退款订单显示"已退款 · {time}"，并注明"退款在支付渠道侧处理"。
+
+#### W2-8 订单限流分档（RD-9）
+
+- `orders.ts`：`ORDERS_PER_HOUR_REAL = 10`、`ORDERS_PER_HOUR_MOCK = 30`；`assertOrderRate(userId, now, provider)` 按当前模式取上限；计数口径不变（含已取消）。`ORDERS_PER_HOUR` 旧导出保留为 `REAL` 的别名，避免打断既有测试 / 文档引用；`order_rate_limited` 文案保持。
+- README §18 与 §7.2 备注同步。
+
+#### W2-9 走查与债务清零（RD-8）
+
+本节是**验收条件**，不是可选项。沿用 `walkthrough-harness` 的做法：种子化的生产 `next start`（先 `Remove-Item Env:\NODE_ENV`）+ `playwright-core` 驱动 Edge；会话通过写入 `user_sessions` 行得到（登录需验证码）；种子经管理员 API 与直接写库完成。工具脚本放暂存目录，**不进仓库**，仓库里只保留结果清单 `docs/plans/subscription-billing/verify/walkthrough.md`（场景、视口、结论、缺陷与修复）。
+
+场景矩阵（每项在 **亮 / 暗** × **1280 / 360 px** × **中 / 英** 中至少覆盖其代表性组合，并在清单里写明实际覆盖了哪些）：
+
+1. 成员 · 免费版首次进入 `/console/billing`：套餐对比、当前套餐卡、用量条、横幅（无）。
+2. 成员 · 买基础版：确认步骤 → 模拟收银台（成功）→ 成功页 → 当前套餐卡更新 → 顶栏 `PlanChip`；同一流程走"失败"与"取消"。
+3. 成员 · 升级（折抵显示）、续费、取消订阅二次确认；付费期内降级被拒的提示。
+4. 成员 · 额度 85% / 100% 横幅、最高档用尽的文案（用直接写 `plan_usage` 造数据）。
+5. 成员 · 订单历史：待支付 / 已支付 / 失败 / 已取消 / 已过期 / `pending_review`（直接把一单 `fulfilled_at` 置空造出）/ 迟到到账；收据弹窗与打印（`page.pdf()` 检查为单页）。
+6. 管理员 · `/console/subscriptions` 四个 Tab、概览条与趋势图、授予 / 修改 / 撤销、抽屉时间线、订单重新查询、标记退款、CSV 导出（下载文件内容抽检：BOM、公式前缀、行数）。
+7. 管理员 · 设置页"支付与订阅"卡：mock → zpay 缺配置被拦、填全后确认词、密钥只显示 hint；`siteUrl` 非公网 HTTPS 的警示。
+8. 键盘与可达性：全流程仅用键盘可完成结账；弹窗焦点陷阱与 Esc；`prefers-reduced-motion`；对比度在 150 ms 过渡之后读取（等待 ≥ 200 ms）；360 px 无横向溢出（`document.documentElement.scrollWidth <= clientWidth`）。
+
+走查中发现的缺陷**必须在本轮修复**并补回归测试，清单里逐条记录；修不了的写进"未完成"，不得隐瞒。提交时只 `git add` 本功能的文件与 `verify/walkthrough.md`，**不要整目录添加**：`docs/plans/**/verify/` 下已有他处遗留的未跟踪脚本与截图（评审 RW2-16）。场景 4 的"最高档用尽"需先把企业版上限改为非 0（默认 0 = 不限量，RW2-15）。
+
+债务清零：① 走查结论写入 `verify/walkthrough.md`；② 实施节点同步所有钉子（§15.7）；③ 实施与评审结束后由 `regenerate index` 节点完整重生成 `.claude-index`（本轮不再手工补丁，`index.md` / `config.md` 的手工段落由重生成覆盖）；④ README §18 增补 W2 各项与"仍未验证"清单。
+
+### 15.4 文件 / 模块变更计划
+
+| 动作 | 文件 | 意图 |
+|------|------|------|
+| N | `src/lib/billing/late-sweep.ts` | 迟到清扫：区间函数、到期判断、编排 |
+| N | `src/lib/billing/gateway-breaker.ts` | 每拍熔断器与预算 |
+| N | `src/lib/billing/health.ts` | 支付通道健康的节流写入与读取 |
+| N | `src/lib/csv.ts` | 共用 CSV 单元格 / BOM（从 `provider-credentials/export.ts` 原样迁移） |
+| N | `src/lib/billing/export.ts` | 订单 / 订阅 CSV 构建（纯函数 + 上限） |
+| N | `src/app/api/admin/billing/orders/export/route.ts` | 订单 CSV |
+| N | `src/app/api/admin/billing/subscriptions/export/route.ts` | 订阅 CSV |
+| N | `src/components/console/billing/QuotaBanner.tsx`、`quota-banner-state.ts` | 额度横幅与纯函数 |
+| N | `src/components/console/billing/ReceiptDialog.tsx` | 收据与打印 |
+| N | `src/components/console/subscriptions/PaymentHealthCard.tsx`、`RevenueTrend.tsx` | 概览的通道健康与趋势图 |
+| N | `src/lib/billing/exhaustion.ts` | 共用 `EXHAUSTED_FROM_WHERE`（概览计数与列表过滤同源，RW2-1） |
+| N | `docs/plans/subscription-billing/verify/walkthrough.md` | 走查结论清单 |
+| M | `src/lib/billing/schema.ts` | 追加幂等索引 `idx_sub_events_order`（RW2-2） |
+| M | `src/components/console/api/billing-admin-shapes.ts` | `BILLING_EVENT_KINDS` 加 `admin_export`（RW2-7） |
+| M | `src/app/globals.css` | `@media print` 规则（RW2-11） |
+| M | `src/lib/billing/subscription-admin.ts` | 列表增 `usage=exhausted` 过滤，使用 `exhaustion.ts`（RW2-1） |
+| M | `src/i18n/messages/{zh-CN,en}/docs.ts`、`src/shared/api-docs/catalog.ts` | 429 体 / 头说明与 `DOCS_VERSION` 1.6.0（RW2-8） |
+| M | `src/lib/billing/maintenance.ts` | 熔断、超时、清扫接入、`BeatSummary.lateSettled`、可注入依赖 |
+| M | `src/lib/billing/orders.ts` | `listLateSweepCandidates`、分档限流 |
+| M | `src/lib/billing/views.ts` | `OrderView` 增 `tradeNo/delivery/paidLate` |
+| M | `src/lib/billing/entitlement.ts` | 结构化拒绝体与头 |
+| M | `src/lib/billing/overview.ts` | `health`、`series30d`、`exhaustedMembers` |
+| M | `src/lib/billing/providers/index.ts`、`providers/notify.ts` | 健康装饰器与回调时间 |
+| M | `src/lib/billing/types.ts`、`events.ts`、`index.ts` | `admin_export` 事件种类与导出 |
+| M | `src/lib/provider-credentials/export.ts` | 改为从 `@/lib/csv` 导入并转导出（行为不变） |
+| M | `src/components/console/billing/{checkout-state,CheckoutResult,OrderHistory,QrPayment,PlanChip,BillingPanel,billing-copy}.ts(x)` | `received` 终态、状态标签、提示文案、横幅、收据入口 |
+| M | `src/components/console/subscriptions/{OverviewStrip,OrdersTab,SubscriptionsTab,subscription-filters,event-copy}.ts(x)` | 通道卡 / 趋势、导出按钮、用尽过滤、新事件文案 |
+| M | `src/components/console/api/billing*.ts` | 新字段解析（宽容旧响应） |
+| M | `src/i18n/messages/{zh-CN,en}/billing.ts`（及 docs 命名空间如需） | 中英文案同时给，键集合一致 |
+| M | `README.md` §18、`docs/plans/subscription-billing/spec.md` | 文档与"实施过程发现的缺陷"追加 |
+| M | 既有钉子（§15.7） | 路由数、事件种类、文档版本 |
+
+### 15.5 接口设计增量
+
+| 方法 | 路径 | 守卫 | 说明 |
+|------|------|------|------|
+| GET | `/api/admin/billing/orders/export` | `withAdmin` | CSV，≤ 5000 行，`x-aragon-export-truncated`；写 `admin_export` 事件 |
+| GET | `/api/admin/billing/subscriptions/export` | `withAdmin` | CSV，≤ 5000 行 |
+
+**响应形状的增量（均为加字段，不删不改旧字段）**：`OrderView` 增 `tradeNo`、`delivery`、`paidLate`；`GET /api/admin/billing/overview` 增 `health`、`series30d`、`exhaustedMembers`；LLM 转发 429 体增 `error.code/plan/limit/window/resets_at|retry_after_s/upgrade_url`。
+
+**错误码**：无新增。**事件种类**：`admin_export`（附录 C）。**设置键**：四个 `billing.health.*`（附录 D 的"设置键"）。**不变**：表数 50、`request_logs` 列数；`BILLING_SCHEMA_DDL` 仅追加 `idx_sub_events_order` 一条索引（§15.6；`schema.ts` 的结构性测试若按 DDL 文本钉死需同步）。
+
+### 15.6 数据模型
+
+无新表、无新列。**新增 1 条幂等部分索引** `idx_sub_events_order ON subscription_events (order_id, kind) WHERE order_id IS NOT NULL`（W2-1 的 `amount_mismatch` 去重与候选排除所需；评审 RW2-2 修订，原稿"无新索引"作废）。`payment_orders` 的既有索引 `idx_orders_created` 支撑清扫查询；`settings` 新增 4 个明文键（见 W2-6）。迁移 / 回滚：新键缺省 = "从未"，回滚即忽略；索引由 `CREATE INDEX IF NOT EXISTS` 建立，旧代码不受影响；新代码对旧数据完全兼容。
+
+### 15.7 测试与验收
+
+**先写失败测试再改实现**（CLAUDE.md §七）。新增 / 扩展的测试：
+
+| 文件 | 关键用例 |
+|------|----------|
+| `tests/unit/billing/late-sweep.test.ts` | `lateSweepIntervalMs` 三档边界；`isLateSweepDue` 表驱动（provider / status / 窗口 / 间隔）；过期单迟到付款被清扫履约；`cancelled`（被取代）单同样；**网关抛错 / 挂起 ⇒ 订单与订阅不变、无事件（B-13）**；金额不符 ⇒ `amount_mismatch` **仅写一次**、不履约、之后不再进入候选（RW2-2）；`mock` 与 `failed` 单永不被查询（B-14）；窗口外不查；熔断后被跳过的候选 `last_queried_at` 不变（RW2-4）；模式为 mock 但 ZPay 凭证完整时仍清扫（RW2-14） |
+| `tests/unit/billing/gateway-breaker.test.ts` | 首次失败即熔断、后续 `ask` 不发请求；预算耗尽熔断；挂起的桩网关下 `runBillingBeat` 在 `预算 + 单次超时` 内返回，且订阅到期与清理仍执行；`unknown` 时到期订单仍本地过期且之后被清扫救回；HTTP 200 + 业务 `code≠1`（订单不存在）只算 `unpaid`、**不熔断**；待支付候选按 `last_queried_at` 轮转，慢网关下较新的单不被饿死（RW2-12） |
+| `tests/unit/billing/order-view.test.ts` | `deliveryOf` 全状态；`paidLate`；`skipped` 履约的订单 `delivery==='pending_review'` |
+| `tests/unit/billing/entitlement-gate.test.ts`（扩展） | 429 体字段齐全且 `message` 前缀未变；失败即关闭时 `plan==='free'`；额度用尽无 `Retry-After` 且带 `x-should-retry: false`、RPM 有 `Retry-After` 且**无** `x-should-retry`（RW2-3）；`upgrade_url` 随 `siteUrl` 变化；`plan` 字段两种拒绝都有 |
+| `tests/unit/billing/export.test.ts` | 公式注入单元格被加 `'`；BOM；5000 行截断与头；过滤与列表一致；无密钥 / 链接列；`admin_export` 事件写入；成员访问 403、游客 401 |
+| `tests/unit/csv.test.ts` + 既有 credentials 导出测试 | 迁移后行为字节级不变 |
+| `tests/unit/billing/health.test.ts` | 同态节流（60 s 内不重复写）、**翻转立即写**（RW2-6）；写库失败不抛；伪造（验签失败）回调不更新 `last_notify_at`；装饰器记录成功 / 失败 |
+| `tests/unit/billing/overview.test.ts`（扩展） | `series30d` 稠密 30 项、real / mock 分账、UTC 日边界；`lateSettled7d`；`exhaustedMembers`（上限 0 不计） |
+| `tests/unit/billing/order-rate.test.ts` | mock 30 / zpay 10；切模式后立即按新档 |
+| `tests/ui/billing/quota-banner.test.ts` | 80% / 99% / 100% 边界；两个计量取更差者；最高档文案；`localStorage` 抛错时仍渲染 |
+| `tests/ui/billing/checkout-state.test.ts`（扩展） | `paid + pending_review ⇒ received` 而非 `success`（B-15），且**经 `orderSettled`（轮询 / `mock-pay` 响应）与 `resume` 三条路径各一例**（RW2-5） |
+| `tests/ui/billing/receipt.test.ts` | mock 水印与徽标；退款状态；无 `tradeNo` 时不渲染该行 |
+| `tests/integration/billing-late-payment.test.ts` | 真 socket + loopback ZPay 桩：下单 → 到期 → 桩改为已付 → 一拍内入账；桩全程不可达时订单保持过期且 `runBillingBeat` 不被拖住 |
+
+**验收标准**
+
+| # | 验收项 |
+|---|--------|
+| AC-15 | 订单过期 / 被取代后，若 ZPay 报告已付且金额相符，≤ 2 个节拍内自动开通；若网关不可达则保持原状且不丢（恢复后仍可入账）；24 小时窗口外不再查询 |
+| AC-16 | ZPay 全部请求挂起时，一个节拍在 `20 s + 单次超时` 内返回，订阅到期与过期订单清理不受影响 |
+| AC-17 | `paid` 但未履约的订单：成员结账页显示"已收到付款，待处理"而非成功；订单历史有"待处理"标签；管理员 `needsAttention` 可处理 |
+| AC-18 | 额度用尽 / RPM 的 429 体含 `code/plan/limit/…/upgrade_url`，`message` 前缀不变；额度用尽带 `x-should-retry: false`、RPM 不带；上游零调用、不扣额度（沿 AC-9）；参考文档已同步（`DOCS_VERSION` 1.6.0） |
+| AC-19 | 控制台在 80% 出现警示横幅、100% 出现不可关闭的危险横幅；最高档的 CTA 不是"升级" |
+| AC-20 | 管理员可导出订单与订阅 CSV；含 `=cmd|…` 的用户名在文件中被转义；导出写审计事件；成员无法访问 |
+| AC-21 | 概览显示通道健康（最近回调 / 网关成功 / 失败原因）与 30 天趋势；真实与模拟收入从不相加；趋势图有文本等价物 |
+| AC-22 | 成员可打开并打印已付 / 已退款订单的收据；模拟订单带"非真实交易凭证"水印 |
+| AC-23 | mock 模式下每小时可建 30 单，ZPay 仍为 10 单 |
+| AC-24 | `verify/walkthrough.md` 覆盖 §W2-9 八个场景并含亮 / 暗、360 px、键盘、中英；发现的缺陷已修复并有回归测试 |
+| AC-25 | 全量回归绿：`tsc --noEmit`、根单测、UI 套件、集成测试、`next build`、`next start` 运行期冒烟（含两个导出路由 401 / 403 / 200） |
+| AC-26 | README §18 更新；`.claude-index` 已完整重生成并与代码一致（表 50、路由 174） |
+
+**会被本轮移动的"钉子"（先 `grep` 实际断言再改）**：路由数 172 → 174（`tests/unit/toolchain.test.ts`、`tests/unit/airport-api/inventory.test.ts`、`tests/unit/media/api/admin-route-inventory.test.ts`、`tests/users-admin-ui/airports-readme-contract.test.ts` 与 README / 索引中的数字）；`subscription_events.kind` 枚举与 `event-copy` 完整性测试；`SETTINGS` 键清单类测试（新 `billing.health.*`；它们**不是**密钥，不得进 `SEALED_SETTINGS`）；i18n 键集合一致性；`DOCS_VERSION`（仅当文档文案变化）；`provider-credentials` 的导出测试（迁移后必须原样通过）；README 行数记录；若有按 `BILLING_SCHEMA_DDL` 文本 / 索引清单断言的结构性测试，同步新增的 `idx_sub_events_order`（先 `grep` 再改）。
+
+### 15.8 风险与缓解
+
+| # | 风险 | 缓解 |
+|---|------|------|
+| R-17 | 清扫误把"未付款"判成已付 | 只在 `paid===true` 且金额整数分相等时履约；`settleOrder` 条件 `UPDATE` 保证幂等；`mock` / `failed` 排除（B-14）；沿用回调同一金额校验 |
+| R-18 | 清扫 / 查询放大对 ZPay 的请求量，触发其风控 | 单拍上限 10 个清扫 + 20 个待支付查询；阶梯间隔（1 / 5 / 30 分钟）；24 小时窗口；熔断一旦失败本拍即停 |
+| R-19 | 熔断导致过期订单更多地走"本地过期"，用户在清扫之前看到"已过期" | 设计即如此（B-13）：UI 文案说明"如已付款会自动开通"；清扫间隔在刚过期的 10 分钟内是 60 秒 |
+| R-20 | CSV 导出泄漏 PII / 被公式注入 | 仅管理员；固定文件名；上限 5000；`csvCell` 防注入；无密钥 / 链接；写审计事件 |
+| R-21 | 健康键写入放大 / 被伪造刷新 | 进程内 60 s 节流；验签通过后才记回调；写失败不抛 |
+| R-22 | "二维码在订单有效期后仍可支付"的前提未验证（RW2-9）；若 ZPay 二维码实际更早失效，清扫只是多发几次无效查询，无资金风险；若更晚失效（> 24 h），窗口外的迟到付款仍只能靠回调 / 管理员"重新查询" | 窗口 `LATE_SWEEP_WINDOW_MS` 是常量，联调确认后调整；`amount_mismatch` 每单一次、阶梯查询、熔断三重限制请求量；README 的"仍未验证"清单写明 |
+| R-5（沿用） | 真实 ZPay 联调仍未验证 | README 继续标注"真实环境待验证"；本轮的清扫与健康信号正是为联调期的可观测性而设 |
+
+### 15.9 实施工作包与顺序
+
+| WP | 内容 | 依赖 | 完成判据 |
+|----|------|------|----------|
+| W2-A | `csv.ts` 迁移 + `export.ts` + 两个导出路由 + `admin_export` 事件 + 单测 + 钉子（路由 174） | — | AC-20 |
+| W2-B | `gateway-breaker.ts` + `maintenance.ts` 改造 + `late-sweep.ts` + 仓储函数 + 单测 + 集成测 | — | AC-15、AC-16 |
+| W2-C | `views.ts` 新字段 + 前端解析 + `checkout-state` / `CheckoutResult` / `OrderHistory` + UI 测 | — | AC-17 |
+| W2-D | `entitlement.ts` 结构化拒绝 + `QuotaBanner` + `PlanChip` 提示 + 文档同步 | — | AC-18、AC-19 |
+| W2-E | `health.ts` + 装饰器 + `overview.ts` + `PaymentHealthCard` + `RevenueTrend` | W2-B | AC-21 |
+| W2-F | `ReceiptDialog` + 限流分档 + i18n 收尾 | W2-C | AC-22、AC-23 |
+| W2-G | 走查 + 缺陷修复 + README §18 + 全量回归 + `next build` + 运行期冒烟 | 全部 | AC-24、AC-25；AC-26 在随后的 `regenerate index` 节点完成 |
+
+每个 WP 先跑自己的单测，再跑 `npx tsc --noEmit`；W2-G 才跑全量。Windows 注意事项：长 heredoc / 反斜杠用 Write 写文件；构建前 `Remove-Item Env:\NODE_ENV`；仓库没有 prettier，格式化沿用第 1 轮的暂存安装做法（`--print-width 100 --single-quote --trailing-comma all`）。
+
+### 15.10 已评估但本轮不做（及原因）
+
+| 项 | 原因 | 扩展路径 |
+|----|------|----------|
+| **用户自助"加量包 / 充值"**（需求原文"订阅或者充值"） | 新增订单种类会触及 `settleOrder`、闸门预占 / 退还、报价与三处 UI，且与"套餐内多价格"同属 §2.2 已延后的商品模型；在最后一轮引入新的收款商品，风险高于收益。本轮以"充值 = 续费叠买 1–12 期"落地（界面按钮用词"续费 / 充值"，不新增概念），并用 W2-4 解决最高档用尽的死胡同感知 | 草案：`payment_orders.kind IN ('plan','boost')` + `plan_usage.bonus_requests/bonus_tokens`（窗口内加量，不结转）+ 闸门上限 = 套餐 + 加量；订单 `snapshot` 记录加量 |
+| Webhook 告警（回调长期未到 / 待处理订单） | `alerts` 的事件集合是凭据池契约，扩展会改外部 Webhook 载荷 | W2-6 的健康信号已具备数据；后续迭代再接 |
+| 向 ZPay 发起真实退款 | 沿用 §2.2 | `mark-refunded` 之后接 `api.php?act=refund` |
+| 管理员代用户下单 | 无需求；授予订阅已覆盖运营诉求 | — |
+
+### 15.11 评审关注点（给设计评审节点）
+
+1. B-13 的"未知 ≠ 已付 ≠ 未付"在熔断场景下是否仍保证 R1 / R2（尤其 `expireDueOrders` 在 `unknown` 时仍本地过期，是否可接受）。
+2. 迟到清扫的 24 小时窗口与 ZPay 二维码实际有效期的关系（未验证；窗口可配置为常量，若联调发现更长应上调）。
+3. `OrderView` 新增 `tradeNo` 对成员暴露网关单号是否可接受（仅其自己的订单，且收据需要）。
+4. 429 体新增字段与第三方 SDK 的兼容（只加字段，`message` 与 `type` 不变）。
+5. `csv.ts` 迁移是否保持 `provider-credentials` 导出字节级一致。
+
+---
+
+## 评审结论（第 2 轮：§15，v3 → v4）
+
+**结论：有条件通过**（设计评审节点，评审对象 §15；文档版本 v3 → v4，即 §15 的"v2"）。
+
+§15 的方向正确、范围与"顶级产品"目标匹配：三个稳健性缺陷（RD-1 迟到付款、RD-2 节拍停摆、RD-3 成员侧交付状态）经对照已提交源码**全部属实**，修复路径可行、不动 R1 / R2 红线、不新增表 / 列 / 错误码。评审发现 **0 个 P0、3 个 P1、11 个 P2、2 个 P3**（见「评审记录（第 2 轮）」），P1 / P2 **均已在 §15 正文修订**，文档内不存在未解决的 P0 / P1：
+
+- **RW2-1（P1）** `exhaustedMembers` 与"用量 ≥ 100%"过滤不可按原文实现——已给出共用 SQL 片段规约（整数窗口算术 + 默认套餐 LEFT JOIN），并要求"SQL 窗口与 `windowStartOf` 逐点相等""计数 = 过滤结果集"两类测试；
+- **RW2-2（P1）** 三态 `ask` 无法表达金额不符——改四态，`amount_mismatch` 每单一次，伴生一条幂等部分索引 `idx_sub_events_order`（§15.6，"无新索引"的原稿表述已作废）；
+- **RW2-3（P1）** "不加 `Retry-After` 即可阻止 SDK 重试"前提错误——改加 `x-should-retry: false`，并强制同步参考文档（`DOCS_VERSION` → 1.6.0）。
+
+对 §15.11 五个评审关注点的回答：
+
+1. **B-13 与 R1 / R2**：成立。`unknown` 时仍按 TTL 本地置 `expired` 可接受——`settleOrder` 本来就允许从 `expired / cancelled` 入账，且 W2-1 在刚过期的 10 分钟内每 60 秒复查；资金安全只取决于"只有 `paid` 且金额相等才履约"，与本地状态无关。前提是 RW2-2 / RW2-4 的修订（`touch` 时机、`mismatch` 态）到位。
+2. **24 小时窗口**：保留为保守常量；前提"二维码过期后仍可支付"**未验证**（RW2-9、R-22），无资金风险，仅影响多发的无效查询量，联调后调整。
+3. **`OrderView.tradeNo` 对成员可见**：可接受——仅限其本人订单，且是收据所需；不含 `payUrl` / 密钥。
+4. **429 体新增字段**：兼容——只加字段，`type` 与 `message` 前缀不变；OpenAI / Anthropic 两种形状的错误对象都容纳 `code` 等额外键。
+5. **`csv.ts` 迁移字节级一致**：可行——`csvCell` / `FORMULA_LEAD` / BOM 当前即 `provider-credentials/export.ts` 内的 3 个常量 / 函数，原样迁移并转导出即可，要求既有导出测试**不改一字**通过。
+
+"有条件"指下列须在**实施 / 验收阶段**满足的条件（设计无法在纸面上消除）：
+
+1. **先写失败测试再改实现**，尤其 RW2-1（窗口等价性）、RW2-2（`mismatch` 仅一次）、RW2-3（`x-should-retry`）、RW2-5（三条路径的 `received`）这四类最易写错的用例（CLAUDE.md §七）。
+2. **真实 ZPay 联调仍是未验证项**（R-5、R-22）：不得宣称真实支付 / 迟到清扫已在真实环境验证；README §18 的"仍未验证"清单必须保留并补入"二维码有效期"一项。
+3. **W2-9 浏览器走查是验收条件而非可选**：亮 / 暗 × 1280 / 360 px × 中 / 英、键盘、打印单页（`page.pdf()`）；走查发现的缺陷必须本轮修复并补回归测试，修不了的如实写入"未完成"。
+4. **钉子同步**（§15.7）：路由 172 → 174、三处事件种类清单、`DOCS_VERSION` 1.6.0、`idx_sub_events_order`；先 `grep` 实际断言再改，不当作回归处理。
+5. **`.claude-index` 由 `regenerate index` 节点完整重生成**（AC-26），不再手工补丁；走查提交只 `git add` 本功能文件。
+
+评审未改动任何源码，未执行 `git commit`；本文件是本节点唯一的修改对象。
+
+
+---
+
+## 实施过程发现的方案缺陷（第 2 轮 · §15）
+
+> 实施节点（迭代 2）在落地 §15（v4）时发现的、设计未覆盖或与现状不符的事项。每条都已按"修正后的做法"实施并带回归测试，没有静默偏离。
+
+| ID | 类型 | 发现 | 处置（已实施） |
+|----|------|------|----------------|
+| IM2-1 | 设计缺陷（真实 bug） | W2-6 的 `EXHAUSTED_FROM_WHERE` 用整数除法重建计量窗口起点。`node:sqlite` 把**每个 JS number 都按 double 绑定**，于是 `MAX(0, ? - period_start) / 2592000000` 成了实数除法，`floor` 丢失，付费成员（含永久授权）的窗口起点算错、永远查不到 `plan_usage` 行，`exhaustedMembers` 与 `usage=exhausted` 对付费用户恒为 0。由"随机 `periodStart / now` 上 SQL 窗口与 `windowStartOf` 逐点相等"的测试（RW2-1 要求的那一条）当场抓到。 | 该参数改为 `CAST(? AS INTEGER)`，其余不变；`exhaustion.ts` 注释写明原因；`overview.test.ts` 保留 150 轮随机逐点对照与相邻窗口负例。 |
+| IM2-2 | 与现状不符 | AC-20 / W2-5 用"含 `=cmd\|…` 的用户名"举例，但用户名校验（`validateUsername`）只允许字母、数字、点、短横与下划线且必须以字母数字开头，**用户名本身不可能以公式字符开头**。公式注入的真实面是自由文本列（`failure_reason` 含网关返回的 `msg`、`trade_no`）。 | `csvCell` 仍对所有文本单元格生效（纵深防御）；测试改为用 `failure_reason = '=HYPERLINK(…)'` 的订单验证被加 `'` 前缀与引号转义，并保留 `csv.test.ts` 的单元格表。 |
+| IM2-3 | 测试陷阱 | `Response.text()` 按 UTF-8 解码会**吞掉 BOM**，"CSV 以 BOM 开头"无法用 `text()` 断言。 | 路由测试改读 `arrayBuffer()`，断言前 3 字节为 `EF BB BF`，再用 `text()` 取行。 |
+| IM2-4 | 遗漏的钉子 | §15.7 的钉子清单没写 `tests/unit/billing/order-lifecycle.test.ts` 的"每小时 10 单"用例——W2-8 把默认（模拟）模式上限改为 30，该用例必红。 | 改为"模拟模式 30 张"；新增 `order-rate.test.ts` 覆盖 ZPay 10 张与切模式后立即按新档。 |
+| IM2-5 | 遗漏的钉子 | `tests/unit/media/api/admin-route-inventory.test.ts` 的 `BASELINE_ROUTES`（130）含第 1 轮的 21 条 billing 路由，路由 +2 后"总数 − 基线 − 文档路由 = 媒体路由数"的算术钉子会失败；清单只提到了总数 172 → 174。 | `BASELINE_ROUTES` 130 → 132，并同步 `toolchain` 的精确路由集合（加入两条导出路由）、`airport-api/inventory`、`airports-readme-contract`。 |
+| IM2-6 | 设计补全 | W2-2 把 `createGatewayBreaker` 写成 `(budgetMs, now)`，但"挂起的网关"在注入桩下**不会**触发 `fetch` 的 `AbortSignal` 超时（桩不理会信号），熔断器只靠它无法在 `预算 + 单次超时` 内返回。 | 熔断器自己对每次 `queryOrder` 加 `withDeadline(timeoutMs)`（Promise.race + `unref` 定时器），与 `fetch` 超时互为保险；选项改为对象 `{ budgetMs, timeoutMs, clock, gateway }`（形参数符合 ≤ 5），`runBillingBeat(now, deps)` 透传 `gateway / clock`。 |
+| IM2-7 | 设计补全 | W2-1 / W2-2 的 `ask` 需要"仅在真正发出请求时 `touchQueried`"，但 `touchQueried` 的时刻应是**节拍的逻辑时间 `now`**（测试与排序都用它），而不是熔断器时钟的 `Date.now()`。 | `ask(order, { touchAt })`：由调用方传入节拍 `now`，熔断时不触碰（RW2-4 的测试 `does not push back candidates the open breaker skipped`）。 |
+| IM2-8 | 设计补全 | W2-6 要求健康装饰器记录 `createPayment` / `queryOrder` 的成败，但 ZPay 对**商户配置错误**返回 HTTP 200 + 业务错误码，`zpay.ts` 把它抛成 `PaymentGatewayError('ZPay: …')`；若一律记失败，"网关可达"会被商户密钥错误误导为"不可达"（与 RW2-13 的语义声明冲突）。 | 装饰器 `observed()`：`PaymentGatewayError` 且消息以 `ZPay` 开头（网关亲自作答）记 `ok`，其余传输层故障（不可达 / 超时 / 非 JSON / 非 2xx）记 `fail`；`health.test.ts` 覆盖"`failCreate`（业务拒绝）不记失败"。 |
+| IM2-9 | 测试基建 | 集成测试需要"接受连接但永不应答"的网关来验证 AC-16；`billing-harness.ts` 的 ZPay 桩只有 `down`（立即 500）。 | 桩加 `hang` 开关（纯加法）；`billing-late-payment.integration.test.ts` 在真 socket 上验证挂起网关下一拍在 `20 s + 单次超时` 内返回。 |
+| IM2-10 | 与现状不符 | W2-7 要求收据显示"已退款 · {time}"，但 `OrderView` 没有 `refundedAt`（只有 `AdminOrderRow` 通过 `PaymentOrder` 拿得到），成员端读不到退款时间。 | `OrderView` 加 `refundedAt: number \| null`（纯加法，旧响应读作 `null`）；`ReceiptDialog` 有值时写"已退款 · 时间"，无值退回"该订单已退款"。 |
+| IM2-11 | 设计补全 | W2-7 把收据设想为共用 `Modal`，但 `Modal` 面板是带 transform 的相对定位元素，无法被 `@media print` 拉到纸面原点。 | `ReceiptDialog` 自成一个带 `data-print-root` 的门户层（焦点陷阱与 Esc 自行实现，遮罩与按钮带 `data-print-hide`）；`globals.css` 的 `@media print` 规则按 RW2-11 实现。单页 A4 是否成立由走查的 `page.pdf()` 校验（见走查清单）。 |
+| IM2-12 | 设计补全 | W2-3 写"`resume` 也走 `settle()`"，但既有 `resume` 事件直接把状态置为 `pay` 步，从不判断订单是否已结算。 | `resume` 对非 `pending` 订单同样经 `settle()`（`use-checkout` 把订阅随同一事件带入），`paid + pending_review` 得到 `received`；`checkout-state.test` 三条路径（`orderSettled`、模拟支付响应、`resume`）各一例。 |
+| IM2-13 | 设计补全 | W2-6 "尚未收到过回调"提示的条件是"存在已付 ZPay 订单且 `lastNotifyAt` 为空"，但概览没有"已付 ZPay 订单数"字段。 | 以 `revenue30d.realCents > 0`（30 天内有真实收入）近似；概览不再为此多加字段。 |
+| IM2-14 | 设计补全 | `adminOrderActions` 的"重新查询"按钮只对 `pending / expired / failed` 开放，而 W2-1 之后 `cancelled`（被新单取代）的 ZPay 订单同样会收到迟到付款，管理员需要手动兜底入口。 | `cancelled` 加入可重新查询状态；`subscription-filters.test` 同步。后端 `requeryOrder` 本来就接受任意 ZPay 订单。 |
+| IM2-15 | **走查发现的真实缺陷（P1）** | 结账确认对话框的报价请求被 `useQuote` 自己的 effect 清理函数中止：`dispatch('quoteLoading')` 翻转了 effect 的依赖 `wantsQuote`，清理随即 `abort()`；`AbortError` 被静默忽略，对话框永远显示"正在计算价格…"，**成员无法下单**。第 1 轮因没有浏览器走查（§14 / README 的"未验证"项）而漏掉。 | effect 改为只依赖 `(step, planId, periods)`；`tests/ui/billing/quote-effect.test.ts` 用真实 React effect 生命周期复现（未修复时超时失败）。详见 `verify/walkthrough.md` W-1。 |
+| IM2-16 | 设计缺陷 | W2-7 的打印规则"`body * { visibility: hidden }`"保留页面布局，打印出 3 页。 | 额外 `body > *:not([data-print-root]) { display: none }`、`html/body` 复位、收据根 `position: static`；`page.pdf()` 校验 4 例均为单页（W-2）。 |
+| IM2-17 | 设计缺陷 | W2-6 要求趋势图带 `sr-only` 数据表，直接给 `<table>` 加 `sr-only` 会在 360 px 撑出横向滚动（393/360）。 | 包一层 `<div class="sr-only">`（W-3）。 |
+| IM2-18 | 与现状不符 | 第 1 轮 `CurrentPlanCard` 里"额度用尽 · 升级后继续"的提示与 W2-4 的横幅重复，且对最高档矛盾。 | 删除卡内提示与两条 i18n 键，由横幅承担（W-4）。 |
+| IM2-19 | 细节补全 | 模拟订单的失败原因是固定英文串，中文界面原样展示。 | 失败原因只对非 `mock` 订单展示（W-5）。 |
+
+**本轮验证结论**：`tsc --noEmit` 干净；根单测 6306 通过、UI 套件 3090 通过、billing 集成测试 16 通过、`next build` 成功、`next start` 运行期冒烟（两个导出路由 guest 401 / member 403 / admin 200）。全量集成套件另有 6 个失败（`skill-install.integration` 5 个、`api-docs.integration` 1 个，"Redemption unknown"，真实安装器 / 本机运行时）——**在未改动的 `a0c3371` 干净检出上同样失败**，与本轮无关，未处理；浏览器走查清单见 `verify/walkthrough.md`。**仍未验证**：真实 ZPay 联调、二维码有效期（R-22）、真机 H5、真实 SDK 对 `x-should-retry: false` 的行为。

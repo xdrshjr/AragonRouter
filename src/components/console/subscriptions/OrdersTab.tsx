@@ -21,6 +21,7 @@ import {
 import { useToast } from '@/components/ui/Toast';
 import {
   ORDER_STATUSES,
+  adminOrdersExportUrl,
   listAdminOrders,
   requeryAdminOrder,
   type AdminOrderRow,
@@ -43,6 +44,7 @@ import {
 import { MockBadge } from '@/components/console/billing/MockBadge';
 import { usePagedList } from '@/components/console/intelligence/use-paged-list';
 import { RefundDialog } from '@/components/console/subscriptions/RefundDialog';
+import { ExportCsvLink } from '@/components/console/subscriptions/ExportCsvLink';
 import {
   EMPTY_ORDER_FILTERS,
   SEARCH_DEBOUNCE_MS,
@@ -65,9 +67,11 @@ export interface OrdersTabProps {
 function OrderFilterBar({
   filters,
   onChange,
+  exportHref,
 }: {
   filters: OrderFilters;
   onChange: (next: OrderFilters) => void;
+  exportHref: string;
 }): ReactNode {
   const { t } = useI18n();
   const statusOptions = [
@@ -139,6 +143,9 @@ function OrderFilterBar({
         />
         {t('billing.admin.filter.needsAttention')}
       </label>
+      <span className="ml-auto">
+        <ExportCsvLink href={exportHref} />
+      </span>
     </div>
   );
 }
@@ -283,7 +290,11 @@ export function OrdersTab({ version, onChanged, onManage }: OrdersTabProps): Rea
   const hasFilters = hasOrderFilters(filters);
   return (
     <div className="space-y-3">
-      <OrderFilterBar filters={filters} onChange={setFilters} />
+      <OrderFilterBar
+        filters={filters}
+        onChange={setFilters}
+        exportHref={adminOrdersExportUrl(toOrdersQuery(filters, null))}
+      />
       {requery.error === null ? null : (
         <p role="alert" className="text-xs text-danger">{describeBillingError(t, requery.error)}</p>
       )}

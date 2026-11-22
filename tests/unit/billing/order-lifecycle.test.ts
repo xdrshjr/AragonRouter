@@ -51,9 +51,9 @@ describe('createOrder (mock mode)', () => {
     expect(queryAll("SELECT id FROM payment_orders WHERE status = 'pending'")).toHaveLength(1);
   });
 
-  it('limits creation to 10 orders per hour', async () => {
+  it('limits mock-mode creation to 30 orders per hour', async () => {
     const user = member();
-    for (let i = 0; i < 10; i += 1) await make(user, 'basic');
+    for (let i = 0; i < 30; i += 1) await make(user, 'basic');
     await expect(make(user, 'basic')).rejects.toMatchObject({
       code: 'order_rate_limited',
       status: 429,

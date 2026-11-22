@@ -42,3 +42,14 @@ export function readIntParam(url: URL, name: string): number | undefined {
   const value = Number(raw);
   return Number.isInteger(value) ? value : undefined;
 }
+
+/** A CSV attachment. The file name is built by the caller from dates only, never user input. */
+export function csvDownload(csv: string, fileName: string, truncated: boolean): Response {
+  const headers: Record<string, string> = {
+    'content-type': 'text/csv; charset=utf-8',
+    'content-disposition': `attachment; filename="${fileName}"`,
+    'cache-control': 'no-store',
+  };
+  if (truncated) headers['x-aragon-export-truncated'] = 'true';
+  return new Response(csv, { status: 200, headers });
+}

@@ -511,7 +511,7 @@ Entry: `scripts/start-dev.ps1`
 | providers/repository.ts | 上游实例读取与两个小写入（最近探针 / 实测结果）；行保持 snake_case，响应由 `view.ts` 生成 |
 | providers/validation.ts | 管理员输入的边界校验（名称、`base_url` SSRF、超时、轮换策略、位置），失败一律 `ProviderValidationError` |
 
-### src/app/api/（172 个路由处理器）
+### src/app/api/（174 个路由处理器）
 | File | Description |
 |------|-------------|
 | v1/messages/route.ts | Anthropic 协议转发入口（客户端 Key 鉴权 → 档位准入 → `relay`，命中路由时走目标池） |
@@ -633,9 +633,11 @@ Entry: `scripts/start-dev.ps1`
 | admin/billing/overview/route.ts | 管理员：订阅与收入总览 |
 | admin/billing/plans/route.ts | 管理员：套餐目录列表（含停用项） |
 | admin/billing/plans/[id]/route.ts | 管理员：改套餐的价格、额度与上下架 |
-| admin/billing/subscriptions/route.ts | 管理员：订阅列表（搜索 / 过滤 / 分页）与为账号授予订阅 |
+| admin/billing/subscriptions/route.ts | 管理员：订阅列表（搜索 / 过滤 / `usage=exhausted` / 分页）与为账号授予订阅 |
+| admin/billing/subscriptions/export/route.ts | 管理员：订阅 CSV 导出（≤ 5000 行，写 `admin_export` 审计事件） |
 | admin/billing/subscriptions/[userId]/route.ts | 管理员：单个账号订阅的读取、修改与回收 |
 | admin/billing/orders/route.ts | 管理员：订单列表 |
+| admin/billing/orders/export/route.ts | 管理员：订单 CSV 导出（≤ 5000 行，公式注入防护，写 `admin_export` 审计事件） |
 | admin/billing/orders/[id]/route.ts | 管理员：订单详情 |
 | admin/billing/orders/[id]/requery/route.ts | 管理员：向 ZPay 重新查询订单并补单 |
 | admin/billing/orders/[id]/mark-refunded/route.ts | 管理员：标记订单已线下退款并回收订阅 |
@@ -756,7 +758,7 @@ Entry: `scripts/start-dev.ps1`
 
 ### src/components/console/api/（唯一 HTTP 客户端，35 个文件，C-TRIVIAL-EXPORTS）
 
-每个文件的行数（换行符口径，与 `config.md` 同一口径，`tests/users-admin-ui/readme-contract.test.ts` 会复算）：`barrel`(437) · `admin`(414) · `agent`(340) · `agent-feedback`(21) · `agent-shapes`(391) · `airports`(267) · `airports-shapes`(328) · `alerts`(77) · `auth`(128) · `billing`(171) · `billing-admin`(290) · `billing-admin-shapes`(396) · `billing-readers`(54) · `billing-shapes`(377) · `capability`(288) · `capability-media`(121) · `capability-media-shapes`(192) · `capability-pool-shapes`(232) · `capability-query`(32) · `capability-shapes`(270) · `credential-ops`(261) · `credentials`(483) · `guidance`(211) · `intelligence`(242) · `intelligence-capability`(133) · `intelligence-effect`(97) · `intelligence-probe`(28) · `intelligence-shapes`(442) · `intelligence-user-shapes`(116) · `me`(324) · `media`(183) · `media-shapes`(342) · `media-types`(128) · `routes`(253) · `shapes`(40) · `skill-install`(78) · `transport`(441)。其中 `barrel` 即 `index.ts`。
+每个文件的行数（换行符口径，与 `config.md` 同一口径，`tests/users-admin-ui/readme-contract.test.ts` 会复算）：`barrel`(443) · `admin`(414) · `agent`(340) · `agent-feedback`(21) · `agent-shapes`(391) · `airports`(267) · `airports-shapes`(328) · `alerts`(77) · `auth`(128) · `billing`(171) · `billing-admin`(318) · `billing-admin-shapes`(449) · `billing-readers`(54) · `billing-shapes`(395) · `capability`(288) · `capability-media`(121) · `capability-media-shapes`(192) · `capability-pool-shapes`(232) · `capability-query`(32) · `capability-shapes`(270) · `credential-ops`(261) · `credentials`(483) · `guidance`(211) · `intelligence`(242) · `intelligence-capability`(133) · `intelligence-effect`(97) · `intelligence-probe`(28) · `intelligence-shapes`(442) · `intelligence-user-shapes`(116) · `me`(324) · `media`(183) · `media-shapes`(342) · `media-types`(128) · `routes`(253) · `shapes`(40) · `skill-install`(78) · `transport`(441)。其中 `barrel` 即 `index.ts`。
 
 | File | Description |
 |------|-------------|
@@ -1194,7 +1196,7 @@ Entry: `scripts/start-dev.ps1`
 | package.json | 脚本：`dev` / `build` / `start` / `typecheck` / `test`（= `vitest run`）/ `test:watch`；Node >= 22.5 |
 | design/README.md | 品牌资产流水线的完整说明：产物清单、三种生成通道的取舍、流水线原理与数值阈值 |
 | .env.example | 环境变量模板：`ADMIN_PASSWORD`、`SESSION_SECRET`（遗留）、`ENCRYPTION_KEY`、`DATABASE_PATH` + 可选 `MAX_REQUEST_BODY_BYTES` / `MAX_BUFFERED_RESPONSE_BYTES` / `COOKIE_SECURE` + C-EGRESS 的 18 条 `AIRPORT_*` / `EGRESS_*`（见 README §14）+ AI 媒体面的 17 条 `MEDIA_*`（均可缺省，越界值回落默认，见 README §16.7） |
-| README.md | 中文主文档（2660 行；章节号 1–18，与本文引用的 `§n` 一致）：架构、目录、环境变量、API 与 curl、**§7 用户系统**、**§8 用户档位与模型授权**、**§9 模型路由（虚拟模型 / 聚合模型）**、§10 故障排查、§11 安全说明、§12 品牌资源与图标流水线、§13 已知限制、**§14 机场节点池与出网 Egress**、**§15 界面语言与中英双语（i18n）**、**§16 AI 媒体能力（图片 / 视频 / 语音 / 检索）** |
+| README.md | 中文主文档（2684 行；章节号 1–18，与本文引用的 `§n` 一致）：架构、目录、环境变量、API 与 curl、**§7 用户系统**、**§8 用户档位与模型授权**、**§9 模型路由（虚拟模型 / 聚合模型）**、§10 故障排查、§11 安全说明、§12 品牌资源与图标流水线、§13 已知限制、**§14 机场节点池与出网 Egress**、**§15 界面语言与中英双语（i18n）**、**§16 AI 媒体能力（图片 / 视频 / 语音 / 检索）** |
 | .claude-index/config.md | 索引配置 + **超阈值文件处置登记**（两处源文件已拆分、测试文件补登）+ 全仓统一的行数口径 |
 
 ### 第三轮新增文件（Iteration 3/3；W3-1 … W3-7）

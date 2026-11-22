@@ -51,6 +51,7 @@ export const BILLING_EVENT_KINDS = [
   'fulfillment_drift',
   'fulfillment_skipped',
   'fulfillment_resolved',
+  'admin_export',
 ] as const;
 export type BillingEventKind = (typeof BILLING_EVENT_KINDS)[number];
 
@@ -122,6 +123,27 @@ export interface BillingOverview {
   mockModeOn: boolean;
   usersWithoutSubscription: number;
   ordersNeedingAttention: number;
+  health: PaymentHealthView;
+  /** 30 UTC days ending today (dense); real and simulated money are never summed. */
+  series30d: RevenueDay[];
+}
+
+/** Payment channel signals (spec 15.3 W2-6); an older server omits them: `null` / `0`. */
+export interface PaymentHealthView {
+  lastNotifyAt: number | null;
+  lastGatewayOkAt: number | null;
+  lastGatewayFailAt: number | null;
+  lastGatewayFailReason: string | null;
+  lateSettled7d: number;
+  exhaustedMembers: number;
+}
+
+export interface RevenueDay {
+  /** `YYYY-MM-DD`, UTC. */
+  day: string;
+  realCents: number;
+  mockCents: number;
+  orders: number;
 }
 
 /** A plan with every editable field, as `GET /api/admin/billing/plans` lists it. */
@@ -328,6 +350,37 @@ export function readOverview(raw: unknown): BillingOverview {
     mockModeOn: flag(record.mockModeOn),
     usersWithoutSubscription: num(record.usersWithoutSubscription),
     ordersNeedingAttention: num(record.ordersNeedingAttention),
+    health: readPaymentHealth(record.health),
+    series30d: Array.isArray(record.series30d)
+      ? record.series30d
+          .map(readRevenueDay)
+          .filter((entry): entry is RevenueDay => entry !== null)
+      : [],
+  };
+}
+
+const DAY_TEXT = /^\d{4}-\d{2}-\d{2}$/;
+
+function readRevenueDay(raw: unknown): RevenueDay | null {
+  const record = rec(raw);
+  if (typeof record.day !== 'string' || !DAY_TEXT.test(record.day)) return null;
+  return {
+    day: record.day,
+    realCents: num(record.realCents),
+    mockCents: num(record.mockCents),
+    orders: num(record.orders),
+  };
+}
+
+function readPaymentHealth(raw: unknown): PaymentHealthView {
+  const record = rec(raw);
+  return {
+    lastNotifyAt: numOrNull(record.lastNotifyAt),
+    lastGatewayOkAt: numOrNull(record.lastGatewayOkAt),
+    lastGatewayFailAt: numOrNull(record.lastGatewayFailAt),
+    lastGatewayFailReason: textOrNull(record.lastGatewayFailReason),
+    lateSettled7d: num(record.lateSettled7d),
+    exhaustedMembers: num(record.exhaustedMembers),
   };
 }
 

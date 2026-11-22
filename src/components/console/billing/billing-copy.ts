@@ -73,6 +73,24 @@ export const ORDER_STATUS_TONES: Readonly<Record<OrderStatus, BadgeTone>> = {
   refunded: 'warning',
 };
 
+/** The badge a member sees for one order: a paid order nobody delivered is not "paid". */
+export function orderBadgeOf(order: OrderView): { key: MessageKey; tone: BadgeTone } {
+  if (order.status === 'paid' && order.delivery === 'pending_review') {
+    return { key: 'billing.orders.paidPending', tone: 'warning' };
+  }
+  return { key: ORDER_STATUS_KEYS[order.status], tone: ORDER_STATUS_TONES[order.status] };
+}
+
+/** Only money that really moved has a receipt. */
+export function hasReceipt(order: OrderView): boolean {
+  return order.status === 'paid' || order.status === 'refunded';
+}
+
+/** A closed real-payment order may still receive money: the row says it will be picked up. */
+export function showsLatePaymentHint(order: OrderView): boolean {
+  return order.provider === 'zpay' && (order.status === 'expired' || order.status === 'cancelled');
+}
+
 export const PAY_TYPE_KEYS: Readonly<Record<OrderPayType, MessageKey>> = {
   mock: 'billing.payType.mock',
   alipay: 'billing.payType.alipay',

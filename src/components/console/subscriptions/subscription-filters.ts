@@ -28,6 +28,8 @@ export interface SubscriptionFilters {
   plan: PlanId | '';
   status: SubscriptionStatusFilter | '';
   q: string;
+  /** `exhausted` = members at or over a plan limit in their current window. */
+  usage?: 'exhausted' | '';
 }
 
 export const EMPTY_SUBSCRIPTION_FILTERS: SubscriptionFilters = { plan: '', status: '', q: '' };
@@ -45,12 +47,22 @@ function normalizeSearch(value: string): string {
 }
 
 export function hasSubscriptionFilters(filters: SubscriptionFilters): boolean {
-  return filters.plan !== '' || filters.status !== '' || normalizeSearch(filters.q) !== '';
+  return (
+    filters.plan !== '' ||
+    filters.status !== '' ||
+    normalizeSearch(filters.q) !== '' ||
+    (filters.usage ?? '') !== ''
+  );
 }
 
 /** A stable string identifying a filter set, so a list restarts exactly when it changes. */
 export function subscriptionFilterKey(filters: SubscriptionFilters): string {
-  return JSON.stringify([filters.plan, filters.status, normalizeSearch(filters.q)]);
+  return JSON.stringify([
+    filters.plan,
+    filters.status,
+    normalizeSearch(filters.q),
+    filters.usage ?? '',
+  ]);
 }
 
 export function toSubscriptionsQuery(
@@ -61,6 +73,7 @@ export function toSubscriptionsQuery(
     plan: filters.plan,
     status: filters.status,
     q: normalizeSearch(filters.q),
+    usage: filters.usage ?? '',
     cursor,
   };
 }
@@ -145,7 +158,7 @@ export interface AdminOrderActions {
   canMarkRefunded: boolean;
 }
 
-const REQUERYABLE: readonly OrderStatus[] = ['pending', 'expired', 'failed'];
+const REQUERYABLE: readonly OrderStatus[] = ['pending', 'expired', 'failed', 'cancelled'];
 
 export function adminOrderActions(order: AdminOrderRow): AdminOrderActions {
   return {

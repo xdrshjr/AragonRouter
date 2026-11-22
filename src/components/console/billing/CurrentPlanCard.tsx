@@ -21,7 +21,6 @@ import {
   formatTokenCount,
   pickLocalized,
 } from '@/components/console/billing/billing-format';
-import { describeUsage } from '@/components/console/billing/usage-meter-state';
 import { UsageMeter } from '@/components/console/billing/UsageMeter';
 import { useI18n } from '@/i18n/LocaleProvider';
 import type { Translate } from '@/i18n/types';
@@ -79,16 +78,6 @@ function ReminderBar({ reminder, periodEnd }: ReminderBarProps): ReactNode {
       <span>{reminderText(t, reminder, formatEpochDate(periodEnd))}</span>
     </div>
   );
-}
-
-/** Whether the request or token meter is at its limit, which earns the "used up" notice. */
-export function isQuotaExhausted(data: MySubscription): boolean {
-  const requests = describeUsage(data.usage.requests, data.limits.requests);
-  const tokens = describeUsage(
-    data.usage.inputTokens + data.usage.outputTokens,
-    data.limits.tokens,
-  );
-  return requests.level === 'exhausted' || tokens.level === 'exhausted';
 }
 
 /** One small fact (rate limit, media multiplier, model tier) under the meters. */
@@ -159,17 +148,6 @@ export function CurrentPlanCard({
       {reminder === null ? null : (
         <ReminderBar reminder={reminder} periodEnd={data.subscription.periodEnd} />
       )}
-      {isQuotaExhausted(data) ? (
-        <p
-          role="status"
-          className={
-            'rounded-md border border-danger/40 bg-[color:var(--danger-soft)] px-3 py-2 ' +
-            'text-xs leading-5 text-text'
-          }
-        >
-          {t('billing.current.quotaExceeded', { date: resetDate })}
-        </p>
-      ) : null}
 
       <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-3">
         <UsageMeter

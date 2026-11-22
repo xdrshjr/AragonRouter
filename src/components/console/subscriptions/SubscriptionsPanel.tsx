@@ -21,6 +21,10 @@ import { OrdersTab } from '@/components/console/subscriptions/OrdersTab';
 import { OverviewStrip } from '@/components/console/subscriptions/OverviewStrip';
 import { PlansTab } from '@/components/console/subscriptions/PlansTab';
 import { SubscriptionDrawer } from '@/components/console/subscriptions/SubscriptionDrawer';
+import {
+  EMPTY_SUBSCRIPTION_FILTERS,
+  type SubscriptionFilters,
+} from '@/components/console/subscriptions/subscription-filters';
 import { SubscriptionsTab } from '@/components/console/subscriptions/SubscriptionsTab';
 import { useAdminQuery } from '@/components/console/use-admin-query';
 import { useI18n } from '@/i18n/LocaleProvider';
@@ -34,6 +38,12 @@ const TAB_KEYS: Readonly<Record<TabId, MessageKey>> = {
   orders: 'billing.admin.tabs.orders',
   plans: 'billing.admin.tabs.plans',
   events: 'billing.admin.tabs.events',
+};
+
+/** What the overview's "members at their limit" count opens. */
+const EXHAUSTED_FILTERS: SubscriptionFilters = {
+  ...EMPTY_SUBSCRIPTION_FILTERS,
+  usage: 'exhausted',
 };
 
 const SETTINGS_HREF = '/console/settings';
@@ -128,12 +138,19 @@ function AdminSubscriptions(): ReactNode {
   const toast = useToast();
   const [tab, setTab] = useState<TabId>('subscriptions');
   const [version, setVersion] = useState(0);
+  const [exhaustedPreset, setExhaustedPreset] = useState(0);
+  const [presetActive, setPresetActive] = useState(false);
   const [drawerUserId, setDrawerUserId] = useState<string | null>(null);
   const [isGranting, setIsGranting] = useState(false);
   const overview = useAdminQuery((signal) => getBillingOverview(signal), [version]);
   useSessionExpiryRedirect(overview.error);
   const bump = useCallback(() => {
     setVersion((current) => current + 1);
+  }, []);
+  const showExhausted = useCallback(() => {
+    setExhaustedPreset((current) => current + 1);
+    setPresetActive(true);
+    setTab('subscriptions');
   }, []);
   const closeDrawer = useCallback(() => {
     setDrawerUserId(null);
@@ -151,15 +168,24 @@ function AdminSubscriptions(): ReactNode {
         </p>
       </div>
       {overview.data?.mockModeOn === true ? <MockModeBanner /> : null}
-      <OverviewStrip overview={overview.data} loading={overview.loading} />
+      <OverviewStrip
+        overview={overview.data}
+        loading={overview.loading}
+        onShowExhausted={showExhausted}
+      />
       <TabBar
         value={tab}
-        onChange={setTab}
+        onChange={(next) => {
+          setPresetActive(false);
+          setTab(next);
+        }}
         attention={overview.data?.ordersNeedingAttention ?? 0}
       />
       {tab === 'subscriptions' ? (
         <SubscriptionsTab
+          key={presetActive ? exhaustedPreset : 0}
           version={version}
+          initialFilters={presetActive ? EXHAUSTED_FILTERS : undefined}
           onManage={setDrawerUserId}
           onGrant={() => {
             setIsGranting(true);

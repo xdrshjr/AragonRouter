@@ -26,7 +26,7 @@ import {
   type UpdateSubscriptionInput,
 } from './billing-admin-shapes';
 import type { OrderStatus, PaymentProviderId, PlanId } from './billing-shapes';
-import { adminRequest, unwrapData, unwrapList } from './transport';
+import { ADMIN_API_BASE, adminRequest, unwrapData, unwrapList } from './transport';
 
 /**
  * The administrator billing client (`/api/admin/billing/**`): payment configuration, plan
@@ -65,6 +65,8 @@ export interface AdminSubscriptionsQuery {
   plan?: PlanId | '';
   status?: SubscriptionStatusFilter | '';
   q?: string;
+  /** `exhausted` = members at or over a plan limit in their current window. */
+  usage?: 'exhausted' | '';
   limit?: number;
   cursor?: string | null;
 }
@@ -74,6 +76,7 @@ export function buildAdminSubscriptionsQuery(query: AdminSubscriptionsQuery = {}
     plan: query.plan,
     status: query.status,
     q: query.q?.trim(),
+    usage: query.usage,
     limit: clampLimit(query.limit),
     cursor: query.cursor,
   });
@@ -120,6 +123,31 @@ export function buildAdminEventsQuery(query: AdminEventsQuery = {}): string {
     limit: clampLimit(query.limit),
     cursor: query.cursor,
   });
+}
+
+/** Same-origin URL of the subscriptions CSV for the current filters (no paging). */
+export function adminSubscriptionsExportUrl(query: AdminSubscriptionsQuery = {}): string {
+  const { plan, status, q, usage } = query;
+  return `${ADMIN_API_BASE}${BASE}/subscriptions/export${buildBillingQuery({
+    plan,
+    status,
+    q: q?.trim(),
+    usage,
+  })}`;
+}
+
+/** Same-origin URL of the orders CSV for the current filters (no paging). */
+export function adminOrdersExportUrl(query: AdminOrdersQuery = {}): string {
+  const { status, provider, userId, q, from, to, needsAttention } = query;
+  return `${ADMIN_API_BASE}${BASE}/orders/export${buildBillingQuery({
+    status,
+    provider,
+    userId,
+    q: q?.trim(),
+    from,
+    to,
+    needsAttention,
+  })}`;
 }
 
 /** One keyset page: the rows and the cursor of the next page (`null` = last page). */

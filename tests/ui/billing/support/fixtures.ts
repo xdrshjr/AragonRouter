@@ -32,7 +32,11 @@ export function orderView(overrides: Partial<OrderView> = {}): OrderView {
     createdAt: NOW - 60_000,
     expiresAt: NOW + 30 * 60_000,
     paidAt: null,
+    refundedAt: null,
     failureReason: null,
+    tradeNo: null,
+    delivery: 'not_applicable',
+    paidLate: false,
     ...overrides,
   };
 }

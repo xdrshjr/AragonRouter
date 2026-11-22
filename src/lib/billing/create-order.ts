@@ -103,7 +103,7 @@ export async function createOrder(
   const device = input.device === 'mobile' ? 'mobile' : 'pc';
 
   const order = withTransaction(() => {
-    assertOrderRate(input.user.id, now);
+    assertOrderRate(input.user.id, now, mode);
     const quote = quoteForUser(input.user, input.planId, input.periods, now);
     const plan = getPlan(quote.planId);
     if (!plan) throw badRequest('invalid_plan', 'unknown plan');

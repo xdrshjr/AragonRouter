@@ -1,8 +1,11 @@
+import { CSV_BOM as BOM, csvCell } from '@/lib/csv';
 import type { CredentialEvent, CredentialPublic } from '@/lib/types';
 import { scrubKeyShaped } from './events';
 import { listCredentialRows, toCredentialPublic, type FilterOptions } from './repository';
 
-const BOM = '﻿';
+/** Kept for existing importers: the implementation now lives in `@/lib/csv`. */
+export { csvCell };
+
 const COLUMNS = [
   'label',
   'maskedKey',
@@ -18,20 +21,6 @@ const COLUMNS = [
   'expiresAt',
   'createdAt',
 ] as const;
-
-/** Characters a spreadsheet reads as the start of a formula. */
-const FORMULA_LEAD = /^[=+\-@\t\r]/;
-
-/**
- * One RFC 4180 cell. A text cell that would be read as a formula gets a leading `'`, so a
- * label like `=HYPERLINK(...)` is shown, not run, when an operator opens the file.
- */
-export function csvCell(value: string | number | boolean | null | undefined): string {
-  if (value === null || value === undefined) return '';
-  const text = String(value);
-  const safe = typeof value === 'string' && FORMULA_LEAD.test(text) ? `'${text}` : text;
-  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-}
 
 function rowOf(credential: CredentialPublic): Array<string | number | boolean | null> {
   return [

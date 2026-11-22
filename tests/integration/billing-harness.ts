@@ -16,6 +16,8 @@ export interface ZPayStub {
   created: Array<Record<string, string>>;
   /** Answer every request with a 500 while true (gateway outage). */
   down: boolean;
+  /** Accept the connection and never answer (a gateway that hangs). */
+  hang: boolean;
   stop(): Promise<void>;
 }
 
@@ -41,9 +43,11 @@ export async function startZPayStub(): Promise<ZPayStub> {
     paid: new Map(),
     created: [],
     down: false,
+    hang: false,
     stop: async () => undefined,
   };
   const server: Server = createServer(async (request, response) => {
+    if (stub.hang) return;
     if (stub.down) return answer(response, 500, { code: 0 });
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
     if (request.method === 'POST' && url.pathname === '/mapi.php') {

@@ -2611,13 +2611,13 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 
 ### 18.5 成员：订阅与使用
 
-`/console/billing`：当前套餐 / 到期 / 用量进度（请求、Token、Key 数，80% 起 warning、100% danger）、四张套餐卡（按钮随报价：购买 / 续费 / 升级 / 不可降级）、订单记录。结账弹窗三步：确认订单（周期、渠道、报价明细）→ 支付（模拟收银台，或 ZPay 二维码 + 每 3 秒轮询 ≤ 5 分钟）→ 结果。关闭弹窗不丢订单（保留订单有效期），回到页面可「继续支付 / 取消订单」；若已经付款，系统仍会为该订单开通，无需重复支付。同一用户同一时刻至多一张 `pending` 订单，每小时最多创建 10 张。
+`/console/billing`：当前套餐 / 到期 / 用量进度（请求、Token、Key 数，80% 起 warning、100% danger）、四张套餐卡（按钮随报价：购买 / 续费 / 升级 / 不可降级）、订单记录。结账弹窗三步：确认订单（周期、渠道、报价明细）→ 支付（模拟收银台，或 ZPay 二维码 + 每 3 秒轮询 ≤ 5 分钟）→ 结果。关闭弹窗不丢订单（保留订单有效期），回到页面可「继续支付 / 取消订单」；若已经付款，系统仍会为该订单开通，无需重复支付。同一用户同一时刻至多一张 `pending` 订单，每小时最多创建订单数按当前支付方式分档：模拟支付 30 张、ZPay 10 张（限流本是为保护真实网关，所以演示用的模拟模式更宽松；计数含已取消与被取代的订单）。
 
 ### 18.6 套餐如何作用于 API 调用
 
 - **闸门位置**：`/api/v1/messages` 与 `/api/v1/chat/completions` 在模型授权之后、`relay` 之前调用 `authorizePlanUsage`；转发主路径不改。`/api/v1/agent`、`/api/v1/capabilities*`、`/api/v1/media/*` **不计入**套餐请求数 / RPM（媒体有自己的日配额与倍率）。
 - **判定顺序**：RPM（只读）→ 月请求数 + 月 Token 数（一条原子 `UPDATE`，N 个并发请求对限额 M 恰好放行 M 个）→ 两关都过才写入 RPM 窗口，被月额度拒绝的请求不占 RPM。
-- **拒绝形状**：`429`，`error.type=rate_limit_error`，消息以稳定前缀开头：`plan_rate_limited:`（带 `Retry-After`）/ `plan_quota_exceeded:`（带 `x-aragon-plan`）；写一行 `status=429` 的审计日志（`request_logs.error` = `plan_rate_limited` / `plan_quota_exceeded`）。上游 5xx 退还请求额度，4xx 不退。
+- **拒绝形状**：`429`，`error.type=rate_limit_error`，消息以稳定前缀开头：`plan_rate_limited:`（带 `Retry-After`）/ `plan_quota_exceeded:`（带 `x-aragon-plan`、`x-aragon-plan-resets-at` 与 `x-should-retry: false`）；响应体另含结构化字段 `error.code / plan / limit / window / resets_at | retry_after_s / upgrade_url`，Agent 与 SDK 不必解析自然语言（详见 18.10）；写一行 `status=429` 的审计日志（`request_logs.error` = `plan_rate_limited` / `plan_quota_exceeded`）。上游 5xx 退还请求额度，4xx 不退。
 - **用量窗口**：免费版为 UTC 自然月；付费订阅（含永久授权）为**自 `period_start` 起每 30 天滚动的计量周期**，买 12 期的用户每 30 天获得一份新额度；续费不重置，升级 / 管理员改套餐重置。重置时刻见 `usage.resetsAt`。
 - **自查**：`GET /api/v1/plan`（`ar-` Key）返回 `{plan, period, limits, usage, exempt}`，CLI / Agent 可在撞墙前读余量。
 - **Key 数上限**：成员自助创建与 Skill 安装票据受限（`400`，消息以 `plan_key_limit:` 开头）；管理员经 `/api/admin/keys` 代建不受限但计入数量；降级后已超出上限的存量 Key **不会被吊销**，只是不能再新建。
@@ -2644,17 +2644,41 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 | `GET /api/admin/billing/plans` · `PATCH …/plans/{id}` | 管理员 | 套餐 |
 | `GET·POST /api/admin/billing/subscriptions` · `GET·PATCH·DELETE …/subscriptions/{userId}` | 管理员 | 订阅增删改查 |
 | `GET /api/admin/billing/orders` · `GET …/orders/{id}` · `POST …/requery` · `POST …/mark-refunded` | 管理员 | 订单、重查、标记退款 |
-| `GET /api/admin/billing/overview` · `GET …/events` | 管理员 | 概览与审计时间线 |
+| `GET /api/admin/billing/overview` · `GET …/events` | 管理员 | 概览（含支付通道健康与 30 天趋势）与审计时间线 |
+| `GET /api/admin/billing/orders/export` · `GET …/subscriptions/export` | 管理员 | CSV 导出（≤ 5000 行，写审计事件） |
 
 信封沿用 `{data}` / `{error:{message,code}}`；金额一律**整数分**（字段名以 `Cents` 结尾），时间为 epoch 毫秒。稳定错误码：`invalid_plan` `invalid_periods` `invalid_pay_type` `downgrade_not_allowed` `permanent_grant_no_renew` `plan_not_purchasable` `order_rate_limited` `payment_gateway_unavailable` `billing_not_configured` `confirmation_required` `key_in_use` `admin_not_billable` `nothing_to_cancel` `order_not_cancellable` `not_a_mock_order` `mock_mode_off` `order_not_pending` `not_a_zpay_order` `order_not_refundable` `subscription_exists` `no_subscription` `free_plan_immutable_field` `order_superseded` `order_not_pending_attention`（改名即破坏性变更）。
 
 ### 18.8 升级、回填与回滚
 
 - **升级**：首次启动自动建 5 张表（`billing_plans` / `subscriptions` / `payment_orders` / `subscription_events` / `plan_usage`）、写入默认套餐（`INSERT OR IGNORE`，重启不覆盖管理员改动），并做一次**存量用户回填**：以 `users.tier` 映射基线套餐（basic→免费、standard→基础、premium→高级），再向上取第一个能容纳其近 30 天请求数与 Token 数的套餐，授予**永久**授权（`source='legacy'`）；免费且容得下的用户不建行。以设置键 `billing.backfill_done` 标记完成，之后清空订阅表也不会重复回填。**回填不覆盖 RPM 与 Key 数**（存量 Key 不吊销，只禁新建）。可先把「套餐限额执行」设为关观察一段时间。
-- **环境变量**：仅 `BILLING_JOBS=on|off`（默认 on）。`off` 不起 60 秒维护节拍（到期降级、订单过期、ZPay 兜底查询、留存清理）；功能仍然正确，因为过期是**惰性 + 节拍双保险**，读到 `period_end <= now` 即当场降级。其余配置都在设置页，不在环境变量里。
+- **环境变量**：仅 `BILLING_JOBS=on|off`（默认 on）。`off` 不起 60 秒维护节拍（到期降级、订单过期、ZPay 兜底查询、迟到付款清扫、留存清理）；功能仍然正确，因为过期是**惰性 + 节拍双保险**，读到 `period_end <= now` 即当场降级。其余配置都在设置页，不在环境变量里。
 - **留存**：用量窗口 400 天、事件 730 天、终态非财务订单（失败 / 取消 / 过期）400 天；`paid` / `refunded` 订单与事件**不随账号删除而删除**（只删当前态订阅与用量，订单冗余保存 `username_snapshot`）。
 - **回滚**：删除 5 张表与 `billing.*` 设置键即可还原；`users.tier` 保留当前值（本来就是合法 tier）。软回滚：`billing.enforcement=off` + `BILLING_JOBS=off`。
 
 ### 18.9 验证与范围
 
-单元 / 集成 / UI 测试覆盖：定价与折抵表驱动、签名固定向量、回调十步、并发履约只开通一次、履约漂移五种分支、下单并发协议（`order_superseded`）、用量窗口滚动、闸门原子预占与失败即关闭、Key 数上限、媒体倍率、回填、维护节拍、密钥泄漏扫描、路由鉴权矩阵；集成测试用真实 socket 与 loopback 桩 ZPay 走完「模拟支付全流程」「真实支付全流程（含重复回调、篡改金额、网关宕机）」「升级折抵与到期」。**未覆盖**：真实 ZPay 商户账号联调、真机 H5 支付、真实客户端（Claude Code / Codex 等）在 429 下的行为。
+单元 / 集成 / UI 测试覆盖：定价与折抵表驱动、签名固定向量、回调十步、并发履约只开通一次、履约漂移五种分支、下单并发协议（`order_superseded`）、用量窗口滚动、闸门原子预占与失败即关闭、Key 数上限、媒体倍率、回填、维护节拍、密钥泄漏扫描、路由鉴权矩阵；集成测试用真实 socket 与 loopback 桩 ZPay 走完「模拟支付全流程」「真实支付全流程（含重复回调、篡改金额、网关宕机）」「升级折抵与到期」。**未覆盖**：真实 ZPay 商户账号联调、真机 H5 支付、真实客户端（Claude Code / Codex 等）在 429 下的行为；第 2 轮新增的未验证项见 18.10。
+
+### 18.10 第 2 轮增量：加固、运营与走查
+
+设计见 `docs/plans/subscription-billing/spec.md` §15（W2-1…W2-9，RD-1…RD-9，AC-15…AC-26）。本轮不引入新表 / 新列 / 新错误码；新增 2 条路由（路由总数 174）、1 条幂等索引 `idx_sub_events_order`、1 个事件种类 `admin_export`、4 个明文设置键 `billing.health.*`。
+
+- **迟到付款清扫**（W2-1）：ZPay 二维码可能比我方 30 分钟订单窗口活得更久，自托管常在内网 / NAT 后，GET 回调到不了。维护节拍对 `expired / cancelled` 的 ZPay 订单在创建后 **24 小时内**按阶梯主动查询（关闭后 10 分钟内每分钟，之后每 5 分钟，2 小时后每 30 分钟；每拍至多 10 单）。**只有"网关报告已付且金额（整数分）相等"才履约**；金额不符只写一条 `amount_mismatch` 事件（每单至多一条）且不再查询；网关不可达 / 超时 = "未知"，订单保持原状，之后仍可入账。`mock` 与 `failed` 订单从不清扫。清扫只依赖 ZPay 凭证完整，不看当前模式。`BILLING_JOBS=off` 时不跑清扫，此时迟到付款只能靠回调与管理员「重新查询」。
+- **节拍熔断**（W2-2）：网关查询单次 5 秒超时，同一拍内第一次失败或累计超过 20 秒即熔断（之后的订单本拍直接视为"未知"，不发请求、不推迟其 `last_queried_at`）。订阅到期与留存清理排在网关工作之前，不受慢网关影响。单拍耗时超 30 秒会 `console.warn('[billing] beat took Nms')`。
+- **成员可见的交付状态**（W2-3）：`OrderView` 增 `tradeNo`（仅本人订单与收据）、`delivery`（`delivered / pending_review / not_applicable`）、`paidLate`。已收款但订阅未变更（`fulfilled_at` 为空，例如已有永久授权）的订单，结账页显示中性的"已收到付款，待处理"而不是成功，订单历史标"已支付 · 待处理"；管理员标记已处理后只写"已支付"。内部原因文本不外露给成员。
+- **结构化 429 与额度横幅**（W2-4）：429 体含 `error.code`（`plan_quota_exceeded` / `plan_rate_limited`）、`plan`、`limit`、`window`（`cycle` / `minute`）、`resets_at`（额度）或 `retry_after_s`（每分钟）、`upgrade_url`（配置了站点地址时为绝对地址）。额度用尽带 `x-should-retry: false`（官方 SDK 对 429 默认重试 2 次，与有无 `Retry-After` 无关）且**不带** `Retry-After`；每分钟限流带 `Retry-After`、不带该头。`message` 前缀不变。参考文档 `DOCS_VERSION` 升到 1.6.0。成员页在用量 ≥ 80% 显示可按周期关闭的提示、100% 显示不可关闭的危险横幅；顶栏套餐徽标有圆点与 `aria-label`；价格最高的套餐用尽后 CTA 改为"联系管理员调整额度"（默认企业版不限量，仅在管理员给它设了上限后出现）。
+- **管理员 CSV 导出**（W2-5）：订单与订阅各一条 `GET`（`withAdmin`，≤ 5000 行，超出带 `x-aragon-export-truncated: true`），过滤参数与列表一致；UTF-8 BOM、RFC 4180、公式前缀（`= + - @ 	 
+`）加 `'`；文件名只含日期；不含密钥 / 支付链接；每次导出写一条 `admin_export` 事件。管理员账号不导出。
+- **支付通道健康与趋势**（W2-6）：概览新增"支付通道"卡（最近回调 / 网关最近成功 / 失败原因）与 30 天收入趋势（真实收入实心柱，模拟收入描边空心柱，永不相加；有文本等价表）。**"网关可达"只代表 HTTP 可达且返回可解析 JSON，不代表凭证有效**（商户号 / 密钥错误时 ZPay 返回 200 + 业务错误码）；凭证是否有效只看设置页「测试连接」。"用量已达上限的成员"计数可点击，跳到订阅列表的 `usage=exhausted` 过滤（计数与过滤共用同一段 SQL，窗口算术与 `windowStartOf` 逐点一致）。
+- **成员收据**（W2-7）：已支付 / 已退款订单可打开收据并打印（`@media print` 单页 A4）；模拟订单带"模拟支付 · 非真实交易凭证"水印。
+- **限流分档**（W2-8）：见 18.5。
+
+- **浏览器走查**（W2-9）：2026-11-22 用生产构建 + Edge 走查了成员页、管理员页与设置卡（亮 / 暗 × 1280 / 360 px × 中 / 英，对比度、溢出、焦点陷阱、打印单页），结果与发现的 5 个缺陷（含一个会让成员无法下单的 P1）见 `docs/plans/subscription-billing/verify/walkthrough.md`，均已修复并有回归测试。
+
+**仍未验证（诚实清单）：**
+
+1. 真实 ZPay 商户联调（沿用 18.4）：迟到付款清扫、金额不符处理、健康信号都只用 loopback 桩验证过。
+2. **ZPay 二维码的有效期**：本轮按"订单窗口之后可能仍可支付"的最坏情形设计，24 小时窗口是常量 `LATE_SWEEP_WINDOW_MS`，联调后按实际调整；若二维码更早失效，清扫只是多发几次无效查询，无资金风险。
+3. 真实 SDK / 客户端对 `x-should-retry: false` 的行为只按两家官方 SDK 的文档约定实现，未做真实客户端回归。
+4. 真机 H5 支付仍未验证。

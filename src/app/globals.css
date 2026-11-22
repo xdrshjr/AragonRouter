@@ -298,3 +298,68 @@
     scroll-behavior: auto !important;
   }
 }
+
+/*
+ * Receipt printing (billing). The receipt dialog is a portal and a sibling of the page root, so
+ * it cannot hide the rest of the page from the inside: hide everything, then show only the
+ * subtree marked `data-print-root`, pulled to the top-left of the sheet, black on white.
+ */
+@media print {
+  /* `visibility: hidden` alone keeps the page's layout, which printed two blank trailing
+     pages; the receipt is a portal child of <body>, so every other child can simply go. */
+  body > *:not([data-print-root]) {
+    display: none !important;
+  }
+
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  [data-print-root],
+  [data-print-root] * {
+    visibility: visible;
+  }
+
+  [data-print-root] {
+    position: static !important;
+    display: block !important;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    background: #fff;
+    color: #000;
+  }
+
+  [data-print-root] * {
+    animation: none !important;
+    box-shadow: none !important;
+    color: #000 !important;
+    background: transparent !important;
+    border-color: #444 !important;
+  }
+
+  [data-print-root] [data-print-watermark] {
+    color: #bbb !important;
+  }
+
+  [data-print-root] [role='dialog'] {
+    margin: 0 auto !important;
+    max-width: 28rem;
+  }
+
+  [data-print-hide] {
+    display: none !important;
+  }
+
+  @page {
+    size: A4 portrait;
+    margin: 16mm;
+  }
+}

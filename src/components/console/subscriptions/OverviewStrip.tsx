@@ -6,6 +6,8 @@ import { cn } from '@/components/ui/cn';
 import { PLAN_IDS, type BillingOverview, type PlanId } from '@/components/console/api';
 import { PLAN_KEYS } from '@/components/console/billing/billing-copy';
 import { formatCents, formatCount } from '@/components/console/billing/billing-format';
+import { PaymentHealthCard } from '@/components/console/subscriptions/PaymentHealthCard';
+import { RevenueTrend } from '@/components/console/subscriptions/RevenueTrend';
 import { useI18n } from '@/i18n/LocaleProvider';
 
 /** Fill of each plan's segment; the legend repeats the counts in words, so colour is a hint. */
@@ -20,6 +22,8 @@ export interface OverviewStripProps {
   overview: BillingOverview | null;
   /** The first read has not answered yet. */
   loading: boolean;
+  /** Jump to the subscription list filtered to members at their limit. */
+  onShowExhausted?: () => void;
 }
 
 function Stat({
@@ -80,12 +84,49 @@ function SubscribersCard({ overview }: { overview: BillingOverview }): ReactNode
   );
 }
 
+/** Members who have used up a plan limit; the count opens the pre-filtered list. */
+function ExhaustedCard({
+  count,
+  onShow,
+}: {
+  count: number;
+  onShow?: () => void;
+}): ReactNode {
+  const { t } = useI18n();
+  return (
+    <Stat
+      label={t('billing.health.exhaustedTitle')}
+      hint={count === 0 ? t('billing.health.exhaustedNone') : t('billing.health.exhaustedHint')}
+    >
+      {count > 0 && onShow !== undefined ? (
+        <button
+          type="button"
+          onClick={onShow}
+          aria-label={t('billing.health.exhaustedOpen', { count })}
+          className={
+            'rounded text-brand underline-offset-2 hover:underline ' +
+            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand'
+          }
+        >
+          {formatCount(count)}
+        </button>
+      ) : (
+        formatCount(count)
+      )}
+    </Stat>
+  );
+}
+
 /**
  * The four numbers an administrator checks first (spec 9.2): who is on which plan, what was
  * paid in the last 30 days (real and simulated money shown apart, never summed), what is
  * waiting, and what ends within a week.
  */
-export function OverviewStrip({ overview, loading }: OverviewStripProps): ReactNode {
+export function OverviewStrip({
+  overview,
+  loading,
+  onShowExhausted,
+}: OverviewStripProps): ReactNode {
   const { t } = useI18n();
   if (overview === null) {
     return (
@@ -135,6 +176,9 @@ export function OverviewStrip({ overview, loading }: OverviewStripProps): ReactN
       >
         {formatCount(overview.expiringIn7d)}
       </Stat>
+      <PaymentHealthCard overview={overview} />
+      <ExhaustedCard count={overview.health.exhaustedMembers} onShow={onShowExhausted} />
+      <RevenueTrend series={overview.series30d} />
     </section>
   );
 }
