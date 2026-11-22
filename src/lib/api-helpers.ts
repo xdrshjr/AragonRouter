@@ -1,6 +1,7 @@
 import {
   ApiKeyValidationError,
   findActiveApiKeyRecord,
+  findActiveApiKeyRecordById,
   touchApiKey,
   type ApiKeyAuthRecord,
 } from '@/lib/apikeys';
@@ -9,6 +10,7 @@ import { EncryptionError } from '@/lib/crypto';
 import { ConfigurationError, getMaxRequestBodyBytes } from '@/lib/env';
 import { insertRequestLog } from '@/lib/logs';
 import { MediaError } from '@/lib/media/errors';
+import { isPassCredential, verifyCapabilityPass } from '@/lib/media/pass';
 import type { MediaCaller } from '@/lib/media/types';
 import { assertModelAllowedFor, resolveKeyAccess } from '@/lib/model-catalog';
 import {
@@ -721,6 +723,35 @@ function callerFromSession(user: UserPublic): MediaCaller {
   };
 }
 
+/** Per-route switches of {@link authorizeMediaCaller}; every one defaults to "refuse". */
+export interface MediaAuthOptions {
+  /** Accept a capability pass (`arp1.`). Routes opt in one by one; the default refuses. */
+  allowPass?: boolean;
+}
+
+/**
+ * A capability pass (spec CA 5.9): the signature and expiry are checked by `verifyCapabilityPass`;
+ * the key must still exist and be active, and so must its owner, by the same rules a key gets
+ * in {@link authorizeClientRequest}. A system-level key never has a pass (the agent layer does
+ * not work for it). Every failure is the one 401 any bad credential gets.
+ */
+function authorizePass(raw: string): MediaAuthorization {
+  const claims = verifyCapabilityPass(raw, Date.now());
+  if (!claims) return mediaUnauthorized();
+  try {
+    const record = findActiveApiKeyRecordById(claims.keyId);
+    if (!record || record.ownerUserId === null) return mediaUnauthorized();
+    const owner = getUserById(record.ownerUserId);
+    if (!owner || owner.status !== 'active') return mediaUnauthorized();
+    const base = callerFromKey({ id: record.id, name: record.name, ownerUserId: record.ownerUserId });
+    touchApiKey(record.id);
+    return { ok: true, caller: { ...base, via: 'pass', passCaps: claims.caps } };
+  } catch (error) {
+    console.error('[media] unable to verify the capability pass:', error);
+    return { ok: false, response: mediaFail('internal_error', 'internal error while verifying the api key', 500) };
+  }
+}
+
 /**
  * Authenticate a media-plane request: an `ar-` key, or the console session cookie.
  *
@@ -728,8 +759,15 @@ function callerFromSession(user: UserPublic): MediaCaller {
  * asset bytes must be readable with the session alone (lesson L-8). When both are presented
  * the key wins, and an invalid key is a 401 even if a valid cookie rides along.
  */
-export function authorizeMediaCaller(request: Request): MediaAuthorization {
-  if (extractClientApiKey(request)) {
+export function authorizeMediaCaller(
+  request: Request,
+  options: MediaAuthOptions = {},
+): MediaAuthorization {
+  const presented = extractClientApiKey(request);
+  if (presented && isPassCredential(presented)) {
+    return options.allowPass === true ? authorizePass(presented) : mediaUnauthorized();
+  }
+  if (presented) {
     const keyed = authorizeClientRequest(request);
     if (keyed.ok) return { ok: true, caller: callerFromKey(keyed.apiKey) };
     // A failure to look the key up is the server's, not the key's: a 401 would tell a client

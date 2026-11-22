@@ -32,8 +32,12 @@ export interface OwnableRecord {
  * a system-level key has it too.
  */
 export function ownsRecord(caller: MediaCaller, row: OwnableRecord): boolean {
+  const producerKeyId = row.owner_api_key_id ?? row.api_key_id ?? null;
+  // A capability pass sees only what its own key produced, administrators included. This must
+  // come before the administrator shortcut: a leaked pass of an administrator's key would
+  // otherwise read every account's records for its whole lifetime (spec CA RV-1, CA-INV-10).
+  if (caller.via === 'pass') return producerKeyId !== null && caller.apiKeyId === producerKeyId;
   if (caller.isAdmin) return true;
   if (row.user_id !== null) return caller.userId !== null && row.user_id === caller.userId;
-  const producerKeyId = row.owner_api_key_id ?? row.api_key_id ?? null;
   return producerKeyId !== null && caller.apiKeyId === producerKeyId;
 }

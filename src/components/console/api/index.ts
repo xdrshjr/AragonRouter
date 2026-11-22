@@ -287,6 +287,7 @@ export {
   importGuidance,
   updateGuidance,
 } from './guidance';
+export { fetchCapabilitySnapshot, runCapabilityDryRun } from './intelligence-capability';
 export { listAgentProbes, runAgentProbe } from './intelligence-probe';
 export type { ProbeOverview } from './intelligence-probe';
 export { rateAgentAdvice } from './agent-feedback';

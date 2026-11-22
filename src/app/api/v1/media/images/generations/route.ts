@@ -33,5 +33,5 @@ export async function POST(request: Request): Promise<Response> {
       model: result.model,
       latencyMs: result.latencyMs,
     });
-  });
+  }, { allowPass: true });
 }

@@ -5,6 +5,8 @@ import { bookkeeping } from '@/lib/agent/bookkeeping';
 import { loadAgentConfig } from '@/lib/agent/config';
 import { pruneAudit } from '@/lib/agent/audit';
 import { purgeEffect } from '@/lib/agent/effect/repository';
+import { rollupAdoption } from '@/lib/agent/capability/adoption';
+import { pruneCapabilityDaily } from '@/lib/agent/capability/stats';
 import { AGENT_LIMITS } from '@/lib/agent/limits';
 import { runGeneMaintenance } from '@/lib/agent/gene/maintenance';
 import { purgeMemoryTombstones } from '@/lib/agent/memory/repository';
@@ -14,17 +16,24 @@ import { pruneUsage } from '@/lib/agent/usage';
 
 const BEAT_MS = 10 * 60_000;
 
+/** First UTC day (`YYYY-MM-DD`) still inside the effect retention window. */
+function retentionCutoffDay(now: number): string {
+  return new Date(now - AGENT_LIMITS.effectRetentionDays * 86_400_000).toISOString().slice(0, 10);
+}
+
 export interface BeatResult {
   runsPruned: number;
   usagePruned: number;
   auditPruned: number;
   effectPurged: number;
+  capabilityPruned: number;
+  adoptionRows: number;
   memoryTombstones: number;
   pendingSwept: number;
   genes: ReturnType<typeof runGeneMaintenance>;
 }
 
-/** One maintenance beat: retention, tombstones, gene upkeep, pending-review sweep. */
+/** One maintenance beat: retention, tombstones, gene upkeep, pending-review sweep, adoption. */
 export function runMaintenanceBeat(now: number = Date.now()): BeatResult {
   const config = loadAgentConfig(now);
   return {
@@ -32,6 +41,8 @@ export function runMaintenanceBeat(now: number = Date.now()): BeatResult {
     usagePruned: pruneUsage(AGENT_LIMITS.usageRetentionDays, now),
     auditPruned: pruneAudit(AGENT_LIMITS.auditRetentionDays, now),
     effectPurged: purgeEffect(AGENT_LIMITS.effectRetentionDays, now),
+    capabilityPruned: pruneCapabilityDaily(retentionCutoffDay(now)),
+    adoptionRows: rollupAdoption(now),
     memoryTombstones: purgeMemoryTombstones(now),
     pendingSwept: pendingReviews().sweep(now),
     genes: runGeneMaintenance(now, {

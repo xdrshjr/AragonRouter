@@ -166,7 +166,8 @@ export type JobOrigin = 'api' | 'admin_test';
  * `isUnscoped` only feeds the tier gate. Never derive one from the other.
  */
 export interface MediaCaller {
-  via: 'key' | 'session';
+  /** `pass`: a capability pass (spec CA 5.9): a key's own rights, narrowed to a few endpoints. */
+  via: 'key' | 'session' | 'pass';
   /** Key: the owner account (`null` for a system-level key). Session: the account. */
   userId: string | null;
   /** `null` for a session call (a human is acting). */
@@ -177,6 +178,8 @@ export interface MediaCaller {
   isUnscoped: boolean;
   /** Scope key of the in-process counters: `user:<id>` or `key:<id>`. */
   key: string;
+  /** The capabilities a pass names; present exactly when `via` is `pass`. */
+  passCaps?: readonly CapabilityId[];
 }
 
 /* ------------------------------------------------------------------ *

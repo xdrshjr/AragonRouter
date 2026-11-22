@@ -9,6 +9,16 @@ export const AGENT_BLOCK_VERSION = 'v1-2026-11';
 /** Used only when the envelope carries organization guidance, so guidance-free envelopes keep their bytes. */
 export const AGENT_BLOCK_VERSION_ORG = 'v1-2026-11+org';
 
+/** Used only when the envelope carries a capability block, so other envelopes keep their bytes. */
+export const AGENT_BLOCK_VERSION_CAP = 'v1-2026-11+cap';
+export const AGENT_BLOCK_VERSION_ORG_CAP = 'v1-2026-11+org+cap';
+
+/** Printed in the capability block: bump it with any wording change of the cards. */
+export const CAPABILITY_CARD_VERSION = 'cap-v1';
+
+/** The reflection prompt that also asks the capability question (spec CA appendix B). */
+export const REVIEW_PROMPT_VERSION_CAP = 'review-v2-cap-2026-11';
+
 export const MEMORY_COMMAND_PREFIXES: readonly string[] = [
   '#记住 ',
   '#记住：',
@@ -88,6 +98,30 @@ export const AGENT_LIMITS = {
   guidanceImportMaxBytes: 524_288,
 } as const;
 
+/** Capability awareness (spec CA appendix D): fixed properties, never tunable at runtime. */
+export const CAPABILITY_LIMITS = {
+  lexiconTextMax: 600,
+  availabilityCacheMs: 5000,
+  availabilityCacheCap: 500,
+  maxCardsCeiling: 3,
+  needMaxPerReview: 2,
+  needLineMaxChars: 80,
+  asyncStickyTurns: 12,
+  passRefreshMax: 3,
+  gapScanChars: 600,
+  gapCooldownMs: 600_000,
+  adoptionWindowMs: 1_800_000,
+  guideMaxBytes: 6144,
+  passMaxLength: 400,
+  passSkewSec: 5,
+  unclassifiedToolCap: 50,
+  toolNameMax: 64,
+  toolNamesMax: 64,
+  cardMaxChars: 1100,
+  continueMaxChars: 360,
+  pointerMaxChars: 300,
+} as const;
+
 export const GENE_LIMITS = {
   nameMin: 3,
   nameMax: 60,
@@ -132,6 +166,8 @@ export const GENE_SCORE = {
 /** Header names of the client-facing contract. */
 export const AGENT_HEADER = 'x-aragon-agent';
 export const AGENT_CONVERSATION_HEADER = 'x-aragon-conversation';
+/** `x-aragon-capabilities: off` switches only capability awareness off for one request. */
+export const AGENT_CAPABILITY_HEADER = 'x-aragon-capabilities';
 
 /**
  * Tags a client wraps around boilerplate inside user messages; the whole block, content

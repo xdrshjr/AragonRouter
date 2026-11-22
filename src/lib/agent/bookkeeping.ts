@@ -1,4 +1,5 @@
 import { execute, withTransaction } from '@/lib/db';
+import { upsertCapabilityDaily } from '@/lib/agent/capability/stats';
 import { sumEffectDeltas, upsertEffect, type EffectDelta } from '@/lib/agent/effect/repository';
 import { AGENT_LIMITS } from '@/lib/agent/limits';
 import { insertRun, type AgentRunInput } from '@/lib/agent/runs';
@@ -15,7 +16,15 @@ export type BookkeepingItem =
     }
   | { kind: 'delivered'; userId: string; runId: string }
   | { kind: 'run'; run: AgentRunInput }
-  | ({ kind: 'effect' } & EffectDelta);
+  | ({ kind: 'effect' } & EffectDelta)
+  | {
+      kind: 'capability';
+      day: string;
+      capability: string;
+      source: string;
+      hints: number;
+      unmet: number;
+    };
 
 export interface BookkeepingOptions {
   capacity?: number;
@@ -44,6 +53,10 @@ function writeBatch(items: readonly BookkeepingItem[]): void {
       }
       if (item.kind === 'effect') {
         effects.push(item);
+        continue;
+      }
+      if (item.kind === 'capability') {
+        upsertCapabilityDaily(item);
         continue;
       }
       if (item.kind === 'delivered') {

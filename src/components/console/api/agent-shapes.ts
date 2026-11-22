@@ -1,6 +1,9 @@
 import {
   ADVICE_DELIVERIES,
+  CAPABILITY_MODES,
   type AdviceDelivery,
+  type DegradedKind,
+  type PreviewCapability,
   type AgentFeature,
   type AgentOverview,
   type AgentPrefs,
@@ -75,8 +78,8 @@ function deliveryOf(value: unknown): AdviceDelivery | null {
     : null;
 }
 
-function degradedKind(value: unknown): 'gene' | 'memory' | 'guidance' {
-  if (value === 'memory' || value === 'guidance') return value;
+function degradedKind(value: unknown): DegradedKind {
+  if (value === 'memory' || value === 'guidance' || value === 'capability') return value;
   return 'gene';
 }
 
@@ -255,6 +258,7 @@ export function normalizePrefs(value: unknown): AgentPrefs {
     geneLearning: learningOrNull(raw.geneLearning),
     memoryLearning: learningOrNull(raw.memoryLearning),
     explicitCommands: bool(raw.explicitCommands, true),
+    capabilityHints: bool(raw.capabilityHints, true),
     onboarded: bool(raw.onboarded),
     disabledByAdmin: bool(raw.disabledByAdmin),
     disabledReason: textOrNull(raw.disabledReason),
@@ -306,6 +310,14 @@ export function normalizeOverview(value: unknown): AgentOverview {
   };
 }
 
+/** What capability awareness placed in a preview; anything malformed reads as "nothing". */
+export function previewCapability(value: unknown): PreviewCapability | null {
+  const raw = rec(value);
+  const mode = CAPABILITY_MODES.find((entry) => entry === raw.mode);
+  if (mode === undefined) return null;
+  return { ids: strings(raw.ids), mode, units: num(raw.units) };
+}
+
 export function normalizePreview(value: unknown): PreviewResult {
   const raw = rec(value);
   const plan = rec(raw.plan);
@@ -351,6 +363,7 @@ export function normalizePreview(value: unknown): PreviewResult {
           pinned: bool(item.pinned),
         };
       }),
+      capability: previewCapability(manifest.capability),
       units: num(manifest.units),
       budgetUnits: num(manifest.budgetUnits),
     },

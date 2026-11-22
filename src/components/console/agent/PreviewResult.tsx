@@ -3,6 +3,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
+import { cn } from '@/components/ui/cn';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Progress } from '@/components/ui/Progress';
 import {
@@ -13,7 +14,12 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/Table';
-import { describeDegraded, describeSkippedPlan } from '@/components/console/agent/agent-copy';
+import {
+  CAPABILITY_MODE_KEYS,
+  describeCapabilityIds,
+  describeDegraded,
+  describeSkippedPlan,
+} from '@/components/console/agent/agent-copy';
 import type { PreviewResult as PreviewData } from '@/components/console/agent/agent-types';
 import { splitPreviewBlock, type SegmentKind } from '@/components/console/agent/agent-view';
 import { useI18n } from '@/i18n/LocaleProvider';
@@ -25,6 +31,7 @@ const SEGMENT_KEYS: Readonly<Record<SegmentKind, MessageKey>> = {
   genes: 'agent.preview.segmentGenes',
   review: 'agent.preview.segmentReview',
   notice: 'agent.preview.segmentNotice',
+  capability: 'agent.capability.segment',
   other: 'agent.preview.segmentOther',
 };
 
@@ -32,6 +39,7 @@ const DEGRADED_KIND_KEYS = {
   gene: 'agent.preview.kindGene',
   memory: 'agent.preview.kindMemory',
   guidance: 'agent.preview.kindOrg',
+  capability: 'agent.capability.kind',
 } as const satisfies Record<PreviewData['degraded'][number]['kind'], MessageKey>;
 
 interface BasisRow {
@@ -72,6 +80,9 @@ function basisRows(result: PreviewData): BasisRow[] {
   return [...guidance, ...memories, ...genes];
 }
 
+/** Segments drawn with the brand accent: the ones that act on the request. */
+const BRAND_SEGMENTS: ReadonlySet<SegmentKind> = new Set(['review', 'org', 'capability']);
+
 function BlockView({ block }: { block: string }): ReactNode {
   const { t } = useI18n();
   const segments = useMemo(() => splitPreviewBlock(block), [block]);
@@ -79,10 +90,22 @@ function BlockView({ block }: { block: string }): ReactNode {
     <div className="space-y-2">
       {segments.map((segment, index) => (
         <div key={`${segment.kind}-${index}`} data-segment={segment.kind} className="space-y-1">
-          <Badge tone={segment.kind === 'review' || segment.kind === 'org' ? 'brand' : 'neutral'}>{t(SEGMENT_KEYS[segment.kind])}</Badge>
-          <pre className="mono whitespace-pre-wrap break-words rounded-md border border-border bg-surface-2 p-3 text-[11px] leading-5 text-text">
+          <Badge tone={BRAND_SEGMENTS.has(segment.kind) ? 'brand' : 'neutral'}>{t(SEGMENT_KEYS[segment.kind])}</Badge>
+          <pre
+            className={cn(
+              'mono whitespace-pre-wrap break-words rounded-md border p-3 text-[11px] leading-5 text-text',
+              segment.kind === 'capability'
+                ? 'border-brand bg-[color:var(--brand-soft)]'
+                : 'border-border bg-surface-2',
+            )}
+          >
             {segment.text}
           </pre>
+          {segment.kind === 'capability' ? (
+            <p className="text-[11px] leading-4 text-muted" data-capability-pass-note="true">
+              {t('agent.capability.passPlaceholder')}
+            </p>
+          ) : null}
         </div>
       ))}
     </div>
@@ -149,6 +172,15 @@ export function PreviewResult({ result }: { result: PreviewData }): ReactNode {
               label={t('agent.preview.units', { units, budget: budgetUnits })}
               valueText={t('agent.preview.units', { units, budget: budgetUnits })}
             />
+          ) : null}
+          {result.manifest.capability ? (
+            <p className="text-xs leading-5 text-muted" data-preview-capability="true">
+              {t('agent.capability.manifestLine', {
+                names: describeCapabilityIds(t, result.manifest.capability.ids),
+                mode: t(CAPABILITY_MODE_KEYS[result.manifest.capability.mode]),
+                units: result.manifest.capability.units,
+              })}
+            </p>
           ) : null}
         </Card>
       ) : (

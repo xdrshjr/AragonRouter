@@ -19,5 +19,5 @@ export async function GET(request: Request): Promise<Response> {
   return withMediaCaller(request, 'capabilities', async (caller) => {
     ensureCapabilityCatalog();
     return ok(describeCapabilitiesFor(caller, Date.now()));
-  });
+  }, { allowPass: true });
 }

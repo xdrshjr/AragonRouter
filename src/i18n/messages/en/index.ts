@@ -6,6 +6,7 @@
  * (a namespace file with no consumer would be dead copy - `CLAUDE.md` §四).
  */
 import { agent } from '@/i18n/messages/en/agent';
+import { agentCapability } from '@/i18n/messages/en/agent-capability';
 import { api } from '@/i18n/messages/en/api';
 import { auth } from '@/i18n/messages/en/auth';
 import { capability } from '@/i18n/messages/en/capability';
@@ -14,6 +15,7 @@ import { egress } from '@/i18n/messages/en/egress';
 import { docs } from '@/i18n/messages/en/docs';
 import { install } from '@/i18n/messages/en/install';
 import { intelligence } from '@/i18n/messages/en/intelligence';
+import { intelligenceCapability } from '@/i18n/messages/en/intelligence-capability';
 import { media } from '@/i18n/messages/en/media';
 import { meta } from '@/i18n/messages/en/meta';
 import { nav } from '@/i18n/messages/en/nav';
@@ -34,7 +36,9 @@ export const en = {
   ...docs,
   ...install,
   ...agent,
+  ...agentCapability,
   ...intelligence,
+  ...intelligenceCapability,
 };
 
 /** Every key the console can translate. Chinese must define exactly the same set. */

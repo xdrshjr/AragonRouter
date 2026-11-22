@@ -164,7 +164,7 @@ describe('toolchain: tsconfig.json / vitest.config.ts', () => {
   });
 });
 
-describe('toolchain: API route surface (C-ROUTE-INVENTORY: 148 routes under src/app/api)', () => {
+describe('toolchain: API route surface (C-ROUTE-INVENTORY: 151 routes under src/app/api)', () => {
   /**
    * C-ROUTE-INVENTORY: every documented handler, relative to `src/app/api`, with `/`
    * separators. The list is the contract `auth-api` publishes and `admin-users-api`
@@ -278,6 +278,7 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 148 routes under src/
     'me/usage/route.ts',
     'me/skill-installs/route.ts',
     'me/skill-installs/[id]/route.ts',
+    'v1/capabilities/[id]/guide/route.ts',
     'v1/capabilities/route.ts',
     'v1/chat/completions/route.ts',
     'v1/media/assets/[id]/route.ts',
@@ -299,6 +300,8 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 148 routes under src/
     'skill/install/complete/route.ts',
     'v1/models/route.ts',
     'admin/agent/breaker/route.ts',
+    'admin/agent/capability/dry-run/route.ts',
+    'admin/agent/capability/route.ts',
     'admin/agent/config/route.ts',
     'admin/agent/effect/route.ts',
     'admin/agent/fast-model/route.ts',
@@ -353,11 +356,11 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 148 routes under src/
       .sort();
   }
 
-  it('keeps exactly the 148 documented route handlers in place', () => {
+  it('keeps exactly the 151 documented route handlers in place', () => {
     const routes = discoverRoutes();
     // A deleted route (or a stray one) must fail the build, not the console.
     expect(routes).toEqual(EXPECTED_ROUTES);
-    expect(routes).toHaveLength(148);
+    expect(routes).toHaveLength(151);
   });
 
   it('inventories the five catalog routes and the nine member routes', () => {
@@ -500,10 +503,11 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 148 routes under src/
     );
   }
 
-  it('finds the 33 media routes: 11 client, 20 administration and 2 member', () => {
+  it('finds the 34 media routes: 12 client, 20 administration and 2 member', () => {
+    // The 12th client route is the capability guide of the capability-awareness layer.
     const routes = mediaRoutes();
-    expect(routes).toHaveLength(33);
-    expect(routes.filter((route) => route.startsWith('v1/'))).toHaveLength(11);
+    expect(routes).toHaveLength(34);
+    expect(routes.filter((route) => route.startsWith('v1/'))).toHaveLength(12);
     expect(routes.filter((route) => route.startsWith('admin/'))).toHaveLength(20);
     expect(routes.filter((route) => route.startsWith('me/'))).toHaveLength(2);
   });

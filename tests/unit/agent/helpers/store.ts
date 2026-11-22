@@ -46,6 +46,7 @@ export function convOf(
     lastUserBlock: options.lastBlock ?? last,
     tailKind: options.tail ?? 'user_text',
     hasTools: options.hasTools ?? all.some((m) => m.toolCalls.length > 0),
+    toolNames: [...new Set(all.flatMap((m) => m.toolCalls.map((c) => c.name)))],
     assistantTurns: all.filter((m) => m.role === 'assistant').length,
   };
 }

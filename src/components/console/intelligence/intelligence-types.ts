@@ -4,7 +4,12 @@
  * `../api/intelligence-shapes.ts` turns every response into these before a component sees it.
  */
 
-export type AgentFeature = 'reflection' | 'gene' | 'memory';
+import {
+  DEFAULT_CAPABILITY_SETTINGS,
+  type CapabilitySettings,
+} from '@/components/console/intelligence/capability/capability-types';
+
+export type AgentFeature ='reflection' | 'gene' | 'memory';
 export const AGENT_FEATURES: readonly AgentFeature[] = ['reflection', 'gene', 'memory'];
 
 export type AgentTier = 'basic' | 'standard' | 'premium';
@@ -121,6 +126,8 @@ export interface AgentConfigView {
   inject: { placement: 'tail' | 'system'; totalBudgetUnits: number };
   /** Organization guidance (spec P3-5.3): off by default. */
   guidance: { enabled: boolean; budgetUnits: number; retrieveTopK: number };
+  /** Capability awareness (spec CA 7.5): off by default. */
+  capability: CapabilitySettings;
   breaker: { maxConsecutiveFailures: number; cooldownSec: number };
   quotas: { fastCallsPerUserPerDay: number; learnPerUserPerDay: number };
   retention: { runsDays: number };
@@ -129,6 +136,12 @@ export interface AgentConfigView {
   /** Live breaker state, when the server sends it. */
   breakerState: BreakerInfo | null;
 }
+
+/** The capability block of a PATCH: nested groups are partial too (the server deep-merges). */
+export type CapabilityPatch = Partial<Omit<CapabilitySettings, 'sources' | 'pass'>> & {
+  sources?: Partial<CapabilitySettings['sources']>;
+  pass?: Partial<CapabilitySettings['pass']>;
+};
 
 /** Subset of the configuration a PATCH may carry (deep-merged on the server). */
 export interface AgentConfigPatch {
@@ -141,6 +154,7 @@ export interface AgentConfigPatch {
   memory?: Partial<AgentConfigView['memory']>;
   inject?: Partial<AgentConfigView['inject']>;
   guidance?: Partial<AgentConfigView['guidance']>;
+  capability?: CapabilityPatch;
   breaker?: Partial<AgentConfigView['breaker']>;
   quotas?: Partial<AgentConfigView['quotas']>;
   retention?: Partial<AgentConfigView['retention']>;
@@ -400,6 +414,7 @@ export const DEFAULT_CONFIG_VIEW: AgentConfigView = {
   memory: { perUserCap: 500, contextBudgetUnits: 1200, explicitCommands: true },
   inject: { placement: 'tail', totalBudgetUnits: 3200 },
   guidance: { enabled: false, budgetUnits: 800, retrieveTopK: 2 },
+  capability: DEFAULT_CAPABILITY_SETTINGS,
   breaker: { maxConsecutiveFailures: 5, cooldownSec: 300 },
   quotas: { fastCallsPerUserPerDay: 300, learnPerUserPerDay: 20 },
   retention: { runsDays: 30 },

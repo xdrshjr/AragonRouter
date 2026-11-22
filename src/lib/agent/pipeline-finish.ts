@@ -1,4 +1,6 @@
 import type { AgentConfig } from '@/lib/agent/config';
+import { reviewCatalogue } from '@/lib/agent/capability/duty';
+import { detectCapabilityGap } from '@/lib/agent/capability/gap';
 import { insertRun } from '@/lib/agent/runs';
 import { agentQueue } from '@/lib/agent/queue';
 import { detectLearnSignals } from '@/lib/agent/learn/signals';
@@ -7,6 +9,7 @@ import { AGENT_LIMITS } from '@/lib/agent/limits';
 import { decideReview } from '@/lib/agent/reflection/reviewer';
 import { runReview, type ReviewJob } from '@/lib/agent/reflection/run';
 import { conversationStates } from '@/lib/agent/reflection/state';
+import { skipCounters } from '@/lib/agent/counters';
 import { recordSkip } from '@/lib/agent/skips';
 import type { AgentPlan, NeutralConversation, ResolvedFastTarget, TurnOutcome } from '@/lib/agent/types';
 import { recordTokens, refundCall, reserveCall, type UsageKind } from '@/lib/agent/usage';
@@ -63,6 +66,14 @@ function adviceDetail(text: string, ttlSec: number): Record<string, unknown> {
   return { advice: text.slice(0, 600), delivered: false, expiresAt: Date.now() + ttlSec * 1000 };
 }
 
+/** Activity-row detail of the capability question: ids only, never the reviewer's wording. */
+export function needsDetail(result: { needs: readonly string[]; invalidNeeds: number }): Record<string, unknown> {
+  return {
+    ...(result.needs.length > 0 ? { needs: [...result.needs] } : {}),
+    ...(result.invalidNeeds > 0 ? { invalidNeeds: result.invalidNeeds } : {}),
+  };
+}
+
 function enqueueReview(context: FinishContext, fast: ResolvedFastTarget, turn: number): void {
   const { plan, conv, convKey, outcome, config } = context;
   if (!convKey) return;
@@ -80,6 +91,7 @@ function enqueueReview(context: FinishContext, fast: ResolvedFastTarget, turn: n
     fast: fast,
     settings: plan.reflection,
     timeoutMs: config.fast.timeoutMs,
+    catalogue: reviewCatalogue(plan, config),
   };
   const base = { userId: plan.userId, apiKeyId: plan.keyId, modelId: plan.modelKey, conversationKey: convKey, turn };
   agentQueue().enqueue({
@@ -95,6 +107,7 @@ function enqueueReview(context: FinishContext, fast: ResolvedFastTarget, turn: n
         const result = await runReview(job);
         recordTokens(plan.userId, 'fast', result.inputTokens, result.outputTokens);
         const isAdvice = result.status === 'advice' && result.text !== null;
+        if (result.invalidNeeds > 0) skipCounters().record('capability_need_invalid');
         safeInsertRun({
           ...base,
           ...(isAdvice && result.runId ? { id: result.runId } : {}),
@@ -105,7 +118,10 @@ function enqueueReview(context: FinishContext, fast: ResolvedFastTarget, turn: n
           inputTokens: result.inputTokens,
           outputTokens: result.outputTokens,
           latencyMs: result.latencyMs,
-          detail: result.text ? adviceDetail(result.text, plan.reflection.ttlSec) : {},
+          detail: {
+            ...(result.text ? adviceDetail(result.text, plan.reflection.ttlSec) : {}),
+            ...needsDetail(result),
+          },
         });
       } finally {
         states.update(convKey, { inFlight: false });
@@ -200,6 +216,16 @@ function considerLearning(context: FinishContext): void {
   enqueueLearning(context, plan.fast, signals);
 }
 
+/** A refusal such as "I can't generate images" parks a need; it costs no model call. */
+function considerGap(context: FinishContext): void {
+  const { plan, conv, convKey, outcome, config } = context;
+  try {
+    detectCapabilityGap({ plan, conv, convKey, outcome, config });
+  } catch (error) {
+    console.error('[agent] capability gap detection failed:', error instanceof Error ? error.message : error);
+  }
+}
+
 /**
  * Called once per finished response (spec 5.1 `finishAgentTurn`): decide whether this turn
  * deserves a background review and/or a learning pass and queue them. A turn that was cut off,
@@ -211,4 +237,5 @@ export function finishAgentTurn(context: FinishContext): void {
   if (!ok) return;
   considerReview(context);
   considerLearning(context);
+  considerGap(context);
 }

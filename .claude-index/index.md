@@ -30,7 +30,7 @@
 - **核心定位:** 把 Anthropic 与 OpenAI 两种协议的请求收敛到同一个自托管网关；上游凭证 AES-256-GCM 加密入库、客户端只见 `ar-` Key、用量与转发日志落 SQLite。内置**账号体系**（游客 / member / admin 三角色）、**数据库行会话**、**用户档位 → 模型授权矩阵**，以及 **模型路由（虚拟模型 / 聚合模型）**：客户端发一个对外模型名，网关按策略从目标池里挑「provider + 上游真实模型名」。另有与 LLM **平行**的 **AI 媒体能力面**（C-MEDIA，`src/lib/media/`）：图片 / 视频 / 语音生成与图片 / 视频 / 音效检索，自带上游实例、凭证池、日配额、异步任务与资产库，**复用**账号、档位、`ar-` Key、机场出网、`request_logs` 与加密；LLM 一侧的转发路径没有被改写。
 - **明确不做:** 多租户、多实例共享同一份数据、跨协议互转（协议转换）、操作人审计。**模型名映射已不再是「不做」项** —— 它由 C-ROUTE-CORE 提供（对外模型名 → 上游真实模型名）。详见 `README.md` §13（与 §9 的模型路由章节）。媒体面的不做项（视频合成 / 剪辑、`custom-http` 上游、价格表、ASR 与声音复刻）见 `README.md` §16.10。
 
-## Data Model（`src/lib/db.ts` 的 44 张表：22 张网关 / 账号 / 路由 / 机场表 + 10 张 AI 媒体表 + 1 张 Skill 安装票据表 + 11 张 Agent 层表；DDL 纯模块由 db.ts 幂等初始化）
+## Data Model（`src/lib/db.ts` 的 45 张表：22 张网关 / 账号 / 路由 / 机场表 + 10 张 AI 媒体表 + 1 张 Skill 安装票据表 + 12 张 Agent 层表（含四期的 `agent_capability_daily`）；DDL 纯模块由 db.ts 幂等初始化）
 
 | 表 | 作用 |
 |----|------|
@@ -367,7 +367,7 @@ Entry: `scripts/start-dev.ps1`
 - `lib/users` · `lib/sessions` · `lib/captcha` · `lib/settings` · `lib/model-catalog` · `lib/apikeys` · `lib/providers` · `lib/logs` → `lib/db`
 - `lib/users` · `lib/password` · `lib/crypto` → `node:crypto`；`lib/crypto` → `lib/env`（加密密钥强度校验）
 - `lib/model-catalog` → `lib/users`（`normalizeUserTier`）、`lib/db`；`lib/api-helpers` → `lib/model-catalog` + `lib/logs`
-- `src/components/console/api/`（barrel）→ shared/skill-install/types (skill-install), shared/api-docs/install-command (skill-install),  目录内各 scope 只引用 `shapes` / `transport`（机场与管理员能力两套的形状读取器还共用 `airports-shapes` 的 `objectOf` / `dataOf` / `listOf`；管理员能力 scope 另用 `capability-query` 与三份严格形状读取器 `capability-shapes` / `capability-pool-shapes` / `capability-media-shapes`；成员 Studio scope 另用 `media-types` / `media-shapes`，它的 `/api/v1/**` 调用走 `capabilityRequest`、自己的两个列表走 `meRequest`；唯一 `fetch` 在 `transport.ts`，浏览器 `fetch` 只出现在这一处）；目录外有七条边：`types.ts`（DTO 类型，`admin` / `airports` / `airports-shapes` / `alerts` / `auth` / `capability` / `credentials` / `credential-ops` / `me` / `routes` 与 barrel 用）、`capability-types`（媒体面 DTO 的控制台镜像，`capability` / `capability-shapes` / `capability-pool-shapes` / `capability-media` / `capability-media-shapes` / `media` / `media-shapes` / `media-types` 用）、`agent/agent-types`（成员 Agent 层的视图类型，`agent` / `agent-feedback` / `agent-shapes` 用）；`intelligence/intelligence-types`（管理员智能能力的视图类型，`intelligence` / `intelligence-probe` / `intelligence-shapes` / `intelligence-user-shapes` / `guidance` 用）；`intelligence/guidance-types`（组织指引的视图类型，`guidance` 用）；`log-query`（`buildLogsQuery` / `buildStatsQuery` 在 `admin`、`buildStatsQuery` 与 `normalizeCapabilityFilter` 在 `me`、`parseNextCursor` 在 `transport`）、`session-expiry`（`transport.ts` 发出的 401 会话过期信号）；不 import 任何 React 组件，也不 import `@/lib/**` —— 客户端不带服务端内核，DTO 一律**镜像**在 `types.ts` / `capability-types.ts` 而不是从 `src/lib` 借。十套 scope：`admin` / `routes` / `auth` / `me` / `credentials` / `credential-ops` / `alerts` / `airports` / `capability`（管理员，含 `capability-media`）/ `media`（成员 Studio，基址 `/api/v1`），共用同一条 transport、同一套信封与同一条 401 策略
+- `src/components/console/api/`（barrel）→ shared/skill-install/types (skill-install), shared/api-docs/install-command (skill-install),  目录内各 scope 只引用 `shapes` / `transport`（机场与管理员能力两套的形状读取器还共用 `airports-shapes` 的 `objectOf` / `dataOf` / `listOf`；管理员能力 scope 另用 `capability-query` 与三份严格形状读取器 `capability-shapes` / `capability-pool-shapes` / `capability-media-shapes`；成员 Studio scope 另用 `media-types` / `media-shapes`，它的 `/api/v1/**` 调用走 `capabilityRequest`、自己的两个列表走 `meRequest`；唯一 `fetch` 在 `transport.ts`，浏览器 `fetch` 只出现在这一处）；目录外有八条边：`types.ts`（DTO 类型，`admin` / `airports` / `airports-shapes` / `alerts` / `auth` / `capability` / `credentials` / `credential-ops` / `me` / `routes` 与 barrel 用）、`capability-types`（媒体面 DTO 的控制台镜像，`capability` / `capability-shapes` / `capability-pool-shapes` / `capability-media` / `capability-media-shapes` / `media` / `media-shapes` / `media-types` 用）、`agent/agent-types`（成员 Agent 层的视图类型，`agent` / `agent-feedback` / `agent-shapes` 用）；`intelligence/intelligence-types`（管理员智能能力的视图类型，`intelligence` / `intelligence-probe` / `intelligence-shapes` / `intelligence-user-shapes` / `guidance` 用）；`intelligence/guidance-types`（组织指引的视图类型，`guidance` 用）；`intelligence/capability/capability-types`（能力感知的视图类型与默认值，`intelligence-capability` / `intelligence-shapes` 用）；`log-query`（`buildLogsQuery` / `buildStatsQuery` 在 `admin`、`buildStatsQuery` 与 `normalizeCapabilityFilter` 在 `me`、`parseNextCursor` 在 `transport`）、`session-expiry`（`transport.ts` 发出的 401 会话过期信号）；不 import 任何 React 组件，也不 import `@/lib/**` —— 客户端不带服务端内核，DTO 一律**镜像**在 `types.ts` / `capability-types.ts` 而不是从 `src/lib` 借。十套 scope：`admin` / `routes` / `auth` / `me` / `credentials` / `credential-ops` / `alerts` / `airports` / `capability`（管理员，含 `capability-media`）/ `media`（成员 Studio，基址 `/api/v1`），共用同一条 transport、同一套信封与同一条 401 策略
 - 各 Panel → `@/components/console/api`（barrel）+ `use-admin-query` + `format` / `chart` / `validation` / `log-query` / `model-copy` / `user-copy` / `route-copy` / `route-form` / `me-copy` + `src/components/ui/*`
 - `src/components/console/routes/` → `api`（`routes` scope）+ `route-copy` / `route-form`（纯决策层）+ `ui/*`；`src/components/console/me/` → `api`（`me` scope）+ `me-copy` + `ui/*`
 - `AuthGuard.tsx` → `auth-context`（`useAuth`）+ `nav.resolveShellAccess` + `session-expiry` / `session-gate` + `Sidebar` / `Topbar` + `auth/AccessMasks` 与 `auth/messages`（401 → 会话过期信号由 `api/transport.ts` 在请求层发出，`AuthGuard` 只订阅）；`AuthProvider` → `auth-machine` + `api`
@@ -506,7 +506,7 @@ Entry: `scripts/start-dev.ps1`
 | providers/repository.ts | 上游实例读取与两个小写入（最近探针 / 实测结果）；行保持 snake_case，响应由 `view.ts` 生成 |
 | providers/validation.ts | 管理员输入的边界校验（名称、`base_url` SSRF、超时、轮换策略、位置），失败一律 `ProviderValidationError` |
 
-### src/app/api/（148 个路由处理器）
+### src/app/api/（151 个路由处理器）
 | File | Description |
 |------|-------------|
 | v1/messages/route.ts | Anthropic 协议转发入口（客户端 Key 鉴权 → 档位准入 → `relay`，命中路由时走目标池） |
@@ -612,6 +612,9 @@ Entry: `scripts/start-dev.ps1`
 | admin/media-assets/route.ts | C-MEDIA：全站活资产（`userId` / `kind` / `limit` / `cursor`），附总占用与 Top 10 占用账号 |
 | admin/media-assets/[id]/route.ts | C-MEDIA：软删任一账号的资产（204，幂等；字节在下一次清理的宽限期后才删） |
 | admin/media-assets/purge/route.ts | C-MEDIA：立即跑一次保留策略 `{dryRun?}`：过期软删 → 宽限期后行删除 → 无引用文件 unlink |
+| v1/capabilities/[id]/guide/route.ts | 能力感知 L2：某项能力的完整指南 Markdown（≤ 6 KB，`no-store`），`allowPass` 开启，未知 id 404、`lang` 非法 400 |
+| admin/agent/capability/route.ts | 能力感知管理员快照：设置 / 覆盖度 / 提示-采纳-未满足 / 执行器 / 计数器 / 告警（设置写入走 `PATCH /api/admin/agent/config`） |
+| admin/agent/capability/dry-run/route.ts | 能力感知演练：一句话 + 客户端工具 → 命中 / 执行器 / 可用能力 / 信封原文（占位通行证；纯读） |
 | v1/agent/route.ts | Agent：Agent 自检：`GET`（`ar-` Key），层 / 总开关 / 是否有主体 / 逐模型三开关 / 条目计数；系统级 Key 返回 `subject:false` |
 | me/agent/prefs/route.ts | Agent：Agent 成员偏好：`GET` / `PATCH`（含 `{onboard:true}` 置学习闸门；`disabledByAdmin` 只读） |
 | me/agent/overview/route.ts | Agent：Agent 成员概览：条数、本周活动、最近 5 条活动、为我开启的模型 |
@@ -727,7 +730,7 @@ Entry: `scripts/start-dev.ps1`
 
 ### src/components/console/api/（唯一 HTTP 客户端，30 个文件，C-TRIVIAL-EXPORTS）
 
-每个文件的行数（换行符口径，与 `config.md` 同一口径，`tests/users-admin-ui/readme-contract.test.ts` 会复算）：`barrel`(330) · `admin`(414) · `agent`(340) · `agent-feedback`(21) · `agent-shapes`(378) · `airports`(267) · `airports-shapes`(328) · `alerts`(77) · `auth`(128) · `capability`(288) · `capability-media`(121) · `capability-media-shapes`(192) · `capability-pool-shapes`(232) · `capability-query`(32) · `capability-shapes`(270) · `credential-ops`(261) · `credentials`(483) · `guidance`(211) · `intelligence`(242) · `intelligence-effect`(97) · `intelligence-probe`(28) · `intelligence-shapes`(411) · `intelligence-user-shapes`(116) · `me`(324) · `media`(183) · `media-shapes`(342) · `media-types`(128) · `routes`(253) · `shapes`(40) · `skill-install`(78) · `transport`(425)。其中 `barrel` 即 `index.ts`。
+每个文件的行数（换行符口径，与 `config.md` 同一口径，`tests/users-admin-ui/readme-contract.test.ts` 会复算）：`barrel`(331) · `admin`(414) · `agent`(340) · `agent-feedback`(21) · `agent-shapes`(391) · `airports`(267) · `airports-shapes`(328) · `alerts`(77) · `auth`(128) · `capability`(288) · `capability-media`(121) · `capability-media-shapes`(192) · `capability-pool-shapes`(232) · `capability-query`(32) · `capability-shapes`(270) · `credential-ops`(261) · `credentials`(483) · `guidance`(211) · `intelligence`(242) · `intelligence-capability`(133) · `intelligence-effect`(97) · `intelligence-probe`(28) · `intelligence-shapes`(442) · `intelligence-user-shapes`(116) · `me`(324) · `media`(183) · `media-shapes`(342) · `media-types`(128) · `routes`(253) · `shapes`(40) · `skill-install`(78) · `transport`(425)。其中 `barrel` 即 `index.ts`。
 
 | File | Description |
 |------|-------------|
@@ -1165,7 +1168,7 @@ Entry: `scripts/start-dev.ps1`
 | package.json | 脚本：`dev` / `build` / `start` / `typecheck` / `test`（= `vitest run`）/ `test:watch`；Node >= 22.5 |
 | design/README.md | 品牌资产流水线的完整说明：产物清单、三种生成通道的取舍、流水线原理与数值阈值 |
 | .env.example | 环境变量模板：`ADMIN_PASSWORD`、`SESSION_SECRET`（遗留）、`ENCRYPTION_KEY`、`DATABASE_PATH` + 可选 `MAX_REQUEST_BODY_BYTES` / `MAX_BUFFERED_RESPONSE_BYTES` / `COOKIE_SECURE` + C-EGRESS 的 18 条 `AIRPORT_*` / `EGRESS_*`（见 README §14）+ AI 媒体面的 17 条 `MEDIA_*`（均可缺省，越界值回落默认，见 README §16.7） |
-| README.md | 中文主文档（2540 行；章节号 1–16，与本文引用的 `§n` 一致）：架构、目录、环境变量、API 与 curl、**§7 用户系统**、**§8 用户档位与模型授权**、**§9 模型路由（虚拟模型 / 聚合模型）**、§10 故障排查、§11 安全说明、§12 品牌资源与图标流水线、§13 已知限制、**§14 机场节点池与出网 Egress**、**§15 界面语言与中英双语（i18n）**、**§16 AI 媒体能力（图片 / 视频 / 语音 / 检索）** |
+| README.md | 中文主文档（2556 行；章节号 1–16，与本文引用的 `§n` 一致）：架构、目录、环境变量、API 与 curl、**§7 用户系统**、**§8 用户档位与模型授权**、**§9 模型路由（虚拟模型 / 聚合模型）**、§10 故障排查、§11 安全说明、§12 品牌资源与图标流水线、§13 已知限制、**§14 机场节点池与出网 Egress**、**§15 界面语言与中英双语（i18n）**、**§16 AI 媒体能力（图片 / 视频 / 语音 / 检索）** |
 | .claude-index/config.md | 索引配置 + **超阈值文件处置登记**（两处源文件已拆分、测试文件补登）+ 全仓统一的行数口径 |
 
 ### 第三轮新增文件（Iteration 3/3；W3-1 … W3-7）
@@ -1265,3 +1268,14 @@ npm run typecheck                                     # tsc --noEmit
 | gene/ · memory/ · learn/ | 基因与记忆的仓储 / 检索 / 学习器与收件箱（每个函数首参 `userId`） |
 | fast/ · reflection/ | 快速模型目标解析与调用（复用凭证池与出网，不 import `proxy` / `route-relay`）/ 熔断器 / 评审决策与待注入存储 |
 | http.ts · view.ts · member-service.ts · admin-service.ts · dto.ts | 路由层共享：错误信封与守卫包装、DTO 映射、成员 / 管理服务、线上形状 |
+
+### src/lib/agent/capability/（四期：能力感知，设计见 `docs/plans/agent-capability-awareness/spec.md`，运维见 README §17.11）
+| File | Description |
+|------|-------------|
+| catalog.ts · availability.ts | `CAPABILITY_HINTS`（以 `CapabilityId` 为键的穷举表，卡片的请求形状由 `MEDIA_OPERATIONS` 派生）；`listUsableCapabilities`（`describeCapabilitiesFor` 适配 + 5 s 缓存，余量为 0 不推荐） |
+| lexicon-{types,zh,en}.ts · intent.ts | 中英词表（强命中 + 反例，纯数据）与 `detectIntent`：只读用户新输入、跳过代码围栏、构建功能措辞全局反例 |
+| executors.ts · origin.ts | `classifyExecutor`（shell / script / get_only / none）与未分类工具名有界计数；`resolveOrigin`（`publicOrigin` 优先，否则 `Host` + `X-Forwarded-Proto`，校验失败 = 不发卡） |
+| card.ts · plan.ts · state.ts · types.ts | L1 / L1b / 指针渲染（动态值走白名单字符集）；`planCapabilityHints` 唯一入口（词表 ∪ NeedStore ∪ 续接 ∪ 通行证过期恢复）；会话状态 LRU；共享类型 |
+| need-line.ts · needs.ts · duty.ts · gap.ts | 快速模型第二职责：`NEED:` 末行解析、独立于评审槽位的 `NeedStore`、反思目录、缺口检测（无需快速模型） |
+| guide.ts · dry-run.ts · admin.ts · stats.ts · adoption.ts | L2 指南渲染、管理员演练与快照、`agent_capability_daily` 读写、采纳率重算（纯聚合 SQL，无 user_id） |
+| `src/lib/media/pass.ts` | `arp1.` 能力通行证（HMAC 无状态、域隔离密钥）：铸造与纯函数校验，**不** import `lib/agent/**`；接入点是 `authorizeMediaCaller(request, {allowPass})`（默认拒绝，路由显式开启）、`ownsRecord`（通行证分支在管理员短路之前）、`authorizeCapabilityAccess`（作用域） |

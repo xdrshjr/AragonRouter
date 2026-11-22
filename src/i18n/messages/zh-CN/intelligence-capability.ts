@@ -1,0 +1,166 @@
+/**
+ * 管理员「智能」控制台的「能力感知」页签：中文文案。
+ *
+ * 面向决定路由站是否提醒用户的 Agent「可以生成图像、视频、语音并检索素材」的管理员。
+ * 键名与英文文件逐一对应，占位符一致。
+ */
+export const intelligenceCapability = {
+  'intelligence.tabs.capability': '能力感知',
+  'intelligence.capability.title': '能力感知',
+  'intelligence.capability.description':
+    '提醒用户的 Agent：路由站可以生成图像、视频和语音，也能检索素材。这样只配置了 LLM 连接的用户，无需安装 Skill 也能用上这些能力。下方开关打开之前，一切行为保持不变。',
+  'intelligence.capability.loadFailed': '无法加载能力感知数据',
+
+  // 设置卡
+  'intelligence.capability.settingsTitle': '设置',
+  'intelligence.capability.settingsDescription':
+    '提示会附加在 Agent 发给模型的请求里，并且只在请求确实需要时才出现。',
+  'intelligence.capability.masterLabel': '提醒 Agent：路由站可以生成图像、视频、语音，并检索素材',
+  'intelligence.capability.estimate': '触发时约增加 300–450 token，未触发时为 0。',
+  'intelligence.capability.sourcesTitle': '何时提醒',
+  'intelligence.capability.sourceLexicon': '词表',
+  'intelligence.capability.sourceLexiconHint': '用固定规则匹配请求的措辞，即时判断，不产生费用。',
+  'intelligence.capability.sourceReflection': '快速模型反思',
+  'intelligence.capability.sourceReflectionHint':
+    '本来就在复盘对话的快速模型，顺带判断用户需要哪项能力。',
+  'intelligence.capability.sourceGap': '缺口检测',
+  'intelligence.capability.sourceGapHint':
+    '当 Agent 对用户说「做不到」，而路由站其实能做时，识别出这一缺口。',
+  'intelligence.capability.sourceSticky': '延续提醒',
+  'intelligence.capability.noFastModelHint': '尚未设置快速模型，这一来源无法运行。',
+  'intelligence.capability.noFastModelLink': '前往「快速模型」页签',
+  'intelligence.capability.passLabel': '给 Agent 一枚短期通行证',
+  'intelligence.capability.passHint':
+    '提示里附带一枚限定范围的凭据，读不到自己 API Key 的 Agent 也能发起调用。关闭后，提示会让它改用与 LLM 连接相同的 Key。',
+  'intelligence.capability.passTtl': '通行证有效期（秒）',
+  'intelligence.capability.passTtlHint': '通行证保持有效的时长。',
+  'intelligence.capability.originLabel': '对外地址',
+  'intelligence.capability.originHint':
+    '写进提示里的地址，例如 https://router.example.com。留空则使用当前打开控制台的地址。',
+  'intelligence.capability.originInvalid':
+    '请填写不含路径、查询参数和账号信息的地址，例如 https://router.example.com。',
+  'intelligence.capability.originTooLong': '地址超过 200 个字符。',
+  'intelligence.capability.detected': '检测到：{origin}',
+  'intelligence.capability.detectedNone': '检测到：无',
+  'intelligence.capability.excludeTitle': '排除的能力',
+  'intelligence.capability.excludeHint': '勾选的能力即使已就绪，也不会出现在提示里。',
+  'intelligence.capability.advancedTitle': '高级',
+  'intelligence.capability.budgetLabel': '预算（单位）',
+  'intelligence.capability.budgetHint': '提示块最多可占用的额度。',
+  'intelligence.capability.maxCardsLabel': '每次请求最多卡片数',
+  'intelligence.capability.maxCardsHint': '一次请求最多提及几项能力。',
+  'intelligence.capability.stickyLabel': '延续轮数',
+  'intelligence.capability.stickyHint': '首次提示之后，简短提醒再延续几轮。0 表示关闭。',
+  'intelligence.capability.compactLabel': '简短形式窗口（秒）',
+  'intelligence.capability.compactHint': '在这段时间内再次出现同样的需求，只给简短提醒，不再给完整卡片。',
+  'intelligence.capability.pointerLabel': '没有 shell 的客户端指向 Studio',
+  'intelligence.capability.pointerHint':
+    '无法自行发起 HTTP 请求的客户端，会收到一行指向媒体 Studio 的提示，而不是卡片。',
+  'intelligence.capability.save': '保存更改',
+  'intelligence.capability.revert': '还原',
+  'intelligence.capability.saved': '能力感知设置已保存',
+  'intelligence.capability.saveFailed': '无法保存能力感知设置',
+
+  // 告警
+  'intelligence.capability.warnOriginHttp':
+    '对外地址使用明文 HTTP，通行证会在网络上明文传输。生产环境请改用 HTTPS 地址。',
+  'intelligence.capability.warnOriginLoopback':
+    '对外地址指向本机（localhost），其他机器上的客户端无法访问。请设置对外地址。',
+  'intelligence.capability.warnNothingReady':
+    '六项能力目前都无法提供服务，所以不会添加任何提示。请先到「能力」页面配置上游。',
+  'intelligence.capability.warnReflectionOff':
+    '能力提示依附于反思功能，而所有模型的反思都已关闭，因此没有成员会收到提醒。请在「模型」页签里至少为一个模型打开反思。',
+
+  // 覆盖度卡
+  'intelligence.capability.coverageTitle': '覆盖度',
+  'intelligence.capability.coverageDescription':
+    '哪些能力可以提供服务、哪些档位可以使用。计数为最近 {days} 天的合计。',
+  'intelligence.capability.coverageEmpty': '暂无能力数据。',
+  'intelligence.capability.colCapability': '能力',
+  'intelligence.capability.colReadiness': '就绪度',
+  'intelligence.capability.colTiers': '允许的档位',
+  'intelligence.capability.colHints': '已提示',
+  'intelligence.capability.colFollowed': '已采纳',
+  'intelligence.capability.colUnmet': '未满足',
+  'intelligence.capability.goConfigure': '前往配置',
+  'intelligence.capability.excludedBadge': '已排除',
+
+  // 演练
+  'intelligence.capability.dryRunTitle': '演练',
+  'intelligence.capability.dryRunDescription':
+    '看看路由站会往一次请求里加什么。不会调用任何模型，也不会保存任何内容。',
+  'intelligence.capability.dryRunText': '用户消息',
+  'intelligence.capability.dryRunTextHint': '最多 {max} 个字符。',
+  'intelligence.capability.dryRunShell': '客户端有 shell 工具',
+  'intelligence.capability.dryRunTier': '档位',
+  'intelligence.capability.dryRunRun': '演练',
+  'intelligence.capability.dryRunRunning': '正在演练',
+  'intelligence.capability.dryRunFailed': '演练失败。',
+  'intelligence.capability.examplesTitle': '试试这些示例',
+  'intelligence.capability.exampleZh': '中文请求，应当触发',
+  'intelligence.capability.exampleEn': '英文请求，应当触发',
+  'intelligence.capability.exampleNegative': '应当保持安静（这里的 image 指 Docker 镜像，不是图片）',
+  'intelligence.capability.hitsTitle': '命中情况',
+  'intelligence.capability.hitsNone': '这条消息没有命中任何规则。',
+  'intelligence.capability.executorTitle': '客户端执行器',
+  'intelligence.capability.executorShell': 'Shell 工具',
+  'intelligence.capability.executorScript': '脚本运行器',
+  'intelligence.capability.executorGetOnly': '仅能抓取网页',
+  'intelligence.capability.executorNone': '没有可用工具',
+  'intelligence.capability.executorShellHint': '可以运行 curl，因此会收到带现成命令的完整卡片。',
+  'intelligence.capability.executorScriptHint': '可以运行发送 HTTP 请求的代码，因此会收到完整卡片。',
+  'intelligence.capability.executorGetOnlyHint': '只能抓取网页，因此只会收到指向 Studio 页面的提示。',
+  'intelligence.capability.executorNoneHint': '没有任何发送请求的手段，因此只会收到指向 Studio 页面的提示。',
+  'intelligence.capability.usableTitle': '此刻可用',
+  'intelligence.capability.usableLine': '已就绪：',
+  'intelligence.capability.unmetLine': '需要但未就绪：',
+  'intelligence.capability.listNone': '无',
+  'intelligence.capability.envelopeTitle': '将要添加的内容',
+  'intelligence.capability.modeLine': '形式：{mode}',
+  'intelligence.capability.modeCard': '完整卡片',
+  'intelligence.capability.modeContinue': '简短提醒',
+  'intelligence.capability.modePointer': '指向 Studio',
+  'intelligence.capability.modeNone': '不添加',
+  'intelligence.capability.envelopeNone': '这次请求不会添加任何内容。',
+  'intelligence.capability.envelopeCopy': '复制内容',
+  'intelligence.capability.copyUnavailable': '当前浏览器不支持复制，请手动选中文本后复制。',
+  'intelligence.capability.unitsOf': '{units} / {budget} 单位',
+  'intelligence.capability.reasonsTitle': '原因',
+  'intelligence.capability.reasonsNone': '没有其他说明。',
+  'intelligence.capability.reasonNoIntent': '这条消息没有提出任何能力需求。',
+  'intelligence.capability.reasonUnmet': '用户需要某项能力，但它目前无法提供服务，所以没有写进提示。',
+  'intelligence.capability.reasonNothingUsable': '用户需要的能力目前都无法提供服务。',
+  'intelligence.capability.reasonNoExecutor': '这个客户端无法自行发送请求，所以只给指向 Studio 的提示，而不是卡片。',
+  'intelligence.capability.reasonNothingPlaced': '内容放不进预算，或对外地址未知，所以什么都没有添加。',
+
+  // 采纳卡
+  'intelligence.capability.adoptionTitle': '采纳与来源',
+  'intelligence.capability.adoptionDescription': '提示之后 30 分钟内，同一把 Key 调用了该能力，就算作「已采纳」。',
+  'intelligence.capability.windowLabel': '时间范围',
+  'intelligence.capability.window7': '7 天',
+  'intelligence.capability.window30': '30 天',
+  'intelligence.capability.adoptionEmptyTitle': '还没有发出过提示',
+  'intelligence.capability.adoptionEmptyBody': '最近 {days} 天内没有提示、采纳或未满足的记录。',
+  'intelligence.capability.adoptionRate': '采纳率 {percent}%',
+  'intelligence.capability.notEnoughData': '样本不足',
+  'intelligence.capability.barHints': '{name}：已发出的提示',
+  'intelligence.capability.barFollowed': '{name}：已采纳的提示',
+  'intelligence.capability.rowCounts': '提示 {hints} 次，采纳 {followed} 次',
+  'intelligence.capability.sourcesDistribution': '提示的来源',
+  'intelligence.capability.executorsDistribution': '客户端能运行什么',
+  'intelligence.capability.countShare': '{count} 次（{share}%）',
+  'intelligence.capability.unclassifiedTitle': '未分类的工具名',
+  'intelligence.capability.unclassifiedHint': '用于扩充执行器表。',
+  'intelligence.capability.unclassifiedNone': '见到的工具名都已分类。',
+  'intelligence.capability.unclassifiedName': '工具名',
+  'intelligence.capability.unclassifiedCount': '出现次数',
+  'intelligence.capability.countersTitle': '进程启动以来的计数',
+  'intelligence.capability.counterNoExecutor': '无执行器',
+  'intelligence.capability.counterNoExecutorHint': '因客户端无法发起调用而改为指向 Studio 的提示次数。',
+  'intelligence.capability.counterNoOrigin': '无对外地址',
+  'intelligence.capability.counterNoOriginHint': '因为没有可用的有效地址而跳过的提示次数。请设置对外地址。',
+  'intelligence.capability.counterNeedInvalid': '无效需求',
+  'intelligence.capability.counterNeedInvalidHint': '反思结果里指向了路由站并不存在的能力。',
+  'intelligence.capability.counterPassFailed': '通行证失败',
+  'intelligence.capability.counterPassFailedHint': '因无法签发通行证而跳过的提示次数。',
+} as const;

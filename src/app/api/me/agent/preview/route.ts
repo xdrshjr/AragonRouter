@@ -12,6 +12,6 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: Request): Promise<Response> {
   return withAgentMember(request, async (incoming, auth) => {
     assertNotDisabled(auth.user.id);
-    return ok(previewInjection(auth.user.id, readPreviewRequest(await readBody(incoming))));
+    return ok(previewInjection(auth.user.id, readPreviewRequest(await readBody(incoming)), incoming));
   });
 }

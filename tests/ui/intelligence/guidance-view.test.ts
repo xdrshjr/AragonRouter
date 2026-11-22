@@ -61,9 +61,10 @@ function item(patch: Partial<GuidanceItem> = {}): GuidanceItem {
 }
 
 describe('tabs (AC-96)', () => {
-  it('has eight tabs and a slug for the guidance one', () => {
-    expect(TAB_IDS).toHaveLength(8);
+  it('has nine tabs, with capability awareness right after the guidance one', () => {
+    expect(TAB_IDS).toHaveLength(9);
     expect(TAB_IDS).toContain('guidance');
+    expect(TAB_IDS[TAB_IDS.indexOf('guidance') + 1]).toBe('capability');
     expect(readTabFromSearch(tabSearch('guidance'))).toBe('guidance');
     expect(tabSearch('guidance')).toBe('?tab=guidance');
   });

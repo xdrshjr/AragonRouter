@@ -1,12 +1,14 @@
 import { ApiError } from '@/components/console/api';
 import type {
   AgentRun,
+  CapabilityMode,
   GeneFeedbackKind,
   RunKind,
   RunStatus,
   SignalKind,
 } from '@/components/console/agent/agent-types';
-import { detailCount } from '@/components/console/agent/agent-view';
+import { detailCount, type RunCapabilityHint } from '@/components/console/agent/agent-view';
+import { capabilityName } from '@/components/console/media/media-copy';
 import type { MessageKey, Translate } from '@/i18n/types';
 
 /**
@@ -212,4 +214,32 @@ export function describeSkippedPlan(t: Translate, skipped: Record<string, string
 export function describeDegraded(t: Translate, reason: string): string {
   if (reason.includes('drop')) return t('agent.preview.reasonDropped');
   return t('agent.preview.reasonBudget');
+}
+
+export const CAPABILITY_MODE_KEYS: Readonly<Record<CapabilityMode, MessageKey>> = {
+  card: 'agent.capability.modeCard',
+  continue: 'agent.capability.modeContinue',
+  pointer: 'agent.capability.modePointer',
+};
+
+const CAPABILITY_SOURCE_KEYS: Readonly<Record<string, MessageKey>> = {
+  lexicon: 'agent.capability.sourceLexicon',
+  reflection: 'agent.capability.sourceReflection',
+  gap: 'agent.capability.sourceGap',
+  sticky: 'agent.capability.sourceSticky',
+};
+
+/** The name of a capability id, or the id itself for one this console does not know. */
+export function describeCapabilityIds(t: Translate, ids: readonly string[]): string {
+  return ids.map((id) => capabilityName(t, id)).join(', ');
+}
+
+/** "Images, Video · Word list": what an `inject` row offered and where each hint came from. */
+export function describeRunCapability(t: Translate, hint: RunCapabilityHint): string {
+  const sources = hint.sources.map((source) => {
+    const key = CAPABILITY_SOURCE_KEYS[source];
+    return key === undefined ? source : t(key);
+  });
+  const names = describeCapabilityIds(t, hint.ids);
+  return t('agent.capability.runHint', { names, sources: sources.join(', ') });
 }

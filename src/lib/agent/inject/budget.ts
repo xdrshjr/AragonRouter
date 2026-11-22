@@ -1,4 +1,6 @@
+import type { CapabilityBlock, CapabilityPlan } from '@/lib/agent/capability/types';
 import type { GeneLine, GuidanceLine, MemoryLine, ReviewLine } from '@/lib/agent/inject/blocks';
+import type { CapabilityId } from '@/lib/media/types';
 import { clip, clipUnits, unitsOf } from '@/lib/agent/text';
 
 const BODY_UNITS = 700;
@@ -15,6 +17,8 @@ export interface BudgetLimits {
   bodyTopK: number;
   /** Sub-pool of organization guidance; absent means 0 (iteration-2 behaviour). */
   guidanceUnits?: number;
+  /** Sub-pool of capability cards; absent means 0 (no card is ever placed without one). */
+  capabilityUnits?: number;
 }
 
 export interface GeneCandidate {
@@ -43,6 +47,8 @@ export interface GuidanceCandidate {
 
 export interface BudgetInput {
   review: ReviewLine | null;
+  /** What capability awareness wants to say; the allocator decides which form fits. */
+  capability?: CapabilityPlan | null;
   /** Already ordered: `always` entries first, then the retrieved ones by score. */
   guidance?: readonly GuidanceCandidate[];
   pinned: readonly MemoryCandidate[];
@@ -56,12 +62,15 @@ export interface BudgetPlan {
   memories: { id: string; units: number; pinned: boolean }[];
   genes: { id: string; tier: 1 | 2; score: number; units: number }[];
   guidance: { id: string; units: number; always: boolean }[];
-  degraded: { id: string; kind: 'gene' | 'memory' | 'guidance'; reason: 'budget' }[];
+  /** One row per placed card (`form`), or one `text` row per capability of a reminder. */
+  capability: { id: CapabilityId; units: number; form: 'full' | 'compact' | 'text' }[];
+  degraded: { id: string; kind: 'gene' | 'memory' | 'guidance' | 'capability'; reason: 'budget' }[];
   units: number;
 }
 
 export interface Allocation {
   review: ReviewLine | null;
+  capability: CapabilityBlock | null;
   guidance: GuidanceLine[];
   memories: MemoryLine[];
   genes: GeneLine[];
@@ -97,6 +106,68 @@ function pinnedReserve(input: BudgetInput): number {
     0,
   );
   return Math.min(wanted, Math.floor(input.limits.memoryUnits * PINNED_SHARE));
+}
+
+/** Nothing of a plan fits: record every capability it named as degraded. */
+function degradeCapability(cap: CapabilityPlan, plan: BudgetPlan): null {
+  for (const id of cap.ids) plan.degraded.push({ id, kind: 'capability', reason: 'budget' });
+  return null;
+}
+
+type CardForm = 'full' | 'compact';
+
+function pickForm(sizes: { full: number; compact: number }, room: number): CardForm | null {
+  if (sizes.full <= room) return 'full';
+  return sizes.compact <= room ? 'compact' : null;
+}
+
+/** Place the cards of a `card` plan: each in full, else compact, else not at all. */
+function placeCards(cap: CapabilityPlan, pool: number, plan: BudgetPlan): { spent: number; texts: string[] } {
+  let spent = unitsOf(cap.head);
+  const texts: string[] = [];
+  for (const item of cap.items) {
+    const sizes = { full: unitsOf(item.full), compact: unitsOf(item.compact) };
+    const form = pickForm(sizes, pool - spent);
+    if (!form) {
+      plan.degraded.push({ id: item.id, kind: 'capability', reason: 'budget' });
+      continue;
+    }
+    spent += sizes[form];
+    texts.push(form === 'full' ? item.full : item.compact);
+    plan.capability.push({ id: item.id, units: sizes[form], form });
+  }
+  return { spent, texts };
+}
+
+/**
+ * Capability cards have their own sub-pool right after the review (spec CA 5.8). The shared
+ * head must fit first; then each card is placed in full, else in its compact form, else not at
+ * all: a card is never cut, because half a call shape is worse than none (CA-INV-6). Pinned
+ * memories keep their reserve, exactly as for organization guidance.
+ */
+function allocateCapability(
+  input: BudgetInput,
+  ledger: Ledger,
+  plan: BudgetPlan,
+): CapabilityBlock | null {
+  const cap = input.capability;
+  if (!cap || cap.ids.length === 0) return null;
+  const room = Math.max(0, ledger.left - pinnedReserve(input));
+  const pool = Math.min(input.limits.capabilityUnits ?? 0, room);
+  const headUnits = unitsOf(cap.head);
+  if (headUnits > pool) return degradeCapability(cap, plan);
+  if (cap.mode !== 'card') {
+    ledger.spend(headUnits);
+    // The head is the whole text: it is charged once, to the first capability it names.
+    cap.ids.forEach((id, index) => plan.capability.push({ id, units: index === 0 ? headUnits : 0, form: 'text' }));
+    return { mode: cap.mode, text: cap.head };
+  }
+  const { spent, texts } = placeCards(cap, pool, plan);
+  if (texts.length === 0) return null;
+  const first = plan.capability[0];
+  if (first) first.units += headUnits;
+  ledger.spend(spent);
+  return { mode: 'card', text: [cap.head, ...texts].join('\n') };
 }
 
 /**
@@ -204,15 +275,24 @@ function allocatePreviews(
 }
 
 /**
- * Spend the injection budget in priority order (spec 5.4.2, P3-5.4): review, organization
- * guidance (own sub-pool), pinned memories, gene
+ * Spend the injection budget in priority order (spec 5.4.2, P3-5.4): review, capability cards,
+ * organization guidance (own sub-pool), pinned memories, gene
  * bodies, related memories, gene one-liners. A gene whose body does not fit is demoted to a
  * one-line preview before it is dropped. Pure; never throws.
  */
 export function allocateBudget(input: BudgetInput): Allocation {
   const ledger = new Ledger(input.limits.totalUnits);
-  const plan: BudgetPlan = { review: false, guidance: [], memories: [], genes: [], degraded: [], units: 0 };
+  const plan: BudgetPlan = {
+    review: false,
+    guidance: [],
+    capability: [],
+    memories: [],
+    genes: [],
+    degraded: [],
+    units: 0,
+  };
   const review = allocateReview(input, ledger, plan);
+  const capability = allocateCapability(input, ledger, plan);
   const guidance = allocateGuidance(input, ledger, plan);
   const pinned = allocatePinned(input, ledger, plan);
   const pinnedUsed = plan.memories.reduce((sum, entry) => sum + entry.units, 0);
@@ -220,5 +300,12 @@ export function allocateBudget(input: BudgetInput): Allocation {
   const related = allocateRelated(input, ledger, plan, pinnedUsed);
   const previews = allocatePreviews(input, ledger, plan, new Set(bodies.map((gene) => gene.id)));
   plan.units = ledger.used;
-  return { review, guidance, memories: [...pinned, ...related], genes: [...bodies, ...previews], plan };
+  return {
+    review,
+    capability,
+    guidance,
+    memories: [...pinned, ...related],
+    genes: [...bodies, ...previews],
+    plan,
+  };
 }

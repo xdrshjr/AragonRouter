@@ -32,6 +32,7 @@ export function conversation(messages: NeutralMessage[], goal = 'fix the build')
     lastUserBlock: last?.text ?? '',
     tailKind: last?.toolResults.length ? 'tool_result' : 'user_text',
     hasTools: messages.some((m) => m.toolCalls.length > 0),
+    toolNames: [...new Set(messages.flatMap((m) => m.toolCalls.map((c) => c.name)))],
     assistantTurns: messages.filter((m) => m.role === 'assistant').length,
   };
 }

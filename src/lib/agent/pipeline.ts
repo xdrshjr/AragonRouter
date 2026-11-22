@@ -1,4 +1,11 @@
 import { loadAgentConfig, type AgentConfig } from '@/lib/agent/config';
+import { planCapabilityHints } from '@/lib/agent/capability/plan';
+import { needStore, type NeedEntry, type NeedSource } from '@/lib/agent/capability/needs';
+import {
+  NO_CAPABILITY,
+  type CapabilityOutcome,
+  type CapabilityPlan,
+} from '@/lib/agent/capability/types';
 import { bookkeeping } from '@/lib/agent/bookkeeping';
 import { skipCounters } from '@/lib/agent/counters';
 import { conversationKey } from '@/lib/agent/digest/key';
@@ -8,7 +15,7 @@ import { assembleInjection, type Assembly } from '@/lib/agent/inject/assemble';
 import type { BudgetPlan } from '@/lib/agent/inject/budget';
 import type { ReviewLine } from '@/lib/agent/inject/blocks';
 import { injectEnvelope } from '@/lib/agent/inject/tail';
-import { AGENT_HEADER, AGENT_LIMITS } from '@/lib/agent/limits';
+import { AGENT_CAPABILITY_HEADER, AGENT_HEADER, AGENT_LIMITS } from '@/lib/agent/limits';
 import { detectMemoryCommand, saveMemoryCommand } from '@/lib/agent/memory/commands';
 import { finishAgentTurn } from '@/lib/agent/pipeline-finish';
 import { planPreflightTicket, type PreflightDeps } from '@/lib/agent/pipeline-preflight';
@@ -18,6 +25,8 @@ import { observeInjection } from '@/lib/agent/placement-watch';
 import { pendingReviews, type PendingReview } from '@/lib/agent/reflection/pending';
 import { recordSkip } from '@/lib/agent/skips';
 import { tapResponse } from '@/lib/agent/tap';
+import { utcDay } from '@/lib/agent/usage';
+import type { CapabilityId } from '@/lib/media/types';
 import type { AgentTurn, PreflightTicket } from '@/lib/agent/turn-types';
 import {
   type AgentPlan,
@@ -115,20 +124,43 @@ function takeReview(plan: AgentPlan, convKey: string | null, conv: NeutralConver
   return null;
 }
 
+/** Needs taken off the store for this request, with what is needed to put them back. */
+interface TakenNeeds {
+  entry: NeedEntry;
+  expiresAt: number;
+}
+
+/** What this request consumed: it goes back if the request never reached the model. */
+interface Parked {
+  review: PendingReview | null;
+  needs: TakenNeeds | null;
+}
+
+/** Take the parked needs of this conversation. They do not depend on the reflection feature. */
+function takeNeeds(plan: AgentPlan, convKey: string | null, conv: NeutralConversation): TakenNeeds | null {
+  if (!plan.capability || !convKey) return null;
+  const taken = needStore().take(convKey, conv);
+  return 'entry' in taken ? taken : null;
+}
+
 /** What one injection carried: counts only, so nothing identifying reaches headers or logs. */
 export interface AppliedCounts {
   review: boolean;
   genes: number;
   memories: number;
   guidance: number;
+  /** Capability cards, reminders or pointers placed (absent reads as 0). */
+  capabilities?: number;
 }
 
-/** `r1o2g3m1`: reflection, guidance, gene and memory counts, zero segments omitted. */
+/** `r1o2c1g3m1`: reflection, guidance, capability, gene and memory counts, zero segments omitted. */
 export function appliedCode(counts: AppliedCounts): string | null {
   const { review, genes, memories, guidance } = counts;
+  const capabilities = counts.capabilities ?? 0;
   const code = [
     review ? 'r1' : '',
     guidance > 0 ? `o${guidance}` : '',
+    capabilities > 0 ? `c${capabilities}` : '',
     genes > 0 ? `g${genes}` : '',
     memories > 0 ? `m${memories}` : '',
   ].join('');
@@ -139,11 +171,13 @@ function waitSegment(waitedMs: number): string {
   return `wait=${Math.max(0, Math.round(waitedMs))}`;
 }
 
-/** `reflection; guidance=1; gene=2; memory=3`: counts only, never ids, content or model names. */
+/** `reflection; guidance=1; capability=1; gene=2; memory=3`: counts only, never ids or content. */
 export function headerValue(counts: AppliedCounts, waitedMs: number | null = null): string | null {
+  const capabilities = counts.capabilities ?? 0;
   const parts = [
     counts.review ? 'reflection' : '',
     counts.guidance > 0 ? `guidance=${counts.guidance}` : '',
+    capabilities > 0 ? `capability=${capabilities}` : '',
     counts.genes > 0 ? `gene=${counts.genes}` : '',
     counts.memories > 0 ? `memory=${counts.memories}` : '',
     waitedMs === null ? '' : waitSegment(waitedMs),
@@ -164,36 +198,59 @@ interface InjectionOutcome {
 
 const NOT_INJECTED = { applied: null, header: null, injected: false, reviewRunId: null } as const;
 
-/** Put a taken review back for the next request; a preflight review was already spent. */
-function parkAgain(review: PendingReview | null): void {
+/** Put what was taken back for the next request; a preflight review was already spent. */
+function parkAgain(parked: Parked): void {
+  const { review, needs } = parked;
   if (review && !review.ephemeral) pendingReviews().restore(review);
+  if (needs) needStore().restore(needs.entry, needs.expiresAt);
+}
+
+/** Capability awareness plans on its own try/catch: losing a card must not cost the rest. */
+function planCapability(
+  parts: TurnParts,
+  parked: Parked,
+  extra: ReadonlyMap<CapabilityId, NeedSource>,
+): CapabilityOutcome {
+  const { input, plan, conv, config, convKey } = parts;
+  if (!plan.capability) return NO_CAPABILITY;
+  const needs = new Map<CapabilityId, NeedSource>([...(parked.needs?.entry.needs ?? []), ...extra]);
+  try {
+    return planCapabilityHints({ plan, conv, config, request: input.request, convKey, needs });
+  } catch (error) {
+    reportFailure('capability', error);
+    skipCounters().record('inject_error');
+    return NO_CAPABILITY;
+  }
 }
 
 function inject(
-  input: BeginInput,
-  plan: AgentPlan,
-  conv: NeutralConversation,
-  config: AgentConfig,
-  review: PendingReview | null,
+  parts: TurnParts,
+  parked: Parked,
+  extra: ReadonlyMap<CapabilityId, NeedSource>,
 ): InjectionOutcome {
+  const { input, plan, conv, config } = parts;
+  const { review } = parked;
   const notice = runMemoryCommand(plan, conv, config);
+  const outcome = planCapability(parts, parked, extra);
   const assembly = assembleInjection({
     plan,
     conv,
     config,
     review: review ? reviewLineOf(review) : null,
+    capability: outcome.plan,
     notice,
   });
   const { text, plan: budget } = assembly.composition;
   const none: InjectionOutcome = { ...NOT_INJECTED, body: input.body };
+  recordUnmet(plan, outcome);
   if (text === null) {
-    parkAgain(review);
+    parkAgain(parked);
     return none;
   }
   const placed = injectEnvelope(input.protocol, input.body, text, plan.placement);
   if (!placed.ok) {
     recordSkip(placed.reason === 'no_user_tail' ? 'no_user_tail' : 'already_injected', plan);
-    parkAgain(review);
+    parkAgain(parked);
     return none;
   }
   const counts: AppliedCounts = {
@@ -201,8 +258,9 @@ function inject(
     genes: budget.genes.length,
     memories: budget.memories.length,
     guidance: budget.guidance.length,
+    capabilities: budget.capability.length > 0 ? 1 : 0,
   };
-  recordInjection(plan, assembly, budget);
+  recordInjection(plan, assembly, { budget, capability: outcome.plan });
   return {
     body: placed.body,
     applied: appliedCode(counts),
@@ -212,7 +270,51 @@ function inject(
   };
 }
 
-function recordInjection(plan: AgentPlan, assembly: Assembly, budget: BudgetPlan): void {
+/** Wanted but not usable: the administrator's "restock" signal (spec CA 5.12). */
+function recordUnmet(plan: AgentPlan, outcome: CapabilityOutcome): void {
+  for (const hit of outcome.unmet) {
+    bookkeeping().push({
+      kind: 'capability',
+      day: utcDay(),
+      capability: hit.id,
+      source: hit.source,
+      hints: 0,
+      unmet: 1,
+    });
+  }
+}
+
+interface Placed {
+  budget: BudgetPlan;
+  capability: CapabilityPlan | null;
+}
+
+/** The activity-row detail of a placed capability block: ids, sources, mode, units. Never text. */
+function capabilityDetail(placed: Placed): Record<string, unknown> | null {
+  const { budget, capability } = placed;
+  if (!capability || budget.capability.length === 0) return null;
+  const ids = budget.capability.map((entry) => entry.id);
+  const sources = capability.ids.flatMap((id, index) => (ids.includes(id) ? [capability.sources[index]] : []));
+  const units = budget.capability.reduce((sum, entry) => sum + entry.units, 0);
+  return { ids, sources, mode: capability.mode, units };
+}
+
+/** One aggregate increment per placed capability (spec CA 5.12); buffered, never a sync write. */
+function recordHints(detail: Record<string, unknown> | null): void {
+  if (!detail) return;
+  const ids = detail.ids as CapabilityId[];
+  const sources = detail.sources as CapabilityPlan['sources'];
+  ids.forEach((capability, index) => {
+    const source = sources[index];
+    if (!source) return;
+    bookkeeping().push({ kind: 'capability', day: utcDay(), capability, source, hints: 1, unmet: 0 });
+  });
+}
+
+function recordInjection(plan: AgentPlan, assembly: Assembly, placed: Placed): void {
+  const { budget } = placed;
+  const capability = capabilityDetail(placed);
+  recordHints(capability);
   bookkeeping().push({
     kind: 'served',
     userId: plan.userId,
@@ -244,6 +346,7 @@ function recordInjection(plan: AgentPlan, assembly: Assembly, budget: BudgetPlan
               })),
             }
           : {}),
+        ...(capability ? { capability } : {}),
         degraded: budget.degraded,
         units: budget.units,
         partial: assembly.partial,
@@ -258,14 +361,8 @@ function markDelivered(plan: AgentPlan, outcome: InjectionOutcome): void {
   bookkeeping().push({ kind: 'delivered', userId: plan.userId, runId: outcome.reviewRunId });
 }
 
-function buildTurn(
-  input: BeginInput,
-  plan: AgentPlan,
-  conv: NeutralConversation,
-  review: PendingReview | null,
-  outcome: InjectionOutcome,
-): AgentTurn {
-  const convKey = conversationKey(input.apiKeyId ?? '', conv, input.conversationHint);
+function buildTurn(parts: TurnParts, parked: Parked, outcome: InjectionOutcome): AgentTurn {
+  const { input, plan, conv, convKey } = parts;
   const config = loadAgentConfig();
   return {
     active: true,
@@ -279,7 +376,7 @@ function buildTurn(
         (turnOutcome) => {
           try {
             const failedStatus = turnOutcome.status < 200 || turnOutcome.status >= 300;
-            if (failedStatus) parkAgain(review);
+            if (failedStatus) parkAgain(parked);
             else markDelivered(plan, outcome);
             observeInjection(plan, outcome.injected, turnOutcome.status);
             finishAgentTurn({ plan, conv, convKey, outcome: turnOutcome, config });
@@ -298,34 +395,43 @@ interface TurnParts {
   plan: AgentPlan;
   conv: NeutralConversation;
   config: AgentConfig;
+  convKey: string | null;
+  /** Needs this request consumed from the store (preflight adds its own through `compose`). */
+  needs: TakenNeeds | null;
 }
+
+const NO_EXTRA: ReadonlyMap<CapabilityId, NeedSource> = new Map();
 
 /** Inject (fail-open) and wrap the result in a turn; `waitedMs` is set by preflight only. */
 function composeTurn(
   parts: TurnParts,
   review: PendingReview | null,
   waitedMs: number | null,
+  extra: ReadonlyMap<CapabilityId, NeedSource> = NO_EXTRA,
 ): AgentTurn {
-  const { input, plan, conv, config } = parts;
-  let outcome: InjectionOutcome = { ...NOT_INJECTED, body: input.body };
+  const parked: Parked = { review, needs: parts.needs };
+  let outcome: InjectionOutcome = { ...NOT_INJECTED, body: parts.input.body };
   try {
-    outcome = inject(input, plan, conv, config, review);
+    outcome = inject(parts, parked, extra);
   } catch (error) {
     reportFailure('inject', error);
-    recordSkip('inject_error', plan);
-    parkAgain(review);
+    recordSkip('inject_error', parts.plan);
+    parkAgain(parked);
   }
   if (waitedMs !== null) {
     const header = [outcome.header, waitSegment(waitedMs)].filter(Boolean).join('; ');
     outcome = { ...outcome, header };
   }
-  return buildTurn(input, plan, conv, review, outcome);
+  return buildTurn(parts, parked, outcome);
 }
 
 function preflightDeps(parts: TurnParts): PreflightDeps {
   return {
-    compose: (review, waitedMs) => composeTurn(parts, review, waitedMs),
-    passthrough: () => passthrough(parts.input.body),
+    compose: (review, waitedMs, needs) => composeTurn(parts, review, waitedMs, needs),
+    passthrough: () => {
+      parkAgain({ review: null, needs: parts.needs });
+      return passthrough(parts.input.body);
+    },
   };
 }
 
@@ -345,8 +451,10 @@ export function beginAgentTurn(input: BeginInput): AgentTurn {
       return passthrough(input.body);
     }
     const headerOff = input.request.headers.get(AGENT_HEADER)?.trim().toLowerCase() === 'off';
+    const capabilityHeaderOff =
+      input.request.headers.get(AGENT_CAPABILITY_HEADER)?.trim().toLowerCase() === 'off';
     const planned = resolveAgentPlan(
-      { keyId: input.apiKeyId, ownerUserId: input.ownerUserId, modelKey, headerOff },
+      { keyId: input.apiKeyId, ownerUserId: input.ownerUserId, modelKey, headerOff, capabilityHeaderOff },
       config,
     );
     if (!planned.ok) {
@@ -362,7 +470,7 @@ export function beginAgentTurn(input: BeginInput): AgentTurn {
     const { plan, arm } = assignArm(planned.plan, config, convKey);
     recordEffect(plan, conv, arm);
     if (arm === 'holdout' && !hasWorkLeft(plan)) return passthrough(input.body);
-    const parts: TurnParts = { input, plan, conv, config };
+    const parts: TurnParts = { input, plan, conv, config, convKey, needs: takeNeeds(plan, convKey, conv) };
     if (plan.reflection.mode === 'preflight') {
       // Preflight reviews in the request itself; a review parked by an earlier mode is left to
       // expire rather than consumed and overwritten.

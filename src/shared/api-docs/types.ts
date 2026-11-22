@@ -21,7 +21,7 @@ export interface DocExample {
   titleKey: MessageKey;
   method: 'GET' | 'POST' | 'DELETE';
   path: string;
-  pathParameters?: Readonly<Record<string, 'ARAGON_JOB_ID' | 'ARAGON_ASSET_ID'>>;
+  pathParameters?: Readonly<Record<string, 'ARAGON_JOB_ID' | 'ARAGON_ASSET_ID' | 'ARAGON_CAPABILITY_ID'>>;
   headers?: Readonly<Partial<Record<DocHeader, string>>>;
   body?: Readonly<Record<string, unknown>>;
   responseKind: 'json' | 'sse' | 'binary' | 'empty';

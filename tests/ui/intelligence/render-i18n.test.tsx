@@ -242,7 +242,9 @@ describe('dictionary (AC-51)', () => {
   it('keeps Han characters out of the panel sources', () => {
     const dirs = ['src/components/console/intelligence', 'src/app/console/intelligence'];
     const files = dirs.flatMap((dir) =>
-      readdirSync(dir).map((name) => join(dir, name)),
+      readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => join(entry.parentPath, entry.name)),
     );
     files.push('src/components/console/api/intelligence.ts', 'src/components/console/api/intelligence-shapes.ts');
     expect(files.length).toBeGreaterThan(15);

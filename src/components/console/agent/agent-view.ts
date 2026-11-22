@@ -4,6 +4,8 @@ import type {
   AgentRun,
   Memory,
   PrefsPatch,
+  PreviewMessage,
+  PreviewRequest,
 } from '@/components/console/agent/agent-types';
 
 /**
@@ -34,6 +36,7 @@ export function applyPrefsPatch(prefs: AgentPrefs, patch: PrefsPatch): AgentPref
     geneUse: patch.geneUse ?? prefs.geneUse,
     memoryUse: patch.memoryUse ?? prefs.memoryUse,
     explicitCommands: patch.explicitCommands ?? prefs.explicitCommands,
+    capabilityHints: patch.capabilityHints ?? prefs.capabilityHints,
     geneLearning: patch.geneLearning === undefined ? prefs.geneLearning : patch.geneLearning,
     memoryLearning: patch.memoryLearning === undefined ? prefs.memoryLearning : patch.memoryLearning,
   };
@@ -130,7 +133,7 @@ export function hasDifference(lines: readonly DiffLine[]): boolean {
 
 /* ---- preview block ---------------------------------------------------------------- */
 
-export type SegmentKind = 'org' | 'memory' | 'genes' | 'review' | 'notice' | 'other';
+export type SegmentKind = 'org' | 'memory' | 'genes' | 'review' | 'notice' | 'capability' | 'other';
 
 export interface BlockSegment {
   kind: SegmentKind;
@@ -143,6 +146,7 @@ const SEGMENT_TAGS: ReadonlyArray<{ tag: string; kind: SegmentKind }> = [
   { tag: 'gene_context', kind: 'genes' },
   { tag: 'agent_review', kind: 'review' },
   { tag: 'agent_notice', kind: 'notice' },
+  { tag: 'aragon_capabilities', kind: 'capability' },
 ];
 
 /**
@@ -276,6 +280,66 @@ export function guidanceTitlesOf(run: AgentRun): string[] {
   return entries
     .map((entry) => (typeof entry === 'object' && entry !== null ? (entry as { title?: unknown }).title : null))
     .filter((title): title is string => typeof title === 'string' && title.length > 0);
+}
+
+/** The tool name a shell-capable client reports (the router's executor table knows it). */
+export const PREVIEW_SHELL_TOOL = 'Bash';
+
+/** The preview body: `toolNames` is sent only when the simulated client has a shell tool. */
+export function buildPreviewRequest(input: {
+  model: string;
+  message: string;
+  conversation: readonly PreviewMessage[];
+  hasShell: boolean;
+}): PreviewRequest {
+  const conversation = input.conversation.filter((row) => row.text.trim().length > 0);
+  return {
+    model: input.model,
+    message: input.message,
+    ...(conversation.length > 0 ? { conversation } : {}),
+    ...(input.hasShell ? { toolNames: [PREVIEW_SHELL_TOOL] } : {}),
+  };
+}
+
+export type CapabilityHintsBlock = 'master' | 'memberOff' | 'reflection';
+
+/**
+ * Why the capability-hints switch cannot do anything for this member (spec CA 9.2). Hints hang
+ * off reflection, so an off reflection switch greys the row out exactly like the master switch.
+ */
+export function capabilityHintsBlock(
+  prefs: Pick<AgentPrefs, 'layerOn' | 'masterOn' | 'enabled' | 'reflection'>,
+): CapabilityHintsBlock | null {
+  if (!prefs.layerOn || !prefs.masterOn) return 'master';
+  if (!prefs.enabled) return 'memberOff';
+  if (!prefs.reflection) return 'reflection';
+  return null;
+}
+
+export interface RunCapabilityHint {
+  ids: string[];
+  sources: string[];
+}
+
+function stringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0);
+}
+
+/** The capabilities an `inject` row offered and where each hint came from (older rows: none). */
+export function runCapabilityHint(run: AgentRun): RunCapabilityHint | null {
+  if (run.kind !== 'inject') return null;
+  const raw = run.detail.capability;
+  if (typeof raw !== 'object' || raw === null) return null;
+  const ids = stringList((raw as { ids?: unknown }).ids);
+  if (ids.length === 0) return null;
+  const sources = [...new Set(stringList((raw as { sources?: unknown }).sources))];
+  return { ids, sources };
+}
+
+/** The capability ids a `reflection` row asked for (the "need" line of the review). */
+export function runCapabilityNeeds(run: AgentRun): string[] {
+  return run.kind === 'reflection' ? stringList(run.detail.needs) : [];
 }
 
 export type GuidanceBlock = 'layer' | 'master' | 'noModels' | 'off';

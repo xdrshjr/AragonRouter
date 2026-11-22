@@ -15,16 +15,19 @@ const API_ROOT = path.join(process.cwd(), 'src/app/api');
 // 67 before the media plane, plus the 28 handlers of the agent layer and the 6 added by
 // its second iteration (probe, effect, inbox count, advice feedback, gene export and import) and the
 // 6 of its third (organization guidance: 5 administrator routes and 1 member route).
-const BASELINE_ROUTES = 107;
-const TOTAL_ROUTES = 148;
+// Capability awareness adds two administrator routes (settings snapshot, dry run) to the agent
+// layer and one client route (the capability guide) to the media plane.
+const BASELINE_ROUTES = 109;
+const TOTAL_ROUTES = 151;
 const DOC_ROUTES = ['docs/reference/route.ts', 'docs/skill/route.ts', 'docs/manifest/route.ts',
   'docs/runtime/route.ts','me/skill-installs/route.ts','me/skill-installs/[id]/route.ts',
   'skill/install/redeem/route.ts','skill/install/complete/route.ts'];
 
 /** Spec 6.3, route file -> HTTP methods it exports (the contract in `api-contract.md`). */
 const MEDIA_ROUTES: Readonly<Record<string, readonly string[]>> = {
-  // client surface (11)
+  // client surface (12)
   'v1/capabilities/route.ts': ['GET'],
+  'v1/capabilities/[id]/guide/route.ts': ['GET'],
   'v1/media/images/generations/route.ts': ['POST'],
   'v1/media/videos/generations/route.ts': ['POST'],
   'v1/media/jobs/[id]/route.ts': ['GET'],
@@ -79,12 +82,12 @@ function exportedMethods(route: string): string[] {
   return [...matches].map((match) => match[1] as string).sort();
 }
 
-describe('AC-18: the media plane adds exactly the 33 routes of spec 6.3 / 15.2', () => {
-  it('lists_33_media_routes_split_11_client_20_administration_and_2_member', () => {
+describe('AC-18: the media plane adds exactly the 34 routes of spec 6.3 / 15.2', () => {
+  it('lists_34_media_routes_split_12_client_20_administration_and_2_member', () => {
     const routes = Object.keys(MEDIA_ROUTES);
 
-    expect(routes).toHaveLength(33);
-    expect(routes.filter((route) => route.startsWith('v1/'))).toHaveLength(11);
+    expect(routes).toHaveLength(34);
+    expect(routes.filter((route) => route.startsWith('v1/'))).toHaveLength(12);
     expect(routes.filter((route) => route.startsWith('admin/'))).toHaveLength(20);
     expect(routes.filter((route) => route.startsWith('me/'))).toHaveLength(2);
   });

@@ -223,6 +223,22 @@ export function findActiveApiKeyRecord(
   const row = queryOne<ApiKeyRow>('SELECT * FROM api_keys WHERE key_hash = ?', [
     hashApiKey(plaintext),
   ] as SqliteValue[]);
+  return activeRecordOf(row, now);
+}
+
+/**
+ * Resolve a key by its id (a capability pass names the key, not its secret). The rules are the
+ * ones of {@link findActiveApiKeyRecord} because both end in {@link activeRecordOf}: revoked
+ * keys and install keys that were never confirmed in time resolve to `null`.
+ */
+export function findActiveApiKeyRecordById(
+  id: string, now: number = Date.now(),
+): ApiKeyAuthRecord | null {
+  const row = queryOne<ApiKeyRow>('SELECT * FROM api_keys WHERE id = ?', [id] as SqliteValue[]);
+  return activeRecordOf(row, now);
+}
+
+function activeRecordOf(row: ApiKeyRow | null | undefined, now: number): ApiKeyAuthRecord | null {
   if (!row || row.revoked_at !== null) return null;
   if (expireUnconfirmedInstallKey(row.id, now)) return null;
   return {

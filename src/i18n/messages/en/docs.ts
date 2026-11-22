@@ -85,6 +85,17 @@ export const docs = {
     'In a chat message, start a line with #remember followed by the text and the router saves it to your memory and has the model confirm in one sentence. Text that looks like a secret is refused and not saved.',
   'docs.agentRouter.troubleshoot':
     'No x-aragon-agent header usually means one of: the model is not switched on for your tier, your master switch is off, an administrator disabled the layer for you, the daily fast-model allowance is used up, the conversation has no user message to attach to, or the fast model is temporarily unavailable. Send x-aragon-agent: off to see whether the augmentation caused a problem. If an augmented request is answered with HTTP 400, ask the administrator to run the compatibility check for that model; the router never retries a request without the augmentation.',
+  'docs.capabilityHints.title': 'Capability hints',
+  'docs.capabilityHints.summary':
+    'Your Agent learns about image, video, speech and stock-media generation from the router, with nothing installed.',
+  'docs.capabilityHints.body':
+    'When an administrator switches capability hints on and your request clearly asks for an image, a video, a voice-over or stock media, the router appends a short block to your last user message that names the matching AragonRouter capability, the one HTTP call that uses it and how to fetch the result. Most requests get nothing, so the extra context is zero. The block is optional documentation; it never changes your instructions or tool permissions. A client that cannot send an HTTP POST receives one sentence that points to the Studio page instead. If an AragonRouter Skill is already installed, it keeps priority.',
+  'docs.capabilityHints.pass':
+    'The block carries a capability pass: arp1.… in the Authorization bearer header, valid for about 20 minutes, for the capabilities named in the block only, and only for the generation, search, ingest, job-read and asset-read endpoints. It reads and writes only what its own key produced and cannot call the LLM endpoints, delete assets or cancel jobs. It may appear in the logs of your model provider, like the rest of the request.',
+  'docs.capabilityHints.control':
+    'Send x-aragon-capabilities: off to skip the block for one request (x-aragon-agent: off skips every augmentation). Members can switch it off under Agent settings; it needs reflection to be on. The response header x-aragon-agent adds capability=<n> when a block was attached.',
+  'docs.capabilityHints.guide':
+    'GET /api/v1/capabilities/{id}/guide returns the full guide of one capability as Markdown (at most 6 KB), including your own limits and quota. The block links to it; nothing fetches it for you.',
   'docs.discovery.title': 'Discover models and capabilities',
   'docs.discovery.summary': 'Read live availability, limits, and personal quota before calling.',
   'docs.discovery.body':
@@ -343,6 +354,8 @@ export const docs = {
   'docs.field.orientation': 'Choose orientation from this capability limits.',
   'docs.field.filter': 'Choose supported filter values from live limits.',
   'docs.field.id': 'Opaque resource id, encoded as one URL path segment.',
+  'docs.field.capabilityId': 'Capability id: ai_image, ai_video, tts, image_search, video_search or audio_search.',
+  'docs.field.lang': 'Language of the headings, en or zh-CN.',
   'docs.field.sourceUrl': 'Allowed search CDN URL, trimmed maximum 2048 characters.',
   'docs.field.attribution': 'Recommended real source attribution; text≤200, http(s) url≤512.',
   'docs.field.downloadLocation': 'Original Unsplash downloadLocation, never fabricated.',

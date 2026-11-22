@@ -14,6 +14,7 @@
 import {
   authorizeMediaCaller,
   mediaFail,
+  type MediaAuthOptions,
   ok,
   parseJsonBody,
   type MediaCaller,
@@ -130,13 +131,15 @@ export type MediaHandler = (caller: MediaCaller, request: Request) => Promise<Re
  * Authenticate the caller, run the handler and map whatever it throws.
  *
  * @param label names the route in the server log if the handler fails unexpectedly.
+ * @param options `allowPass` lets a capability pass in; a route must opt in explicitly.
  */
 export async function withMediaCaller(
   request: Request,
   label: string,
   handler: MediaHandler,
+  options: MediaAuthOptions = {},
 ): Promise<Response> {
-  const authorization = authorizeMediaCaller(request);
+  const authorization = authorizeMediaCaller(request, options);
   if (!authorization.ok) return authorization.response;
   try {
     return await handler(authorization.caller, request);
@@ -166,17 +169,22 @@ export async function readMediaBody(request: Request): Promise<Record<string, un
  * @returns `200 {data: {items, total, hasMore, nextCursor, attribution}}`.
  */
 export async function handleSearchRequest(request: Request, kind: SearchKind): Promise<Response> {
-  return withMediaCaller(request, `search.${kind}`, async (caller) => {
-    const body = await readMediaBody(request);
-    const result = await searchCapability({
-      caller,
-      kind,
-      body,
-      path: `/api/v1/media/search/${kind}`,
-      signal: request.signal,
-    });
-    return ok(result);
-  });
+  return withMediaCaller(
+    request,
+    `search.${kind}`,
+    async (caller) => {
+      const body = await readMediaBody(request);
+      const result = await searchCapability({
+        caller,
+        kind,
+        body,
+        path: `/api/v1/media/search/${kind}`,
+        signal: request.signal,
+      });
+      return ok(result);
+    },
+    { allowPass: true },
+  );
 }
 
 export { readIntegerInRange, readOneOf, readRequiredText } from '@/lib/media/gateway/fields';

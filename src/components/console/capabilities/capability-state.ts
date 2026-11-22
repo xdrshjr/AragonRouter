@@ -46,7 +46,7 @@ export type ReadinessReason =
   | 'last_test_failed'
   | 'healthy';
 
-const READINESS_TONES: Readonly<Record<ReadinessState, StatusTone>> = {
+export const READINESS_TONES: Readonly<Record<ReadinessState, StatusTone>> = {
   off: 'neutral',
   no_provider: 'warning',
   no_credential: 'warning',

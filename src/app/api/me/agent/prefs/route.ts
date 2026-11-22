@@ -7,7 +7,14 @@ import { isLearningMode, patchPrefs, type PrefsPatch } from '@/lib/agent/prefs';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const BOOLEANS = ['enabled', 'reflection', 'geneUse', 'memoryUse', 'explicitCommands'] as const;
+const BOOLEANS = [
+  'enabled',
+  'reflection',
+  'geneUse',
+  'memoryUse',
+  'explicitCommands',
+  'capabilityHints',
+] as const;
 
 function readPatch(body: Record<string, unknown>): PrefsPatch {
   if ('disabledByAdmin' in body || 'disabledReason' in body) {

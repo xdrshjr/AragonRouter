@@ -10,6 +10,7 @@ import {
 import { isUnauthorized } from '@/components/console/api';
 import { ActivityTab } from '@/components/console/intelligence/ActivityTab';
 import { BreakerBadge } from '@/components/console/intelligence/BreakerBadge';
+import { CapabilityTab } from '@/components/console/intelligence/capability/CapabilityTab';
 import { FastModelTab } from '@/components/console/intelligence/FastModelTab';
 import { GuidanceTab } from '@/components/console/intelligence/GuidanceTab';
 import { ModelPolicyTab } from '@/components/console/intelligence/ModelPolicyTab';
@@ -258,6 +259,16 @@ function TabBody({ tab, page, config, onGoTab, onEnable }: TabBodyProps): ReactN
       return <TiersTab config={config} onSave={page.save} />;
     case 'guidance':
       return <GuidanceTab config={config} onSave={page.save} />;
+    case 'capability':
+      return (
+        <CapabilityTab
+          config={config}
+          onSave={page.save}
+          onGoToFastModel={() => {
+            onGoTab('fastModel');
+          }}
+        />
+      );
     case 'users':
       return <UsersTab />;
     case 'activity':

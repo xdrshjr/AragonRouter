@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { EmptyState, ErrorState } from '@/components/ui/EmptyState';
 import { Field, Input, Textarea } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
@@ -13,6 +14,7 @@ import type {
   PreviewMessage,
   PreviewResult as PreviewData,
 } from '@/components/console/agent/agent-types';
+import { buildPreviewRequest } from '@/components/console/agent/agent-view';
 import { PreviewResult } from '@/components/console/agent/PreviewResult';
 import { useI18n } from '@/i18n/LocaleProvider';
 
@@ -78,6 +80,33 @@ function ContextEditor({ rows, onChange }: ContextEditorProps): ReactNode {
   );
 }
 
+/** The "simulate tools" control: whether the pretend client has a shell tool (spec CA 9.2). */
+function SimulateTools({ hasShell, onChange }: {
+  hasShell: boolean;
+  onChange: (hasShell: boolean) => void;
+}): ReactNode {
+  const { t } = useI18n();
+  const id = useId();
+  return (
+    <fieldset className="space-y-1">
+      <legend className="text-xs font-medium text-text">{t('agent.capability.simulateTitle')}</legend>
+      <label htmlFor={id} className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm text-text">
+        <Checkbox
+          id={id}
+          label={t('agent.capability.simulateShell')}
+          describedBy={`${id}-hint`}
+          checked={hasShell}
+          onCheckedChange={onChange}
+        />
+        <span>{t('agent.capability.simulateShell')}</span>
+      </label>
+      <p id={`${id}-hint`} className="text-xs leading-5 text-muted">
+        {t('agent.capability.simulateHint')}
+      </p>
+    </fieldset>
+  );
+}
+
 /** Dry-run the injection for a message: the same selection a real request uses, nothing saved. */
 export function PreviewTab({ models, reflectionMode = 'after' }: PreviewTabProps): ReactNode {
   const { t } = useI18n();
@@ -85,6 +114,7 @@ export function PreviewTab({ models, reflectionMode = 'after' }: PreviewTabProps
   const [message, setMessage] = useState('');
   const [context, setContext] = useState<PreviewMessage[]>([]);
   const [showContext, setShowContext] = useState(false);
+  const [hasShell, setHasShell] = useState(false);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<PreviewData | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -94,13 +124,10 @@ export function PreviewTab({ models, reflectionMode = 'after' }: PreviewTabProps
     setRunning(true);
     setError(null);
     try {
-      const conversation = context.filter((row) => row.text.trim().length > 0);
       setResult(
-        await previewAgentInjection({
-          model,
-          message,
-          ...(conversation.length > 0 ? { conversation } : {}),
-        }),
+        await previewAgentInjection(
+          buildPreviewRequest({ model, message, conversation: context, hasShell }),
+        ),
       );
     } catch (cause) {
       setError(cause);
@@ -135,6 +162,7 @@ export function PreviewTab({ models, reflectionMode = 'after' }: PreviewTabProps
         <Field label={t('agent.preview.messageLabel')} hint={t('agent.preview.messageHint')}>
           <Textarea rows={5} value={message} onChange={(event) => setMessage(event.target.value)} />
         </Field>
+        <SimulateTools hasShell={hasShell} onChange={setHasShell} />
         <div className="space-y-2">
           <button
             type="button"

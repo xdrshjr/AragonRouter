@@ -1,3 +1,4 @@
+import type { CapabilityPlan } from '@/lib/agent/capability/types';
 import { renderEnvelope } from '@/lib/agent/inject/blocks';
 import {
   allocateBudget,
@@ -10,6 +11,7 @@ import type { ReviewLine } from '@/lib/agent/inject/blocks';
 
 export interface ComposeInput {
   review: ReviewLine | null;
+  capability?: CapabilityPlan | null;
   guidance?: BudgetInput['guidance'];
   pinned: readonly MemoryCandidate[];
   related: readonly MemoryCandidate[];
@@ -36,6 +38,7 @@ export function composeInjection(input: ComposeInput): Composition {
     memories: allocation.memories,
     genes: allocation.genes,
     review: allocation.review,
+    capability: allocation.capability,
     guidance: allocation.guidance,
     notice: input.notice,
   });

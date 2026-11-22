@@ -1,6 +1,7 @@
 import { getAgentLayerMode } from '@/lib/env';
 import { getUserById } from '@/lib/users';
 import { loadAgentConfig, type AgentConfig } from '@/lib/agent/config';
+import { skipCounters } from '@/lib/agent/counters';
 import { fastBreaker } from '@/lib/agent/fast/breaker';
 import { resolveFastTarget } from '@/lib/agent/fast/target';
 import { getModelPolicy, isTierAllowed, policyKey, type ModelPolicy } from '@/lib/agent/policy-repo';
@@ -25,6 +26,8 @@ export interface PlanInput {
   modelKey: string;
   /** `x-aragon-agent: off`: a request may only ever downgrade. */
   headerOff: boolean;
+  /** `x-aragon-capabilities: off`: switches only capability awareness off for this request. */
+  capabilityHeaderOff?: boolean;
 }
 
 export type PlanResult = { ok: true; plan: AgentPlan } | { ok: false; reason: SkipReason };
@@ -125,6 +128,23 @@ function backgroundGate(policy: ModelPolicy | null, config: AgentConfig): Backgr
   return { reflection: null, learning: null, fast };
 }
 
+interface CapabilityVerdictInput {
+  config: AgentConfig;
+  prefs: AgentUserPrefs;
+  reflectionAllowed: boolean;
+}
+
+/** Spec CA 5.3: the master switch, the reflection feature's own vetoes, the header, the member. */
+function decideCapability(input: PlanInput, context: CapabilityVerdictInput): boolean {
+  const { config, prefs, reflectionAllowed } = context;
+  if (!config.capability.enabled || !reflectionAllowed) return false;
+  if (input.capabilityHeaderOff) {
+    skipCounters().record('capability_header_off');
+    return false;
+  }
+  return prefs.capabilityHints;
+}
+
 function limitLearning(mode: LearningMode, allowed: boolean): LearningMode {
   return allowed ? mode : 'off';
 }
@@ -148,6 +168,9 @@ export function resolveAgentPlan(input: PlanInput, config: AgentConfig = loadAge
     if (veto) skipped[feature] = veto;
     else features[feature] = true;
   }
+  // Capability awareness only needs the reflection *feature* to be allowed; the fast model is
+  // optional for it (the lexicon works without one), so the verdict is taken before the gate.
+  const capability = decideCapability(input, { config, prefs, reflectionAllowed: features.reflection });
   const gate = backgroundGate(policy, config);
   if (features.reflection && gate.reflection) {
     skipped.reflection = gate.reflection;
@@ -162,7 +185,12 @@ export function resolveAgentPlan(input: PlanInput, config: AgentConfig = loadAge
   if (!wantsLearning && prefs.onboardedAt === null) skipped.learning = 'not_onboarded';
   else if (wantsLearning && gate.learning) skipped.learning = gate.learning;
   const active =
-    features.reflection || features.gene || features.memory || learning.gene !== 'off' || learning.memory !== 'off';
+    features.reflection ||
+    features.gene ||
+    features.memory ||
+    capability ||
+    learning.gene !== 'off' ||
+    learning.memory !== 'off';
   if (!active) {
     return { ok: false, reason: skipped.gene ?? skipped.memory ?? skipped.reflection ?? 'model_not_enabled' };
   }
@@ -176,6 +204,7 @@ export function resolveAgentPlan(input: PlanInput, config: AgentConfig = loadAge
       tier: subject.tier,
       guidance: config.guidance.enabled,
       features,
+      capability,
       learning,
       fast: gate.fast,
       reflection: reflectionSettings(config, policy),

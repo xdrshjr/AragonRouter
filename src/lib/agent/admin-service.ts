@@ -244,6 +244,7 @@ export function getAdminUser(userId: string): AdminUserDetailDto | null {
       geneLearning: prefs.geneLearning,
       memoryLearning: prefs.memoryLearning,
       explicitCommands: prefs.explicitCommands,
+      capabilityHints: prefs.capabilityHints,
       onboarded: prefs.onboardedAt !== null,
       disabledByAdmin: prefs.disabledByAdmin,
       disabledReason: prefs.disabledReason,

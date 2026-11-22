@@ -31,6 +31,7 @@ export const TAB_KEYS: Readonly<Record<TabId, MessageKey>> = {
   fastModel: 'intelligence.tabs.fastModel',
   tiers: 'intelligence.tabs.tiers',
   guidance: 'intelligence.tabs.guidance',
+  capability: 'intelligence.tabs.capability',
   users: 'intelligence.tabs.users',
   activity: 'intelligence.tabs.activity',
   advanced: 'intelligence.tabs.advanced',

@@ -1,0 +1,54 @@
+import type { CapabilityId } from '@/lib/media/types';
+
+/** Why a capability was offered: the deterministic gate, the fast model, a refusal, a follow-up. */
+export type CapabilitySource = 'lexicon' | 'reflection' | 'gap' | 'sticky';
+
+export const CAPABILITY_SOURCES: readonly CapabilitySource[] = [
+  'lexicon',
+  'reflection',
+  'gap',
+  'sticky',
+] as const;
+
+/** `card`: full cards; `continue`: a short reminder; `pointer`: "the Studio can do it". */
+export type CapabilityMode = 'card' | 'continue' | 'pointer';
+
+/** One capability of a `card` block, rendered twice so the budget can pick the form that fits. */
+export interface CapabilityItem {
+  id: CapabilityId;
+  source: CapabilitySource;
+  full: string;
+  compact: string;
+}
+
+/**
+ * What goes into the envelope (spec CA 5.7). Only text built by code ends up here; the budget
+ * decides per item whether the full or the compact form is placed, and never cuts one.
+ */
+export interface CapabilityPlan {
+  mode: CapabilityMode;
+  /** Lines every form shares (the intro, base and auth for a card; the whole text otherwise). */
+  head: string;
+  items: CapabilityItem[];
+  ids: CapabilityId[];
+  sources: CapabilitySource[];
+}
+
+/** A capability the conversation wanted that this member cannot use right now. */
+export interface UnmetHit {
+  id: CapabilityId;
+  source: CapabilitySource;
+}
+
+export interface CapabilityOutcome {
+  plan: CapabilityPlan | null;
+  unmet: UnmetHit[];
+}
+
+export const NO_CAPABILITY: CapabilityOutcome = { plan: null, unmet: [] };
+
+/** The block as it will be rendered: text already assembled, one mode. */
+export interface CapabilityBlock {
+  mode: CapabilityMode;
+  text: string;
+}

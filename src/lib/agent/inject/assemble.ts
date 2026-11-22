@@ -1,4 +1,5 @@
 import type { AgentConfig } from '@/lib/agent/config';
+import type { CapabilityPlan } from '@/lib/agent/capability/types';
 import { searchGenes } from '@/lib/agent/gene/search';
 import { composeInjection, type Composition } from '@/lib/agent/inject/compose';
 import type { ReviewLine } from '@/lib/agent/inject/blocks';
@@ -12,6 +13,8 @@ export interface AssembleInput {
   conv: NeutralConversation;
   config: AgentConfig;
   review: ReviewLine | null;
+  /** What capability awareness decided for this request (already planned by the caller). */
+  capability?: CapabilityPlan | null;
   notice: string | null;
 }
 
@@ -52,6 +55,7 @@ export function assembleInjection(input: AssembleInput): Assembly {
     : { pinned: [], hits: [], partial: false };
   const composition = composeInjection({
     review: input.review,
+    capability: input.capability ?? null,
     guidance,
     pinned: memories.pinned.map((memory) => ({
       id: memory.id,
@@ -81,6 +85,7 @@ export function assembleInjection(input: AssembleInput): Assembly {
       geneUnits: config.gene.contextBudgetUnits,
       bodyTopK: config.gene.bodyTopK,
       guidanceUnits: config.guidance.budgetUnits,
+      capabilityUnits: config.capability.budgetUnits,
     },
   });
   return {

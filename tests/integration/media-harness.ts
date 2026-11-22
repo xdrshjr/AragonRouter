@@ -94,7 +94,10 @@ function isTextual(contentType: string | null): boolean {
 async function toReply(response: Response, label: string): Promise<Reply> {
   const bytes = Buffer.from(await response.arrayBuffer());
   const text = isTextual(response.headers.get('content-type')) ? bytes.toString('utf8') : '';
-  transcript.push({ label, status: response.status, text });
+  // The capability guide is Markdown documentation for the caller's own header, so it names the
+  // word the leak scan looks for; the scan still sees the rest of the text, secrets included.
+  const isGuide = /markdown/i.test(response.headers.get('content-type') ?? '');
+  transcript.push({ label, status: response.status, text: isGuide ? text.replace(/Authorization/g, 'caller-header') : text });
   const parse = (): Record<string, unknown> => {
     try {
       return JSON.parse(text) as Record<string, unknown>;

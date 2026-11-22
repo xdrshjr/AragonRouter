@@ -13,6 +13,8 @@ export interface AgentUserPrefs {
   geneLearning: LearningMode | null;
   memoryLearning: LearningMode | null;
   explicitCommands: boolean;
+  /** Remind the member's Agent about gateway capabilities (spec CA 5.3); default on. */
+  capabilityHints: boolean;
   disabledByAdmin: boolean;
   disabledReason: string | null;
   onboardedAt: number | null;
@@ -28,6 +30,8 @@ interface PrefsRow {
   gene_learning: LearningMode | null;
   memory_learning: LearningMode | null;
   explicit_commands: number;
+  /** Absent on a row read before the additive column existed. */
+  capability_hints?: number;
   disabled_by_admin: number;
   disabled_reason: string | null;
   onboarded_at: number | null;
@@ -45,6 +49,7 @@ export function defaultPrefs(userId: string): AgentUserPrefs {
     geneLearning: null,
     memoryLearning: null,
     explicitCommands: true,
+    capabilityHints: true,
     disabledByAdmin: false,
     disabledReason: null,
     onboardedAt: null,
@@ -62,6 +67,7 @@ function toPrefs(row: PrefsRow): AgentUserPrefs {
     geneLearning: row.gene_learning,
     memoryLearning: row.memory_learning,
     explicitCommands: Number(row.explicit_commands) === 1,
+    capabilityHints: row.capability_hints === undefined || Number(row.capability_hints) === 1,
     disabledByAdmin: Number(row.disabled_by_admin) === 1,
     disabledReason: row.disabled_reason,
     onboardedAt: row.onboarded_at === null ? null : Number(row.onboarded_at),
@@ -89,6 +95,7 @@ export interface PrefsPatch {
   geneLearning?: LearningMode | null;
   memoryLearning?: LearningMode | null;
   explicitCommands?: boolean;
+  capabilityHints?: boolean;
   /** Welcome card "confirm and start" with the inherited learning defaults. */
   onboard?: boolean;
 }
@@ -109,6 +116,7 @@ export function patchPrefs(userId: string, patch: PrefsPatch, now: number = Date
     geneLearning: patch.geneLearning === undefined ? current.geneLearning : patch.geneLearning,
     memoryLearning: patch.memoryLearning === undefined ? current.memoryLearning : patch.memoryLearning,
     explicitCommands: patch.explicitCommands ?? current.explicitCommands,
+    capabilityHints: patch.capabilityHints ?? current.capabilityHints,
   };
   const touchesLearning = patch.geneLearning !== undefined || patch.memoryLearning !== undefined;
   const onboardedAt = current.onboardedAt ?? (touchesLearning || patch.onboard === true ? now : null);
@@ -137,12 +145,14 @@ function writePrefs(prefs: AgentUserPrefs): void {
   execute(
     `INSERT INTO agent_user_prefs
        (user_id, enabled, reflection, gene_use, memory_use, gene_learning, memory_learning,
-        explicit_commands, disabled_by_admin, disabled_reason, onboarded_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        explicit_commands, capability_hints, disabled_by_admin, disabled_reason, onboarded_at,
+        updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (user_id) DO UPDATE SET
        enabled = excluded.enabled, reflection = excluded.reflection, gene_use = excluded.gene_use,
        memory_use = excluded.memory_use, gene_learning = excluded.gene_learning,
        memory_learning = excluded.memory_learning, explicit_commands = excluded.explicit_commands,
+       capability_hints = excluded.capability_hints,
        disabled_by_admin = excluded.disabled_by_admin, disabled_reason = excluded.disabled_reason,
        onboarded_at = excluded.onboarded_at, updated_at = excluded.updated_at`,
     [
@@ -154,6 +164,7 @@ function writePrefs(prefs: AgentUserPrefs): void {
       prefs.geneLearning,
       prefs.memoryLearning,
       prefs.explicitCommands ? 1 : 0,
+      prefs.capabilityHints ? 1 : 0,
       prefs.disabledByAdmin ? 1 : 0,
       prefs.disabledReason,
       prefs.onboardedAt,

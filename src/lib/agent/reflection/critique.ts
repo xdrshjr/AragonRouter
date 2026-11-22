@@ -19,13 +19,16 @@ export function isOnTrack(text: string): boolean {
   return ON_TRACK.test(text.trim());
 }
 
+/** A capability pass must never be echoed into a context, whoever wrote it there. */
+const PASS_TOKEN = /\barp1\.\S+/gi;
+
 function stripFences(raw: string): string {
   return raw.replace(/```[a-zA-Z0-9_-]*\n?/g, '').replace(/```/g, '');
 }
 
 /** Clean a reviewer reply into one of three outcomes (spec 5.6.3). */
 export function normalizeCritique(raw: string, maxChars: number): Critique {
-  const flat = collapseWhitespace(stripFences(raw));
+  const flat = collapseWhitespace(stripFences(raw).replace(PASS_TOKEN, ''));
   if (flat.length === 0) return { kind: 'empty', text: '' };
   if (isOnTrack(flat)) return { kind: 'ok', text: flat };
   const safe = collapseWhitespace(escapeFence(stripTagLikes(flat)));

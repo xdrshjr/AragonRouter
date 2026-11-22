@@ -34,7 +34,7 @@ export async function GET(request: Request, context: AssetRouteContext): Promise
     const row = getLiveAsset(id);
     if (!row || !canReadAsset(caller, row)) return assetNotFound();
     return serveAsset(request, row);
-  });
+  }, { allowPass: true });
 }
 
 /**

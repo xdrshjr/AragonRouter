@@ -1,9 +1,9 @@
-import { AGENT_LIMITS } from '@/lib/agent/limits';
+import { AGENT_LIMITS, CAPABILITY_LIMITS } from '@/lib/agent/limits';
 import { parseAnthropicMessage, type ParsedMessage } from '@/lib/agent/digest/messages-anthropic';
 import { unknownTags } from '@/lib/agent/digest/unknown-tags';
 import { parseOpenAiMessage } from '@/lib/agent/digest/messages-openai';
 import { clip } from '@/lib/agent/text';
-import type { NeutralConversation, Protocol, TailKind } from '@/lib/agent/types';
+import type { NeutralConversation, NeutralMessage, Protocol, TailKind } from '@/lib/agent/types';
 
 export type {
   NeutralConversation,
@@ -65,6 +65,38 @@ function hasToolsDeclared(body: Record<string, unknown>): boolean {
   return Array.isArray(body.tools) && body.tools.length > 0;
 }
 
+function declaredToolName(entry: unknown): string | null {
+  if (typeof entry !== 'object' || entry === null) return null;
+  const record = entry as Record<string, unknown>;
+  if (typeof record.name === 'string') return record.name;
+  const fn = record.function;
+  if (typeof fn === 'object' && fn !== null) {
+    const name = (fn as Record<string, unknown>).name;
+    return typeof name === 'string' ? name : null;
+  }
+  return null;
+}
+
+/**
+ * The tool names the client declared (`tools`, or the legacy OpenAI `functions`) followed by
+ * the ones it already called: some clients do not repeat their declarations. Deduplicated and
+ * bounded, because the names only feed the executor classification.
+ */
+function collectToolNames(body: Record<string, unknown>, messages: readonly NeutralMessage[]): string[] {
+  const declared = [body.tools, body.functions].flatMap((list) =>
+    Array.isArray(list) ? list.map(declaredToolName) : [],
+  );
+  const called = messages.flatMap((message) => message.toolCalls.map((call) => call.name));
+  const names = new Set<string>();
+  for (const name of [...declared, ...called]) {
+    if (names.size >= CAPABILITY_LIMITS.toolNamesMax) break;
+    if (typeof name === 'string' && name.length > 0) {
+      names.add(name.slice(0, CAPABILITY_LIMITS.toolNameMax));
+    }
+  }
+  return [...names];
+}
+
 /**
  * Read a request body into the protocol-neutral conversation every later stage consumes
  * (spec 5.2.1). Returns `null` when `messages` is not an array: request validity is the
@@ -100,6 +132,7 @@ export function parseConversation(
     hasTools:
       hasToolsDeclared(body) ||
       messages.some((message) => message.toolCalls.length > 0 || message.toolResults.length > 0),
+    toolNames: collectToolNames(body, messages),
     assistantTurns: messages.filter((message) => message.role === 'assistant').length,
   };
 }

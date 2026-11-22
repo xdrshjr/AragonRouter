@@ -18,7 +18,7 @@ import { queryOne } from '@/lib/db';
 import { getMediaMaxInflightPerCaller, getMediaMaxLiveJobsPerCaller } from '@/lib/env';
 import { DEFAULT_USER_TIER } from '@/lib/types';
 import { getCapability, isCapabilityAllowedForTier } from './catalog';
-import { MEDIA_ERROR_STATUS } from './errors';
+import { MEDIA_ERROR_STATUS, MediaError } from './errors';
 import { logMediaRequest } from './logging';
 import {
   quotaScopeOf,
@@ -302,6 +302,20 @@ function reserveCallerQuota(
 }
 
 /**
+ * A capability pass only covers the capabilities named on the card it came with (spec CA 5.9).
+ * The stable code is reused (`capability_disabled`, OQ-4): the message tells the two apart.
+ *
+ * @throws MediaError `capability_disabled` when the pass does not name `capabilityId`.
+ */
+function assertPassScope(caller: MediaCaller, capabilityId: CapabilityId): void {
+  if (caller.via !== 'pass' || caller.passCaps?.includes(capabilityId)) return;
+  throw new MediaError(
+    'capability_disabled',
+    `this pass does not include ${capabilityId}; call GET /api/v1/capabilities`,
+  );
+}
+
+/**
  * Decide whether a call may start, and take what it needs (a concurrency slot and a quota
  * reservation) in the fixed order of §5.4.
  *
@@ -316,6 +330,7 @@ export function authorizeCapabilityAccess(
   options: AccessOptions,
 ): AccessVerdict {
   const now = options.now ?? Date.now();
+  assertPassScope(caller, capabilityId);
   const refusal = findGateRefusal(caller, capabilityId, { ...options, now });
   if (refusal) return refusal;
   const slot = SLOT_TAKERS[options.slot ?? getCapabilityDefinition(capabilityId).kind](caller);

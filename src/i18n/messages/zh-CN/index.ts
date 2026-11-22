@@ -7,6 +7,7 @@
  */
 import type { MessageKey } from '@/i18n/messages/en';
 import { agent } from '@/i18n/messages/zh-CN/agent';
+import { agentCapability } from '@/i18n/messages/zh-CN/agent-capability';
 import { api } from '@/i18n/messages/zh-CN/api';
 import { auth } from '@/i18n/messages/zh-CN/auth';
 import { capability } from '@/i18n/messages/zh-CN/capability';
@@ -15,6 +16,7 @@ import { egress } from '@/i18n/messages/zh-CN/egress';
 import { docs } from '@/i18n/messages/zh-CN/docs';
 import { install } from '@/i18n/messages/zh-CN/install';
 import { intelligence } from '@/i18n/messages/zh-CN/intelligence';
+import { intelligenceCapability } from '@/i18n/messages/zh-CN/intelligence-capability';
 import { media } from '@/i18n/messages/zh-CN/media';
 import { meta } from '@/i18n/messages/zh-CN/meta';
 import { nav } from '@/i18n/messages/zh-CN/nav';
@@ -35,5 +37,7 @@ export const zhCN: Record<MessageKey, string> = {
   ...docs,
   ...install,
   ...agent,
+  ...agentCapability,
   ...intelligence,
+  ...intelligenceCapability,
 };

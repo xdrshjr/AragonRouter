@@ -14,10 +14,14 @@ const GENES = [
   { id: 'g_cccccccc', type: 'knowledge', name: 'Naming', trigger: '', body: 'Prefer verbs for functions.', score: 0.5 },
 ];
 
-/** The plan as iteration 2 produced it: the new, empty `guidance` list is checked separately. */
+/**
+ * The plan as iteration 2 produced it: the new, empty `guidance` and `capability` lists are
+ * checked separately (an input without those blocks must leave both empty).
+ */
 function legacyPlan(out: ReturnType<typeof composeInjection>) {
-  const { guidance, ...rest } = out.plan;
+  const { guidance, capability, ...rest } = out.plan;
   expect(guidance).toEqual([]);
+  expect(capability).toEqual([]);
   return rest;
 }
 

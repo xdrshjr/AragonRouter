@@ -27,5 +27,5 @@ export async function POST(request: Request): Promise<Response> {
       signal: request.signal,
     });
     return ok({ job: describeJob(job, { forAdmin: false, asset: null }) }, 202);
-  });
+  }, { allowPass: true });
 }

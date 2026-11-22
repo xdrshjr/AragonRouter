@@ -2,8 +2,11 @@ import type { AgentConfig } from '@/lib/agent/config';
 import { bookkeeping } from '@/lib/agent/bookkeeping';
 import { skipCounters } from '@/lib/agent/counters';
 import { newRunId } from '@/lib/agent/ids';
-import { lastToolFailed, reserveFastCall } from '@/lib/agent/pipeline-finish';
+import { reviewCatalogue } from '@/lib/agent/capability/duty';
+import { lastToolFailed, needsDetail, reserveFastCall } from '@/lib/agent/pipeline-finish';
+import type { NeedSource } from '@/lib/agent/capability/needs';
 import type { AgentTurn, PreflightTicket } from '@/lib/agent/turn-types';
+import type { CapabilityId } from '@/lib/media/types';
 import type { PendingReview } from '@/lib/agent/reflection/pending';
 import {
   enterPreflight,
@@ -28,7 +31,11 @@ export interface PreflightContext {
 /** What the pipeline lends the ticket, so this file never imports `pipeline.ts` (no cycle). */
 export interface PreflightDeps {
   /** Compose the injection (with or without the fresh advice) into a ready turn. */
-  compose(review: PendingReview | null, waitedMs: number): AgentTurn;
+  compose(
+    review: PendingReview | null,
+    waitedMs: number,
+    needs?: ReadonlyMap<CapabilityId, NeedSource>,
+  ): AgentTurn;
   /** The "nothing happened" turn for the caller's own body. */
   passthrough(): AgentTurn;
   /** Test seam for the model call and the clock; production passes nothing. */
@@ -95,10 +102,10 @@ async function runTicket(
     }
     const waitedMs = Math.max(0, clock() - startedAt);
     const review = settle(run, waited, waitedMs);
-    return composeSafely(deps, review, waitedMs);
+    return composeSafely(deps, review, { waitedMs, needs: needsOf(waited) });
   } catch (error) {
     console.error('[agent] preflight failed; request forwarded unchanged:', describe(error));
-    return composeSafely(deps, null, 0);
+    return composeSafely(deps, null, { waitedMs: 0 });
   }
 }
 
@@ -107,17 +114,24 @@ function abandoned(deps: PreflightDeps): AgentTurn {
   return deps.passthrough();
 }
 
+/** The capabilities the in-request review asked for; a timed-out review asks for nothing. */
+function needsOf(waited: Waited): ReadonlyMap<CapabilityId, NeedSource> {
+  if (waited.timedOut) return new Map();
+  return new Map(waited.result.needs.map((id) => [id, 'reflection' as const]));
+}
+
 function composeSafely(
   deps: PreflightDeps,
   review: PendingReview | null,
-  waitedMs: number,
+  extra: { waitedMs: number; needs?: ReadonlyMap<CapabilityId, NeedSource> },
 ): AgentTurn {
+  const { waitedMs, needs } = extra;
   try {
-    return deps.compose(review, waitedMs);
+    return deps.compose(review, waitedMs, needs);
   } catch (error) {
     console.error('[agent] preflight injection failed:', describe(error));
     try {
-      return deps.compose(null, waitedMs);
+      return deps.compose(null, waitedMs, needs);
     } catch {
       return deps.passthrough();
     }
@@ -163,8 +177,9 @@ async function waitForReview(
         settings: plan.reflection,
         timeoutMs: config.fast.timeoutMs,
         signal: controller.signal,
+        catalogue: reviewCatalogue(plan, config),
       },
-      { ...deps.review, store: null },
+      { ...deps.review, store: null, needs: null },
     );
     return { result, timedOut, aborted: signal?.aborted === true };
   } finally {
@@ -205,6 +220,7 @@ function settle(run: TicketRun, waited: Waited, waitedMs: number): PendingReview
         mode: 'preflight',
         waitedMs,
         ...(result.text ? { advice: result.text.slice(0, 600) } : {}),
+        ...needsDetail(result),
         // A preflight advice is consumed by this very request, so "not delivered" is final now.
         ...(adviceTaken ? { delivered: false, expiresAt: createdAt } : {}),
       },

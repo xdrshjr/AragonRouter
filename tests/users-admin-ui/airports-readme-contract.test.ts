@@ -127,8 +127,9 @@ describe('the §14 endpoint table matches the handlers on disk', () => {
     walk('src/app/api');
     // 66 from the egress work package, plus the key pool restore endpoint (67), plus the 33
     // routes of the AI media capability plane, plus the 28 routes of the Agent layer (1 client,
-    // 16 member, 11 administrator).
-    expect(routes).toHaveLength(148);
+    // 16 member, 11 administrator), plus the 3 of capability awareness (the capability guide and
+    // two administrator routes) on top of the later agent iterations' routes.
+    expect(routes).toHaveLength(151);
   });
 });
 

@@ -22,6 +22,11 @@ import {
   type SkipReason,
   type TierMatrix,
 } from '@/components/console/intelligence/intelligence-types';
+import {
+  CAPABILITY_IDS,
+  DEFAULT_CAPABILITY_SETTINGS,
+  type CapabilitySettings,
+} from '@/components/console/intelligence/capability/capability-types';
 import { dataOf, listOf, objectOf } from './airports-shapes';
 import {
   protocolShapeError,
@@ -113,6 +118,31 @@ function readDefaults(raw: unknown, base: Record<AgentFeature, boolean>): Record
   };
 }
 
+/** The capability-awareness settings; anything missing or malformed reads as the default. */
+export function normalizeCapabilitySettings(raw: unknown): CapabilitySettings {
+  const r = rec(raw);
+  const d = DEFAULT_CAPABILITY_SETTINGS;
+  const sources = rec(r.sources);
+  const pass = rec(r.pass);
+  const exclude = Array.isArray(r.exclude) ? r.exclude : [];
+  return {
+    enabled: bool(r.enabled, d.enabled),
+    sources: {
+      lexicon: bool(sources.lexicon, d.sources.lexicon),
+      reflection: bool(sources.reflection, d.sources.reflection),
+      gap: bool(sources.gap, d.sources.gap),
+    },
+    budgetUnits: num(r.budgetUnits, d.budgetUnits),
+    maxCards: num(r.maxCards, d.maxCards),
+    stickyTurns: num(r.stickyTurns, d.stickyTurns),
+    compactWithinSec: num(r.compactWithinSec, d.compactWithinSec),
+    pass: { enabled: bool(pass.enabled, d.pass.enabled), ttlSec: num(pass.ttlSec, d.pass.ttlSec) },
+    publicOrigin: text(r.publicOrigin, d.publicOrigin),
+    exclude: CAPABILITY_IDS.filter((id) => exclude.includes(id)),
+    studioPointer: bool(r.studioPointer, d.studioPointer),
+  };
+}
+
 /** `GET/PATCH /config`: the clamped configuration, with defaults for anything missing. */
 export function normalizeConfig(raw: unknown): AgentConfigView {
   const r = objectOf(raw, 'agent config');
@@ -172,6 +202,7 @@ export function normalizeConfig(raw: unknown): AgentConfigView {
       budgetUnits: num(guidance.budgetUnits, d.guidance.budgetUnits),
       retrieveTopK: num(guidance.retrieveTopK, d.guidance.retrieveTopK),
     },
+    capability: normalizeCapabilitySettings(r.capability),
     breaker: {
       maxConsecutiveFailures: num(breaker.maxConsecutiveFailures, d.breaker.maxConsecutiveFailures),
       cooldownSec: num(breaker.cooldownSec, d.breaker.cooldownSec),

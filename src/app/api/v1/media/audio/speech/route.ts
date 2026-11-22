@@ -28,5 +28,5 @@ export async function POST(request: Request): Promise<Response> {
       voice: result.voice,
       durationMs: result.durationMs,
     });
-  });
+  }, { allowPass: true });
 }

@@ -125,6 +125,7 @@ describe('the preview envelope (AC-104)', () => {
         guidance: [{ id: 'og_1', title: 'Commit style', always: true }, { id: 'og_2', title: 'Terms', always: false }],
         genes: [],
         memories: [],
+        capability: null,
         units: 80,
         budgetUnits: 3200,
       },

@@ -9,6 +9,7 @@ const FAQ = [
   ['agent.about.privacy.q', 'agent.about.privacy.a'],
   ['agent.about.missing.q', 'agent.about.missing.a'],
   ['agent.about.org.q', 'agent.about.org.a'],
+  ['agent.capability.aboutQ', 'agent.capability.aboutA'],
   ['agent.about.control.q', 'agent.about.control.a'],
 ] as const;
 

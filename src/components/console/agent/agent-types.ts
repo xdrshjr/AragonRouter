@@ -166,6 +166,8 @@ export interface AgentPrefs {
   geneLearning: LearningMode | null;
   memoryLearning: LearningMode | null;
   explicitCommands: boolean;
+  /** Remind this member's Agent about gateway capabilities (image, video, speech, stock media). */
+  capabilityHints: boolean;
   onboarded: boolean;
   disabledByAdmin: boolean;
   disabledReason: string | null;
@@ -185,6 +187,7 @@ export interface PrefsPatch {
   geneLearning?: LearningMode | null;
   memoryLearning?: LearningMode | null;
   explicitCommands?: boolean;
+  capabilityHints?: boolean;
   onboard?: boolean;
 }
 
@@ -215,11 +218,24 @@ export interface PreviewResult {
     guidance: { id: string; title: string; always: boolean }[];
     genes: { id: string; name: string; score: number; tier: 1 | 2 }[];
     memories: { id: string; title: string; score: number; pinned: boolean }[];
+    /** What capability awareness placed (ids and form only); `null` when nothing was. */
+    capability: PreviewCapability | null;
     units: number;
     budgetUnits: number;
   };
-  degraded: { id: string; kind: 'gene' | 'memory' | 'guidance'; reason: string }[];
+  degraded: { id: string; kind: DegradedKind; reason: string }[];
 }
+
+export type CapabilityMode = 'card' | 'continue' | 'pointer';
+export const CAPABILITY_MODES: readonly CapabilityMode[] = ['card', 'continue', 'pointer'];
+
+export interface PreviewCapability {
+  ids: string[];
+  mode: CapabilityMode;
+  units: number;
+}
+
+export type DegradedKind = 'gene' | 'memory' | 'guidance' | 'capability';
 
 export interface PreviewMessage {
   role: 'user' | 'assistant';
@@ -230,6 +246,8 @@ export interface PreviewRequest {
   model: string;
   message: string;
   conversation?: PreviewMessage[];
+  /** Tool names the simulated client reports; the router offers a card only to a shell client. */
+  toolNames?: string[];
 }
 
 export interface ImportResult {

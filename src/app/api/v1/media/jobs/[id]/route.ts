@@ -24,5 +24,5 @@ export async function GET(request: Request, context: JobRouteContext): Promise<R
     const { id } = await context.params;
     const { job, asset } = readJobFor(caller, id);
     return ok({ job: describeJob(job, { forAdmin: false, asset }) });
-  });
+  }, { allowPass: true });
 }

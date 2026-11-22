@@ -48,7 +48,7 @@ export function singleLine(text: string): string {
   return collapseWhitespace(text.replace(/[\r\n]+/g, ' '));
 }
 
-const FENCE_TAG = /<(\s*\/?\s*)(aragon_agent|memory|gene_context|agent_review|agent_notice|org_guidance)\b/gi;
+const FENCE_TAG = /<(\s*\/?\s*)(aragon_agent|memory|gene_context|agent_review|agent_notice|org_guidance|aragon_capabilities)\b/gi;
 
 /** Neutralise the envelope's own tags inside any text that came from a database or a model. */
 export function escapeFence(text: string): string {

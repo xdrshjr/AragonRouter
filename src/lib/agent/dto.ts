@@ -153,6 +153,8 @@ export interface PrefsDto {
   geneLearning: LearningMode | null;
   memoryLearning: LearningMode | null;
   explicitCommands: boolean;
+  /** Remind the member's Agent about gateway capabilities (image, video, speech, stock media). */
+  capabilityHints: boolean;
   onboarded: boolean;
   disabledByAdmin: boolean;
   disabledReason: string | null;
@@ -196,10 +198,12 @@ export interface PreviewDto {
     guidance: { id: string; title: string; always: boolean }[];
     genes: { id: string; name: string; score: number; tier: 1 | 2 }[];
     memories: { id: string; title: string; score: number; pinned: boolean }[];
+    /** Capability awareness: what was placed (ids and form only; the pass is a placeholder). */
+    capability: { ids: string[]; mode: 'card' | 'continue' | 'pointer'; units: number } | null;
     units: number;
     budgetUnits: number;
   };
-  degraded: { id: string; kind: 'gene' | 'memory' | 'guidance'; reason: string }[];
+  degraded: { id: string; kind: 'gene' | 'memory' | 'guidance' | 'capability'; reason: string }[];
 }
 
 export interface ImportResultDto {
@@ -231,6 +235,14 @@ export interface ClientAgentStatusDto {
     memory: boolean;
   }[];
   counts: { genes: number; memories: number; inbox: number };
+  /** Capability awareness (spec CA 7.2): will this key's owner be reminded of gateway capabilities. */
+  capability: {
+    enabled: boolean;
+    /** The owner's switches allow it on at least one model. */
+    active: boolean;
+    sources: { lexicon: boolean; reflection: boolean; gap: boolean };
+    pass: boolean;
+  };
 }
 
 /* ---- administrator ------------------------------------------------------------------ */

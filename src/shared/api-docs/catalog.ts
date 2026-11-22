@@ -4,7 +4,7 @@ import { LLM_OPERATIONS } from './llm-operations';
 import { MEDIA_OPERATIONS } from './media-operations';
 import { RESOURCE_OPERATIONS } from './resource-operations';
 
-export const DOCS_VERSION = '1.3.0';
+export const DOCS_VERSION = '1.4.0';
 
 const OPERATIONS: readonly DocOperation[] = [
   ...LLM_OPERATIONS, ...AGENT_OPERATIONS, ...MEDIA_OPERATIONS, ...RESOURCE_OPERATIONS,
@@ -39,6 +39,11 @@ const SECTIONS = [
     paragraphKeys: ['docs.agentRouter.body', 'docs.agentRouter.headers',
       'docs.agentRouter.waiting', 'docs.agentRouter.remember', 'docs.agentRouter.troubleshoot'],
     operations: findOperations('agent-status') },
+  { id: 'capability-hints', groupKey: 'docs.group.llm', titleKey: 'docs.capabilityHints.title',
+    summaryKey: 'docs.capabilityHints.summary',
+    paragraphKeys: ['docs.capabilityHints.body', 'docs.capabilityHints.pass',
+      'docs.capabilityHints.control'],
+    operations: findOperations('capability-guide'), relatedOperationIds: ['capabilities'] },
   { id: 'llm-streaming', groupKey: 'docs.group.llm', titleKey: 'docs.streaming.title',
     summaryKey: 'docs.streaming.summary', paragraphKeys: ['docs.streaming.body'], operations: [],
     relatedOperationIds: ['openai-chat', 'anthropic-messages'] },

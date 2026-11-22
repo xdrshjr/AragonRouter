@@ -734,6 +734,9 @@ const CONSOLE_API_ADDED_LATER = [
   'getMemberGuidance',
   'importGuidance',
   'updateGuidance',
+  // Capability awareness (`/api/admin/agent/capability/**`).
+  'fetchCapabilitySnapshot',
+  'runCapabilityDryRun',
   'listSkillInstallations', 'createSkillInstallation',
   'getSkillInstallation', 'revokeSkillInstallation',
   'listModelRoutes',
@@ -1328,6 +1331,7 @@ const CONSOLE_API_BLOCK_LOADERS: ReadonlyArray<readonly [string, () => Promise<u
   ['intelligence-probe', () => import('@/components/console/api/intelligence-probe')],
   ['intelligence-effect', () => import('@/components/console/api/intelligence-effect')],
   ['agent-feedback', () => import('@/components/console/api/agent-feedback')],
+  ['intelligence-capability', () => import('@/components/console/api/intelligence-capability')],
 ];
 
 /** A module namespace seen as a plain map of its runtime bindings. */

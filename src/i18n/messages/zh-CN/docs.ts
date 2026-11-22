@@ -75,6 +75,16 @@ export const docs: Record<keyof typeof EnDocs, string> = {
     '在聊天消息中以 #记住（或 #remember）开头写一句话，路由站会把后面的内容保存到你的记忆，并让模型用一句话确认。看起来像密钥的内容会被拒绝，不会保存。',
   'docs.agentRouter.troubleshoot':
     '响应没有 x-aragon-agent 头，通常是以下原因之一：该模型未对你的档位开启、你关闭了总开关、管理员停用了你的 Agent 加持、今日快速模型额度已用完、对话里没有可附加的用户消息，或快速模型暂时不可用。发送 x-aragon-agent: off 可以确认问题是否由加持引起。如果被加持的请求返回 HTTP 400，请让管理员对该模型运行“兼容性自检”；路由站不会去掉加持后重发请求。',
+  'docs.capabilityHints.title': '能力提示',
+  'docs.capabilityHints.summary': '无需安装任何东西，你的 Agent 就能从路由站得知图像、视频、语音与素材能力。',
+  'docs.capabilityHints.body':
+    '管理员开启能力提示后，当你的请求明确需要图像、视频、配音或素材时，路由站会在最后一条用户消息末尾附上一小段说明：对应的 AragonRouter 能力、使用它的那一个 HTTP 调用，以及怎么取结果。绝大多数请求什么都不会附加，额外上下文为零。这段说明只是可选文档，不会改变你的指令或工具权限。不能发送 HTTP POST 的客户端只会收到一句指向 Studio 页面的提示。若项目里已安装 AragonRouter Skill，则优先使用 Skill。',
+  'docs.capabilityHints.pass':
+    '说明里带有一枚能力通行证：arp1.…，放在 Authorization 的 Bearer 中，约 20 分钟有效，只限说明里列出的能力，且只能访问生成、检索、导入、任务读取与资产读取接口。它只能读写自己那把 Key 产生的内容，不能调用 LLM 接口、删除资产或取消任务。与请求的其余部分一样，它可能出现在你的模型供应商的日志里。',
+  'docs.capabilityHints.control':
+    '发送 x-aragon-capabilities: off 可对单次请求关闭这段说明（x-aragon-agent: off 会关闭全部加持）。成员可在 Agent 设置中关闭它；它依赖「反思」处于开启状态。附加了说明时，响应头 x-aragon-agent 会追加 capability=<n>。',
+  'docs.capabilityHints.guide':
+    'GET /api/v1/capabilities/{id}/guide 以 Markdown 返回某项能力的完整指南（不超过 6 KB），包含你自己的限额与配额。说明里附有它的链接，但不会替你去取。',
   'docs.discovery.title': '发现模型与能力',
   'docs.discovery.summary': '调用前读取实时可用性、参数限制与个人额度。',
   'docs.discovery.body':
@@ -253,6 +263,8 @@ export const docs: Record<keyof typeof EnDocs, string> = {
   'docs.field.orientation': '从当前能力 limits 选择方向。',
   'docs.field.filter': '从实时 limits 选择支持的筛选值。',
   'docs.field.id': '不透明资源 id，编码为单个 URL 路径段。',
+  'docs.field.capabilityId': '能力 id：ai_image、ai_video、tts、image_search、video_search 或 audio_search。',
+  'docs.field.lang': '标题语言，en 或 zh-CN。',
   'docs.field.sourceUrl': '允许的检索 CDN URL，trim 后最长 2048 字符。',
   'docs.field.attribution': '建议传真实署名：text≤200，http(s) url≤512。',
   'docs.field.downloadLocation': '原始 Unsplash downloadLocation，不自行构造。',

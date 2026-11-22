@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS agent_user_prefs (
   disabled_by_admin INTEGER NOT NULL DEFAULT 0 CHECK (disabled_by_admin IN (0, 1)),
   disabled_reason TEXT,
   onboarded_at INTEGER,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  capability_hints INTEGER NOT NULL DEFAULT 1 CHECK (capability_hints IN (0, 1))
 );
 
 CREATE TABLE IF NOT EXISTS agent_genes (
@@ -193,6 +194,17 @@ CREATE TABLE IF NOT EXISTS agent_audit (
   detail TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_agent_audit_target ON agent_audit (target_user_id, at DESC);
+
+CREATE TABLE IF NOT EXISTS agent_capability_daily (
+  day TEXT NOT NULL,
+  capability TEXT NOT NULL,
+  source TEXT NOT NULL,
+  hints INTEGER NOT NULL DEFAULT 0,
+  followed INTEGER NOT NULL DEFAULT 0,
+  unmet INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, capability, source)
+);
+CREATE INDEX IF NOT EXISTS idx_agent_capability_daily_day ON agent_capability_daily (day);
 `.trim();
 
 /** One column added to a table that older databases already contain. */
@@ -209,6 +221,11 @@ export const AGENT_ADDITIVE_COLUMNS: readonly AgentAdditiveColumn[] = [
     column: 'placement',
     definition:
       "placement TEXT CHECK (placement IS NULL OR placement IN ('tail', 'system'))",
+  },
+  {
+    table: 'agent_user_prefs',
+    column: 'capability_hints',
+    definition: 'capability_hints INTEGER NOT NULL DEFAULT 1 CHECK (capability_hints IN (0, 1))',
   },
 ];
 

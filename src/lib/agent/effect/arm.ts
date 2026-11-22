@@ -47,7 +47,8 @@ export function hasWorkLeft(plan: AgentPlan): boolean {
   const { features, learning } = plan;
   const learns = learning.gene !== 'off' || learning.memory !== 'off';
   // Guidance reaches both arms alike, otherwise the measurement would credit it to reflection.
-  return features.gene || features.memory || learns || plan.guidance;
+  // Capability hints are functional, not part of the measurement: both arms get them (AC-CA-14).
+  return features.gene || features.memory || learns || plan.guidance || plan.capability === true;
 }
 
 /**

@@ -33,7 +33,13 @@ export type SkipReason =
   | 'preflight_busy'
   | 'preflight_slow'
   | 'preflight_aborted'
-  | 'reflection_holdout';
+  | 'reflection_holdout'
+  | 'capability_header_off'
+  | 'capability_unmet'
+  | 'capability_no_executor'
+  | 'capability_no_origin'
+  | 'capability_pass_failed'
+  | 'capability_need_invalid';
 
 /** Reasons that are written to the activity stream (everything else is only counted). */
 export const PERSISTED_SKIP_REASONS: readonly SkipReason[] = [
@@ -90,6 +96,11 @@ export interface AgentPlan {
   /** Organization guidance rides along on this request (`config.guidance.enabled`). */
   guidance: boolean;
   features: Record<AgentFeature, boolean>;
+  /**
+   * Capability awareness rides along (spec CA 5.3): the reflection *feature* is allowed for this
+   * member and model and `config.capability.enabled` is on. It does not need the fast model.
+   */
+  capability: boolean;
   learning: { gene: LearningMode; memory: LearningMode };
   fast: ResolvedFastTarget | null;
   reflection: ReflectionSettings;
@@ -128,6 +139,8 @@ export interface NeutralConversation {
   lastUserBlock: string;
   tailKind: TailKind;
   hasTools: boolean;
+  /** Names of the tools the client declared plus the ones it already called (spec CA 5.2). */
+  toolNames: string[];
   assistantTurns: number;
 }
 
@@ -254,4 +267,5 @@ export type AgentAuditAction =
   | 'guidance_delete'
   | 'guidance_import';
 
+export type { CapabilityId } from '@/lib/media/types';
 export type { Protocol };

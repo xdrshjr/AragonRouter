@@ -1,0 +1,207 @@
+/**
+ * Pure helpers of the "Capability awareness" tab: the settings draft and its patch, the origin
+ * check, the adoption rate and the dry-run body. Nothing here renders or reads the clock.
+ */
+
+import type {
+  AgentConfigView,
+  CapabilityPatch,
+  SaveConfig,
+} from '@/components/console/intelligence/intelligence-types';
+import {
+  DRY_RUN_TEXT_MAX,
+  PUBLIC_ORIGIN_MAX,
+  type CapabilityDryRunRequest,
+  type CapabilityId,
+  type CapabilitySettings,
+  type CoverageRow,
+  type ReadinessState,
+  type UserTier,
+} from '@/components/console/intelligence/capability/capability-types';
+
+/** Fewer offered hints than this and a percentage would mislead (spec CA 9.1). */
+export const MIN_HINTS_FOR_RATE = 30;
+
+/** The tool name a shell-capable client reports; the executor table classifies it as `shell`. */
+export const SHELL_TOOL_NAME = 'Bash';
+
+const SERVING_STATES: ReadonlySet<ReadinessState> = new Set(['ready', 'degraded']);
+
+/** Ready or degraded: a card can be offered for it. */
+export function isServing(state: ReadinessState): boolean {
+  return SERVING_STATES.has(state);
+}
+
+/** Followed share of offered hints in whole percent, or `null` while the sample is too small. */
+export function adoptionRate(hints: number, followed: number): number | null {
+  if (hints < MIN_HINTS_FOR_RATE) return null;
+  return Math.min(100, Math.round((followed / hints) * 100));
+}
+
+/** `part` as a whole-percent share of `total`; `0` for an empty total. */
+export function shareOf(part: number, total: number): number {
+  return total > 0 ? Math.round((part / total) * 100) : 0;
+}
+
+export function sumCounts(counts: Readonly<Record<string, number>>): number {
+  return Object.values(counts).reduce((sum, value) => sum + value, 0);
+}
+
+/** True when the window holds nothing at all: no hint, no unmet need, no executor seen. */
+export function isWindowEmpty(rows: readonly CoverageRow[]): boolean {
+  return rows.every((row) => row.hints === 0 && row.followed === 0 && row.unmet === 0);
+}
+
+/** The widest offered count of the window; at least 1 so a bar never divides by zero. */
+export function widestHints(rows: readonly CoverageRow[]): number {
+  return Math.max(1, ...rows.map((row) => row.hints));
+}
+
+/* ---- public origin ---- */
+
+export type OriginProblem = 'tooLong' | 'invalid';
+
+/**
+ * What the server would do with an origin: empty is fine, anything else must be a bare
+ * `http(s)://host[:port]`. The server silently falls back to the old value for anything else, so
+ * the form refuses it up front instead of letting a save look successful.
+ */
+export function originProblem(value: string): OriginProblem | null {
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+  if (trimmed.length > PUBLIC_ORIGIN_MAX) return 'tooLong';
+  try {
+    const url = new URL(trimmed);
+    const isHttp = url.protocol === 'http:' || url.protocol === 'https:';
+    const hasExtras = url.search || url.hash || url.username || url.password;
+    const isBare = url.pathname === '/' && !hasExtras;
+    return isHttp && isBare ? null : 'invalid';
+  } catch {
+    return 'invalid';
+  }
+}
+
+/** The origin as the server stores it (`''` for blank); call only after `originProblem` passed. */
+export function normalizeOrigin(value: string): string {
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? '' : new URL(trimmed).origin;
+}
+
+/* ---- settings draft ---- */
+
+function sameIds(left: readonly CapabilityId[], right: readonly CapabilityId[]): boolean {
+  return left.length === right.length && left.every((id) => right.includes(id));
+}
+
+function changedGroup<T extends object>(draft: T, base: T): Partial<T> {
+  const changed: Partial<T> = {};
+  for (const key of Object.keys(draft) as (keyof T)[]) {
+    if (draft[key] !== base[key]) changed[key] = draft[key];
+  }
+  return changed;
+}
+
+const SCALAR_KEYS = [
+  'enabled',
+  'budgetUnits',
+  'maxCards',
+  'stickyTurns',
+  'compactWithinSec',
+  'studioPointer',
+] as const;
+
+/**
+ * Only what changed: the server deep-merges, so an untouched field is never rewritten. A draft
+ * origin that is not valid yields no origin key (the form blocks saving in that case).
+ */
+export function capabilityPatchOf(
+  draft: CapabilitySettings,
+  base: CapabilitySettings,
+): CapabilityPatch {
+  const patch: CapabilityPatch = {};
+  for (const key of SCALAR_KEYS) {
+    if (draft[key] !== base[key]) Object.assign(patch, { [key]: draft[key] });
+  }
+  const sources = changedGroup(draft.sources, base.sources);
+  if (Object.keys(sources).length > 0) patch.sources = sources;
+  const pass = changedGroup(draft.pass, base.pass);
+  if (Object.keys(pass).length > 0) patch.pass = pass;
+  if (!sameIds(draft.exclude, base.exclude)) patch.exclude = [...draft.exclude];
+  if (originProblem(draft.publicOrigin) === null) {
+    const origin = normalizeOrigin(draft.publicOrigin);
+    if (origin !== base.publicOrigin) patch.publicOrigin = origin;
+  }
+  return patch;
+}
+
+export function isPatchEmpty(patch: CapabilityPatch): boolean {
+  return Object.keys(patch).length === 0;
+}
+
+/**
+ * Persist a draft through the shared configuration PATCH (`{ capability: {...changed keys} }`).
+ * Resolves to the stored configuration, or `null` when nothing changed or the write failed.
+ */
+export async function submitCapabilityPatch(
+  draft: CapabilitySettings,
+  base: CapabilitySettings,
+  save: SaveConfig,
+): Promise<AgentConfigView | null> {
+  const patch = capabilityPatchOf(draft, base);
+  if (isPatchEmpty(patch)) return null;
+  return save({ capability: patch }, 'intelligence.capability.saveFailed');
+}
+
+/** Tick or untick one capability in the exclude list, keeping the registry order. */
+export function withExcluded(
+  list: readonly CapabilityId[],
+  id: CapabilityId,
+  excluded: boolean,
+  order: readonly CapabilityId[],
+): CapabilityId[] {
+  const wanted = new Set(list);
+  if (excluded) wanted.add(id);
+  else wanted.delete(id);
+  return order.filter((entry) => wanted.has(entry));
+}
+
+/* ---- dry run ---- */
+
+/** The request body: the shell checkbox decides whether the client reports a shell tool. */
+export function buildDryRunBody(input: {
+  text: string;
+  hasShell: boolean;
+  tier: UserTier;
+  locale: CapabilityDryRunRequest['locale'];
+}): CapabilityDryRunRequest {
+  return {
+    text: input.text.trim().slice(0, DRY_RUN_TEXT_MAX),
+    toolNames: input.hasShell ? [SHELL_TOOL_NAME] : [],
+    tier: input.tier,
+    locale: input.locale,
+  };
+}
+
+export function canRunDryRun(text: string): boolean {
+  return text.trim().length > 0 && text.length <= DRY_RUN_TEXT_MAX;
+}
+
+/**
+ * The example sentences of the empty dry-run state. The Chinese one is spelled with escapes on
+ * purpose: component sources hold no Han characters (copy lives in the dictionaries), but this
+ * sentence must be Chinese whatever language the console is in - it exercises the Chinese rules.
+ */
+export interface DryRunExample {
+  id: 'zh' | 'en' | 'negative';
+  text: string;
+}
+
+export const DRY_RUN_EXAMPLES: readonly DryRunExample[] = [
+  {
+    id: 'zh',
+    // "Draw me a cyberpunk-style cat".
+    text: '\u5e2e\u6211\u753b\u4e00\u5f20\u8d5b\u535a\u670b\u514b\u98ce\u683c\u7684\u732b',
+  },
+  { id: 'en', text: 'Generate an image of a lighthouse at dusk, flat illustration style' },
+  { id: 'negative', text: 'Create a Docker image for the API service' },
+];

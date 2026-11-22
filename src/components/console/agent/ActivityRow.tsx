@@ -3,9 +3,16 @@
 import { useState, type ReactNode } from 'react';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { AdviceRating } from '@/components/console/agent/AdviceRating';
-import { describeRun, RUN_STATUS_KEYS } from '@/components/console/agent/agent-copy';
+import { describeRun, describeRunCapability, RUN_STATUS_KEYS } from '@/components/console/agent/agent-copy';
 import type { AgentRun, RunStatus } from '@/components/console/agent/agent-types';
-import { formatClock, guidanceTitlesOf, isoOf, runAdvice } from '@/components/console/agent/agent-view';
+import {
+  formatClock,
+  guidanceTitlesOf,
+  isoOf,
+  runAdvice,
+  runCapabilityHint,
+  runCapabilityNeeds,
+} from '@/components/console/agent/agent-view';
 import { useI18n } from '@/i18n/LocaleProvider';
 
 const STATUS_TONES: Readonly<Record<RunStatus, BadgeTone>> = {
@@ -34,6 +41,8 @@ export function ActivityRow({ run, showTime = true }: ActivityRowProps): ReactNo
   const [open, setOpen] = useState(false);
   const advice = runAdvice(run);
   const guidanceTitles = guidanceTitlesOf(run);
+  const capabilityHint = runCapabilityHint(run);
+  const needs = runCapabilityNeeds(run);
   const meta = [
     run.model ? t('agent.activity.viaModel', { model: run.model }) : null,
     run.keyName ? t('agent.activity.viaKey', { name: run.keyName }) : null,
@@ -60,6 +69,20 @@ export function ActivityRow({ run, showTime = true }: ActivityRowProps): ReactNo
           <p className="break-words text-[11px] text-muted" data-guidance-titles="true">
             {t('agent.activity.guidanceUsed', { titles: guidanceTitles.join(', ') })}
           </p>
+        ) : null}
+        {capabilityHint ? (
+          <p className="break-words text-[11px] text-muted" data-capability-hint="true">
+            {describeRunCapability(t, capabilityHint)}
+          </p>
+        ) : null}
+        {needs.length > 0 ? (
+          <ul className="flex flex-wrap gap-1.5" data-capability-needs="true">
+            {needs.map((id) => (
+              <li key={id}>
+                <Badge mono>{t('agent.capability.needChip', { id })}</Badge>
+              </li>
+            ))}
+          </ul>
         ) : null}
         {advice ? (
           <div>

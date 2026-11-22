@@ -1,4 +1,6 @@
 import { readSetting, writeSetting } from '@/lib/settings';
+import { CAPABILITY_LIMITS } from '@/lib/agent/limits';
+import { CAPABILITY_IDS, isCapabilityId, type CapabilityId } from '@/lib/media/types';
 import {
   AGENT_FEATURES,
   LEARNING_MODES,
@@ -10,6 +12,21 @@ import {
 /** `settings` key that stores the JSON blob. */
 export const AGENT_CONFIG_KEY = 'agent_config';
 const CACHE_MS = 2000;
+
+/** Capability awareness (spec CA 7.5): off by default, so an upgrade changes nothing. */
+export interface CapabilityConfig {
+  enabled: boolean;
+  sources: { lexicon: boolean; reflection: boolean; gap: boolean };
+  budgetUnits: number;
+  maxCards: number;
+  stickyTurns: number;
+  compactWithinSec: number;
+  pass: { enabled: boolean; ttlSec: number };
+  /** Public origin printed in the cards; empty means "infer it from the request". */
+  publicOrigin: string;
+  exclude: CapabilityId[];
+  studioPointer: boolean;
+}
 
 export interface AgentConfig {
   version: 1;
@@ -41,6 +58,7 @@ export interface AgentConfig {
   inject: { placement: 'tail' | 'system'; totalBudgetUnits: number };
   /** Organization guidance (spec P3-5.3): off by default, so upgrading changes nothing. */
   guidance: { enabled: boolean; budgetUnits: number; retrieveTopK: number };
+  capability: CapabilityConfig;
   breaker: { maxConsecutiveFailures: number; cooldownSec: number };
   quotas: { fastCallsPerUserPerDay: number; learnPerUserPerDay: number };
   retention: { runsDays: number };
@@ -74,6 +92,18 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   memory: { perUserCap: 500, contextBudgetUnits: 1200, explicitCommands: true },
   inject: { placement: 'tail', totalBudgetUnits: 3200 },
   guidance: { enabled: false, budgetUnits: 800, retrieveTopK: 2 },
+  capability: {
+    enabled: false,
+    sources: { lexicon: true, reflection: true, gap: true },
+    budgetUnits: 2000,
+    maxCards: 2,
+    stickyTurns: 4,
+    compactWithinSec: 600,
+    pass: { enabled: true, ttlSec: 1200 },
+    publicOrigin: '',
+    exclude: [],
+    studioPointer: true,
+  },
   breaker: { maxConsecutiveFailures: 5, cooldownSec: 300 },
   quotas: { fastCallsPerUserPerDay: 300, learnPerUserPerDay: 20 },
   retention: { runsDays: 30 },
@@ -157,6 +187,51 @@ function clampGuidance(raw: Rec, d: AgentConfig['guidance']): AgentConfig['guida
   };
 }
 
+const PUBLIC_ORIGIN_MAX = 200;
+
+/** Empty, or an `http(s)://host[:port]` origin without path, query or credentials. */
+function clampPublicOrigin(value: unknown, fallback: string): string {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return '';
+  if (trimmed.length > PUBLIC_ORIGIN_MAX) return fallback;
+  try {
+    const url = new URL(trimmed);
+    const isHttp = url.protocol === 'http:' || url.protocol === 'https:';
+    const isBare = url.pathname === '/' && !url.search && !url.hash && !url.username && !url.password;
+    return isHttp && isBare ? url.origin : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function clampExclude(value: unknown, fallback: CapabilityId[]): CapabilityId[] {
+  if (!Array.isArray(value)) return fallback;
+  const wanted = new Set(value.filter(isCapabilityId));
+  return CAPABILITY_IDS.filter((id) => wanted.has(id));
+}
+
+function clampCapability(raw: Rec, d: CapabilityConfig): CapabilityConfig {
+  const sources = rec(raw.sources);
+  const pass = rec(raw.pass);
+  return {
+    enabled: bool(raw.enabled, d.enabled),
+    sources: {
+      lexicon: bool(sources.lexicon, d.sources.lexicon),
+      reflection: bool(sources.reflection, d.sources.reflection),
+      gap: bool(sources.gap, d.sources.gap),
+    },
+    budgetUnits: int(raw.budgetUnits, d.budgetUnits, 400, 4000),
+    maxCards: int(raw.maxCards, d.maxCards, 1, CAPABILITY_LIMITS.maxCardsCeiling),
+    stickyTurns: int(raw.stickyTurns, d.stickyTurns, 0, 8),
+    compactWithinSec: int(raw.compactWithinSec, d.compactWithinSec, 60, 3600),
+    pass: { enabled: bool(pass.enabled, d.pass.enabled), ttlSec: int(pass.ttlSec, d.pass.ttlSec, 300, 3600) },
+    publicOrigin: clampPublicOrigin(raw.publicOrigin, d.publicOrigin),
+    exclude: clampExclude(raw.exclude, d.exclude),
+    studioPointer: bool(raw.studioPointer, d.studioPointer),
+  };
+}
+
 /**
  * The single read/write gate of the configuration (spec 8.3): illegal values fall back to the
  * default, out-of-range values to the nearest bound, unknown keys are dropped, nothing throws.
@@ -195,6 +270,7 @@ export function clampAgentConfig(input: unknown, base: AgentConfig = DEFAULT_AGE
       totalBudgetUnits: int(inject.totalBudgetUnits, base.inject.totalBudgetUnits, 500, 8000),
     },
     guidance: clampGuidance(rec(raw.guidance), base.guidance),
+    capability: clampCapability(rec(raw.capability), base.capability),
     breaker: {
       maxConsecutiveFailures: int(breaker.maxConsecutiveFailures, base.breaker.maxConsecutiveFailures, 2, 20),
       cooldownSec: int(breaker.cooldownSec, base.breaker.cooldownSec, 30, 3600),

@@ -759,12 +759,12 @@ describe('the project index describes the repository it lives in (acceptance 6)'
  * rev1: the two index-document drift defects, pinned so neither can come back. (1) `index.md`
  * claimed the console client only depended on `shapes` / `transport` / `types.ts` while
  * `admin.ts` and `me.ts` import `log-query` and `transport.ts` imports the 401 signal from
- * `session-expiry`. (2) `config.md` counted lines two ways.
- */
+ * `session-expiry`. (2) `config.md` counted lines two ways. */
 const CLIENT_DIR = 'src/components/console/api';
 const CLIENT_MODULES = ['capability-types', 'log-query', 'session-expiry', 'types',
   'agent/agent-types', 'intelligence/intelligence-types', 'intelligence/guidance-types',
-  'shared/skill-install/types', 'shared/api-docs/install-command'];
+  'intelligence/capability/capability-types', 'shared/skill-install/types',
+  'shared/api-docs/install-command'];
 const CLIENT_FILES = readdirSync(join(REPO_ROOT, CLIENT_DIR)).filter((e) => e.endsWith('.ts'));
 
 /** The one convention both index documents register: lines of text, i.e. the newline count. */

@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Switch } from '@/components/ui/Switch';
 import { Tabs } from '@/components/ui/Tabs';
+import { CapabilityHintsRow } from '@/components/console/agent/CapabilityHintsRow';
 import { DataSection } from '@/components/console/agent/DataSection';
 import type { AgentPrefs, LearningMode, PrefsPatch } from '@/components/console/agent/agent-types';
 import { isoOf } from '@/components/console/agent/agent-view';
@@ -112,6 +113,11 @@ export function SettingsTab({ controller, onErased }: SettingsTabProps): ReactNo
               onCheckedChange={(checked) => change({ [row.field]: checked })}
             />
           ))}
+          <CapabilityHintsRow
+            prefs={prefs}
+            pending={controller.pending.has('capabilityHints')}
+            onChange={(capabilityHints) => change({ capabilityHints })}
+          />
         </Card>
         <Card className="space-y-3">
           <h3 className="text-sm font-semibold text-text">{t('agent.settings.learningTitle')}</h3>

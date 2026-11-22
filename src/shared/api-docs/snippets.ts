@@ -10,7 +10,7 @@ const NODE_REQUEST = 'await fetch';
 const ORIGIN = /^https?:\/\/(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/;
 const PATHS = new Set([
   '/api/v1/models', '/api/v1/chat/completions', '/api/v1/messages', '/api/v1/agent',
-  '/api/v1/capabilities', '/api/v1/media/images/generations',
+  '/api/v1/capabilities', '/api/v1/capabilities/{id}/guide', '/api/v1/media/images/generations',
   '/api/v1/media/videos/generations', '/api/v1/media/audio/speech',
   '/api/v1/media/search/images', '/api/v1/media/search/videos',
   '/api/v1/media/search/sounds', '/api/v1/media/jobs/{id}',
@@ -36,7 +36,7 @@ function validateExample(example: DocExample): void {
     throw new Error('Path parameters do not match the documented path');
   }
   for (const binding of Object.values(example.pathParameters ?? {})) {
-    if (!['ARAGON_JOB_ID', 'ARAGON_ASSET_ID'].includes(binding)) {
+    if (!['ARAGON_JOB_ID', 'ARAGON_ASSET_ID', 'ARAGON_CAPABILITY_ID'].includes(binding)) {
       throw new Error('Invalid path environment binding');
     }
   }

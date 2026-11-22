@@ -22,5 +22,5 @@ export async function POST(request: Request): Promise<Response> {
     const body = await readMediaBody(request);
     const asset = await ingestAsset({ caller, body, path: INGEST_PATH, signal: request.signal });
     return ok({ asset: describeAsset(asset) }, 201);
-  });
+  }, { allowPass: true });
 }

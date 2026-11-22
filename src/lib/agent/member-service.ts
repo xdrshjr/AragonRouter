@@ -12,7 +12,10 @@ import { listReveals } from '@/lib/agent/audit';
 import { parseConversation } from '@/lib/agent/digest/messages';
 import { listFastCandidates, resolveFastTarget } from '@/lib/agent/fast/target';
 import { countGenesByStatus, exportGenes } from '@/lib/agent/gene/repository';
+import { planCapabilityHints } from '@/lib/agent/capability/plan';
+import type { CapabilityPlan } from '@/lib/agent/capability/types';
 import { assembleInjection } from '@/lib/agent/inject/assemble';
+import type { BudgetPlan } from '@/lib/agent/inject/budget';
 import { countInbox } from '@/lib/agent/learn/inbox';
 import { countMemoriesByStatus, exportMemories } from '@/lib/agent/memory/repository';
 import { resolveAgentPlan } from '@/lib/agent/policy';
@@ -49,6 +52,7 @@ export function prefsDto(userId: string, config: AgentConfig = loadAgentConfig()
     geneLearning: prefs.geneLearning,
     memoryLearning: prefs.memoryLearning,
     explicitCommands: prefs.explicitCommands,
+    capabilityHints: prefs.capabilityHints,
     onboarded: prefs.onboardedAt !== null,
     disabledByAdmin: prefs.disabledByAdmin,
     disabledReason: prefs.disabledReason,
@@ -108,9 +112,12 @@ export interface PreviewRequest {
   model: string;
   message: string;
   conversation: { role: 'user' | 'assistant'; text: string }[];
+  /** Tools the pretended client declares (`bash`, ...): decides card versus pointer. */
+  toolNames: string[];
 }
 
 const MAX_CONTEXT = 12;
+const MAX_PREVIEW_TOOLS = 8;
 
 export function readPreviewRequest(body: Record<string, unknown>): PreviewRequest {
   const model = typeof body.model === 'string' ? body.model.trim() : '';
@@ -129,7 +136,16 @@ export function readPreviewRequest(body: Record<string, unknown>): PreviewReques
     }
     return { role, text: item.text.slice(0, 4000) } as const;
   });
-  return { model, message, conversation };
+  return { model, message, conversation, toolNames: readToolNames(body.toolNames) };
+}
+
+function readToolNames(raw: unknown): string[] {
+  if (raw === undefined) return [];
+  const isList = Array.isArray(raw) && raw.length <= MAX_PREVIEW_TOOLS;
+  if (!isList || !raw.every((name) => typeof name === 'string' && name.length <= 64)) {
+    throw validationError('toolNames', `toolNames holds at most ${MAX_PREVIEW_TOOLS} short names`);
+  }
+  return raw as string[];
 }
 
 function assertModelVisible(userId: string, model: string): void {
@@ -144,14 +160,19 @@ export function toConversation(request: PreviewRequest): NeutralConversation | n
     ...request.conversation.map((entry) => ({ role: entry.role, content: entry.text })),
     { role: 'user', content: request.message },
   ];
-  return parseConversation('anthropic', { messages });
+  const tools = request.toolNames.map((name) => ({ name }));
+  return parseConversation('anthropic', tools.length > 0 ? { messages, tools } : { messages });
 }
 
 /**
  * What the next message would be given: same plan, retrieval and composition as a live
  * request, but nothing is written, queued or sent to a model.
  */
-export function previewInjection(userId: string, request: PreviewRequest): PreviewDto {
+export function previewInjection(
+  userId: string,
+  request: PreviewRequest,
+  http: Request = new Request('http://localhost/'),
+): PreviewDto {
   assertModelVisible(userId, request.model);
   const config = loadAgentConfig();
   const conv = toConversation(request);
@@ -167,12 +188,28 @@ export function previewInjection(userId: string, request: PreviewRequest): Previ
       plan: { features: empty, skipped },
       block: null,
       lastUserText: conv.lastUserText,
-      manifest: { guidance: [], genes: [], memories: [], units: 0, budgetUnits: config.inject.totalBudgetUnits },
+      manifest: {
+        guidance: [],
+        genes: [],
+        memories: [],
+        capability: null,
+        units: 0,
+        budgetUnits: config.inject.totalBudgetUnits,
+      },
       degraded: [],
     };
   }
   const { plan } = planned;
-  const assembly = assembleInjection({ plan, conv, config, review: null, notice: null });
+  const { plan: capability } = planCapabilityHints({
+    plan,
+    conv,
+    config,
+    request: http,
+    convKey: null,
+    needs: null,
+    preview: true,
+  });
+  const assembly = assembleInjection({ plan, conv, config, review: null, capability, notice: null });
   const budget = assembly.composition.plan;
   const guidanceTitles = new Map(assembly.guidance.map((entry) => [entry.id, entry.title]));
   const geneNames = new Map(assembly.genes.map((hit) => [hit.gene.id, hit.gene.name]));
@@ -194,11 +231,18 @@ export function previewInjection(userId: string, request: PreviewRequest): Previ
         score: memory.pinned ? 1 : 0,
         pinned: memory.pinned,
       })),
+      capability: capabilityManifest(assembly.composition.plan, capability),
       units: budget.units,
       budgetUnits: config.inject.totalBudgetUnits,
     },
     degraded: budget.degraded,
   };
+}
+
+function capabilityManifest(budget: BudgetPlan, planned: CapabilityPlan | null): PreviewDto['manifest']['capability'] {
+  if (!planned || budget.capability.length === 0) return null;
+  const units = budget.capability.reduce((sum, entry) => sum + entry.units, 0);
+  return { ids: budget.capability.map((entry) => entry.id), mode: planned.mode, units };
 }
 
 /* ---- client self-check -------------------------------------------------------------------- */
@@ -208,7 +252,8 @@ export function clientStatus(ownerUserId: string | null): ClientAgentStatusDto {
   const layer = getAgentLayerMode();
   const base = { layer, enabled: config.enabled, subject: ownerUserId !== null } as const;
   if (!ownerUserId) {
-    return { ...base, user: null, models: [], counts: { genes: 0, memories: 0, inbox: 0 } };
+    const capability = capabilityStatus(config, false);
+    return { ...base, user: null, models: [], counts: { genes: 0, memories: 0, inbox: 0 }, capability };
   }
   const prefs = getPrefs(ownerUserId);
   const effective = effectiveLearning(prefs, config);
@@ -239,7 +284,17 @@ export function clientStatus(ownerUserId: string | null): ClientAgentStatusDto {
       memories: countMemoriesByStatus(ownerUserId).active,
       inbox: countInbox(ownerUserId),
     },
+    capability: capabilityStatus(
+      config,
+      prefs.enabled && prefs.reflection && prefs.capabilityHints &&
+        models.some((model) => model.reflection),
+    ),
   };
+}
+
+function capabilityStatus(config: AgentConfig, memberAllows: boolean): ClientAgentStatusDto['capability'] {
+  const { enabled, sources, pass } = config.capability;
+  return { enabled, active: enabled && memberAllows, sources: { ...sources }, pass: pass.enabled };
 }
 
 /* ---- export of everything ------------------------------------------------------------------- */
