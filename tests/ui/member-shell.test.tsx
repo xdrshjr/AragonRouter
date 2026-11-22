@@ -77,6 +77,7 @@ const MEMBER_PAGES = [
   '/console/media',
   '/console/settings',
   '/console/my-keys',
+  '/console/billing',
 ];
 
 /** C-SHELL: the pages that manage the whole instance (the capability admin included). */
@@ -85,6 +86,7 @@ const ADMIN_ONLY_PAGES = [
   '/console/providers',
   '/console/capabilities',
   '/console/users',
+  '/console/subscriptions',
 ];
 
 /** A console path no nav item registers. */
@@ -220,7 +222,7 @@ describe('acceptance: the rail and the gate agree, item by item', () => {
     const memberHrefs = visibleNavItems({ isAdmin: false, isAuthenticated: true }).map(
       (item) => item.href,
     );
-    expect(memberHrefs).toHaveLength(9);
+    expect(memberHrefs).toHaveLength(10);
     expect(memberHrefs).toContain('/console/media');
     for (const href of memberHrefs) {
       expect(hrefs, href).toContain(href);

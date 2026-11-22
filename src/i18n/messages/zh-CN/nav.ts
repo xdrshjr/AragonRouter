@@ -32,6 +32,10 @@ export const nav: Record<keyof typeof EnNav, string> = {
   'nav.myKeys.hint': '你自己的客户端密钥',
   'nav.docs.label': '调用文档',
   'nav.docs.hint': 'API 参考与 Agent 接入',
+  'nav.billing.label': '订阅与账单',
+  'nav.billing.hint': '查看套餐、用量与订单',
+  'nav.subscriptions.label': '订阅管理',
+  'nav.subscriptions.hint': '成员订阅、订单、价格与历史',
   'nav.settings.label': '设置',
   'nav.settings.hint': '注册开关与运行环境',
 };

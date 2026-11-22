@@ -488,17 +488,20 @@ describe('acceptance 5: UsersPanel offers the plan and shows it at once', () => 
     const copy = read('components/console/users/user-copy.ts');
     expect(copy).toContain('The tier decides which models');
 
-    for (const file of [
-      'components/console/users/CreateUserDialog.tsx',
-      'components/console/users/EditUserDialog.tsx',
-    ]) {
-      const dialog = read(file);
-      // The select exists, offers exactly USER_TIERS and reports a validation error.
-      expect(dialog, `${file} does not offer the three plans`).toContain('options={TIER_OPTIONS}');
-      expect(dialog, `${file} does not explain the plan`).toContain('TIER_HINT');
-      expect(dialog, `${file} does not show the plan error`).toContain('error={errors.tier}');
-      expect(dialog, `${file} does not bind the plan`).toContain('values.tier');
-    }
+    // Creating an account still picks the plan from a select ...
+    const createDialog = read('components/console/users/CreateUserDialog.tsx');
+    expect(createDialog).toContain('options={TIER_OPTIONS}');
+    expect(createDialog).toContain('TIER_HINT');
+    expect(createDialog).toContain('error={errors.tier}');
+    expect(createDialog).toContain('values.tier');
+
+    // ... while editing shows it read-only: the tier is a projection of the subscription, so
+    // the way to change it is the "Manage subscription" button on the same dialog.
+    const editDialog = read('components/console/users/EditUserDialog.tsx');
+    expect(editDialog).not.toContain('options={TIER_OPTIONS}');
+    expect(editDialog).toContain('<TierReadout');
+    expect(editDialog).toContain('values.tier');
+    expect(editDialog).toContain('onManageSubscription');
 
     const options = read('components/console/users/user-copy.ts');
     expect(options).toContain('export const TIER_OPTIONS');

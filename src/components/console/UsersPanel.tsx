@@ -46,6 +46,8 @@ import {
 } from '@/components/console/users/users-list-state';
 import { CreateUserDialog } from '@/components/console/users/CreateUserDialog';
 import { EditUserDialog } from '@/components/console/users/EditUserDialog';
+import { planOfUser, useUserPlans } from '@/components/console/users/use-user-plans';
+import { SubscriptionDrawer } from '@/components/console/subscriptions/SubscriptionDrawer';
 import { ResetPasswordDialog } from '@/components/console/users/ResetPasswordDialog';
 import { SelectField } from '@/components/console/users/user-fields';
 
@@ -131,6 +133,10 @@ function UsersAdminPanel({ currentUserId }: UsersAdminPanelProps): ReactNode {
   const [editTarget, setEditTarget] = useState<UserPublic | null>(null);
   const [resetTarget, setResetTarget] = useState<UserPublic | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<UserPublic | null>(null);
+  /** The account whose subscription drawer is open (opened from the edit dialog). */
+  const [subscriptionUserId, setSubscriptionUserId] = useState<string | null>(null);
+  const [plansVersion, setPlansVersion] = useState(0);
+  const userPlans = useUserPlans(plansVersion);
 
   const action = useAsyncAction();
   const requestId = useRef(0);
@@ -422,6 +428,7 @@ function UsersAdminPanel({ currentUserId }: UsersAdminPanelProps): ReactNode {
           actions={actions}
           currentUserId={currentUserId}
           hasFilters={hasFilters}
+          plans={userPlans}
         />
       </Card>
 
@@ -446,6 +453,22 @@ function UsersAdminPanel({ currentUserId }: UsersAdminPanelProps): ReactNode {
           setEditTarget(null);
         }}
         onSaved={handleSaved}
+        planId={editTarget === null ? null : planOfUser(userPlans, editTarget.id)}
+        onManageSubscription={(user) => {
+          setEditTarget(null);
+          setSubscriptionUserId(user.id);
+        }}
+      />
+
+      <SubscriptionDrawer
+        userId={subscriptionUserId}
+        onClose={() => {
+          setSubscriptionUserId(null);
+        }}
+        onChanged={() => {
+          setPlansVersion((current) => current + 1);
+          refresh();
+        }}
       />
 
       <ResetPasswordDialog

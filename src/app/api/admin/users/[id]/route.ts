@@ -1,4 +1,5 @@
 import { fail, mapDomainError, ok, parseJsonBody, withAdmin } from '@/lib/api-helpers';
+import { purgeAccountBilling } from '@/lib/billing/subscriptions';
 import { reclaimAccountMedia } from '@/lib/media/assets/orphans';
 import { listUserSessions } from '@/lib/sessions';
 import { deleteUser, getUserById, updateUser } from '@/lib/users';
@@ -129,6 +130,8 @@ export async function DELETE(request: Request, context: RouteContext): Promise<R
     try {
       const removed = deleteUser(id, Date.now(), { actorId: actor.user.id });
       if (!removed) return fail(USER_NOT_FOUND, 404);
+      // Current-state billing data goes with the account; orders and events stay (B-12).
+      purgeAccountBilling(id);
       await reclaimMediaOfDeletedUser(id);
       return ok({ ok: true });
     } catch (error) {

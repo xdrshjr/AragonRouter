@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/components/ui/cn';
 
-export type ProgressTone = 'brand' | 'warning' | 'danger';
+export type ProgressTone = 'neutral' | 'brand' | 'warning' | 'danger';
 
 const FILLS: Record<ProgressTone, string> = {
+  neutral: 'bg-muted',
   brand: 'bg-brand',
   warning: 'bg-warning',
   danger: 'bg-danger',

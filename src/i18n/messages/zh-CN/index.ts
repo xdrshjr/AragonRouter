@@ -10,6 +10,7 @@ import { agent } from '@/i18n/messages/zh-CN/agent';
 import { agentCapability } from '@/i18n/messages/zh-CN/agent-capability';
 import { api } from '@/i18n/messages/zh-CN/api';
 import { auth } from '@/i18n/messages/zh-CN/auth';
+import { billing } from '@/i18n/messages/zh-CN/billing';
 import { capability } from '@/i18n/messages/zh-CN/capability';
 import { common } from '@/i18n/messages/zh-CN/common';
 import { egress } from '@/i18n/messages/zh-CN/egress';
@@ -40,4 +41,5 @@ export const zhCN: Record<MessageKey, string> = {
   ...agentCapability,
   ...intelligence,
   ...intelligenceCapability,
+  ...billing,
 };

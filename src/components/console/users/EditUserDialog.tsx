@@ -5,7 +5,7 @@ import { Modal } from '@/components/ui/Modal';
 import { useAuth } from '@/components/auth/auth-context';
 import { useSessionExpiryRedirect } from '@/components/console/AuthGuard';
 import { useAsyncAction } from '@/components/console/use-admin-query';
-import { updateUser } from '@/components/console/api';
+import { updateUser, type PlanId } from '@/components/console/api';
 import {
   USER_DISPLAY_NAME_MAX_LENGTH,
   buildUpdateUserPayload,
@@ -16,15 +16,13 @@ import {
   type UserEditErrors,
   type UserEditValues,
 } from '@/components/console/validation';
-import type { UserPublic, UserRole, UserStatus, UserTier } from '@/components/console/types';
+import type { UserPublic, UserRole, UserStatus } from '@/components/console/types';
 import {
   describeUserActionFailure,
   ROLE_OPTIONS,
   STATUS_OPTIONS,
-  TIER_HINT,
-  TIER_OPTIONS,
-  tierSummary,
 } from '@/components/console/users/user-copy';
+import { TierReadout } from '@/components/console/users/TierReadout';
 import { DialogActions, SelectField, TextField } from '@/components/console/users/user-fields';
 
 export interface EditUserDialogProps {
@@ -32,6 +30,10 @@ export interface EditUserDialogProps {
   currentUserId: string | null;
   onClose: () => void;
   onSaved: (user: UserPublic) => void;
+  /** The subscription plan the tier comes from, when the list knows it. */
+  planId?: PlanId | null;
+  /** Open the subscription drawer of this account ("Manage subscription"). */
+  onManageSubscription?: (user: UserPublic) => void;
 }
 
 const EMPTY_EDIT_VALUES: UserEditValues = {
@@ -54,6 +56,8 @@ export function EditUserDialog({
   currentUserId,
   onClose,
   onSaved,
+  planId = null,
+  onManageSubscription,
 }: EditUserDialogProps): ReactNode {
   const auth = useAuth();
   const action = useAsyncAction();
@@ -102,7 +106,10 @@ export function EditUserDialog({
       return;
     }
     setErrors(emptyUserEditErrors());
-    const saved = await action.run(() => updateUser(target.id, buildUpdateUserPayload(values)));
+    // The tier is a projection of the subscription (spec 5.4): it is not sent from here, so a
+    // stale value in this form can never overwrite what the subscription since set.
+    const { tier: _projectedTier, ...editable } = buildUpdateUserPayload(values);
+    const saved = await action.run(() => updateUser(target.id, editable));
     if (!saved) return;
     onSaved(saved);
   }, [action, auth, onSaved, target, values]);
@@ -178,18 +185,20 @@ export function EditUserDialog({
             }}
           />
         </div>
-        {/* C-TIER: changing the plan takes effect on the next request a key of
-            this account makes; no session has to be re-issued. */}
-        <SelectField
-          label="Tier"
-          hint={`${TIER_HINT} ${tierSummary(values.tier)}`}
-          error={errors.tier}
-          options={TIER_OPTIONS}
-          value={values.tier}
+        {/* C-TIER: the tier is read-only here. It is a projection of the subscription, so the way
+            to change it is the subscription drawer; the change reaches the account's keys on
+            their next request, as before. */}
+        <TierReadout
+          tier={values.tier}
+          planId={planId}
           disabled={action.pending}
-          onChange={(value) => {
-            editField({ tier: value as UserTier });
-          }}
+          onManage={
+            target !== null && onManageSubscription !== undefined
+              ? () => {
+                  onManageSubscription(target);
+                }
+              : undefined
+          }
         />
         {isSelf ? (
           <p

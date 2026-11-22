@@ -1,4 +1,4 @@
-/** The twelve navigation entries: one label for the rail and topbar, one hint underneath. */
+/** The navigation entries: one label for the rail and topbar, one hint underneath. */
 export const nav = {
   'nav.install.label': 'Install',
   'nav.install.hint': 'Connect your agent to this gateway',
@@ -30,6 +30,10 @@ export const nav = {
   'nav.myKeys.hint': 'Your own client keys',
   'nav.docs.label': 'API docs',
   'nav.docs.hint': 'API reference and Agent integration',
+  'nav.billing.label': 'Billing',
+  'nav.billing.hint': 'Your plan, usage and orders',
+  'nav.subscriptions.label': 'Subscriptions',
+  'nav.subscriptions.hint': 'Members’ plans, orders, prices and history',
   'nav.settings.label': 'Settings',
   'nav.settings.hint': 'Registration and environment',
 } as const;

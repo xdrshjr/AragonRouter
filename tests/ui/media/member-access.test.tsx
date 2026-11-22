@@ -69,8 +69,8 @@ describe('the navigation entry', () => {
       .toEqual(['/console/install', '/console/docs']);
   });
 
-  it('keeps exactly sixteen items with exactly one access marker each', () => {
-    expect(NAV_ITEMS).toHaveLength(16);
+  it('keeps exactly eighteen items with exactly one access marker each', () => {
+    expect(NAV_ITEMS).toHaveLength(18);
     for (const item of NAV_ITEMS) {
       const markers = [item.adminOnly === true, item.requiresAuth === true, item.public === true].filter(Boolean);
       expect(markers, item.href).toHaveLength(1);

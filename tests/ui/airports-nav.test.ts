@@ -36,8 +36,9 @@ describe('C-EGRESS: /console/airports is an administrator page', () => {
     // "which upstream" and "which socket does the call leave from" are read together.
     expect(hrefs.indexOf(AIRPORTS_HREF)).toBe(hrefs.indexOf(PROVIDERS_HREF) + 1);
     expect(hrefs.indexOf(MODELS_HREF)).toBe(hrefs.indexOf(AIRPORTS_HREF) + 1);
-    // Ten original entries, two media pages, two Agent pages and the public API reference.
-    expect(NAV_ITEMS).toHaveLength(16);
+    // Ten original entries, two media pages, two Agent pages, the public API reference and
+    // the two billing pages (member `/console/billing`, administrator `/console/subscriptions`).
+    expect(NAV_ITEMS).toHaveLength(18);
   });
 
   it('marks it adminOnly and nothing else, like the other instance-wide pages', () => {

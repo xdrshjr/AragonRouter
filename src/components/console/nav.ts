@@ -6,10 +6,12 @@ import {
   Boxes,
   BrainCircuit,
   Clapperboard,
+  CreditCard,
   Globe2,
   KeyRound,
   KeySquare,
   LayoutDashboard,
+  Receipt,
   Route,
   ScrollText,
   Server,
@@ -66,9 +68,10 @@ export interface NavItem {
  *
  *  - `public`       - the exact documentation page, including unresolved sessions.
  *  - `requiresAuth` - any signed-in account, `member` included: `/console` (own usage
- *    summary), `/console/logs`, `/console/models`, `/console/settings`, `/console/my-keys`.
+ *    summary), `/console/logs`, `/console/models`, `/console/settings`, `/console/my-keys`,
+ *    `/console/billing`.
  *  - `adminOnly`    - administrators only: `/console/keys`, `/console/providers`,
- *    `/console/routes`, `/console/users` manage the whole instance and read the
+ *    `/console/routes`, `/console/users`, `/console/subscriptions` manage the whole instance and read the
  *    administrator API.
  */
 export const NAV_ITEMS: readonly NavItem[] = [
@@ -178,10 +181,28 @@ export const NAV_ITEMS: readonly NavItem[] = [
     adminOnly: true,
   },
   {
+    /** Every member's subscription, orders, the plan catalog and the audit trail. */
+    href: `${CONSOLE_BASE_PATH}/subscriptions`,
+    labelKey: 'nav.subscriptions.label',
+    hintKey: 'nav.subscriptions.hint',
+    icon: Receipt,
+    exact: false,
+    adminOnly: true,
+  },
+  {
     href: `${CONSOLE_BASE_PATH}/my-keys`,
     labelKey: 'nav.myKeys.label',
     hintKey: 'nav.myKeys.hint',
     icon: KeySquare,
+    exact: false,
+    requiresAuth: true,
+  },
+  {
+    /** The member's own plan, usage, checkout and orders (`/api/me/subscription|orders`). */
+    href: `${CONSOLE_BASE_PATH}/billing`,
+    labelKey: 'nav.billing.label',
+    hintKey: 'nav.billing.hint',
+    icon: CreditCard,
     exact: false,
     requiresAuth: true,
   },

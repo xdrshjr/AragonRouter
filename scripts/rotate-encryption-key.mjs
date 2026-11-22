@@ -64,7 +64,7 @@ export const SEALED_COLUMNS = [
   { table: 'airport_nodes', column: 'credential_enc', labelColumn: 'name', fingerprint: null },
 ];
 /** `settings` rows (key -> sealed value) that are encrypted with ENCRYPTION_KEY too. */
-export const SEALED_SETTINGS = ['alerts.webhook.secret_enc'];
+export const SEALED_SETTINGS = ['alerts.webhook.secret_enc', 'billing.zpay.key_enc'];
 
 export class RotationError extends Error {
   constructor(message, exitCode) {

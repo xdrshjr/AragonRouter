@@ -446,5 +446,6 @@ describe('cross-checks with the application code', () => {
       'skill_installations.credential_enc',
     ]);
     expect(script.SEALED_SETTINGS).toContain('alerts.webhook.secret_enc');
+    expect(script.SEALED_SETTINGS).toContain('billing.zpay.key_enc');
   });
 });

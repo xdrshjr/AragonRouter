@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { expireUnconfirmedInstallKey } from '@/lib/skill-install/key-lifecycle';
 import { sha256Hex } from '@/lib/crypto';
 import { queryAll, queryOne, execute, type SqliteValue } from '@/lib/db';
+import { getKeyAllowanceViolation } from '@/lib/billing/key-allowance';
 import { getUserById } from '@/lib/users';
 import type { ApiKeyPublic, UserRole } from '@/lib/types';
 
@@ -295,6 +296,12 @@ export function listApiKeysForActor(actor: KeyActor): ApiKeyPublic[] {
   return rows.map(toPublic);
 }
 
+/** Refuse a member's new key when the plan's key ceiling is reached. */
+function assertKeyAllowance(userId: string, now: number): void {
+  const violation = getKeyAllowanceViolation(userId, now);
+  if (violation) throw new ApiKeyValidationError(violation);
+}
+
 function assertUsableActor(actor: KeyActor | null | undefined): asserts actor is KeyActor {
   if (!actor || typeof actor.userId !== 'string' || actor.userId.length === 0) {
     throw new ApiKeyValidationError('actor.userId is required');
@@ -350,6 +357,7 @@ export function createApiKeyForActor(
   now: number = Date.now(),
 ): CreateApiKeyResult {
   assertUsableActor(actor);
+  if (!isAdminActor(actor)) assertKeyAllowance(actor.userId, now);
   // A member never reaches the option: its key is owned by itself, and a foreign id
   // in the body is ignored rather than validated (it must not leak whether it exists).
   const ownerUserId = isAdminActor(actor)

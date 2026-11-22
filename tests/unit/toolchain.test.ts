@@ -164,7 +164,7 @@ describe('toolchain: tsconfig.json / vitest.config.ts', () => {
   });
 });
 
-describe('toolchain: API route surface (C-ROUTE-INVENTORY: 151 routes under src/app/api)', () => {
+describe('toolchain: API route surface (C-ROUTE-INVENTORY: 172 routes under src/app/api)', () => {
   /**
    * C-ROUTE-INVENTORY: every documented handler, relative to `src/app/api`, with `/`
    * separators. The list is the contract `auth-api` publishes and `admin-users-api`
@@ -187,7 +187,9 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 151 routes under src/
    * plane then adds 33 (spec 6.3, 15.2): 11 client routes under `v1/` (capabilities + ten under
    * `v1/media`), 20 administration routes (`admin/capabilities*`, `admin/capability-*`,
    * `admin/media-assets*`, the capability-level activity feed included) and the 2 member routes
-   * under `me/media`, which is the 100.
+   * under `me/media`, which is the 100. Subscription & billing then adds 21 (spec 6.2): 3 public /
+   * client routes (`billing/plans`, `billing/zpay/notify`, `v1/plan`), 6 member routes and 12
+   * administration routes under `admin/billing`, which is the 172 asserted below.
    */
   const EXPECTED_ROUTES = [
     'admin/airports/route.ts',
@@ -341,6 +343,27 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 151 routes under src/
     'me/agent/runs/[id]/feedback/route.ts',
     'me/agent/runs/route.ts',
     'v1/agent/route.ts',
+    'admin/billing/config/route.ts',
+    'admin/billing/config/test/route.ts',
+    'admin/billing/events/route.ts',
+    'admin/billing/orders/[id]/mark-refunded/route.ts',
+    'admin/billing/orders/[id]/requery/route.ts',
+    'admin/billing/orders/[id]/route.ts',
+    'admin/billing/orders/route.ts',
+    'admin/billing/overview/route.ts',
+    'admin/billing/plans/[id]/route.ts',
+    'admin/billing/plans/route.ts',
+    'admin/billing/subscriptions/[userId]/route.ts',
+    'admin/billing/subscriptions/route.ts',
+    'billing/plans/route.ts',
+    'billing/zpay/notify/route.ts',
+    'me/orders/[id]/mock-pay/route.ts',
+    'me/orders/[id]/route.ts',
+    'me/orders/route.ts',
+    'me/subscription/cancel/route.ts',
+    'me/subscription/quote/route.ts',
+    'me/subscription/route.ts',
+    'v1/plan/route.ts',
   ].sort();
 
   function discoverRoutes(): string[] {
@@ -356,11 +379,11 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 151 routes under src/
       .sort();
   }
 
-  it('keeps exactly the 151 documented route handlers in place', () => {
+  it('keeps exactly the 172 documented route handlers in place', () => {
     const routes = discoverRoutes();
     // A deleted route (or a stray one) must fail the build, not the console.
     expect(routes).toEqual(EXPECTED_ROUTES);
-    expect(routes).toHaveLength(151);
+    expect(routes).toHaveLength(172);
   });
 
   it('inventories the five catalog routes and the nine member routes', () => {
@@ -404,10 +427,16 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 151 routes under src/
       'me/media/assets/route.ts',
       'me/media/jobs/route.ts',
       'me/models/route.ts',
+      'me/orders/[id]/mock-pay/route.ts',
+      'me/orders/[id]/route.ts',
+      'me/orders/route.ts',
       'me/sessions/[id]/route.ts',
       'me/sessions/route.ts',
       'me/skill-installs/[id]/route.ts',
       'me/skill-installs/route.ts',
+      'me/subscription/cancel/route.ts',
+      'me/subscription/quote/route.ts',
+      'me/subscription/route.ts',
       'me/usage/route.ts',
     ]);
   });

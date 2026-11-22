@@ -26,7 +26,7 @@ import {
 } from '@/lib/media/quota';
 import { quotaUnitsFor } from '@/lib/media/registry';
 import { MEDIA_ERROR_CODES, type CapabilityId, type DenialReason } from '@/lib/media/types';
-import { prepareTestEnv } from '../test-helpers';
+import { prepareTestEnv, useDefaultMediaQuota } from '../test-helpers';
 import {
   NOW,
   adminCaller,
@@ -97,6 +97,7 @@ beforeEach(() => {
   process.env.MEDIA_MAX_LIVE_JOBS_PER_CALLER = '3';
   resetAccessStateForTests();
   ensureCapabilityCatalog();
+  useDefaultMediaQuota();
   for (const id of ['ai_image', 'ai_video', 'tts', 'image_search'] as const) {
     makeCapabilityReady(id);
   }

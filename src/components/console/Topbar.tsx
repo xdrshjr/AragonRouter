@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
 import { ThemeToggle } from '@/components/console/ThemeToggle';
 import { LocaleToggle } from '@/components/console/LocaleToggle';
+import { PlanChip } from '@/components/console/billing/PlanChip';
 import {
   HEADER_ACTION_COMPACT_CLASS,
   HEADER_ACTION_ICON_SIZE,
@@ -140,6 +141,7 @@ export function Topbar({ pathname, onOpenNav }: TopbarProps): React.ReactNode {
                 <Badge tone={auth.user.role === 'admin' ? 'brand' : 'neutral'}>
                   {t(ROLE_LABEL_KEYS[auth.user.role])}
                 </Badge>
+                <PlanChip />
               </div>
               <SignOutButton isBusy={signingOut} onSignOut={handleSignOut} />
             </>

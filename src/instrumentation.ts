@@ -32,6 +32,14 @@ export async function register(): Promise<void> {
     } catch (error: unknown) {
       console.warn('[media] bootstrap failed:', error);
     }
+    // Billing: seed the plan catalogue, back-fill existing members once, start the 60 s beat
+    // (`BILLING_JOBS=off` keeps the beat down). A failure only warns; the relay never depends on it.
+    try {
+      const { startBillingMaintenance } = await import('@/lib/billing/maintenance');
+      startBillingMaintenance();
+    } catch (error: unknown) {
+      console.warn('[billing] bootstrap failed:', error);
+    }
     // Agent layer: flush the bookkeeping buffer on shutdown and run the 10-minute upkeep beat
     // (`AGENT_JOBS=off` keeps the beat down). A failure only warns; the relay never depends on it.
     try {

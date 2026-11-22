@@ -9,7 +9,8 @@ export const SNIPPET_LANGUAGES: readonly SnippetLanguage[] =
 const NODE_REQUEST = 'await fetch';
 const ORIGIN = /^https?:\/\/(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/;
 const PATHS = new Set([
-  '/api/v1/models', '/api/v1/chat/completions', '/api/v1/messages', '/api/v1/agent',
+  '/api/v1/models', '/api/v1/plan', '/api/v1/chat/completions', '/api/v1/messages',
+  '/api/v1/agent',
   '/api/v1/capabilities', '/api/v1/capabilities/{id}/guide', '/api/v1/media/images/generations',
   '/api/v1/media/videos/generations', '/api/v1/media/audio/speech',
   '/api/v1/media/search/images', '/api/v1/media/search/videos',

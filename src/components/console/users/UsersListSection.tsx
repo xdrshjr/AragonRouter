@@ -9,6 +9,7 @@ import { isUnauthorized } from '@/components/console/api';
 import type { UserPublic } from '@/components/console/types';
 import { describeListFailure } from '@/components/console/users/user-copy';
 import { UsersTable } from '@/components/console/users/UsersTable';
+import type { UserPlans } from '@/components/console/users/use-user-plans';
 import type { UsersListState } from '@/components/console/users/users-list-state';
 
 /** Everything the data area can do; grouped so the component keeps one prop object. */
@@ -31,6 +32,8 @@ export interface UsersListSectionProps {
   /** The signed-in administrator, so their own row can be labelled. */
   currentUserId: string | null;
   hasFilters: boolean;
+  /** The subscription plan of each account, for the table's Plan column. */
+  plans?: UserPlans | null;
 }
 
 /**
@@ -51,6 +54,7 @@ export function UsersListSection({
   actions,
   currentUserId,
   hasFilters,
+  plans = null,
 }: UsersListSectionProps): ReactNode {
   const { rows, loading, loadingMore, nextCursor, loadError, appendError } = state;
   const failure = loadError !== null && !isUnauthorized(loadError) ? loadError : null;
@@ -93,6 +97,7 @@ export function UsersListSection({
           onEdit={actions.onEdit}
           onResetPassword={actions.onResetPassword}
           onDelete={actions.onDelete}
+          plans={plans}
         />
       )}
 

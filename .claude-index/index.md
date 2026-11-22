@@ -30,7 +30,7 @@
 - **核心定位:** 把 Anthropic 与 OpenAI 两种协议的请求收敛到同一个自托管网关；上游凭证 AES-256-GCM 加密入库、客户端只见 `ar-` Key、用量与转发日志落 SQLite。内置**账号体系**（游客 / member / admin 三角色）、**数据库行会话**、**用户档位 → 模型授权矩阵**，以及 **模型路由（虚拟模型 / 聚合模型）**：客户端发一个对外模型名，网关按策略从目标池里挑「provider + 上游真实模型名」。另有与 LLM **平行**的 **AI 媒体能力面**（C-MEDIA，`src/lib/media/`）：图片 / 视频 / 语音生成与图片 / 视频 / 音效检索，自带上游实例、凭证池、日配额、异步任务与资产库，**复用**账号、档位、`ar-` Key、机场出网、`request_logs` 与加密；LLM 一侧的转发路径没有被改写。
 - **明确不做:** 多租户、多实例共享同一份数据、跨协议互转（协议转换）、操作人审计。**模型名映射已不再是「不做」项** —— 它由 C-ROUTE-CORE 提供（对外模型名 → 上游真实模型名）。详见 `README.md` §13（与 §9 的模型路由章节）。媒体面的不做项（视频合成 / 剪辑、`custom-http` 上游、价格表、ASR 与声音复刻）见 `README.md` §16.10。
 
-## Data Model（`src/lib/db.ts` 的 45 张表：22 张网关 / 账号 / 路由 / 机场表 + 10 张 AI 媒体表 + 1 张 Skill 安装票据表 + 12 张 Agent 层表（含四期的 `agent_capability_daily`）；DDL 纯模块由 db.ts 幂等初始化）
+## Data Model（`src/lib/db.ts` 的 50 张表：22 张网关 / 账号 / 路由 / 机场表 + 10 张 AI 媒体表 + 1 张 Skill 安装票据表 + 12 张 Agent 层表（含四期的 `agent_capability_daily`）+ 5 张订阅与计费表（见文末「订阅与计费」）；DDL 纯模块由 db.ts 幂等初始化）
 
 | 表 | 作用 |
 |----|------|
@@ -56,6 +56,11 @@
 | `agent_gene_revisions` | 基因修订（最近 10 版，主键 `(gene_id, revision)`），没有 `user_id` 列，读写一律经 `agent_genes` 联表校验归属 |
 | `agent_memories` | 用户私有记忆（`pinned` / `auto` / `manual`；`active` / `pending` / `rejected`）；`fingerprint = sha256(normalize(body))` 的部分唯一索引 |
 | `agent_runs` | 活动流：`inject` / `reflection` / `learn` / `command` / `maintenance` 一行一次，只存 ID、计数与原因码，**不存对话正文** |
+| `billing_plans` | 订阅与计费：套餐目录（免费 / 基础 / 高级 / 企业，价格单位为分，`price_cents`），额度（月请求 / 月 token / RPM / 活跃 Key 数 / 媒体额度百分比）与 `tier` 投影；`INSERT OR IGNORE` 种子，管理员改动重启不丢 |
+| `subscriptions` | 每个账号至多一行当前订阅（`user_id` 主键）：`plan_id` / `source`（purchase / admin_grant / backfill）/ `period_start` / `period_end`（NULL = 永久）/ `price_paid_cents` / `last_order_id`；无行 = 免费版 |
+| `payment_orders` | 支付订单：`out_trade_no` 唯一、`provider`（mock / zpay）、状态机 pending → paid / expired / cancelled / failed / refunded、金额与抵扣快照；账号删除后保留（审计） |
+| `subscription_events` | 订阅与支付审计流（激活 / 续费 / 升级 / 过期 / 管理员授予 / 回收 / 金额不符 / 手动改档等），只追加；账号删除后保留 |
+| `plan_usage` | 每账号每计量窗口一行的用量计数（请求数、输入 / 输出 token），套餐闸门的原子预占写这里 |
 | `agent_usage_daily` | 每用户每日快速模型调用额度（`fast` 评审 / `learn` 学习），原子预占 `INSERT ... ON CONFLICT ... WHERE calls < ?` |
 | `agent_org_guidance` | 三期组织指引（管理员发布的只读共享知识）：`title`(≤120) / `body`(≤800) / `tags_json` / `models_json`（NULL = 全部）/ `tiers_json`（NULL = 全部）/ `always` / `enabled` / `fingerprint`（唯一）/ `vec`（写入时落库）/ `revision` / `served_count`（全局，注入即记）/ `created_by`（刻意不叫 `user_id`、无外键）；至多 100 行 |
 | `agent_audit` | 管理动作审计（`config_update` / `content_reveal` / `user_purge` ...），**故意无外键**：审计要比被审计对象活得久 |
@@ -84,7 +89,7 @@
 
 ## 账号、角色与会话模型
 
-- **角色:** 游客（能看 `/console` 外壳，`/api/admin/**` 一律 401）· `member`（登录、改自己口令，只有七个 `requiresAuth` 页面：`/console/agent` 我的 Agent（自己的基因、记忆、收件箱与活动）、`/console` 自己的用量、`/console/logs` 自己的请求、`/console/models` 自己档位可用的模型、`/console/media` AI 媒体工作室（成员只能在自己的配额与自己的资产里工作）、`/console/my-keys` 自己的 Key、`/console/settings` 只读；`/api/admin/**` 403）· `admin`（全部管理动作，含模型目录、模型路由与目标池、机场节点池与出网绑定、AI 媒体能力的上游 / 凭证 / 配额 / 资产 / 任务）。
+- **角色:** 游客（能看 `/console` 外壳，`/api/admin/**` 一律 401）· `member`（登录、改自己口令，只有八个 `requiresAuth` 页面：`/console/billing` 我的订阅（套餐、用量、订单与升级）、`/console/agent` 我的 Agent（自己的基因、记忆、收件箱与活动）、`/console` 自己的用量、`/console/logs` 自己的请求、`/console/models` 自己档位可用的模型、`/console/media` AI 媒体工作室（成员只能在自己的配额与自己的资产里工作）、`/console/my-keys` 自己的 Key、`/console/settings` 只读；`/api/admin/**` 403）· `admin`（全部管理动作，含模型目录、模型路由与目标池、机场节点池与出网绑定、AI 媒体能力的上游 / 凭证 / 配额 / 资产 / 任务）。
 - **管理员不变量:** 不能停用/降级/删除自己；不能失去最后一个可用管理员（服务端 400）。
 - **会话:** Cookie `aragon_session`，值是不透明 `<32hex sessionId>.<64hex secret>`，库里只存 `sha256(secret)`；`HttpOnly` / `SameSite=Lax` / `Path=/`；TTL 7 天，60s 节流 touch；按设备吊销写 `revoked_at`；改密/吊销后旧会话立即失效。
 - **`SESSION_SECRET` 已不参与签名**（遗留项，`.env.example` 中有显式说明）；HMAC 会话已完全移除。
@@ -322,7 +327,7 @@ Entry: `src/i18n/index.ts`（客户端安全的 barrel；`server.ts` 因 import 
 Entry: `src/components/console/AuthGuard.tsx`
 - **访客优先（guest-first）**：`src/app/console/layout.tsx` 不做服务端鉴权，只套 `ToastProvider` → `AuthProvider` → `AuthGuard`；`/console/docs` 在所有会话状态下挂载正文，其余 console 页在未登录时由 `GuestMask` 遮罩且**不挂载 children**（面板不发任何管理请求）。
 - `AuthProvider` 全壳只做一次 `GET /api/auth/session` 探测，同时拿到 `user` 与 `registration.enabled`。
-- `resolveShellAccess(pathname, {isAdmin, isAuthenticated})` 决定 `open` / `admin-required`；member 打开 admin 页得到 `AdminRequiredMask` 而非重定向。`NAV_ITEMS` 共 16 项、每项带**恰好一个**标记（C-SHELL）：`requiresAuth`（7 项）= `/console`、`/console/logs`、`/console/models`、`/console/media`（插在 Models 之后，AI 媒体工作室）、`/console/agent`（插在 Media 之后，`BrainCircuit` 图标，我的 Agent）、`/console/settings`、`/console/my-keys`；`adminOnly`（7 项）= `/console/keys`、`/console/providers`、`/console/airports`（插在 Providers 之后，`Globe2` 图标）、`/console/routes`、`/console/capabilities`（插在 Routes 之后，AI 媒体能力控制台）、`/console/intelligence`（插在 Capabilities 之后，`Sparkles` 图标，Agent 智能能力控制台）、`/console/users`。
+- `resolveShellAccess(pathname, {isAdmin, isAuthenticated})` 决定 `open` / `admin-required`；member 打开 admin 页得到 `AdminRequiredMask` 而非重定向。`NAV_ITEMS` 共 18 项、每项带**恰好一个**标记（C-SHELL）：`requiresAuth`（8 项）= `/console`、`/console/billing`、`/console/logs`、`/console/models`、`/console/media`（插在 Models 之后，AI 媒体工作室）、`/console/agent`（插在 Media 之后，`BrainCircuit` 图标，我的 Agent）、`/console/settings`、`/console/my-keys`；`adminOnly`（8 项）= `/console/subscriptions`（订阅与订单管理）、`/console/keys`、`/console/providers`、`/console/airports`（插在 Providers 之后，`Globe2` 图标）、`/console/routes`、`/console/capabilities`（插在 Routes 之后，AI 媒体能力控制台）、`/console/intelligence`（插在 Capabilities 之后，`Sparkles` 图标，Agent 智能能力控制台）、`/console/users`。
 - 任一路 `/api/admin/**` 401 → `session-expiry` 全局信号 → `AuthGuard` 回到访客视图并打开登录弹窗（不导航）。
 - **Key exports:** `requireSession` 已退役；`session-gate.ts` 现仅剩纯函数 `hasSessionCookieShape()` / `buildLoginHref()` / `LOGIN_ROUTE` / `SESSION_COOKIE`（无 `next/headers`）。
 - 面板：`OverviewPanel` / `KeysPanel` / `LogsPanel` / `ProvidersPanel` / `SettingsPanel` / `UsersPanel` / `ModelsPanel` / `MyKeysPanel` / `RoutesPanel`（C-ADMIN-ROUTE-API）/ `AirportsPanel`（C-EGRESS，见 `src/components/console/airports/`）/ `CapabilitiesPanel`（C-MEDIA，管理员，见 `src/components/console/capabilities/`）/ `MediaStudio`（C-MEDIA，成员工作室，见 `src/components/console/media/`），外加成员自助三件套 `MeUsagePanel` / `MeModelsPanel` / `MeAccountPanel`（`src/components/console/me/`）。
@@ -506,7 +511,7 @@ Entry: `scripts/start-dev.ps1`
 | providers/repository.ts | 上游实例读取与两个小写入（最近探针 / 实测结果）；行保持 snake_case，响应由 `view.ts` 生成 |
 | providers/validation.ts | 管理员输入的边界校验（名称、`base_url` SSRF、超时、轮换策略、位置），失败一律 `ProviderValidationError` |
 
-### src/app/api/（151 个路由处理器）
+### src/app/api/（172 个路由处理器）
 | File | Description |
 |------|-------------|
 | v1/messages/route.ts | Anthropic 协议转发入口（客户端 Key 鉴权 → 档位准入 → `relay`，命中路由时走目标池） |
@@ -616,6 +621,27 @@ Entry: `scripts/start-dev.ps1`
 | admin/agent/capability/route.ts | 能力感知管理员快照：设置 / 覆盖度 / 提示-采纳-未满足 / 执行器 / 计数器 / 告警（设置写入走 `PATCH /api/admin/agent/config`） |
 | admin/agent/capability/dry-run/route.ts | 能力感知演练：一句话 + 客户端工具 → 命中 / 执行器 / 可用能力 / 信封原文（占位通行证；纯读） |
 | v1/agent/route.ts | Agent：Agent 自检：`GET`（`ar-` Key），层 / 总开关 / 是否有主体 / 逐模型三开关 / 条目计数；系统级 Key 返回 `subject:false` |
+| billing/plans/route.ts | 订阅与计费：公开套餐目录（无需会话，不含管理员专属字段） |
+| billing/zpay/notify/route.ts | ZPay 异步通知（GET、无会话、纯文本 `success` / `fail`；先验签再碰库） |
+| v1/plan/route.ts | 订阅与计费：客户端 Key 读自己所属账号的套餐、额度与本窗口用量 |
+| me/subscription/route.ts | 成员：自己的订阅、套餐与用量 |
+| me/subscription/quote/route.ts | 成员：对目标套餐与期数的报价（新购 / 续费 / 升级抵扣） |
+| me/subscription/cancel/route.ts | 成员：取消自己的订阅（回到免费版） |
+| me/orders/route.ts | 成员：自己的订单列表与下单（返回支付指引，模拟或 ZPay） |
+| me/orders/[id]/route.ts | 成员：订单详情（轮询兜底主动查询 ZPay）与取消待支付订单 |
+| me/orders/[id]/mock-pay/route.ts | 成员：模拟收银台，仅 mock 模式下的 mock 订单可走 success / fail |
+| admin/billing/overview/route.ts | 管理员：订阅与收入总览 |
+| admin/billing/plans/route.ts | 管理员：套餐目录列表（含停用项） |
+| admin/billing/plans/[id]/route.ts | 管理员：改套餐的价格、额度与上下架 |
+| admin/billing/subscriptions/route.ts | 管理员：订阅列表（搜索 / 过滤 / 分页）与为账号授予订阅 |
+| admin/billing/subscriptions/[userId]/route.ts | 管理员：单个账号订阅的读取、修改与回收 |
+| admin/billing/orders/route.ts | 管理员：订单列表 |
+| admin/billing/orders/[id]/route.ts | 管理员：订单详情 |
+| admin/billing/orders/[id]/requery/route.ts | 管理员：向 ZPay 重新查询订单并补单 |
+| admin/billing/orders/[id]/mark-refunded/route.ts | 管理员：标记订单已线下退款并回收订阅 |
+| admin/billing/events/route.ts | 管理员：订阅与支付审计流 |
+| admin/billing/config/route.ts | 管理员：读写支付模式、ZPay 商户设置与限额开关（密钥只写不回读） |
+| admin/billing/config/test/route.ts | 管理员：ZPay 连通性自检 |
 | me/agent/prefs/route.ts | Agent：Agent 成员偏好：`GET` / `PATCH`（含 `{onboard:true}` 置学习闸门；`disabledByAdmin` 只读） |
 | me/agent/overview/route.ts | Agent：Agent 成员概览：条数、本周活动、最近 5 条活动、为我开启的模型 |
 | me/agent/genes/route.ts | Agent：基因列表（不含正文）与手写新建（`published` / `human`） |
@@ -682,7 +708,7 @@ Entry: `scripts/start-dev.ps1`
 | icon.png / apple-icon.png | App Router 文件约定图标产物，`design/build-brand-assets.py` 生成 |
 
 > 说明：无 `src/app/page.tsx`，`/` 由 `next.config.ts` 重定向到 `/console`。
-> member 可进的页面 = `requiresAuth` 七项（`/console`、`/console/logs`、`/console/models`、`/console/media`、`/console/agent`、`/console/my-keys`、`/console/settings`）；admin 另加 `adminOnly` 七项 `/console/keys`、`/console/providers`、`/console/airports`、`/console/routes`、`/console/capabilities`、`/console/intelligence`、`/console/users`（共 15 个导航项）。两处清单的唯一真相是 `src/components/console/nav.ts` 的 `NAV_ITEMS`。
+> member 可进的页面 = `requiresAuth` 八项（`/console`、`/console/billing`、`/console/logs`、`/console/models`、`/console/media`、`/console/agent`、`/console/my-keys`、`/console/settings`）；admin 另加 `adminOnly` 八项 `/console/subscriptions`、`/console/keys`、`/console/providers`、`/console/airports`、`/console/routes`、`/console/capabilities`、`/console/intelligence`、`/console/users`（共 17 个导航项）。两处清单的唯一真相是 `src/components/console/nav.ts` 的 `NAV_ITEMS`。
 
 ### src/components/console/（控制台逻辑与面板，40 个顶层文件 + 10 个子目录：`airports/` `api/` `capabilities/` `me/` `media/` `models/` `providers/` `routes/` `settings/` `users/`）
 | File | Description |
@@ -725,12 +751,12 @@ Entry: `scripts/start-dev.ps1`
 | UsersPanel.tsx | 账号管理面板：`auth.isAdmin` 守卫 → `UsersAccessNotice`，否则列表区 + 三个对话框 |
 | ModelsPanel.tsx | 模型目录面板：非 admin 分两支 —— 已登录 → `MeModelsPanel`（自己的可用模型，只读），游客 → `ModelsAccessNotice`；admin 查 `listModels` + `getModelGrants`，单元格失败回滚 |
 | MyKeysPanel.tsx | 自助 Key 面板：guest → `GuestMask`，只调 `/api/me/keys/**`，按 `auth.user.tier` 渲染等级徽标 |
-| nav.ts | `NAV_ITEMS`（每项恰好一个 `adminOnly` / `requiresAuth` / `public` 标记，共 16 项；`/console/agent`（`requiresAuth`）插在 Media 之后，`/console/intelligence`（`adminOnly`）插在 Capabilities 之后；`/console/airports` 插在 Providers 之后，`/console/media`（`requiresAuth`）插在 Models 之后，`/console/capabilities`（`adminOnly`）插在 Routes 之后）、`isNavItemVisible`、`visibleNavItems`、`isActivePath`、`findNavItem`、`resolveShellAccess`、`sanitizeNextPath` |
+| nav.ts | `NAV_ITEMS`（每项恰好一个 `adminOnly` / `requiresAuth` / `public` 标记，共 18 项；`/console/agent`（`requiresAuth`）插在 Media 之后，`/console/intelligence`（`adminOnly`）插在 Capabilities 之后；`/console/airports` 插在 Providers 之后，`/console/media`（`requiresAuth`）插在 Models 之后，`/console/capabilities`（`adminOnly`）插在 Routes 之后）、`isNavItemVisible`、`visibleNavItems`、`isActivePath`、`findNavItem`、`resolveShellAccess`、`sanitizeNextPath` |
 | use-media-query.ts | `useMediaQuery`：窄屏分支用的 CSS 媒体查询订阅（纯订阅，不在渲染期读 `window`） |
 
-### src/components/console/api/（唯一 HTTP 客户端，30 个文件，C-TRIVIAL-EXPORTS）
+### src/components/console/api/（唯一 HTTP 客户端，35 个文件，C-TRIVIAL-EXPORTS）
 
-每个文件的行数（换行符口径，与 `config.md` 同一口径，`tests/users-admin-ui/readme-contract.test.ts` 会复算）：`barrel`(331) · `admin`(414) · `agent`(340) · `agent-feedback`(21) · `agent-shapes`(391) · `airports`(267) · `airports-shapes`(328) · `alerts`(77) · `auth`(128) · `capability`(288) · `capability-media`(121) · `capability-media-shapes`(192) · `capability-pool-shapes`(232) · `capability-query`(32) · `capability-shapes`(270) · `credential-ops`(261) · `credentials`(483) · `guidance`(211) · `intelligence`(242) · `intelligence-capability`(133) · `intelligence-effect`(97) · `intelligence-probe`(28) · `intelligence-shapes`(442) · `intelligence-user-shapes`(116) · `me`(324) · `media`(183) · `media-shapes`(342) · `media-types`(128) · `routes`(253) · `shapes`(40) · `skill-install`(78) · `transport`(425)。其中 `barrel` 即 `index.ts`。
+每个文件的行数（换行符口径，与 `config.md` 同一口径，`tests/users-admin-ui/readme-contract.test.ts` 会复算）：`barrel`(437) · `admin`(414) · `agent`(340) · `agent-feedback`(21) · `agent-shapes`(391) · `airports`(267) · `airports-shapes`(328) · `alerts`(77) · `auth`(128) · `billing`(171) · `billing-admin`(290) · `billing-admin-shapes`(396) · `billing-readers`(54) · `billing-shapes`(377) · `capability`(288) · `capability-media`(121) · `capability-media-shapes`(192) · `capability-pool-shapes`(232) · `capability-query`(32) · `capability-shapes`(270) · `credential-ops`(261) · `credentials`(483) · `guidance`(211) · `intelligence`(242) · `intelligence-capability`(133) · `intelligence-effect`(97) · `intelligence-probe`(28) · `intelligence-shapes`(442) · `intelligence-user-shapes`(116) · `me`(324) · `media`(183) · `media-shapes`(342) · `media-types`(128) · `routes`(253) · `shapes`(40) · `skill-install`(78) · `transport`(441)。其中 `barrel` 即 `index.ts`。
 
 | File | Description |
 |------|-------------|
@@ -1168,7 +1194,7 @@ Entry: `scripts/start-dev.ps1`
 | package.json | 脚本：`dev` / `build` / `start` / `typecheck` / `test`（= `vitest run`）/ `test:watch`；Node >= 22.5 |
 | design/README.md | 品牌资产流水线的完整说明：产物清单、三种生成通道的取舍、流水线原理与数值阈值 |
 | .env.example | 环境变量模板：`ADMIN_PASSWORD`、`SESSION_SECRET`（遗留）、`ENCRYPTION_KEY`、`DATABASE_PATH` + 可选 `MAX_REQUEST_BODY_BYTES` / `MAX_BUFFERED_RESPONSE_BYTES` / `COOKIE_SECURE` + C-EGRESS 的 18 条 `AIRPORT_*` / `EGRESS_*`（见 README §14）+ AI 媒体面的 17 条 `MEDIA_*`（均可缺省，越界值回落默认，见 README §16.7） |
-| README.md | 中文主文档（2556 行；章节号 1–16，与本文引用的 `§n` 一致）：架构、目录、环境变量、API 与 curl、**§7 用户系统**、**§8 用户档位与模型授权**、**§9 模型路由（虚拟模型 / 聚合模型）**、§10 故障排查、§11 安全说明、§12 品牌资源与图标流水线、§13 已知限制、**§14 机场节点池与出网 Egress**、**§15 界面语言与中英双语（i18n）**、**§16 AI 媒体能力（图片 / 视频 / 语音 / 检索）** |
+| README.md | 中文主文档（2660 行；章节号 1–18，与本文引用的 `§n` 一致）：架构、目录、环境变量、API 与 curl、**§7 用户系统**、**§8 用户档位与模型授权**、**§9 模型路由（虚拟模型 / 聚合模型）**、§10 故障排查、§11 安全说明、§12 品牌资源与图标流水线、§13 已知限制、**§14 机场节点池与出网 Egress**、**§15 界面语言与中英双语（i18n）**、**§16 AI 媒体能力（图片 / 视频 / 语音 / 检索）** |
 | .claude-index/config.md | 索引配置 + **超阈值文件处置登记**（两处源文件已拆分、测试文件补登）+ 全仓统一的行数口径 |
 
 ### 第三轮新增文件（Iteration 3/3；W3-1 … W3-7）
@@ -1186,6 +1212,37 @@ Entry: `scripts/start-dev.ps1`
 | tests/unit/api-guard/{cookie-write,route-guards}.test.ts | 全站 Cookie 写防线的表驱动用例与「每个非 GET 的 admin / me 路由都经由包装器」的结构性测试 |
 | tests/unit/media/gateway/invariants/ | 计费不变量矩阵：判决表（不 import `classify` / `admission`）× 失败点 × 出网 × 能力，六条不变量，251 个生成用例 |
 | tests/unit/media/assets/orphans.test.ts · tests/unit/media/api/account-deletion.test.ts | 账号删除：Key 撤销、孤儿回收、路由契约 |
+
+### 订阅与计费（订阅与支付一期，设计见 `docs/plans/subscription-billing/spec.md`，运维见 README §18）
+
+- 四档套餐（免费 / 基础 0.10 / 高级 0.20 / 企业 0.50 元每 30 天）；订阅是 `users.tier` 的**唯一写入者**（`applySubscriptionChange` 同事务投影档位并写审计事件），所以模型授权矩阵不用改。
+- 支付模式由管理员在「设置 → 支付与订阅」切换：默认 `mock`（模拟收银台，走完流程即开通），`zpay` 为真实易支付协议（MD5 验签、异步通知 + 主动查询兜底）。ZPay 密钥 `billing.zpay.key_enc` 用 `ENCRYPTION_KEY` 封存，轮换脚本已纳入。
+- 套餐闸门：`/api/v1/messages` 与 `/api/v1/chat/completions` 在模型授权之后调用 `authorizePlanUsage`（月请求数原子预占、RPM、token 窗口），拒绝是 429 且不触达上游，5xx 退还名额；token 由 `persistLog` 的 `recordPlanTokens` 计入。管理员与系统 Key 豁免，读不到套餐时按免费版额度失败闭合。
+
+| File | Description |
+|------|-------------|
+| src/lib/billing/schema.ts | 5 张表 DDL、额外列与默认套餐种子 |
+| src/lib/billing/plans.ts | 套餐目录读写、默认套餐与 tier 解析 |
+| src/lib/billing/pricing.ts | 纯函数：金额分与元互转、报价（新购 / 续费 / 升级抵扣）、计量窗口 |
+| src/lib/billing/subscriptions.ts | 订阅仓库与生命周期：`applySubscriptionChange`、惰性过期、`resolveEntitlement`、`purgeAccountBilling` |
+| src/lib/billing/subscription-admin.ts | 管理员授予 / 修改 / 回收订阅 |
+| src/lib/billing/orders.ts | 订单仓库与状态流转、下单频率限制 |
+| src/lib/billing/create-order.ts | 三段式下单（事务报价 → 事务外调网关 → 条件回写） |
+| src/lib/billing/settle.ts | 唯一结算路径 `settleOrder`（幂等，通知 / 查询 / 管理员补单 / 模拟收银台共用） |
+| src/lib/billing/mock-pay.ts | 模拟收银台的 success / fail 应答 |
+| src/lib/billing/providers/zpay.ts | ZPay 适配：下单、查询、连通性自检（可注入 fetch） |
+| src/lib/billing/providers/notify.ts | ZPay 异步通知的十步流程（验签先于任何数据库访问） |
+| src/lib/billing/providers/sign.ts | MD5 签名生成与常量时间校验 |
+| src/lib/billing/entitlement.ts | 套餐闸门 `authorizePlanUsage` / `finalizePlanRequest` 与媒体额度倍率 |
+| src/lib/billing/token-metering.ts | 请求日志落库后的 token 计量 |
+| src/lib/billing/key-allowance.ts | 成员新建 Key 的数量上限 |
+| src/lib/billing/config.ts | 支付设置读写（密钥封存、缺项自检、限额开关） |
+| src/lib/billing/maintenance.ts | 60 秒维护节拍：订阅过期、订单过期、ZPay 状态兜底、留存清理 |
+| src/lib/billing/backfill.ts | 存量成员一次性回填免费版 |
+| src/components/console/billing/BillingPanel.tsx | 成员订阅页：当前套餐、用量表、套餐网格、结账对话框与订单历史 |
+| src/components/console/subscriptions/SubscriptionsPanel.tsx | 管理员订阅页：总览条、订阅 / 订单 / 套餐 / 事件页签与抽屉 |
+| src/components/console/settings/PaymentSettingsCard.tsx | 设置页「支付与订阅」卡片（支付模式、ZPay 商户项、限额开关） |
+| src/i18n/messages/en/billing.ts | 订阅与计费文案（英文；中文在 zh-CN 同名文件） |
 
 ## 运行方式
 

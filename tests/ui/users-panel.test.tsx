@@ -100,6 +100,7 @@ const ADMIN_ONLY_HREFS = [
   `${CONSOLE_BASE_PATH}/capabilities`,
   `${CONSOLE_BASE_PATH}/intelligence`,
   `${CONSOLE_BASE_PATH}/users`,
+  `${CONSOLE_BASE_PATH}/subscriptions`,
 ];
 
 /** C-SHELL: the entries a signed-in account may see, `member` included. */
@@ -110,6 +111,7 @@ const MEMBER_HREFS = [
   `${CONSOLE_BASE_PATH}/agent`,
   `${CONSOLE_BASE_PATH}/logs`,
   `${CONSOLE_BASE_PATH}/my-keys`,
+  `${CONSOLE_BASE_PATH}/billing`,
   `${CONSOLE_BASE_PATH}/settings`,
 ];
 
@@ -569,7 +571,10 @@ describe('dialog and confirmation wiring (static evidence, no DOM available)', (
 
   it('sends every row action through the shared client and one confirmation', () => {
     expect(createDialog).toContain('createUser(buildCreateUserPayload(values))');
-    expect(editDialog).toContain('updateUser(target.id, buildUpdateUserPayload(values))');
+    // The tier is read-only in the edit dialog (a projection of the subscription): it is
+    // stripped from the payload so a stale form value can never overwrite the subscription.
+    expect(editDialog).toContain('buildUpdateUserPayload(values)');
+    expect(editDialog).toContain('updateUser(target.id, editable)');
     expect(resetDialog).toContain('resetUserPassword(target.id, password)');
     expect(panel).toContain('await action.run(() => deleteUser(target.id))');
     expect(panel).toContain('<ConfirmDialog');

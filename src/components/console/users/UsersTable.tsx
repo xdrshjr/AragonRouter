@@ -14,10 +14,12 @@ import {
   TableMessage,
   TableRow,
 } from '@/components/ui/Table';
+import { PlanBadge } from '@/components/console/billing/PlanBadge';
 import { formatDateTime } from '@/components/console/format';
 import { formatRelativeIn } from '@/components/console/time-copy';
 import { useNow } from '@/components/console/use-now';
 import { useI18n } from '@/i18n/LocaleProvider';
+import type { PlanId } from '@/components/console/api';
 import type { UserPublic } from '@/components/console/types';
 import {
   readTier,
@@ -26,6 +28,7 @@ import {
   tierLabel,
   tierTone,
 } from '@/components/console/users/user-copy';
+import { planOfUser, type UserPlans } from '@/components/console/users/use-user-plans';
 
 export interface UsersTableProps {
   rows: readonly UserPublic[];
@@ -34,6 +37,11 @@ export interface UsersTableProps {
   onEdit: (row: UserPublic) => void;
   onResetPassword: (row: UserPublic) => void;
   onDelete: (row: UserPublic) => void;
+  /**
+   * Who is on which subscription plan (the "Plan" column). Omitted or `null` while unknown:
+   * the column then shows a dash rather than guessing.
+   */
+  plans?: UserPlans | null;
 }
 
 /**
@@ -49,11 +57,12 @@ export function UsersTable({
   onEdit,
   onResetPassword,
   onDelete,
+  plans = null,
 }: UsersTableProps): ReactNode {
   // One clock for the whole table: a timer per row would mean a timer per account.
   const now = useNow();
   return (
-    <Table minWidth={1040} caption="Console accounts">
+    <Table minWidth={1160} caption="Console accounts">
       <TableHeader>
         <TableRow>
           <TableHead>Username</TableHead>
@@ -68,7 +77,7 @@ export function UsersTable({
       </TableHeader>
       <TableBody>
         {rows.length === 0 ? (
-          <TableMessage colSpan={8}>
+          <TableMessage colSpan={9}>
             <EmptyState
               compact
               icon={<Users size={18} aria-hidden="true" />}
@@ -83,6 +92,7 @@ export function UsersTable({
               row={row}
               now={now}
               isSelf={currentUserId !== null && row.id === currentUserId}
+              plans={plans}
               onEdit={onEdit}
               onResetPassword={onResetPassword}
               onDelete={onDelete}
@@ -99,6 +109,7 @@ interface UserRowProps {
   /** Shared wall clock: the table owns the only timer. */
   now: number;
   isSelf: boolean;
+  plans: UserPlans | null;
   onEdit: (row: UserPublic) => void;
   onResetPassword: (row: UserPublic) => void;
   onDelete: (row: UserPublic) => void;
@@ -108,6 +119,7 @@ function UserRow({
   row,
   now,
   isSelf,
+  plans,
   onEdit,
   onResetPassword,
   onDelete,
@@ -145,6 +157,11 @@ function UserRow({
             unrestricted whatever it says, so the stored plan is shown for admins too
             (it must survive a demotion). */}
         <Badge tone={tierTone(readTier(row.tier))}>{tierLabel(readTier(row.tier))}</Badge>
+      </TableCell>
+      <TableCell>
+        {/* The subscription plan is the source of the tier above (spec 5.4); an administrator
+            is not billable, so it has no plan to show. */}
+        <PlanCell role={row.role} planId={planOfUser(plans, row.id)} />
       </TableCell>
       <TableCell className="whitespace-nowrap text-muted" title={row.lastLoginAt ?? undefined}>
         {row.lastLoginAt
@@ -186,5 +203,19 @@ function UserRow({
         </div>
       </TableCell>
     </TableRow>
+  );
+}
+
+interface PlanCellProps {
+  role: UserPublic['role'];
+  planId: PlanId | null;
+}
+
+function PlanCell({ role, planId }: PlanCellProps): ReactNode {
+  if (role === 'admin') return <span className="text-xs text-muted">{'—'}</span>;
+  return planId === null ? (
+    <span className="text-xs text-muted">{'—'}</span>
+  ) : (
+    <PlanBadge planId={planId} />
   );
 }

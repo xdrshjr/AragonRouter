@@ -5,6 +5,7 @@ import {
   parseJsonBody,
 } from '@/lib/api-helpers';
 import { readConversationHint } from '@/lib/agent/pipeline';
+import { authorizePlanUsage, finalizePlanRequest } from '@/lib/billing/entitlement';
 import { relay } from '@/lib/proxy';
 
 export const runtime = 'nodejs';
@@ -34,6 +35,10 @@ export async function POST(request: Request): Promise<Response> {
   const access = authorizeModelAccess(request, auth.apiKey, parsed.body);
   if (!access.ok) return access.response;
 
+  // Plan gate: monthly requests / tokens and RPM. A refusal is a 429 that never reaches an upstream.
+  const plan = authorizePlanUsage(request, auth.apiKey, parsed.body.model);
+  if (!plan.ok) return plan.response;
+
   try {
     const result = await relay({
       protocol: 'openai',
@@ -43,8 +48,10 @@ export async function POST(request: Request): Promise<Response> {
       ownerUserId: auth.apiKey.ownerUserId,
       conversationHint: readConversationHint(request),
     });
+    finalizePlanRequest(plan.reservation, result.response.status);
     return result.response;
   } catch (error) {
+    finalizePlanRequest(plan.reservation, 502);
     console.error('[relay] openai relay failed:', error);
     return clientError('upstream relay failed', 502, 'api_error');
   }

@@ -35,6 +35,13 @@ export const ME_API_BASE = '/api/me';
  */
 export const CAPABILITY_API_BASE = '/api/v1';
 
+/**
+ * Base path of the public billing surface (`GET /api/billing/plans`). It needs no session, so
+ * the plan catalog can render for any visitor; the member and administrator billing calls use
+ * the `/api/me` and `/api/admin` scopes.
+ */
+export const BILLING_API_BASE = '/api/billing';
+
 /** Cookie name from C3 (the browser owns it; used only for documentation/UI copy). */
 export const SESSION_COOKIE_NAME = 'aragon_session';
 
@@ -193,7 +200,7 @@ export interface AdminRequestOptions {
 }
 
 /** Which published surface a request targets; the base path and 401 policy follow it. */
-type RequestScope = 'admin' | 'auth' | 'me' | 'capability';
+type RequestScope = 'admin' | 'auth' | 'me' | 'capability' | 'billing';
 
 /** The prefix each scope appends its path to. */
 const SCOPE_BASES: Readonly<Record<RequestScope, string>> = {
@@ -201,6 +208,7 @@ const SCOPE_BASES: Readonly<Record<RequestScope, string>> = {
   auth: AUTH_API_BASE,
   me: ME_API_BASE,
   capability: CAPABILITY_API_BASE,
+  billing: BILLING_API_BASE,
 };
 
 /**
@@ -398,6 +406,14 @@ export async function capabilityRequest(
   options: AdminRequestOptions = {},
 ): Promise<unknown> {
   return sendRequest('capability', path, options);
+}
+
+/** Public billing request (the plan catalog): same transport and envelopes, no session needed. */
+export async function billingRequest(
+  path: string,
+  options: AdminRequestOptions = {},
+): Promise<unknown> {
+  return sendRequest('billing', path, options);
 }
 
 /**

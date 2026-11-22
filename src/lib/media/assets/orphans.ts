@@ -65,6 +65,12 @@ export const ACCOUNT_REFERENCES: readonly AccountReference[] = [
   { table: 'agent_memories', column: 'user_id', disposition: 'cascade' },
   { table: 'agent_runs', column: 'user_id', disposition: 'cascade' },
   { table: 'agent_usage_daily', column: 'user_id', disposition: 'cascade' },
+  // Subscription & billing: the current state goes with the account (`purgeAccountBilling`);
+  // orders and events are financial / audit records and stay, with a username snapshot (B-12).
+  { table: 'subscriptions', column: 'user_id', disposition: 'reclaimed' },
+  { table: 'plan_usage', column: 'user_id', disposition: 'reclaimed' },
+  { table: 'payment_orders', column: 'user_id', disposition: 'kept_for_audit' },
+  { table: 'subscription_events', column: 'user_id', disposition: 'kept_for_audit' },
 ];
 
 /**

@@ -1,4 +1,5 @@
 import { newId } from '@/lib/crypto';
+import { recordPlanTokens } from '@/lib/billing/token-metering';
 import { execute, queryAll, queryOne } from '@/lib/db';
 import type { Protocol, RequestLogProtocol, RequestLogPublic } from '@/lib/types';
 
@@ -669,6 +670,7 @@ export function persistLog(draft: RelayLogDraft): void {
       egressAttempts: draft.egressAttempts,
       agentApplied: draft.agentApplied,
     });
+    recordPlanTokens(draft.apiKeyId, draft);
   } catch (error) {
     // Logging must never corrupt or delay the proxied response.
     console.error('[relay] unable to persist request log:', error);

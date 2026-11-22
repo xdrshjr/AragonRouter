@@ -221,6 +221,11 @@ export function getAgentJobsMode(): 'on' | 'off' {
   return readToggle('AGENT_JOBS', 'on');
 }
 
+/** `BILLING_JOBS=off` keeps this host from starting the billing maintenance beat. */
+export function getBillingJobsMode(): 'on' | 'off' {
+  return readToggle('BILLING_JOBS', 'on');
+}
+
 /** How many background reviews / learning jobs may run at once. */
 export function getAgentQueueConcurrency(): number {
   return readBoundedInteger('AGENT_QUEUE_CONCURRENCY', 2, 1, 8);

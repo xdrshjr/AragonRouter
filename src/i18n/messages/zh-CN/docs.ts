@@ -91,6 +91,11 @@ export const docs: Record<keyof typeof EnDocs, string> = {
     'GET /api/v1/models 返回 object=list，data 中包含 id、object、owned_by、provider 及可选 ' +
     'display_name。空列表合法。openai 与 anthropic 选择对应端点。provider=route ' +
     '不能判断协议，应询问管理员并发送公开模型 id；网关不做跨协议转换。',
+  'docs.discovery.plan':
+    'GET /api/v1/plan 返回密钥所有者的套餐信息（plan、period、limits、usage、exempt）。' +
+    '每月请求数、每月 Token 数和每分钟请求数只在两个 LLM 入口上计数；被拒绝的调用在触达任何上游之前' +
+    '返回 429（plan_quota_exceeded 或 plan_rate_limited）。读取 usage.resetsAt 可知额度窗口何时重置。' +
+    '管理员与系统级密钥返回 exempt=true 且限额为 0。',
   'docs.discovery.limits':
     'GET /api/v1/capabilities 返回六项，包含 id、kind、label、enabled、available、unavailableReas' +
     'on、limits 和 quota。available 不保证额度或未来调用成功。图片 limits.models 是字符串 id 数组；视频模型是含 ' +

@@ -165,6 +165,7 @@ Skill 的 `.local/credentials.json`；无需另设环境变量。调用工具
 | [14. 机场节点池与出网 Egress](#14-机场节点池与出网-egress) | 订阅导入、机场/节点树、健康体检、出网引擎与同步报告 |
 | [15. 界面语言与中英双语](#15-界面语言与中英双语i18n) | 中文优先的语序、语言 Cookie、Header 三个动作按钮的几何规格、词典结构、如何加一门语言与已知限制 |
 | [16. AI 媒体能力](#16-ai-媒体能力图片--视频--语音--检索) | 六个能力、三级模型与就绪度、三层测试、客户侧 API 速查、28 个错误码、安全模型、17 个环境变量、加一家上游的配方、主备部署 |
+| [18. 订阅与支付](#18-订阅与支付四档套餐--模拟支付--zpay) | 四档套餐、默认模拟支付（上线前先切真实支付）、ZPay 接入与自检清单、套餐如何限制 API 调用、回填与回滚 |
 
 ---
 
@@ -430,6 +431,7 @@ npm install
 | `MAX_BUFFERED_RESPONSE_BYTES` | 否 | 非流式上游响应缓冲上限，默认 64 MiB，超出改为透传 |
 | `AGENT_LAYER` | 否 | `on`（默认）/ `off`：Agent 加持总闸，**每个请求时读取**，改完无需重启；`off` = 完全不加持（§17） |
 | `AGENT_JOBS` | 否 | `on`（默认）/ `off`：`off` 时本机不启动 Agent 维护拍（去重、封顶、清理）；**主备部署的备机应设为 `off`**（§17） |
+| `BILLING_JOBS` | 否 | `on`（默认）/ `off`：`off` 时本机不启动 60 秒计费维护拍（到期降级、订单过期、ZPay 兜底查询、留存清理）；功能仍正确（过期是惰性的）；**主备部署的备机应设为 `off`**（§18）。支付方式与 ZPay 商户信息在设置页，不在环境变量里 |
 | `AGENT_QUEUE_CONCURRENCY` | 否 | 后台评审 / 学习作业并发数，1–8，默认 2（§17） |
 | `RELAY_TIMEOUT_MS` | 否 | 单次转发超时，默认 600000（10 分钟） |
 | `RELAY_MAX_UPSTREAM_ATTEMPTS` | 否 | 一次客户端请求最多发出的上游调用数（路由目标数与凭证池换 Key 次数共用），默认 `8`，范围 1–32 |
@@ -1146,6 +1148,8 @@ IPv4 映射 IPv6 都被拒绝，且只要解析结果里有一个被拒地址就
 
 ## 7. 用户系统
 
+> **订阅（§18）**：删除账号会清掉其订阅行与用量窗口，但**保留订单与审计事件**（财务记录，冗余保存用户名快照）。新注册账号的初始档位取自免费版套餐的 `tier`（默认 `basic`，行为不变）。
+
 控制台不再是「一个口令换一个 Cookie」的单人后台：账号存在 `users` 表里，登录与注册走同一个
 弹窗并强制图形验证码；游客照样能进控制台外壳看结构，只有面板数据需要账号。
 
@@ -1154,7 +1158,7 @@ IPv4 映射 IPv6 都被拒绝，且只要解析结果里有一个被拒地址就
 | 角色 | 怎么来的 | 能做什么 | 不能做什么 |
 | --- | --- | --- | --- |
 | 游客（无会话） | 默认状态，没有登录 | 可直接阅读 `/console/docs`；其余 `/console/**` 显示外壳与「登录后查看」遮罩，受保护操作弹出登录框 | 读不到账号或管理面板数据；所有 `/api/admin/**` 一律 `401` |
-| `member` | 自助注册（`POST /api/auth/register`）或被管理员创建 | 登录、看控制台外壳、改自己的口令（`POST /api/auth/password`）、在 `/console/my-keys` 管理**自己**的客户端 key；六个页面里五个读的是 `/api/me/**`（作用域恒为本人）：`/console`（自己的用量）、`/console/logs`（自己的请求）、`/console/models`（**我能用的模型**，含 `Route / aggregate` 徽标）、`/console/my-keys`、`/console/settings`（只读）；第六个 `/console/media`（创作室，§16）调用 `/api/v1/capabilities` 与 `/api/v1/media/**`（会话 Cookie 认证）并读 `/api/me/media/**`，同样只见本人的产物与任务；第七个 `/console/agent`（我的 Agent，§17）读 `/api/me/agent/**`，只管本人的基因、记忆与活动；默认 `basic` 档，能调的模型与对外模型名都由档位决定 | 调不动 `/api/admin/**`（`403`）；侧边栏看不到 API keys、Providers、Routes 与 Users 入口，直接访问 `/console/keys`、`/console/providers`、`/console/routes`、`/console/capabilities`、`/console/airports`、`/console/users`、`/console/intelligence` 会显示「需要管理员权限」遮罩 |
+| `member` | 自助注册（`POST /api/auth/register`）或被管理员创建 | 登录、看控制台外壳、改自己的口令（`POST /api/auth/password`）、在 `/console/my-keys` 管理**自己**的客户端 key；六个页面里五个读的是 `/api/me/**`（作用域恒为本人）：`/console`（自己的用量）、`/console/logs`（自己的请求）、`/console/models`（**我能用的模型**，含 `Route / aggregate` 徽标）、`/console/my-keys`、`/console/settings`（只读）；第六个 `/console/media`（创作室，§16）调用 `/api/v1/capabilities` 与 `/api/v1/media/**`（会话 Cookie 认证）并读 `/api/me/media/**`，同样只见本人的产物与任务；第七个 `/console/agent`（我的 Agent，§17）读 `/api/me/agent/**`，只管本人的基因、记忆与活动；第八个 `/console/billing`（订阅与账单，§18）读 `/api/me/subscription` 与 `/api/me/orders`，只管本人的套餐、用量与订单；默认 `basic` 档，能调的模型与对外模型名都由档位决定 | 调不动 `/api/admin/**`（`403`）；侧边栏看不到 API keys、Providers、Routes 与 Users 入口，直接访问 `/console/keys`、`/console/providers`、`/console/routes`、`/console/capabilities`、`/console/airports`、`/console/users`、`/console/intelligence`、`/console/subscriptions` 会显示「需要管理员权限」遮罩 |
 | `admin` | 首次启动用 `ADMIN_PASSWORD` 建出的 `admin` 账号，或被另一个管理员提权 | 全部管理动作：账号与注册开关、模型目录与档位矩阵、**模型路由（虚拟模型）与目标池**、上游与 Key；不受档位限制 | 不能停用/降级/删除自己；不能让实例失去最后一个可用管理员（服务端一律 `400`） |
 
 字段规则（服务端是唯一权威，前端只是提前拦一遍）：
@@ -1223,6 +1227,8 @@ IPv4 映射 IPv6 都被拒绝，且只要解析结果里有一个被拒地址就
 所有 `/api/admin/**` 调用完全一样。
 
 ### 7.5 注册开关
+
+> 同一页（`/console/settings`）的管理员视图还有「支付与订阅」卡片（§18）；订阅管理在仅管理员可见的 `/console/subscriptions`。
 
 - 默认**开启**：`settings` 表缺行即视为开启，装好就能注册。
 - 管理员在 `/console/settings` 拨动「Allow self-registration」，前端走
@@ -1326,6 +1332,8 @@ curl -b admin-cookies.txt -X PATCH http://127.0.0.1:3001/api/admin/settings ^
 ---
 
 ## 8. 用户档位与模型授权
+
+> **订阅与档位（§18）**：`users.tier` 现在是**订阅的投影**：购买 / 续费 / 到期 / 管理员授予都会在同一事务里把套餐的 `tier` 写到 `users.tier`，本章的三张授权矩阵与转发 403 零改动地跟随订阅。账号管理页的档位下拉已改为只读的套餐徽标；`PATCH /api/admin/users/{id}` 直改 `tier` 是应急覆盖，会被下一次订阅事件覆盖。
 
 在用户系统之上再加一层「三档用户类型 × 模型授权」：**谁能用哪个模型**由 `users.tier` 与
 `model_tier_grants` 决定，强制点在两个转发入口与 `/api/v1/models` 列表，管理界面在
@@ -1839,6 +1847,8 @@ python design/build-brand-assets.py --channel geometric   # 跳过母版，直�
 ---
 
 ## 13. 已知限制
+
+> **订阅与支付的限制**集中写在 [§18.6.1](#1861-软上限与已知局限)：Token 额度是事后计量的软上限、RPM 窗口在进程内存里、真实 ZPay 未经真实商户账号联调（真实环境待验证）、不做自动续费 / 真实退款 / 发票。
 
 诚实划界：下面是当前实现**明确不做**或**覆盖不到**的部分。按现状规划使用方式，不要指望它们。
 
@@ -2554,3 +2564,97 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 - **成本（本仓库实测，`AGENT_BENCH=1 npx vitest run tests/unit/agent/capability-bench.test.ts`，400 次，单位 ms，p50/p95）**：升级前的直通（计划 `ok:false`）0.056 / 0.152；仅能力有效的计划、请求无意图（含 `parseConversation` 与响应 `tap` 装配）0.096 / 0.243，**p95 比升级前直通多约 0.09 ms**，超出设计目标（增量 < 0.05 ms）；强意图、可用性缓存冷启动（含一次 HMAC 与卡片渲染）0.519 / 1.240（p95 增量约 +1.1 ms，在 < 1.5 ms 目标内）；缓存命中 0.280 / 0.631。无意图路径超标的原因是「只有能力有效」的计划以前零解析直通、现在要解析会话并装 `tap`；**后续优化方向**是「无意图时提前直通、不装 tap」，而不是放宽目标。触发时额外的上下文约 **300–450 token**（实测：公共头 + 单卡约 900–1100 字符），未触发时为 0。
 - **环境缺口（本仓库的验证无法替代）**：真实客户端（Claude Code / Codex / Cline / Cursor）会不会照着卡片去调、各客户端工具名表是否完整、真实上游是否拒收尾部追加的文本、真实快速模型是否稳定遵守 `NEED` 末行协议、真实部署上 `Host` / `X-Forwarded-Proto` 是否正确转发，都**没有**在真实客户端与上游里验证过；在做完之前不要对外宣称它们已验证。浏览器走查见设计文档的「实施过程发现的方案缺陷」一节对验证范围的说明。
 - **未做（留给后续，均已在设计文档登记）**：**网页文本搜索**（路由站的媒体面里不存在这项能力，需求里的「搜索」按**素材检索**解释；要做请先在媒体面新增 `web_search` 能力，然后感知层补一行 `HintSpec` 与一组词表，编译器会指出所有遗漏）、MCP / 无 shell 客户端的原生工具、日 / 韩 / 西等其他语言词表（目前由快速模型覆盖）、`request_logs` 标记「经通行证调用」、管理员自定义词表或卡片文案（会破坏「卡片全部由代码生成」，需要组织规范请用组织指引）。
+
+---
+
+## 18. 订阅与支付（四档套餐 · 模拟支付 · ZPay）
+
+> **上线前必读：默认是「模拟支付」。** 全新部署下，任何成员走完一遍收银流程就能**免费**开通任意套餐（包括企业版）。这是为了让整套流程开箱即可演示与联调；**任何面向公网的部署，请先在 `/console/settings` 的「支付与订阅」卡片把支付方式切到「真实支付 · ZPay」**。管理员页顶部在模拟模式下有常驻警示条，概览接口 `GET /api/admin/billing/overview` 的 `mockModeOn` 可供运维探测（公开的 `GET /api/billing/plans` **不会**暴露支付模式）。
+
+### 18.1 它是什么
+
+- **四个套餐**：免费版 `free` / 基础版 `basic` / 高级版 `advanced` / 企业版 `enterprise`，默认标价 **0 / 0.10 / 0.20 / 0.50 元（每 30 天）**。价格与全部限额是 `billing_plans` 表里的**数据**，管理员在 `/console/subscriptions` 的「套餐」页改，不改代码。套餐固定为这四个 id（属性可改，不增不删）。
+- **订阅即权限**：套餐决定该成员 `ar-` Key 的 ① 模型档位（经 `billing_plans.tier` 投影到 `users.tier`，现有三张授权矩阵零改动）② 每月请求数 ③ 每月 Token 数 ④ 每分钟请求数（RPM）⑤ 可持有的有效 Key 数 ⑥ AI 媒体能力日配额倍率。网关在转发**之前**一次性判定，超额直接 `429`，**不触达上游、不扣额度**。
+- **预付费、无自动续费**：ZPay 是一次性扫码支付。订阅 = 买一段时长（1–12 个 30 天周期）；到期自动回到免费版；到期前可续费叠加。同档续费顺延；**升级**（目标现价更高）立即切换，已付剩余价值按天折抵；付费期内**不能降级**（可取消订阅后再买低档，或等到期）。
+- **管理员与系统级 Key 不受套餐限制**（与既有的档位 / 媒体配额语义一致）。「根管理员」在本仓库里就是所有 `admin`（只有 `admin` / `member` 两种角色），支付配置检查集中在 `assertBillingConfigAdmin` 一个函数，将来引入 root 标记只改这一处。
+
+### 18.2 默认套餐
+
+| | 免费版 | 基础版 | 高级版 | 企业版 |
+| --- | --- | --- | --- | --- |
+| 标价 / 30 天 | 0 | 0.10 元 | 0.20 元 | 0.50 元 |
+| 模型档位 | basic | standard | premium | premium |
+| 月请求数 | 1,000 | 10,000 | 50,000 | 不限 |
+| 月 Token 数（输入+输出） | 200,000 | 2,000,000 | 10,000,000 | 不限 |
+| 每分钟请求数 | 10 | 30 | 60 | 300 |
+| 有效 Key 数 | 2 | 5 | 10 | 50 |
+| 媒体日配额倍率 | ×0.5 | ×1 | ×2 | ×5 |
+
+需求里写的是「0.1 / 0.2 / 0.5 元」三个价格对应四个版本：按顺序取 基础 0.10、高级 0.20、企业 0.50，免费为 0。这是纯数据，改价不改代码。
+
+### 18.3 管理员：配置与日常
+
+- **设置页「支付与订阅」卡片**（仅管理员）：支付方式（模拟 / 真实）、ZPay 接口地址 / 商户 ID / 商户密钥、站点公网地址（决定回调地址）、渠道（支付宝 / 微信）、回调后二次查询确认、订单有效期、套餐限额执行总开关。商户密钥用 `seal()`（AES-256-GCM）加密入库，**任何响应都不回显**，只显示 `••••` + 末四位；`scripts/rotate-encryption-key.mjs` 的 `SEALED_SETTINGS` 已包含 `billing.zpay.key_enc`。
+- **切到真实支付**：配置不完整时被拦并列出缺项；填全后还需输入确认词 `ZPAY`。**永不静默回落到模拟**：真实模式下 ZPay 不可达只会让下单失败（`502 payment_gateway_unavailable`），绝不会"顺手"开通订阅。
+- **切回模拟 / 清除密钥**：回调、主动查询、重查与节拍兜底**只依赖 ZPay 凭证是否完整，不看当前模式**，所以切回模拟后在途的真实付款仍会被正常处理；存在在途 ZPay 订单时，清除密钥被拒（`409 key_in_use`）。换成**另一个**密钥不受限，但要先在商户后台同步更换。
+- **订阅管理 `/console/subscriptions`**：订阅（增 / 删 / 改 / 查：授予、改套餐、改到期日、延长天数、清零用量、撤销）· 订单（重新查询、标记退款）· 套餐（价格 / 限额 / 文案 / 映射档位 / 启用）· 事件（审计时间线）。管理员授予的订阅可以**没有到期时间**（永久）；管理员授予不产生订单、不折抵。
+- **需人工处理的订单**：履约时用户状态可能已变（又买了别的套餐、被管理员改过、迟到的付款）。系统**永不降级、永不抛错**：钱已收则订单置 `paid`，但若无法安全地改订阅，则 `fulfilled_at` 保持空并记 `fulfillment_skipped`，订单出现在订单页「需人工处理」筛选与概览计数里；处置方式是标记退款，或手工补偿订阅后在订阅 PATCH 里带 `resolveOrderId`。
+- **账号管理页**：档位下拉改为只读的「套餐」徽标 + 「管理订阅」按钮。`PATCH /api/admin/users/{id}` 的 `tier` 仍可用（既有契约），但它是**应急覆盖**：会记 `tier_manual_override` 事件，并在下一次订阅事件时被投影覆盖——**以订阅为准**。
+
+### 18.4 接入 ZPay（协议要点与自检清单）
+
+协议按 `Z-PAY-Install` 技能实现（易支付 EPay 协议）：`POST {apiUrl}/mapi.php`（表单，**不是 JSON**，不带 `return_url`）下单；MD5 签名（过滤空值与 `sign`/`sign_type`、键名 ASCII 升序、`k=v&` 拼接、**值不做 URL 编码**、末尾直接拼密钥）；异步通知是 **GET**，应答纯文本 `success`/`fail`；`GET {apiUrl}/api.php?act=order` 主动查询兜底。回调固定顺序：取参数 → 凭证完整 → **验签（先于任何数据库访问）** → `pid` → `trade_status` → 订单 → provider → **金额（整数分比较）** → 回调后二次查询（默认开，3 秒超时）→ 幂等履约。`clientip` 取校验过的 `x-forwarded-for` 首项 / `x-real-ip`，不合法回落 `127.0.0.1`。
+
+上线清单：① 公网 HTTPS 的站点地址；② 在 ZPay 商户后台配置回调地址（设置页只读展示并可复制），`curl` 该地址应返回 `fail` 而非 404；③ `ENCRYPTION_KEY` 已备份；④ 先用 0.01–0.10 元真实小额跑一遍；⑤ 确认回调可达后再对外开放。
+
+> **真实环境待验证：** ZPay 协议依据技能文档与固定签名测试向量（`177c92cb30cabf260c9a49ad69cbe62c`）实现，并用 loopback 桩在单元 / 集成测试中覆盖了下单、验签、回调、查询、超时与宕机；**没有**用真实商户账号做过联调。不同易支付实现的 `status` 类型（整数 / 字符串）、`msg` 文案与 `img` 字段可能略有差异（解析层已对 `status`、`payurl/qrcode/img` 做兼容），设置页「测试连接」的分类只用于提示。移动端 H5 支付流程也未在真机验证。在做完之前不要对外宣称真实支付已验证。
+
+### 18.5 成员：订阅与使用
+
+`/console/billing`：当前套餐 / 到期 / 用量进度（请求、Token、Key 数，80% 起 warning、100% danger）、四张套餐卡（按钮随报价：购买 / 续费 / 升级 / 不可降级）、订单记录。结账弹窗三步：确认订单（周期、渠道、报价明细）→ 支付（模拟收银台，或 ZPay 二维码 + 每 3 秒轮询 ≤ 5 分钟）→ 结果。关闭弹窗不丢订单（保留订单有效期），回到页面可「继续支付 / 取消订单」；若已经付款，系统仍会为该订单开通，无需重复支付。同一用户同一时刻至多一张 `pending` 订单，每小时最多创建 10 张。
+
+### 18.6 套餐如何作用于 API 调用
+
+- **闸门位置**：`/api/v1/messages` 与 `/api/v1/chat/completions` 在模型授权之后、`relay` 之前调用 `authorizePlanUsage`；转发主路径不改。`/api/v1/agent`、`/api/v1/capabilities*`、`/api/v1/media/*` **不计入**套餐请求数 / RPM（媒体有自己的日配额与倍率）。
+- **判定顺序**：RPM（只读）→ 月请求数 + 月 Token 数（一条原子 `UPDATE`，N 个并发请求对限额 M 恰好放行 M 个）→ 两关都过才写入 RPM 窗口，被月额度拒绝的请求不占 RPM。
+- **拒绝形状**：`429`，`error.type=rate_limit_error`，消息以稳定前缀开头：`plan_rate_limited:`（带 `Retry-After`）/ `plan_quota_exceeded:`（带 `x-aragon-plan`）；写一行 `status=429` 的审计日志（`request_logs.error` = `plan_rate_limited` / `plan_quota_exceeded`）。上游 5xx 退还请求额度，4xx 不退。
+- **用量窗口**：免费版为 UTC 自然月；付费订阅（含永久授权）为**自 `period_start` 起每 30 天滚动的计量周期**，买 12 期的用户每 30 天获得一份新额度；续费不重置，升级 / 管理员改套餐重置。重置时刻见 `usage.resetsAt`。
+- **自查**：`GET /api/v1/plan`（`ar-` Key）返回 `{plan, period, limits, usage, exempt}`，CLI / Agent 可在撞墙前读余量。
+- **Key 数上限**：成员自助创建与 Skill 安装票据受限（`400`，消息以 `plan_key_limit:` 开头）；管理员经 `/api/admin/keys` 代建不受限但计入数量；降级后已超出上限的存量 Key **不会被吊销**，只是不能再新建。
+- **失败即关闭**：套餐读取异常时按免费版限额处理（不放行）；`billing.enforcement=off`（设置页「套餐限额执行」）一键旁路，此时只保留订阅 / 订单 / 档位投影，不再拦截请求（用量仍在计数）。
+
+### 18.6.1 软上限与已知局限
+
+- **Token 额度是事后计量的软上限**：预占只数请求，不估算 Token；一次放行的请求最多使该窗口超出"该请求自身的 Token 数"。流式请求中途断开没有 Token 数则不计。请求数是硬上限。
+- **成本（本仓库实测，`BILLING_BENCH=1 npx vitest run tests/unit/billing/gate-bench.test.ts`，400 次放行请求，内存库）**：闸门 p50 0.046 ms / p95 0.139 ms，在 < 0.3 ms 的设计目标内；转发主路径不改，被拒请求不触达上游。
+- **RPM 窗口在进程内存里**：重启清零、多实例不共享（项目本就声明单进程单实例）。
+- **回填覆盖不到 RPM 与 Key 数**（见 18.8）：免费版默认 RPM = 10 对 Agent 类客户端偏紧，可直接在「套餐」页调高（数据，无需发版）。
+- **不做**：自动续费 / 代扣、套餐新增删除与年付优惠、向 ZPay 发起真实退款（「标记退款」只记账，请在 ZPay 后台手工退款）、发票、邮件 / 站内信通知、多实例共享 RPM。
+
+### 18.7 API 速查
+
+| 路由 | 守卫 | 说明 |
+| --- | --- | --- |
+| `GET /api/billing/plans` | 公开 | 套餐目录（不含支付模式） |
+| `GET /api/billing/zpay/notify` | 外部（验签） | ZPay 异步通知，纯文本应答 |
+| `GET /api/v1/plan` | `ar-` Key | Key 持有者自查套餐与余量 |
+| `GET /api/me/subscription` · `GET …/quote` · `POST …/cancel` | 会话 | 当前订阅 / 报价 / 取消 |
+| `GET·POST /api/me/orders` · `GET·DELETE /api/me/orders/{id}` · `POST …/{id}/mock-pay` | 会话 | 订单与模拟收银台 |
+| `GET·PATCH /api/admin/billing/config` · `POST …/config/test` | 管理员 | 支付配置与连通性测试 |
+| `GET /api/admin/billing/plans` · `PATCH …/plans/{id}` | 管理员 | 套餐 |
+| `GET·POST /api/admin/billing/subscriptions` · `GET·PATCH·DELETE …/subscriptions/{userId}` | 管理员 | 订阅增删改查 |
+| `GET /api/admin/billing/orders` · `GET …/orders/{id}` · `POST …/requery` · `POST …/mark-refunded` | 管理员 | 订单、重查、标记退款 |
+| `GET /api/admin/billing/overview` · `GET …/events` | 管理员 | 概览与审计时间线 |
+
+信封沿用 `{data}` / `{error:{message,code}}`；金额一律**整数分**（字段名以 `Cents` 结尾），时间为 epoch 毫秒。稳定错误码：`invalid_plan` `invalid_periods` `invalid_pay_type` `downgrade_not_allowed` `permanent_grant_no_renew` `plan_not_purchasable` `order_rate_limited` `payment_gateway_unavailable` `billing_not_configured` `confirmation_required` `key_in_use` `admin_not_billable` `nothing_to_cancel` `order_not_cancellable` `not_a_mock_order` `mock_mode_off` `order_not_pending` `not_a_zpay_order` `order_not_refundable` `subscription_exists` `no_subscription` `free_plan_immutable_field` `order_superseded` `order_not_pending_attention`（改名即破坏性变更）。
+
+### 18.8 升级、回填与回滚
+
+- **升级**：首次启动自动建 5 张表（`billing_plans` / `subscriptions` / `payment_orders` / `subscription_events` / `plan_usage`）、写入默认套餐（`INSERT OR IGNORE`，重启不覆盖管理员改动），并做一次**存量用户回填**：以 `users.tier` 映射基线套餐（basic→免费、standard→基础、premium→高级），再向上取第一个能容纳其近 30 天请求数与 Token 数的套餐，授予**永久**授权（`source='legacy'`）；免费且容得下的用户不建行。以设置键 `billing.backfill_done` 标记完成，之后清空订阅表也不会重复回填。**回填不覆盖 RPM 与 Key 数**（存量 Key 不吊销，只禁新建）。可先把「套餐限额执行」设为关观察一段时间。
+- **环境变量**：仅 `BILLING_JOBS=on|off`（默认 on）。`off` 不起 60 秒维护节拍（到期降级、订单过期、ZPay 兜底查询、留存清理）；功能仍然正确，因为过期是**惰性 + 节拍双保险**，读到 `period_end <= now` 即当场降级。其余配置都在设置页，不在环境变量里。
+- **留存**：用量窗口 400 天、事件 730 天、终态非财务订单（失败 / 取消 / 过期）400 天；`paid` / `refunded` 订单与事件**不随账号删除而删除**（只删当前态订阅与用量，订单冗余保存 `username_snapshot`）。
+- **回滚**：删除 5 张表与 `billing.*` 设置键即可还原；`users.tier` 保留当前值（本来就是合法 tier）。软回滚：`billing.enforcement=off` + `BILLING_JOBS=off`。
+
+### 18.9 验证与范围
+
+单元 / 集成 / UI 测试覆盖：定价与折抵表驱动、签名固定向量、回调十步、并发履约只开通一次、履约漂移五种分支、下单并发协议（`order_superseded`）、用量窗口滚动、闸门原子预占与失败即关闭、Key 数上限、媒体倍率、回填、维护节拍、密钥泄漏扫描、路由鉴权矩阵；集成测试用真实 socket 与 loopback 桩 ZPay 走完「模拟支付全流程」「真实支付全流程（含重复回调、篡改金额、网关宕机）」「升级折抵与到期」。**未覆盖**：真实 ZPay 商户账号联调、真机 H5 支付、真实客户端（Claude Code / Codex 等）在 429 下的行为。

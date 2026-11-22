@@ -9,6 +9,7 @@ import { agent } from '@/i18n/messages/en/agent';
 import { agentCapability } from '@/i18n/messages/en/agent-capability';
 import { api } from '@/i18n/messages/en/api';
 import { auth } from '@/i18n/messages/en/auth';
+import { billing } from '@/i18n/messages/en/billing';
 import { capability } from '@/i18n/messages/en/capability';
 import { common } from '@/i18n/messages/en/common';
 import { egress } from '@/i18n/messages/en/egress';
@@ -39,6 +40,7 @@ export const en = {
   ...agentCapability,
   ...intelligence,
   ...intelligenceCapability,
+  ...billing,
 };
 
 /** Every key the console can translate. Chinese must define exactly the same set. */

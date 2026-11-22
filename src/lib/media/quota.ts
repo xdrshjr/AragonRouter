@@ -16,6 +16,7 @@
  */
 
 import { getApiKey } from '@/lib/apikeys';
+import { resolveMediaQuotaPct } from '@/lib/billing/entitlement';
 import { execute, queryAll, queryOne } from '@/lib/db';
 import { getUserById } from '@/lib/users';
 import { appendCapabilityEvent } from './credentials/events';
@@ -180,8 +181,18 @@ export function resolveDailyLimit(scope: QuotaScope, capabilityId: CapabilityId)
   const override = findQuotaRow(scope, capabilityId)?.daily_limit;
   if (override !== null && override !== undefined) return Number(override);
   const row = getCapability(capabilityId);
-  if (row) return Number(row.default_daily_limit);
-  return getCapabilityDefinition(capabilityId).defaultDailyLimit;
+  const base = row ? Number(row.default_daily_limit) : getCapabilityDefinition(capabilityId).defaultDailyLimit;
+  return scalePlanQuota(scope, base);
+}
+
+/**
+ * Subscription multiplier (spec 5.6): an account's plan scales the default daily limit.
+ * A default of 0 (unlimited) stays unlimited, and a system-level key has no plan.
+ */
+function scalePlanQuota(scope: QuotaScope, base: number): number {
+  if (scope.scopeType !== 'user' || base <= 0) return base;
+  const pct = resolveMediaQuotaPct(scope.scopeId);
+  return pct === 100 ? base : Math.ceil((base * pct) / 100);
 }
 
 /** What `GET /api/v1/capabilities` reports about the caller's own quota. */

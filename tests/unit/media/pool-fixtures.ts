@@ -11,7 +11,7 @@ import { createProvider } from '@/lib/media/providers/crud';
 import type { NewProviderInput } from '@/lib/media/providers/crud';
 import type { CapabilityProviderRow } from '@/lib/media/types';
 import { clearRateWindow } from '@/lib/provider-credentials/rate-window';
-import { prepareTestEnv } from '../test-helpers';
+import { prepareTestEnv, useDefaultMediaQuota } from '../test-helpers';
 
 /** The fixed clock of the pool tests; every function under test takes it as `now`. */
 export const NOW = 1_700_000_000_000;
@@ -24,6 +24,8 @@ export function resetMediaPool(): void {
   delete process.env.MEDIA_PROBE_THROTTLE_MS;
   clearRateWindow();
   ensureCapabilityCatalog();
+  // A member is on the free plan (media multiplier 50): these suites test the capability default.
+  useDefaultMediaQuota();
 }
 
 /** An `ai_image` upstream on the Seedream preset (a header-only probe recipe). */

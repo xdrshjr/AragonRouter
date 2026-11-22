@@ -18,7 +18,7 @@ import {
   type QuotaScope,
 } from '@/lib/media/quota';
 import { quotaUnitsFor } from '@/lib/media/registry';
-import { prepareTestEnv } from '../test-helpers';
+import { prepareTestEnv, useDefaultMediaQuota } from '../test-helpers';
 import { NOW, adminCaller, memberCaller, systemKeyCaller } from './caller-fixtures';
 
 const USER: QuotaScope = { scopeType: 'user', scopeId: 'user-1' };
@@ -56,6 +56,7 @@ function quotaEvents(): string[] {
 
 beforeEach(() => {
   prepareTestEnv();
+  useDefaultMediaQuota();
 });
 
 describe('dayStartOf and the reset hint', () => {

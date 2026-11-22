@@ -1,4 +1,4 @@
-import { resetDbForTests } from '@/lib/db';
+import { execute, resetDbForTests } from '@/lib/db';
 import { SESSION_COOKIE, createSession } from '@/lib/sessions';
 import {
   createUser,
@@ -30,6 +30,15 @@ export function prepareTestEnv(): void {
   process.env.DATABASE_PATH = ':memory:';
   delete process.env.COOKIE_SECURE;
   resetDbForTests();
+}
+
+/**
+ * Pin every plan's media multiplier to 100 so a test about the capability default (a member
+ * is on the free plan, whose seeded multiplier is 50) keeps asserting the default. The
+ * multiplier itself is covered in `tests/unit/billing/entitlement-gate.test.ts`.
+ */
+export function useDefaultMediaQuota(): void {
+  execute('UPDATE billing_plans SET media_quota_pct = 100');
 }
 
 /**

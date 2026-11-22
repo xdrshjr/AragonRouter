@@ -26,6 +26,7 @@ import {
 import type { ApiKeyPublic, ProviderPublic, RegistrationSetting } from '@/components/console/types';
 import { MeAccountPanel } from '@/components/console/me/MeAccountPanel';
 import { AlertWebhookCard } from '@/components/console/settings/AlertWebhookCard';
+import { PaymentSettingsCard } from '@/components/console/settings/PaymentSettingsCard';
 
 /** Session lifetime documented by C3 (seven days). */
 const SESSION_TTL_DAYS = 7;
@@ -344,6 +345,8 @@ export function SettingsPanel(): ReactNode {
       </Card>
 
       {canManageAccounts ? <AlertWebhookCard /> : null}
+
+      {canManageAccounts ? <PaymentSettingsCard /> : null}
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <Card>

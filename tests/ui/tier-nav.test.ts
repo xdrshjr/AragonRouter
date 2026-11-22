@@ -71,8 +71,10 @@ const LOGS_HREF = `${CONSOLE_BASE_PATH}/logs`;
 const SETTINGS_HREF = `${CONSOLE_BASE_PATH}/settings`;
 const AGENT_HREF = `${CONSOLE_BASE_PATH}/agent`;
 const INTELLIGENCE_HREF = `${CONSOLE_BASE_PATH}/intelligence`;
+const BILLING_HREF = `${CONSOLE_BASE_PATH}/billing`;
+const SUBSCRIPTIONS_HREF = `${CONSOLE_BASE_PATH}/subscriptions`;
 
-/** C-SHELL: the seven `requiresAuth` pages any signed-in account may enter (the Studio is one). */
+/** C-SHELL: the eight `requiresAuth` pages any signed-in account may enter (Studio, Billing). */
 const MEMBER_HREFS = [
   CONSOLE_BASE_PATH,
   MODELS_HREF,
@@ -80,10 +82,11 @@ const MEMBER_HREFS = [
   AGENT_HREF,
   LOGS_HREF,
   MY_KEYS_HREF,
+  BILLING_HREF,
   SETTINGS_HREF,
 ];
 
-/** C-SHELL: the seven `adminOnly` pages that manage the whole instance. */
+/** C-SHELL: the eight `adminOnly` pages that manage the whole instance. */
 const ADMIN_ONLY_HREFS = [
   KEYS_HREF,
   PROVIDERS_HREF,
@@ -92,6 +95,7 @@ const ADMIN_ONLY_HREFS = [
   CAPABILITIES_HREF,
   INTELLIGENCE_HREF,
   USERS_HREF,
+  SUBSCRIPTIONS_HREF,
 ];
 
 /** The nav entry for `href`, or a loud failure (a missing entry is the bug). */
@@ -119,7 +123,7 @@ function model(overrides: Partial<ModelPublic> = {}): ModelPublic {
 }
 
 describe('C-SHELL: the marking table decides who may see and enter a page', () => {
-  it('marks the seven member surfaces as requiresAuth', () => {
+  it('marks the eight member surfaces as requiresAuth', () => {
     for (const href of MEMBER_HREFS) {
       const item = navItem(href);
       expect(item.requiresAuth, href).toBe(true);
@@ -129,7 +133,7 @@ describe('C-SHELL: the marking table decides who may see and enter a page', () =
     }
   });
 
-  it('marks the seven instance-wide surfaces as adminOnly', () => {
+  it('marks the eight instance-wide surfaces as adminOnly', () => {
     for (const href of ADMIN_ONLY_HREFS) {
       const item = navItem(href);
       expect(item.adminOnly, href).toBe(true);
@@ -139,7 +143,7 @@ describe('C-SHELL: the marking table decides who may see and enter a page', () =
   });
 
   it('gives every entry exactly one access marker', () => {
-    expect(NAV_ITEMS).toHaveLength(16);
+    expect(NAV_ITEMS).toHaveLength(18);
     for (const item of NAV_ITEMS) {
       const markers = [item.adminOnly === true, item.requiresAuth === true, item.public === true];
       expect(markers.filter(Boolean), item.href).toHaveLength(1);
@@ -155,7 +159,7 @@ describe('C-SHELL: the marking table decides who may see and enter a page', () =
     const admin = visibleNavItems(ADMIN).map((item) => item.href);
 
     expect(admin).toEqual(NAV_ITEMS.map((item) => item.href));
-    // A member sees the seven requiresAuth pages and the public reference ...
+    // A member sees the eight requiresAuth pages and the public reference ...
     expect(member).toEqual([...MEMBER_HREFS.slice(0, -1), '/console/install', '/console/docs', SETTINGS_HREF]);
     expect(member).toContain(MEDIA_HREF);
     expect(member).toContain(CONSOLE_BASE_PATH);
@@ -163,7 +167,9 @@ describe('C-SHELL: the marking table decides who may see and enter a page', () =
     expect(member).toContain(MODELS_HREF);
     expect(member).toContain(SETTINGS_HREF);
     expect(member).toContain(MY_KEYS_HREF);
+    expect(member).toContain(BILLING_HREF);
     // ... and none of the instance-wide ones.
+    expect(member).not.toContain(SUBSCRIPTIONS_HREF);
     expect(member).not.toContain(KEYS_HREF);
     expect(member).not.toContain(PROVIDERS_HREF);
     expect(member).not.toContain(USERS_HREF);

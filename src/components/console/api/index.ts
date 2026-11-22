@@ -329,3 +329,109 @@ export {
   updateAgentMemory,
 } from './agent';
 export type { GeneImportOutcome, GeneQuery, InboxCount, InboxEdits, MemoryQuery, RunQuery } from './agent';
+
+/**
+ * Subscription and billing (`/api/billing/plans`, `/api/me/subscription|orders`,
+ * `/api/admin/billing/**`). The member client, the administrator client and the wire shapes
+ * live in their own files; the vocabularies (plan ids, order statuses, event kinds) are
+ * re-exported with them so a panel never restates a list the server owns.
+ */
+export {
+  MY_ORDERS_PAGE_SIZE,
+  buildMyOrdersQuery,
+  buildQuoteQuery,
+  cancelMyOrder,
+  cancelMySubscription,
+  createMyOrder,
+  getMyOrder,
+  getMySubscription,
+  getSubscriptionQuote,
+  listMyOrders,
+  listPlanCards,
+  mockPayOrder,
+} from './billing';
+export type { CreateOrderInput, MockOutcome, MockPayResult, MyOrdersQuery } from './billing';
+export {
+  ADMIN_BILLING_MAX_LIMIT,
+  ADMIN_BILLING_PAGE_SIZE,
+  buildAdminEventsQuery,
+  buildAdminOrdersQuery,
+  buildAdminSubscriptionsQuery,
+  getAdminOrder,
+  getAdminSubscription,
+  getBillingConfig,
+  getBillingOverview,
+  grantSubscription,
+  listAdminOrders,
+  listAdminPlans,
+  listAdminSubscriptions,
+  listBillingEvents,
+  markAdminOrderRefunded,
+  requeryAdminOrder,
+  revokeAdminSubscription,
+  testBillingConnection,
+  updateAdminPlan,
+  updateAdminSubscription,
+  updateBillingConfig,
+} from './billing-admin';
+export type {
+  AdminEventsQuery,
+  AdminOrdersQuery,
+  AdminSubscriptionsQuery,
+  BillingPage,
+  SubscriptionStatusFilter,
+} from './billing-admin';
+export {
+  MODEL_TIERS,
+  ORDER_STATUSES,
+  PAY_TYPES,
+  PLAN_IDS,
+  TERMINAL_ORDER_STATUSES,
+} from './billing-shapes';
+export type {
+  CreatedOrder,
+  LocalizedText,
+  ModelTier,
+  MySubscription,
+  OrderAction,
+  OrderDetail,
+  OrderPayType,
+  OrderStatus,
+  OrderView,
+  OrdersPage,
+  PayInstruction,
+  PayType,
+  PaymentInfo,
+  PaymentProviderId,
+  PlanActions,
+  PlanCard,
+  PlanId,
+  PlanLimits,
+  PlanSummary,
+  Quote,
+  SubscriptionSource,
+  SubscriptionState,
+  SubscriptionStatus,
+  UsageSnapshot,
+} from './billing-shapes';
+export { BILLING_EVENT_KINDS } from './billing-admin-shapes';
+export type {
+  AdminOrderDetail,
+  AdminOrderRow,
+  AdminPlan,
+  AdminPlanPatch,
+  AdminSubscriptionDetail,
+  AdminSubscriptionRow,
+  BillingConfigPatch,
+  BillingConfigView,
+  BillingEventKind,
+  BillingEventView,
+  BillingOverview,
+  ConnectionResult,
+  ConnectionTest,
+  GrantSubscriptionInput,
+  MarkRefundedInput,
+  RequeryResult,
+  UpdateSubscriptionInput,
+  ZpayConfigView,
+} from './billing-admin-shapes';

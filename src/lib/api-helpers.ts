@@ -6,6 +6,7 @@ import {
   type ApiKeyAuthRecord,
 } from '@/lib/apikeys';
 import { isSecureRequest } from '@/lib/auth';
+import { mapBillingError } from '@/lib/billing/errors';
 import { EncryptionError } from '@/lib/crypto';
 import { ConfigurationError, getMaxRequestBodyBytes } from '@/lib/env';
 import { insertRequestLog } from '@/lib/logs';
@@ -535,6 +536,8 @@ function decideModelAccess(
  */
 export function mapDomainError(error: unknown): Response | null {
   if (error instanceof MediaError) return mediaErrorResponse(error);
+  const billing = mapBillingError(error);
+  if (billing) return billing;
   if (
     error instanceof ApiKeyValidationError ||
     error instanceof ProviderValidationError ||

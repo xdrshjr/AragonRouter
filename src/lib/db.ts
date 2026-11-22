@@ -1,6 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { SKILL_INSTALL_SCHEMA_DDL } from '@/lib/skill-install/schema';
+import {
+  BILLING_ADDITIVE_COLUMNS,
+  BILLING_ADDITIVE_COLUMN_INDEXES,
+  BILLING_SCHEMA_DDL,
+  BILLING_SEED_SQL,
+} from '@/lib/billing/schema';
 import { getDatabasePath } from '@/lib/env';
 import { migrateLegacyProviderKeys } from '@/lib/provider-credentials/legacy-migration';
 import {
@@ -483,7 +489,16 @@ CREATE INDEX IF NOT EXISTS idx_provider_egress_airports_airport
 `.trim() +
   // The media capability plane is a parallel set of tables; its DDL lives in its own file.
   '\n\n' +
-  MEDIA_SCHEMA_DDL + '\n' + SKILL_INSTALL_SCHEMA_DDL + '\n\n' + AGENT_SCHEMA_DDL;
+  MEDIA_SCHEMA_DDL +
+  '\n' +
+  SKILL_INSTALL_SCHEMA_DDL +
+  '\n\n' +
+  AGENT_SCHEMA_DDL +
+  // Subscription & billing: five tables plus the idempotent default plan catalogue.
+  '\n\n' +
+  BILLING_SCHEMA_DDL +
+  '\n\n' +
+  BILLING_SEED_SQL;
 
 /** One column that must exist on an already-deployed table. */
 export interface AdditiveColumn {
@@ -609,6 +624,7 @@ export const ADDITIVE_COLUMNS: readonly AdditiveColumn[] = [
   ...MEDIA_ADDITIVE_COLUMNS,
   // Agent layer: which augmentations a request carried (`r1g2m3`); NULL = none.
   ...AGENT_ADDITIVE_COLUMNS,
+  ...BILLING_ADDITIVE_COLUMNS,
 ];
 
 /**
@@ -652,6 +668,7 @@ const ADDITIVE_COLUMN_INDEXES: readonly { table: string; sql: string }[] = [
   },
   ...MEDIA_ADDITIVE_COLUMN_INDEXES,
   ...AGENT_ADDITIVE_COLUMN_INDEXES,
+  ...BILLING_ADDITIVE_COLUMN_INDEXES,
 ];
 
 /**

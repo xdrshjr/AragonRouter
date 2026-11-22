@@ -1,3 +1,5 @@
+import { appendEvent } from '@/lib/billing/events';
+import { getDefaultPlanTier } from '@/lib/billing/plans';
 import { newId } from '@/lib/crypto';
 import { execute, nullable, queryAll, queryOne, withTransaction } from '@/lib/db';
 import { getAdminPassword } from '@/lib/env';
@@ -226,7 +228,11 @@ export interface CreateUserInput {
 export function createUser(input: CreateUserInput, now: number = Date.now()): UserPublic {
   const username = requireValidUsername(input.username);
   const role = normalizeRole(input.role);
-  const tier = normalizeUserTier(input.tier);
+  // A new account starts on the free plan's tier (still `basic` on a default catalogue).
+  const tier =
+    input.tier === undefined || input.tier === null
+      ? getDefaultPlanTier()
+      : normalizeUserTier(input.tier);
   const displayName = normalizeDisplayName(input.displayName);
   const password = requireStrongPassword(input.password, username);
   if (findRowByUsername(username)) {
@@ -530,6 +536,21 @@ export function updateUser(
       'WHERE id = ?',
     [nullable(nextDisplayName), nextRole, nextStatus, nextTier, Math.trunc(now), target.id],
   );
+
+  if (nextTier !== target.tier) {
+    // The subscription owns `users.tier` (B-1); a direct edit is an emergency override that
+    // the next subscription event will project over, so leave a trace of it.
+    appendEvent(
+      {
+        userId: target.id,
+        kind: 'tier_manual_override',
+        fromPlan: target.tier,
+        toPlan: nextTier,
+        actor: options.actorId ? `admin:${options.actorId}` : 'system',
+      },
+      Math.trunc(now),
+    );
+  }
 
   // A disabled account must lose its sessions immediately, otherwise an already
   // authenticated cookie keeps working until it expires.
