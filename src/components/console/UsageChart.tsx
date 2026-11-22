@@ -65,6 +65,7 @@ export function UsageChart({ stats, className }: UsageChartProps): ReactNode {
               setMetric(value);
             }}
             label="Chart metric"
+            className="grid grid-cols-2 sm:inline-flex"
           />
         }
       >

@@ -43,12 +43,13 @@ import './globals.css';
  */
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getServerTranslator();
+  const description = t('meta.site.description');
   return {
     title: {
       default: t('meta.site.defaultTitle'),
       template: t('meta.site.titleTemplate'),
     },
-    description: t('meta.site.description'),
+    description,
     applicationName: 'AragonRouter',
     /**
      * iOS standalone hints. `capable: true` emits
@@ -70,7 +71,7 @@ export async function generateMetadata(): Promise<Metadata> {
       type: 'website',
       siteName: 'AragonRouter',
       title: t('meta.site.openGraphTitle'),
-      description: t('meta.site.openGraphDescription'),
+      description,
       images: [
         {
           url: '/brand-mark.png',

@@ -21,7 +21,7 @@ import { AuthGuard } from '@/components/console/AuthGuard';
 import { Sidebar } from '@/components/console/Sidebar';
 import { ToastProvider } from '@/components/ui/Toast';
 import type { UserPublic } from '@/components/console/types';
-import { renderWithLocale } from './support/i18n';
+import { en, renderWithLocale, zh } from './support/i18n';
 
 const SRC = fileURLToPath(new URL('../../src/', import.meta.url));
 
@@ -62,7 +62,8 @@ function renderShell(
   locale: 'en' | 'zh-CN',
 ): string {
   route.pathname = pathname;
-  const guarded = createElement(AuthGuard, null, createElement('div', null, 'panel'));
+  const panel = createElement('div', { 'data-testid': 'console-panel' });
+  const guarded = createElement(AuthGuard, null, panel);
   const withProvider = createElement(AuthProvider, { initialState: state, children: guarded });
   const tree = createElement(ToastProvider, { children: withProvider });
   return renderWithLocale(tree as ReactNode, locale);
@@ -71,7 +72,9 @@ function renderShell(
 /** The English sentences the console shipped before this round. */
 const EN_FRAGMENTS = [
   'Skip to content',
-  'Relay console',
+  en('shell.product.definition'),
+  en('shell.product.tagline'),
+  en('shell.product.intro'),
   'Platform',
   'Console sections',
   'Console navigation',
@@ -100,7 +103,7 @@ const EN_FRAGMENTS = [
 
 const ZH_ANCHORS = [
   '跳到主要内容',
-  '转发控制台',
+  zh('shell.product.definition'),
   '平台',
   '控制台分区',
   '控制台导航',
@@ -131,7 +134,7 @@ describe('the guest shell speaks Chinese', () => {
     expect(rail).toContain('登录后即可打开你的页面');
     expect(rail).toContain('客户端流量由');
     expect(rail).toContain('转发');
-    expect(rail).not.toContain('Relay console');
+    expect(rail).not.toContain(en('shell.product.definition'));
     expect(rail).not.toContain('Client traffic is served from');
   });
 });
@@ -178,12 +181,12 @@ describe('the administrator shell speaks Chinese', () => {
   });
 });
 
-describe('the English shell is unchanged (INV-2)', () => {
-  it('still renders the original sentences, byte for byte', () => {
+describe('英文外壳', () => {
+  it('产品定义与导航均使用英文', () => {
     const markup = renderShell({ status: 'guest' }, '/console', 'en');
     for (const fragment of [
       'Skip to content',
-      'Relay console',
+      en('shell.product.definition'),
       'Platform',
       'Console sections',
       'Sign in to view this panel',
@@ -193,6 +196,7 @@ describe('the English shell is unchanged (INV-2)', () => {
       expect(markup, fragment).toContain(fragment);
     }
     expect(markup).not.toContain('登录');
+    expect(markup).not.toContain(zh('shell.product.definition'));
   });
 });
 
@@ -273,6 +277,52 @@ describe('static sanity of the shell sources', () => {
 describe('a detached render still works', () => {
   it('renders the sidebar with no provider, in English', () => {
     const markup = renderToStaticMarkup(createElement(Sidebar));
-    expect(markup).toContain('Relay console');
+    expect(markup).toContain(en('shell.product.definition'));
+  });
+});
+
+describe.each([['en', en], ['zh-CN', zh]] as const)('%s 产品介绍', (locale, t) => {
+  const panel = 'data-testid="console-panel"';
+  const mainOf = (markup: string) => {
+    const main = /<main id="console-main"[^>]*>([\s\S]*?)<\/main>/.exec(markup);
+    expect(main).not.toBeNull();
+    return main![1]!;
+  };
+
+  it.each([
+    [{ status: 'loading' }, false],
+    [{ status: 'guest' }, false],
+    [{ status: 'authenticated', user: MEMBER }, true],
+    [{ status: 'authenticated', user: ADMIN }, true],
+  ] as const)('概览介绍独立于会话与面板 %j', (state, hasPanel) => {
+    for (const path of ['/console', '/console/']) {
+      const main = mainOf(renderShell(state, path, locale));
+      for (const key of ['shell.product.tagline', 'shell.product.intro'] as const) {
+        expect(main.split(t(key))).toHaveLength(2);
+      }
+      expect(main.includes(panel)).toBe(hasPanel);
+    }
+  });
+
+  it('空路径和子页沿用原有的面板权限', () => {
+    for (const [path, user, hasPanel] of [
+      [null, null, false], ['/console/unknown', null, false],
+      ['/console/logs', MEMBER, true], ['/console/docs', null, true],
+      ['/console/users', MEMBER, false],
+    ] as const) {
+      const state = user ? { status: 'authenticated', user } as const : { status: 'guest' } as const;
+      const main = mainOf(renderShell(state, path, locale));
+      expect(main).not.toContain(t('shell.product.tagline'));
+      expect(main).not.toContain(t('shell.product.intro'));
+      expect(main.includes(panel)).toBe(hasPanel);
+    }
+  });
+
+  it('首页链接仅以字标命名，定义紧跟链接', () => {
+    const rail = renderWithLocale(createElement(Sidebar), locale);
+    const brand = /<a\b[^>]*href="\/console"[^>]*>(.*?)<\/a><p\b[^>]*>([^<]+)<\/p>/s.exec(rail);
+    expect(brand?.[1]).toContain('AragonRouter</span>');
+    expect(brand?.[1]).not.toContain(t('shell.product.definition'));
+    expect(brand?.[2]).toBe(t('shell.product.definition'));
   });
 });

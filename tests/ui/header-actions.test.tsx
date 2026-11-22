@@ -28,7 +28,7 @@ import {
   HEADER_ACTION_ICON_SIZE,
   HEADER_ACTION_LABEL_CLASS,
 } from '@/components/console/header-actions';
-import { en, renderWithLocale } from './support/i18n';
+import { en, renderWithLocale, zh } from './support/i18n';
 import { attrOf, openTags } from './media/support/html';
 
 const SRC = fileURLToPath(new URL('../../src/', import.meta.url));
@@ -71,11 +71,15 @@ function authValue(patch: Partial<AuthContextValue>): AuthContextValue {
   };
 }
 
-function renderTopbar(locale: 'en' | 'zh-CN', patch: Partial<AuthContextValue> = {}): string {
+function renderTopbar(
+  locale: 'en' | 'zh-CN',
+  patch: Partial<AuthContextValue> = {},
+  pathname: string | null = '/console',
+): string {
   const tree = createElement(
     AuthContext.Provider,
     { value: authValue(patch) },
-    createElement(Topbar, { pathname: '/console', onOpenNav: () => undefined }),
+    createElement(Topbar, { pathname, onOpenNav: () => undefined }),
   );
   return renderWithLocale(tree as ReactNode, locale);
 }
@@ -196,6 +200,30 @@ describe('the buttons show the state you would get (AC-11)', () => {
 });
 
 describe('the header speaks one language at a time (AC-19)', () => {
+  it.each([['en', en], ['zh-CN', zh]] as const)('%s 页头按路径展示第二行', (locale, t) => {
+    function paragraphClasses(header: string, content: string): string[] {
+      const paragraph = openTags(header, 'p').find((tag) => header.includes(tag + content + '</p>'));
+      expect(paragraph, content).toBeDefined();
+      return (attrOf(paragraph!, 'class') ?? '').split(/\s+/);
+    }
+
+    for (const path of ['/console', '/console/']) {
+      const header = renderTopbar(locale, {}, path);
+      const definition = paragraphClasses(header, t('shell.product.definition'));
+      expect(definition).toEqual(expect.arrayContaining(['hidden', 'sm:block', 'lg:hidden']));
+      expect(definition.join(' ')).not.toMatch(/truncate|nowrap|overflow-hidden|line-clamp/);
+      const hint = paragraphClasses(header, t('nav.overview.hint'));
+      expect(hint).toEqual(expect.arrayContaining(['hidden', 'lg:block']));
+      expect(hint).not.toContain('sm:block');
+    }
+    for (const path of [null, '/console/unknown', '/console/logs']) {
+      const header = renderTopbar(locale, {}, path);
+      expect(header).not.toContain(t('shell.product.definition'));
+      const hint = path === '/console/logs' ? 'nav.logs.hint' : 'nav.overview.hint';
+      expect(paragraphClasses(header, t(hint))).toEqual(expect.arrayContaining(['hidden', 'sm:block']));
+    }
+  });
+
   it('renders the guest header in Chinese with no English fragment left', () => {
     const markup = renderTopbar('zh-CN');
     for (const fragment of EN_FRAGMENTS_IN_ZH) {

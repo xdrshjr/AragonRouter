@@ -50,6 +50,14 @@ describe('key sets', () => {
 });
 
 describe('translation coverage', () => {
+  it.each([
+    [en, 'AI Routing and Co-Evolution Platform'],
+    [zhCN, 'AI 协同进化路由平台'],
+  ] as const)('页面摘要包含当前语言的完整产品定义', (messages, definition) => {
+    expect(messages['shell.product.definition']).toBe(definition);
+    expect(messages['meta.site.description']).toContain(definition);
+  });
+
   it('translates every key it is supposed to translate', () => {
     const untranslated = EN_KEYS.filter((key) => {
       if (NON_TRANSLATED_KEYS.has(key)) return false;

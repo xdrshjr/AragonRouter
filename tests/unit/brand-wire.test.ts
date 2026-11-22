@@ -222,14 +222,16 @@ describe('the three consumer surfaces render BrandMark', () => {
     });
   }
 
-  it('the console rail clips the lockup instead of overflowing at 224-320px', () => {
+  it('侧栏只裁切字标，链接后的产品定义可自然换行', () => {
     const sidebar = readFileSync(join(ROOT, 'src/components/console/Sidebar.tsx'), 'utf8');
-    // The narrow-width policy: a shrinkable, clipped brand row (BrandMark itself
-    // also clips the wordmark) plus a truncating subtitle.
-    expect(sidebar).toMatch(/min-w-0/);
-    expect(sidebar).toMatch(/overflow-hidden/);
-    expect(sidebar).toMatch(/truncate/);
-    expect(sidebar).toMatch(/<BrandMark size=\{28\} withWordmark \/>/);
+    const brand = /<Link href="\/console"([^>]+)>\s*<BrandMark size=\{28\} withWordmark \/>/
+      .exec(sidebar);
+    expect(brand?.[1]).toContain('min-w-0');
+    expect(brand?.[1]).toContain('overflow-hidden');
+    const definition = /<\/Link>\s*<p className="([^"]+)">\{t\('shell\.product\.definition'\)\}/
+      .exec(sidebar);
+    expect(definition?.[1]).toContain('leading-4');
+    expect(definition?.[1]).not.toMatch(/truncate|overflow-hidden|nowrap|line-clamp/);
   });
 
   it('the root layout keeps the brand out of an icons object (App Router convention)', () => {

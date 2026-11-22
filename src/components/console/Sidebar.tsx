@@ -56,16 +56,14 @@ export function Sidebar({ onNavigate }: SidebarProps): React.ReactNode {
   const bottom = items.filter((item) => item.placement === 'bottom');
   return <nav aria-label={t('shell.sections.label')}
     className="flex h-full min-h-0 flex-col gap-5 px-3 py-4">
-    <Link href="/console" onClick={onNavigate}
-      className="flex min-w-0 shrink-0 items-center gap-2 rounded-md px-2 py-1
-        focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand">
-      <span className="block min-w-0 overflow-hidden">
+    <div className="flex min-w-0 shrink-0 flex-col gap-0.5 px-2 py-1">
+      <Link href="/console" onClick={onNavigate}
+        className="flex min-w-0 items-center overflow-hidden rounded-md
+          focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand">
         <BrandMark size={28} withWordmark />
-        <span className="mt-0.5 block truncate pl-9 text-[11px] leading-4 text-muted">
-          {t('shell.rail.subtitle')}
-        </span>
-      </span>
-    </Link>
+      </Link>
+      <p className="text-xs leading-4 text-muted">{t('shell.product.definition')}</p>
+    </div>
     <div className="min-h-0 flex-1 overflow-y-auto">
       <p className="label-caps px-2 pb-1.5">{t('shell.rail.platform')}</p>
       {main.length === 0 ? <p className="px-2 text-[11px] leading-4 text-muted">

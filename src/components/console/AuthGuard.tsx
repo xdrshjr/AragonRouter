@@ -13,10 +13,12 @@ import { cn } from '@/components/ui/cn';
 import { subscribeSessionExpired } from '@/components/console/session-expiry';
 import { buildLoginHref } from '@/components/console/session-gate';
 import {
+  CONSOLE_BASE_PATH, isActivePath,
   isPublicConsolePath, resolveShellAccess, shouldGuardConsoleNavigation, type ShellAccess,
 } from '@/components/console/nav';
 import { ConsoleNavigationContext } from '@/components/console/console-navigation-context';
 import { Sidebar } from '@/components/console/Sidebar';
+import { ProductIntro } from '@/components/console/ProductIntro';
 import { Topbar } from '@/components/console/Topbar';
 import { useI18n } from '@/i18n/LocaleProvider';
 
@@ -190,6 +192,7 @@ export function AuthGuard({ children }: AuthGuardProps): ReactNode {
           }}
         />
         <main id="console-main" className="mx-auto w-full max-w-console px-4 py-6 sm:px-6">
+          {isActivePath(pathname, CONSOLE_BASE_PATH, true) ? <ProductIntro /> : null}
           <ConsoleBody
             status={auth.status}
             isGuest={auth.isGuest}

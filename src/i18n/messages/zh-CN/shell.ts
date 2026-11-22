@@ -25,7 +25,11 @@ export const shell: Record<keyof typeof EnShell, string> = {
   'shell.locale.toEn': 'EN',
   'shell.locale.toZhAria': '切换到中文',
   'shell.locale.toEnAria': '切换到英文 (English)',
-  'shell.rail.subtitle': '转发控制台',
+  'shell.product.definition': 'AI 协同进化路由平台',
+  'shell.product.tagline': '一个入口，连接模型与记忆',
+  'shell.product.intro':
+    '通过同一个自托管网关转发 Anthropic 与 OpenAI 兼容请求。'
+    + '模型支持 Agent 记忆且账号已启用时，后续请求可复用你保存的笔记和偏好。',
   'shell.rail.platform': '平台',
   'shell.rail.guestHint': '登录后即可打开你的页面。控制台识别出你的身份后，分区会出现在这里。',
   'shell.rail.relayLabel': '转发',

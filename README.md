@@ -5,9 +5,9 @@
 <h1 align="center">AragonRouter</h1>
 
 <p align="center">
-  <strong>把 Anthropic 与 OpenAI 两种协议的请求，收敛到同一个自托管网关</strong><br />
-  单进程（Next.js 15 + Node.js 内置 SQLite）就把会话、Key 生命周期、上游凭证加密与用量观测
-  一起带上 —— 不用外部数据库、不用 Docker、不用上线第三方中转。
+  <strong>AI 协同进化路由平台</strong><br />
+  一个入口，连接模型与记忆<br />
+  通过同一个自托管网关转发 Anthropic 与 OpenAI 兼容请求。模型支持 Agent 记忆且账号已启用时，后续请求可复用你保存的笔记和偏好。单进程部署（Next.js 15 + Node.js 内置 SQLite），内含会话管理、Key 生命周期管理、上游凭证加密与用量观测。
 </p>
 
 <p align="center">

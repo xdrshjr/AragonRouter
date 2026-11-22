@@ -18,13 +18,14 @@ import {
 } from '@/components/console/header-actions';
 import { useToast } from '@/components/ui/Toast';
 import { useAuth } from '@/components/auth/auth-context';
-import { findNavItem } from '@/components/console/nav';
+import { CONSOLE_BASE_PATH, findNavItem, isActivePath } from '@/components/console/nav';
+import { cn } from '@/components/ui/cn';
 import { useI18n } from '@/i18n/LocaleProvider';
 import type { MessageKey } from '@/i18n/types';
 
 /** Sticky header bar; solid so the account area stays legible over the content. */
 const HEADER_CLASS =
-  'sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border bg-bg px-4';
+  'sticky top-0 z-30 border-b border-border bg-bg';
 
 /**
  * The role badge shows the dictionary's word for the role, never the wire enum.
@@ -64,6 +65,7 @@ export interface TopbarProps {
  */
 export function Topbar({ pathname, onOpenNav }: TopbarProps): React.ReactNode {
   const item = findNavItem(pathname);
+  const isOverview = isActivePath(pathname, CONSOLE_BASE_PATH, true);
   const auth = useAuth();
   const toast = useToast();
   const { t } = useI18n();
@@ -86,72 +88,80 @@ export function Topbar({ pathname, onOpenNav }: TopbarProps): React.ReactNode {
 
   return (
     <header className={HEADER_CLASS}>
-      <div className="flex min-w-0 items-center gap-2">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="lg:hidden"
-          onClick={onOpenNav}
-          aria-label={t('shell.nav.open')}
-        >
-          <Menu size={18} aria-hidden="true" />
-        </Button>
-        {/* Product mark at the far left of the header. The rail repeats it on
-            desktop, but the identity has to survive the collapsed layout too.
-            `BrandMark` owns the per-theme plate swap (dark plate vs
-            `/brand/brand-mark-on-light.png`), so the light surface never shows a
-            near-black square here; `shrink-0` keeps the square from squashing
-            while the title truncates. */}
-        <span className="flex shrink-0 items-center">
-          <BrandMark size={20} />
-        </span>
-        <div className="min-w-0">
-          <h1
-            className="flex min-w-0 items-center gap-1.5 text-sm font-semibold leading-5 text-text"
+      <div className="flex h-14 items-center justify-between gap-3 px-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="lg:hidden"
+            onClick={onOpenNav}
+            aria-label={t('shell.nav.open')}
           >
-            <span className="truncate">{t(item.labelKey)}</span>
-            {isRestricted ? <Badge tone="warning">{t('shell.badge.adminOnly')}</Badge> : null}
-          </h1>
-          <p className="hidden truncate text-[11px] leading-4 text-muted sm:block">
-            {t(item.hintKey)}
-          </p>
+            <Menu size={18} aria-hidden="true" />
+          </Button>
+          {/* Product mark at the far left of the header. The rail repeats it on
+              desktop, but the identity has to survive the collapsed layout too.
+              `BrandMark` owns the per-theme plate swap (dark plate vs
+              `/brand/brand-mark-on-light.png`), so the light surface never shows a
+              near-black square here; `shrink-0` keeps the square from squashing
+              while the title truncates. */}
+          <span className="flex shrink-0 items-center">
+            <BrandMark size={20} />
+          </span>
+          <div className="min-w-0">
+            <h1
+              className="flex min-w-0 items-center gap-1.5 text-sm font-semibold leading-5 text-text"
+            >
+              <span className="truncate">{t(item.labelKey)}</span>
+              {isRestricted ? <Badge tone="warning">{t('shell.badge.adminOnly')}</Badge> : null}
+            </h1>
+            <p className={cn('hidden truncate text-[11px] leading-4 text-muted',
+              isOverview ? 'lg:block' : 'sm:block')}>
+              {t(item.hintKey)}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <ThemeToggle />
+          <LocaleToggle />
+          <span aria-hidden="true" className={HEADER_DIVIDER_CLASS} />
+          {auth.status === 'loading' ? (
+            <span className="flex items-center gap-1.5 text-xs leading-5 text-muted">
+              <Spinner size={12} label={null} />
+              <span className="sr-only">{t('shell.session.checking')}</span>
+            </span>
+          ) : auth.status === 'authenticated' && auth.user ? (
+            <>
+              <div className="hidden min-w-0 items-center gap-2 sm:flex">
+                <span className="max-w-[8rem] truncate text-xs font-medium leading-5 text-text lg:max-w-[12rem]">
+                  {auth.user.displayName ?? auth.user.username}
+                </span>
+                <Badge tone={auth.user.role === 'admin' ? 'brand' : 'neutral'}>
+                  {t(ROLE_LABEL_KEYS[auth.user.role])}
+                </Badge>
+              </div>
+              <SignOutButton isBusy={signingOut} onSignOut={handleSignOut} />
+            </>
+          ) : (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                auth.openLogin('login');
+              }}
+              leftIcon={<LogIn size={14} aria-hidden="true" />}
+            >
+              {t('shell.signIn')}
+            </Button>
+          )}
         </div>
       </div>
-
-      <div className="flex shrink-0 items-center gap-2">
-        <ThemeToggle />
-        <LocaleToggle />
-        <span aria-hidden="true" className={HEADER_DIVIDER_CLASS} />
-        {auth.status === 'loading' ? (
-          <span className="flex items-center gap-1.5 text-xs leading-5 text-muted">
-            <Spinner size={12} label={null} />
-            <span className="sr-only">{t('shell.session.checking')}</span>
-          </span>
-        ) : auth.status === 'authenticated' && auth.user ? (
-          <>
-            <div className="hidden min-w-0 items-center gap-2 sm:flex">
-              <span className="truncate text-xs font-medium leading-5 text-text">
-                {auth.user.displayName ?? auth.user.username}
-              </span>
-              <Badge tone={auth.user.role === 'admin' ? 'brand' : 'neutral'}>
-                {t(ROLE_LABEL_KEYS[auth.user.role])}
-              </Badge>
-            </div>
-            <SignOutButton isBusy={signingOut} onSignOut={handleSignOut} />
-          </>
-        ) : (
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => {
-              auth.openLogin('login');
-            }}
-            leftIcon={<LogIn size={14} aria-hidden="true" />}
-          >
-            {t('shell.signIn')}
-          </Button>
-        )}
-      </div>
+      {isOverview ? (
+        <p className="hidden px-6 pb-2 text-xs leading-4 text-muted sm:block lg:hidden">
+          {t('shell.product.definition')}
+        </p>
+      ) : null}
     </header>
   );
 }

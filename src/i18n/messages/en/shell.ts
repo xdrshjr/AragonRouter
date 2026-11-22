@@ -28,7 +28,12 @@ export const shell = {
   'shell.locale.toEn': 'EN',
   'shell.locale.toZhAria': 'Switch to Chinese (中文)',
   'shell.locale.toEnAria': 'Switch to English (English)',
-  'shell.rail.subtitle': 'Relay console',
+  'shell.product.definition': 'AI Routing and Co-Evolution Platform',
+  'shell.product.tagline': 'One gateway for models and memory',
+  'shell.product.intro':
+    'Route Anthropic and OpenAI-compatible requests through one self-hosted gateway. '
+    + 'When agent memory is enabled for your model and account, later requests can use '
+    + 'your saved notes and preferences.',
   'shell.rail.platform': 'Platform',
   'shell.rail.guestHint':
     'Sign in to open your pages. Sections appear here as soon as the console knows who you are.',
