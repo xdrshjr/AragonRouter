@@ -1,7 +1,14 @@
-import { AGENT_LIMITS } from '@/lib/agent/limits';
+import { CAPABILITY_HINTS } from '@/lib/agent/capability/catalog';
+import { AGENT_LIMITS, CAPABILITY_LIMITS } from '@/lib/agent/limits';
 import { stripClientEnvelopes } from '@/lib/agent/digest/envelopes';
 import { clip, singleLine } from '@/lib/agent/text';
-import type { NeutralMessage, ToolCallSketch, ToolResultSketch } from '@/lib/agent/types';
+import type {
+  CapabilityId,
+  NeutralMessage,
+  ToolCallSketch,
+  ToolResultSketch,
+} from '@/lib/agent/types';
+import { CAPABILITY_IDS } from '@/lib/media/types';
 
 type Block = Record<string, unknown>;
 
@@ -58,8 +65,38 @@ function sketchResult(block: Block): ToolResultSketch {
   };
 }
 
+const MEDIA_MARK = '/media/';
+
+/**
+ * Which capability endpoints a tool input names, read from the whole input rather than the
+ * clipped `arg` (spec CA2 15.4.3, D-CA2-10): a command that puts a 168-character pass before the
+ * URL has its endpoint past the 120th character. Scripts written with `Write` count as well.
+ * The common case, no `/media/` anywhere, costs one failed `includes`.
+ */
+export function mediaTraceOf(input: unknown): CapabilityId[] | undefined {
+  const text = typeof input === 'string' ? input : safeStringify(input);
+  const scanned = text.slice(0, CAPABILITY_LIMITS.mediaTraceScanBytes);
+  if (!scanned.includes(MEDIA_MARK)) return undefined;
+  const found = CAPABILITY_IDS.filter((id) => scanned.includes(CAPABILITY_HINTS[id].pathFragment));
+  return found.length > 0 ? found : undefined;
+}
+
+function safeStringify(input: unknown): string {
+  try {
+    return JSON.stringify(input) ?? '';
+  } catch {
+    return '';
+  }
+}
+
 function sketchCall(block: Block): ToolCallSketch {
-  return { id: str(block.id) || null, name: str(block.name) || 'tool', arg: sketchToolArg(block.input) };
+  const media = mediaTraceOf(block.input);
+  return {
+    id: str(block.id) || null,
+    name: str(block.name) || 'tool',
+    arg: sketchToolArg(block.input),
+    ...(media ? { media } : {}),
+  };
 }
 
 /** Read one Anthropic message (`content` is a string or an array of typed blocks). */

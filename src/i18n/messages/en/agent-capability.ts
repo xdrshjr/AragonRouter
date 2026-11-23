@@ -7,7 +7,7 @@
 export const agentCapability = {
   'agent.capability.title': 'Capability hints',
   'agent.capability.hint':
-    'When a request needs a picture, narration, a video or stock media, remind your Agent that the router can do it.',
+    'When a request needs a picture, narration, a video or stock media, remind your Agent that the router can do it. When your request does not mention drawing or narration but the task clearly needs it, the router also judges that and reminds your Agent (this needs Reviews to be on).',
   'agent.capability.blockedMaster':
     'The Agent layer is switched off by an administrator, so there is nothing to remind your Agent about.',
   'agent.capability.blockedMember': 'Turn your Agent on first. Hints only work while it is on.',
@@ -28,10 +28,23 @@ export const agentCapability = {
   'agent.capability.modeCard': 'full card',
   'agent.capability.modeContinue': 'short reminder',
   'agent.capability.modePointer': 'pointer to the Studio',
+  'agent.capability.modeReminder': 'task reminder',
   'agent.capability.sourceLexicon': 'word list',
   'agent.capability.sourceReflection': 'review',
   'agent.capability.sourceGap': 'gap check',
   'agent.capability.sourceSticky': 'follow-up',
+  'agent.capability.sourceIntake': 'task triage',
   'agent.capability.runHint': 'Capability hint: {names} · {sources}',
   'agent.capability.needChip': 'Need: {id}',
+  'agent.capability.previewNoTriage':
+    'The preview does not simulate task triage: whether a task is judged to need a capability depends on the fast model.',
+  'agent.capability.triageKind': 'Task triage',
+  'agent.capability.triageLine': 'Task triage: {names} · {outcome}',
+  'agent.capability.triageLineBare': 'Task triage: {outcome}',
+  'agent.capability.triageHit': 'injected',
+  'agent.capability.triageLate': 'arrived late',
+  'agent.capability.triageNone': 'judged not needed',
+  'agent.capability.triageTimeout': 'timed out',
+  'agent.capability.triageUnparsed': 'could not be read',
+  'agent.capability.triageFailed': 'failed',
 } as const;

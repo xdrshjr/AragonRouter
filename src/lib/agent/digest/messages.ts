@@ -2,7 +2,7 @@ import { AGENT_LIMITS, CAPABILITY_LIMITS } from '@/lib/agent/limits';
 import { parseAnthropicMessage, type ParsedMessage } from '@/lib/agent/digest/messages-anthropic';
 import { unknownTags } from '@/lib/agent/digest/unknown-tags';
 import { parseOpenAiMessage } from '@/lib/agent/digest/messages-openai';
-import { clip } from '@/lib/agent/text';
+import { clip, clipMiddle } from '@/lib/agent/text';
 import type { NeutralConversation, NeutralMessage, Protocol, TailKind } from '@/lib/agent/types';
 
 export type {
@@ -50,6 +50,21 @@ function lastNonEmpty(blocks: readonly string[]): string {
     if (block) return block;
   }
   return '';
+}
+
+/**
+ * The new task as typed, head and tail kept (spec CA2 15.4.3). Only a user-text tail is a task
+ * arrival, so every other request skips the slice.
+ */
+function readTaskText(tail: ParsedMessage | undefined): string {
+  if (!tail || tailKindOf(tail) !== 'user_text') return '';
+  const { taskHeadChars, taskTailChars } = AGENT_LIMITS;
+  return clipMiddle(lastNonEmpty(tail.textBlocks), taskHeadChars, taskTailChars);
+}
+
+/** The task text of a conversation; a hand-written fixture without `taskText` reads `lastUserBlock`. */
+export function taskTextOf(conv: NeutralConversation): string {
+  return conv.taskText ?? conv.lastUserBlock;
 }
 
 /** Statistics must never be able to break parsing. */
@@ -128,6 +143,7 @@ export function parseConversation(
     goal: clip(firstUser?.fullText ?? '', AGENT_LIMITS.goalChars),
     lastUserText: clip(lastUser?.fullText ?? '', AGENT_LIMITS.lastUserChars),
     lastUserBlock: clip(lastNonEmpty(tailBlocks), AGENT_LIMITS.lastUserChars),
+    taskText: readTaskText(tail),
     tailKind: tailKindOf(tail),
     hasTools:
       hasToolsDeclared(body) ||

@@ -16,6 +16,12 @@ export const AGENT_BLOCK_VERSION_ORG_CAP = 'v1-2026-11+org+cap';
 /** Printed in the capability block: bump it with any wording change of the cards. */
 export const CAPABILITY_CARD_VERSION = 'cap-v1';
 
+/** Printed in directive cards and reminders (round 2): "the gateway judged that this task needs it". */
+export const CAPABILITY_CARD_VERSION_DIRECTIVE = 'cap-v2';
+
+/** The task-intake triage prompt (spec CA2 appendix F). */
+export const INTAKE_PROMPT_VERSION = 'intake-v1-2026-11';
+
 /** The reflection prompt that also asks the capability question (spec CA appendix B). */
 export const REVIEW_PROMPT_VERSION_CAP = 'review-v2-cap-2026-11';
 
@@ -96,6 +102,16 @@ export const AGENT_LIMITS = {
   guidanceCap: 100,
   guidanceImportMaxItems: 50,
   guidanceImportMaxBytes: 524_288,
+  /* ---- capability awareness round 2 (spec CA2 appendix H): task intake ---- */
+  taskHeadChars: 1600,
+  taskTailChars: 800,
+  intakeOutputTokens: 160,
+  intakeMaxPerConversation: 6,
+  intakeMaxInFlight: 16,
+  intakeSlowStreak: 3,
+  intakeCooldownMs: 60_000,
+  intakeLateMaxMs: 12_000,
+  intakeMaxPerKeyPerMinute: 6,
 } as const;
 
 /** Capability awareness (spec CA appendix D): fixed properties, never tunable at runtime. */
@@ -120,6 +136,18 @@ export const CAPABILITY_LIMITS = {
   cardMaxChars: 1100,
   continueMaxChars: 360,
   pointerMaxChars: 300,
+  /* ---- round 2 (spec CA2 appendix H) ---- */
+  useNoteMaxUnits: 240,
+  mediaTraceScanBytes: 8192,
+  taskMinChars: 8,
+  taskMinCjkChars: 4,
+  ledgerEagerTurns: 3,
+  ledgerSpacingTurns: 3,
+  ledgerSpanTurns: 12,
+  ledgerReminderMax: 5,
+  reminderMaxChars: 1400,
+  dryRunAskFastPerMinute: 10,
+  dryRunAskFastTextMax: 4000,
 } as const;
 
 export const GENE_LIMITS = {

@@ -226,8 +226,13 @@ export interface PreviewResult {
   degraded: { id: string; kind: DegradedKind; reason: string }[];
 }
 
-export type CapabilityMode = 'card' | 'continue' | 'pointer';
-export const CAPABILITY_MODES: readonly CapabilityMode[] = ['card', 'continue', 'pointer'];
+export type CapabilityMode = 'card' | 'continue' | 'pointer' | 'reminder';
+export const CAPABILITY_MODES: readonly CapabilityMode[] = [
+  'card',
+  'continue',
+  'pointer',
+  'reminder',
+];
 
 export interface PreviewCapability {
   ids: string[];

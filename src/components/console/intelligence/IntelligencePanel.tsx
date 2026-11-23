@@ -267,6 +267,7 @@ function TabBody({ tab, page, config, onGoTab, onEnable }: TabBodyProps): ReactN
           onGoToFastModel={() => {
             onGoTab('fastModel');
           }}
+          onGoTab={onGoTab}
         />
       );
     case 'users':

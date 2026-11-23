@@ -8,6 +8,9 @@ import {
   MODE_KEYS,
   describeReason,
 } from '@/components/console/intelligence/capability/capability-copy';
+import {
+  IntakeResultBlock,
+} from '@/components/console/intelligence/capability/CapabilityDryRunIntake';
 import type {
   CapabilityDryRunResult,
   CapabilityId,
@@ -91,6 +94,7 @@ export function CapabilityDryRunResultView(props: DryRunResultViewProps): ReactN
   const { t } = useI18n();
   return (
     <div className="space-y-4" data-dry-run-result="true">
+      {result.intake ? <IntakeResultBlock intake={result.intake} /> : null}
       <Block title={t('intelligence.capability.hitsTitle')}>
         {result.hits.length === 0 ? (
           <span className="text-muted">{t('intelligence.capability.hitsNone')}</span>

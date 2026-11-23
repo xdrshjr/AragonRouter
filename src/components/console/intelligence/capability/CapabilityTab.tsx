@@ -8,6 +8,7 @@ import {
 import {
   CapabilityCoverageCard,
 } from '@/components/console/intelligence/capability/CapabilityCoverageCard';
+import { CapabilityChain } from '@/components/console/intelligence/capability/CapabilityChain';
 import { CapabilityDryRun } from '@/components/console/intelligence/capability/CapabilityDryRun';
 import {
   CapabilitySettingsCard,
@@ -20,6 +21,7 @@ import type {
   AgentConfigView,
   SaveConfig,
 } from '@/components/console/intelligence/intelligence-types';
+import type { TabId } from '@/components/console/intelligence/intelligence-view';
 import { describeFailure } from '@/components/console/intelligence/use-intelligence-toast';
 import { useAdminQuery } from '@/components/console/use-admin-query';
 import { Button } from '@/components/ui/Button';
@@ -45,6 +47,7 @@ export interface CapabilityTabViewProps {
   onRetry: () => void;
   onSave: SaveConfig;
   onGoToFastModel: () => void;
+  onGoTab: (tab: TabId) => void;
 }
 
 function Gate({ state, onRetry, children }: {
@@ -84,7 +87,7 @@ function Gate({ state, onRetry, children }: {
  * coverage and adoption cards wait for the read model, so the switches are usable at once.
  */
 export function CapabilityTabView(props: CapabilityTabViewProps): ReactNode {
-  const { config, state, days, onDays, onRetry, onSave, onGoToFastModel } = props;
+  const { config, state, days, onDays, onRetry, onSave, onGoToFastModel, onGoTab } = props;
   const { t } = useI18n();
   return (
     <div className="space-y-4 [&_input:not([type=checkbox])]:h-10 [&_select]:h-10">
@@ -96,10 +99,13 @@ export function CapabilityTabView(props: CapabilityTabViewProps): ReactNode {
         onSave={onSave}
         onSaved={onRetry}
         onGoToFastModel={onGoToFastModel}
+        hasFastModel={config.fast.target !== null}
+        fastTimeoutMs={config.fast.timeoutMs}
       />
       <Gate state={state} onRetry={onRetry}>
         {(snapshot) => <CapabilityCoverageCard snapshot={snapshot} />}
       </Gate>
+      <CapabilityChain onGoTab={onGoTab} />
       <CapabilityDryRun budgetUnits={config.capability.budgetUnits} />
       <Gate state={state} onRetry={onRetry}>
         {(snapshot) => (
@@ -114,10 +120,12 @@ export interface CapabilityTabProps {
   config: AgentConfigView;
   onSave: SaveConfig;
   onGoToFastModel: () => void;
+  onGoTab: (tab: TabId) => void;
 }
 
 /** The "Capability awareness" tab of `/console/intelligence`. */
-export function CapabilityTab({ config, onSave, onGoToFastModel }: CapabilityTabProps): ReactNode {
+export function CapabilityTab(props: CapabilityTabProps): ReactNode {
+  const { config, onSave, onGoToFastModel, onGoTab } = props;
   const { t } = useI18n();
   const [days, setDays] = useState<CapabilityWindow>(7);
   const query = useAdminQuery((signal) => fetchCapabilitySnapshot(days, signal), [days]);
@@ -134,6 +142,7 @@ export function CapabilityTab({ config, onSave, onGoToFastModel }: CapabilityTab
       onRetry={query.refresh}
       onSave={onSave}
       onGoToFastModel={onGoToFastModel}
+      onGoTab={onGoTab}
     />
   );
 }

@@ -33,6 +33,7 @@ function render(state: SnapshotState, days: 7 | 30 = 7): string {
       onRetry={NOOP}
       onSave={vi.fn()}
       onGoToFastModel={NOOP}
+      onGoTab={NOOP}
     />,
   );
 }
@@ -130,6 +131,7 @@ describe('loaded', () => {
         onRetry={NOOP}
         onSave={vi.fn()}
         onGoToFastModel={NOOP}
+        onGoTab={NOOP}
       />,
     );
     expect(html).toContain('能力感知');

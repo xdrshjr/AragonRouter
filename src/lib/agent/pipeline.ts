@@ -1,6 +1,12 @@
 import { loadAgentConfig, type AgentConfig } from '@/lib/agent/config';
+import {
+  noteTaskArrival,
+  planIntakeTicket,
+  type IntakeTurnDeps,
+} from '@/lib/agent/capability/intake/ticket';
 import { planCapabilityHints } from '@/lib/agent/capability/plan';
-import { needStore, type NeedEntry, type NeedSource } from '@/lib/agent/capability/needs';
+import { needStore, type NeedEntry } from '@/lib/agent/capability/needs';
+import { capabilityStates } from '@/lib/agent/capability/state';
 import {
   NO_CAPABILITY,
   type CapabilityOutcome,
@@ -27,7 +33,12 @@ import { recordSkip } from '@/lib/agent/skips';
 import { tapResponse } from '@/lib/agent/tap';
 import { utcDay } from '@/lib/agent/usage';
 import type { CapabilityId } from '@/lib/media/types';
-import type { AgentTurn, PreflightTicket } from '@/lib/agent/turn-types';
+import type {
+  AgentTurn,
+  PreflightTicket,
+  TriageOutcome,
+  TurnExtra,
+} from '@/lib/agent/turn-types';
 import {
   type AgentPlan,
   type NeutralConversation,
@@ -136,11 +147,24 @@ interface Parked {
   needs: TakenNeeds | null;
 }
 
-/** Take the parked needs of this conversation. They do not depend on the reflection feature. */
+/**
+ * Take the parked needs of this conversation. They do not depend on the reflection feature. A
+ * need whose conversation moved on is dropped and counted, never silent: either the history was
+ * rewritten or expired, or a newer task has replaced the one the triage answered (CA2-INV-11).
+ */
 function takeNeeds(plan: AgentPlan, convKey: string | null, conv: NeutralConversation): TakenNeeds | null {
   if (!plan.capability || !convKey) return null;
   const taken = needStore().take(convKey, conv);
-  return 'entry' in taken ? taken : null;
+  if (!('entry' in taken)) {
+    if (taken.dropped !== 'none') skipCounters().record('intake_stale');
+    return null;
+  }
+  const { arrivalHash } = taken.entry;
+  if (arrivalHash !== null && arrivalHash !== capabilityStates().get(convKey).arrival?.hash) {
+    skipCounters().record('intake_stale');
+    return null;
+  }
+  return taken;
 }
 
 /** What one injection carried: counts only, so nothing identifying reaches headers or logs. */
@@ -171,13 +195,21 @@ function waitSegment(waitedMs: number): string {
   return `wait=${Math.max(0, Math.round(waitedMs))}`;
 }
 
-/** `reflection; guidance=1; capability=1; gene=2; memory=3`: counts only, never ids or content. */
-export function headerValue(counts: AppliedCounts, waitedMs: number | null = null): string | null {
+/**
+ * `reflection; guidance=1; capability=1; triage=hit; gene=2; memory=3`: counts and one of five
+ * enumerated triage words, never ids or content.
+ */
+export function headerValue(
+  counts: AppliedCounts,
+  waitedMs: number | null = null,
+  triage: TriageOutcome | null = null,
+): string | null {
   const capabilities = counts.capabilities ?? 0;
   const parts = [
     counts.review ? 'reflection' : '',
     counts.guidance > 0 ? `guidance=${counts.guidance}` : '',
     capabilities > 0 ? `capability=${capabilities}` : '',
+    triage === null ? '' : `triage=${triage}`,
     counts.genes > 0 ? `gene=${counts.genes}` : '',
     counts.memories > 0 ? `memory=${counts.memories}` : '',
     waitedMs === null ? '' : waitSegment(waitedMs),
@@ -190,13 +222,16 @@ interface InjectionOutcome {
   body: Json;
   applied: string | null;
   header: string | null;
+  /** What was placed, so the header can be built once the triage and the wait are known. */
+  counts: AppliedCounts | null;
   /** The envelope really went into the body (a notice-only envelope has no `applied` code). */
   injected: boolean;
   /** The review that rode along; it counts as delivered only once the upstream answered 2xx. */
   reviewRunId: string | null;
 }
 
-const NOT_INJECTED = { applied: null, header: null, injected: false, reviewRunId: null } as const;
+const NOT_INJECTED = { applied: null, header: null, counts: null, injected: false, reviewRunId: null } as const;
+const NO_COUNTS: AppliedCounts = { review: false, genes: 0, memories: 0, guidance: 0 };
 
 /** Put what was taken back for the next request; a preflight review was already spent. */
 function parkAgain(parked: Parked): void {
@@ -206,16 +241,13 @@ function parkAgain(parked: Parked): void {
 }
 
 /** Capability awareness plans on its own try/catch: losing a card must not cost the rest. */
-function planCapability(
-  parts: TurnParts,
-  parked: Parked,
-  extra: ReadonlyMap<CapabilityId, NeedSource>,
-): CapabilityOutcome {
+function planCapability(parts: TurnParts, parked: Parked, extra: TurnExtra): CapabilityOutcome {
   const { input, plan, conv, config, convKey } = parts;
   if (!plan.capability) return NO_CAPABILITY;
-  const needs = new Map<CapabilityId, NeedSource>([...(parked.needs?.entry.needs ?? []), ...extra]);
+  const needs = new Map([...(parked.needs?.entry.needs ?? []), ...(extra.needs ?? [])]);
+  const note = extra.note ?? parked.needs?.entry.note ?? null;
   try {
-    return planCapabilityHints({ plan, conv, config, request: input.request, convKey, needs });
+    return planCapabilityHints({ plan, conv, config, request: input.request, convKey, needs, note });
   } catch (error) {
     reportFailure('capability', error);
     skipCounters().record('inject_error');
@@ -223,11 +255,7 @@ function planCapability(
   }
 }
 
-function inject(
-  parts: TurnParts,
-  parked: Parked,
-  extra: ReadonlyMap<CapabilityId, NeedSource>,
-): InjectionOutcome {
+function inject(parts: TurnParts, parked: Parked, extra: TurnExtra): InjectionOutcome {
   const { input, plan, conv, config } = parts;
   const { review } = parked;
   const notice = runMemoryCommand(plan, conv, config);
@@ -265,6 +293,7 @@ function inject(
     body: placed.body,
     applied: appliedCode(counts),
     header: headerValue(counts),
+    counts,
     injected: true,
     reviewRunId: budget.review && review ? review.runId : null,
   };
@@ -400,14 +429,22 @@ interface TurnParts {
   needs: TakenNeeds | null;
 }
 
-const NO_EXTRA: ReadonlyMap<CapabilityId, NeedSource> = new Map();
+const NO_EXTRA: TurnExtra = {};
 
-/** Inject (fail-open) and wrap the result in a turn; `waitedMs` is set by preflight only. */
+/** The answer of a triage that came after its own request: it rides the next one (`triage=late`). */
+function carriedLateTriage(parked: Parked): boolean {
+  return [...(parked.needs?.entry.needs.values() ?? [])].includes('intake');
+}
+
+/**
+ * Inject (fail-open) and wrap the result in a turn; `waitedMs` is set by a waiting stage only
+ * (preflight or triage), and `extra` carries what that stage learned.
+ */
 function composeTurn(
   parts: TurnParts,
   review: PendingReview | null,
   waitedMs: number | null,
-  extra: ReadonlyMap<CapabilityId, NeedSource> = NO_EXTRA,
+  extra: TurnExtra = NO_EXTRA,
 ): AgentTurn {
   const parked: Parked = { review, needs: parts.needs };
   let outcome: InjectionOutcome = { ...NOT_INJECTED, body: parts.input.body };
@@ -418,8 +455,9 @@ function composeTurn(
     recordSkip('inject_error', parts.plan);
     parkAgain(parked);
   }
-  if (waitedMs !== null) {
-    const header = [outcome.header, waitSegment(waitedMs)].filter(Boolean).join('; ');
+  const triage = extra.triage ?? (carriedLateTriage(parked) && outcome.injected ? 'late' : null);
+  if (waitedMs !== null || triage !== null) {
+    const header = headerValue(outcome.counts ?? NO_COUNTS, waitedMs, triage);
     outcome = { ...outcome, header };
   }
   return buildTurn(parts, parked, outcome);
@@ -427,9 +465,20 @@ function composeTurn(
 
 function preflightDeps(parts: TurnParts): PreflightDeps {
   return {
-    compose: (review, waitedMs, needs) => composeTurn(parts, review, waitedMs, needs),
+    compose: (review, waitedMs, needs) => composeTurn(parts, review, waitedMs, { needs }),
     passthrough: () => {
       parkAgain({ review: null, needs: parts.needs });
+      return passthrough(parts.input.body);
+    },
+  };
+}
+
+/** What the triage ticket may do with this request; an abort puts back the review it holds. */
+function intakeDeps(parts: TurnParts, review: PendingReview | null): IntakeTurnDeps {
+  return {
+    compose: (held, waitedMs, extra) => composeTurn(parts, held, waitedMs, extra),
+    passthrough: () => {
+      parkAgain({ review, needs: parts.needs });
       return passthrough(parts.input.body);
     },
   };
@@ -470,15 +519,23 @@ export function beginAgentTurn(input: BeginInput): AgentTurn {
     const { plan, arm } = assignArm(planned.plan, config, convKey);
     recordEffect(plan, conv, arm);
     if (arm === 'holdout' && !hasWorkLeft(plan)) return passthrough(input.body);
+    // The arrival is written before the parked needs are taken: a need triaged for the previous
+    // task must be judged stale against this one.
+    const arrival = noteTaskArrival({ plan, conv, convKey, config });
     const parts: TurnParts = { input, plan, conv, config, convKey, needs: takeNeeds(plan, convKey, conv) };
-    if (plan.reflection.mode === 'preflight') {
-      // Preflight reviews in the request itself; a review parked by an earlier mode is left to
-      // expire rather than consumed and overwritten.
+    // Preflight reviews in the request itself; a review parked by an earlier mode is left to
+    // expire rather than consumed and overwritten.
+    const isPreflight = plan.reflection.mode === 'preflight';
+    const review = isPreflight ? null : takeReview(plan, convKey, conv);
+    const intake = arrival
+      ? planIntakeTicket({ plan, conv, convKey, config, arrival }, { review, deps: intakeDeps(parts, review) })
+      : {};
+    if (intake.ticket) return { ...passthrough(input.body), active: true, preflight: intake.ticket };
+    if (isPreflight) {
       const ticket = planPreflightTicket({ plan, conv, convKey, config }, preflightDeps(parts));
       if (ticket) return { ...passthrough(input.body), active: true, preflight: ticket };
-      return composeTurn(parts, null, null);
     }
-    return composeTurn(parts, takeReview(plan, convKey, conv), null);
+    return composeTurn(parts, review, null, intake.extra);
   } catch (error) {
     reportFailure('plan', error);
     skipCounters().record('plan_error');

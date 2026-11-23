@@ -21,17 +21,24 @@ export type { CapabilityId, ReadinessState, UserTier };
 export type ExecutorClass = 'shell' | 'script' | 'get_only' | 'none';
 export const EXECUTOR_CLASSES: readonly ExecutorClass[] = ['shell', 'script', 'get_only', 'none'];
 
-export type CapabilitySource = 'lexicon' | 'reflection' | 'gap' | 'sticky';
+export type CapabilitySource = 'lexicon' | 'reflection' | 'gap' | 'sticky' | 'intake';
 export const CAPABILITY_SOURCES: readonly CapabilitySource[] = [
   'lexicon',
   'reflection',
   'gap',
   'sticky',
+  'intake',
 ];
 
-export type CapabilityMode = 'card' | 'continue' | 'pointer';
+export type CapabilityMode = 'card' | 'continue' | 'pointer' | 'reminder';
 export type DryRunMode = CapabilityMode | 'none';
-export const DRY_RUN_MODES: readonly DryRunMode[] = ['card', 'continue', 'pointer', 'none'];
+export const DRY_RUN_MODES: readonly DryRunMode[] = [
+  'card',
+  'continue',
+  'pointer',
+  'reminder',
+  'none',
+];
 
 export type CapabilityWarning =
   | 'origin_http'
@@ -56,10 +63,19 @@ export const READINESS_STATES: readonly ReadinessState[] = [
   'ready',
 ];
 
+/** Task triage (spec CA2 15.6.1); `enabled` and `followThrough` are independent switches. */
+export interface IntakeSettings {
+  enabled: boolean;
+  /** How long a lexicon-blind first request may wait for the fast model, in milliseconds. */
+  waitMs: number;
+  detachOnLexiconHit: boolean;
+  followThrough: boolean;
+}
+
 /** `agent_config.capability`: what the administrator edits. */
 export interface CapabilitySettings {
   enabled: boolean;
-  sources: { lexicon: boolean; reflection: boolean; gap: boolean };
+  sources: { lexicon: boolean; reflection: boolean; gap: boolean; intake: boolean };
   budgetUnits: number;
   maxCards: number;
   stickyTurns: number;
@@ -69,12 +85,13 @@ export interface CapabilitySettings {
   publicOrigin: string;
   exclude: CapabilityId[];
   studioPointer: boolean;
+  intake: IntakeSettings;
 }
 
 /** The server's defaults; the readers fall back to these for a missing or malformed field. */
 export const DEFAULT_CAPABILITY_SETTINGS: CapabilitySettings = {
   enabled: false,
-  sources: { lexicon: true, reflection: true, gap: true },
+  sources: { lexicon: true, reflection: true, gap: true, intake: true },
   budgetUnits: 2000,
   maxCards: 2,
   stickyTurns: 4,
@@ -83,6 +100,7 @@ export const DEFAULT_CAPABILITY_SETTINGS: CapabilitySettings = {
   publicOrigin: '',
   exclude: [],
   studioPointer: true,
+  intake: { enabled: true, waitMs: 2500, detachOnLexiconHit: true, followThrough: true },
 };
 
 /** The ranges the server clamps to; the number boxes show and apply the same ones. */
@@ -92,7 +110,11 @@ export const CAPABILITY_BOUNDS = {
   stickyTurns: { min: 0, max: 8 },
   compactWithinSec: { min: 60, max: 3600 },
   ttlSec: { min: 300, max: 3600 },
+  intakeWaitMs: { min: 500, max: 6000 },
 } as const;
+
+/** Triage runs needed before the wait percentiles and shares mean anything. */
+export const MIN_INTAKE_SAMPLE = 30;
 
 /** Longest public origin the server keeps. */
 export const PUBLIC_ORIGIN_MAX = 200;
@@ -106,6 +128,19 @@ export interface CoverageRow {
   hints: number;
   followed: number;
   unmet: number;
+}
+
+/** Triage outcomes of the window; the percentiles are `null` while there is no wait on record. */
+export interface IntakeStats {
+  asked: number;
+  hit: number;
+  none: number;
+  timeout: number;
+  late: number;
+  unparsed: number;
+  noteRejected: number;
+  p50WaitMs: number | null;
+  p95WaitMs: number | null;
 }
 
 /** `GET /api/admin/agent/capability?days=7|30`. */
@@ -122,6 +157,7 @@ export interface CapabilitySnapshot {
   };
   counters: { noExecutor: number; noOrigin: number; needInvalid: number; passFailed: number };
   warnings: CapabilityWarning[];
+  intake: IntakeStats;
 }
 
 export type CapabilityWindow = 7 | 30;
@@ -132,6 +168,62 @@ export interface CapabilityDryRunRequest {
   toolNames: string[];
   tier: UserTier;
   locale: 'en' | 'zh-CN';
+  /** Also ask the real fast model to triage the text (one fast-model call). */
+  askFast?: boolean;
+  /** The public model the gate-chain check explains; omitted = the server's own choice. */
+  modelKey?: string;
+  /** A real key whose owner the chain explains; omitted = a default member of the tier. */
+  keyId?: string;
+}
+
+/** The fourteen gates between a request and a hint, in the order the server checks them. */
+export const CHAIN_STEP_IDS = [
+  'layer',
+  'agent_enabled',
+  'subject',
+  'member_agent',
+  'model_policy',
+  'tier_grant',
+  'member_reflection',
+  'member_capability_hints',
+  'capability_master',
+  'origin',
+  'fast_model',
+  'breaker',
+  'usable_capability',
+  'executor',
+] as const;
+export type ChainStepId = (typeof CHAIN_STEP_IDS)[number];
+
+export type ChainStepState = 'pass' | 'fail' | 'not_applicable';
+export const CHAIN_STEP_STATES: readonly ChainStepState[] = ['pass', 'fail', 'not_applicable'];
+
+export interface ChainStep {
+  id: ChainStepId;
+  state: ChainStepState;
+  /** A stable code; the console maps it to a sentence and shows an unknown one as it is. */
+  code: string;
+}
+
+export type IntakeKind = 'need' | 'none' | 'unparsed' | 'failed' | 'timeout';
+export const INTAKE_KINDS: readonly IntakeKind[] = [
+  'need',
+  'none',
+  'unparsed',
+  'failed',
+  'timeout',
+];
+
+/** What the real fast model made of the text (present only when `askFast` was sent). */
+export interface DryRunIntake {
+  kind: IntakeKind;
+  needs: CapabilityId[];
+  /** The sanitized note, or `null` when there is none or the safety rules dropped it. */
+  note: string | null;
+  noteRejected: boolean;
+  latencyMs: number;
+  /** The block that would carry this verdict, with a placeholder pass. */
+  envelope: string | null;
 }
 
 export interface CapabilityDryRunResult {
@@ -144,7 +236,11 @@ export interface CapabilityDryRunResult {
   envelope: string | null;
   units: number;
   reasons: string[];
+  chain: ChainStep[];
+  intake?: DryRunIntake;
 }
 
 /** The text box limit of the dry run (the server rejects more). */
 export const DRY_RUN_TEXT_MAX = 1000;
+/** With `askFast` the server keeps the longer window triage reads (head and tail of a brief). */
+export const DRY_RUN_ASK_FAST_TEXT_MAX = 4000;

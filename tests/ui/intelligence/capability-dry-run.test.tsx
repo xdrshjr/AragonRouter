@@ -12,7 +12,10 @@ import {
   DryRunExamples,
 } from '@/components/console/intelligence/capability/CapabilityDryRunResult';
 import { describeReason } from '@/components/console/intelligence/capability/capability-copy';
-import { DRY_RUN_TEXT_MAX } from '@/components/console/intelligence/capability/capability-types';
+import {
+  DRY_RUN_ASK_FAST_TEXT_MAX,
+  DRY_RUN_TEXT_MAX,
+} from '@/components/console/intelligence/capability/capability-types';
 import { DRY_RUN_EXAMPLES } from '@/components/console/intelligence/capability/capability-view';
 import { en, enTranslator, renderZh, zh } from '../support/i18n';
 import { dryRunFixture } from './support/capability-fixtures';
@@ -30,7 +33,7 @@ describe('the form', () => {
   const html = renderToStaticMarkup(<CapabilityDryRun budgetUnits={2000} />);
 
   it('has a labelled message box limited to the server maximum', () => {
-    expect(html).toContain(`maxLength="${DRY_RUN_TEXT_MAX}"`);
+    expect(html).toContain(`maxLength="${DRY_RUN_ASK_FAST_TEXT_MAX}"`);
     expect(textOf(html)).toContain(en('intelligence.capability.dryRunText'));
     expect(textOf(html)).toContain(en('intelligence.capability.dryRunTextHint', { max: DRY_RUN_TEXT_MAX }));
     expect(html).toMatch(/<textarea[^>]*aria-describedby="[^"]+-hint"/);

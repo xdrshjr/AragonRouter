@@ -61,7 +61,7 @@ export function readCapabilityStats(sinceDay: string): CapabilityStatsWindow {
   const totals = new Map<CapabilityId, CapabilityTotals>(
     CAPABILITY_IDS.map((id) => [id, { id, hints: 0, followed: 0, unmet: 0 }]),
   );
-  const bySource: Record<CapabilitySource, number> = { lexicon: 0, reflection: 0, gap: 0, sticky: 0 };
+  const bySource: Record<CapabilitySource, number> = { lexicon: 0, reflection: 0, gap: 0, sticky: 0, intake: 0 };
   for (const row of rows) {
     if (!isCapabilityId(row.capability) || !isSource(row.source)) continue;
     const entry = totals.get(row.capability);

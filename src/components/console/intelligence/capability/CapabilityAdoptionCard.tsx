@@ -2,6 +2,9 @@
 
 import type { ReactNode } from 'react';
 import {
+  CapabilityIntakeMetrics,
+} from '@/components/console/intelligence/capability/CapabilityIntakeMetrics';
+import {
   Bar,
   CounterGrid,
   DistributionList,
@@ -147,6 +150,7 @@ export function CapabilityAdoptionCard(props: CapabilityAdoptionCardProps): Reac
             hintOf={(id) => t(EXECUTOR_HINT_KEYS[id as ExecutorClass])}
           />
         </div>
+        <CapabilityIntakeMetrics stats={snapshot.intake} />
         <UnclassifiedTools tools={snapshot.executors.unclassified} />
         <CounterGrid counters={snapshot.counters} />
       </CardContent>

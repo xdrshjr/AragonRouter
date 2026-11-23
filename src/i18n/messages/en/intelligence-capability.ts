@@ -183,4 +183,140 @@ export const intelligenceCapability = {
   'intelligence.capability.counterPassFailed': 'Pass failed',
   'intelligence.capability.counterPassFailedHint':
     'Hints skipped because a pass could not be issued.',
+
+  // Task triage settings
+  'intelligence.capability.sourceIntake': 'Task triage',
+  'intelligence.capability.modeReminder': 'Task reminder',
+  'intelligence.capability.intakeTitle': 'Task triage',
+  'intelligence.capability.intakeLabel':
+    'As soon as a task arrives, let the fast model judge whether it needs a router capability',
+  'intelligence.capability.intakeHint':
+    'A task the word list cannot read (for example "build a homepage for a coffee shop") waits up to {seconds} s in its first request while the fast model judges it. A request the word list already recognises never waits.',
+  'intelligence.capability.intakeWaitLabel': 'Longest wait (ms)',
+  'intelligence.capability.intakeWaitHint':
+    'How long a first request may wait for the fast model.',
+  'intelligence.capability.intakeWaitOverFast':
+    'The fast model times out after {timeout} ms, so the wait is capped at {effective} ms. Raise the timeout on the Fast model tab to wait longer.',
+  'intelligence.capability.intakeAdvancedTitle': 'More triage options',
+  'intelligence.capability.intakeDetachLabel': 'Do not wait when the word list already matched',
+  'intelligence.capability.intakeDetachHint':
+    'The request goes out at once with the word-list card. The fast model judges in the background and its answer rides on a later request.',
+  'intelligence.capability.intakeFollowLabel':
+    'Keep reminding about capabilities the Agent has not used yet',
+  'intelligence.capability.intakeFollowHint':
+    'Later requests of the same task carry a short reminder until the Agent calls the capability. Turn it off to fall back to the plain follow-up.',
+
+  // Gate chain
+  'intelligence.capability.chainTitle': 'Why did my Agent get no hint?',
+  'intelligence.capability.chainDescription':
+    'Walk one request through every gate between the Agent and a hint. All fourteen gates are listed, not only the first closed one.',
+  'intelligence.capability.chainModel': 'Model',
+  'intelligence.capability.chainNoModels': 'No model is configured yet, so there is nothing to check.',
+  'intelligence.capability.chainModelsFailed': 'The model list could not be loaded.',
+  'intelligence.capability.chainCheck': 'Check',
+  'intelligence.capability.chainChecking': 'Checking',
+  'intelligence.capability.chainFailed': 'The check failed.',
+  'intelligence.capability.chainEmpty': 'Pick a model and a tier, then press Check.',
+  'intelligence.capability.chainListLabel': 'Gates between the Agent and a hint',
+  'intelligence.capability.chainSummaryPass':
+    'All gates passed: the next matching request will get a hint.',
+  'intelligence.capability.chainSummaryOne': '1 gate did not pass: {names}',
+  'intelligence.capability.chainSummaryMany': '{count} gates did not pass: {names}',
+  'intelligence.capability.chainStatePass': 'Passed',
+  'intelligence.capability.chainStateFail': 'Not passed',
+  'intelligence.capability.chainStateSkip': 'Not applicable',
+  'intelligence.capability.chainCode': 'Code: {code}',
+  'intelligence.capability.chainStepLayer': 'Agent layer on this host',
+  'intelligence.capability.chainStepAgentEnabled': 'Agent layer master switch',
+  'intelligence.capability.chainStepSubject': 'The key has an active owner',
+  'intelligence.capability.chainStepMemberAgent': 'The member’s Agent is on',
+  'intelligence.capability.chainStepModelPolicy': 'Reflection is on for the model',
+  'intelligence.capability.chainStepTierGrant': 'The tier may use it',
+  'intelligence.capability.chainStepMemberReflection': 'The member’s reviews are on',
+  'intelligence.capability.chainStepMemberHints': 'The member’s capability hints are on',
+  'intelligence.capability.chainStepCapabilityMaster': 'Capability awareness switch',
+  'intelligence.capability.chainStepOrigin': 'A usable public origin is known',
+  'intelligence.capability.chainStepFastModel': 'A fast model is set',
+  'intelligence.capability.chainStepBreaker': 'The fast-model breaker is closed',
+  'intelligence.capability.chainStepUsable': 'A capability is ready to offer',
+  'intelligence.capability.chainStepExecutor': 'The client can send a request',
+  'intelligence.capability.chainReasonLayer':
+    'The Agent layer is switched off on this host (AGENT_LAYER=off). Nothing else takes effect until it is back on.',
+  'intelligence.capability.chainReasonAgentEnabled':
+    'The Agent layer master switch is off, so no request is touched.',
+  'intelligence.capability.chainReasonSubject':
+    'The key has no active owner: it is a system key, or its owner no longer exists or is disabled. Test with a member’s own key.',
+  'intelligence.capability.chainReasonMemberAgent':
+    'The member’s Agent is off, or an administrator disabled it for this member.',
+  'intelligence.capability.chainReasonModelPolicy':
+    'Reflection is not on for this model, so its requests are not reviewed.',
+  'intelligence.capability.chainReasonTierGrant':
+    'This tier is not allowed to use the Agent layer on this model.',
+  'intelligence.capability.chainReasonMemberReflection':
+    'The member turned Reviews off. Hints are decided in the review step.',
+  'intelligence.capability.chainReasonMemberHints':
+    'The member turned Capability hints off on their My Agent page.',
+  'intelligence.capability.chainReasonCapabilityMaster':
+    'Capability awareness is switched off in the settings above.',
+  'intelligence.capability.chainReasonOrigin':
+    'No usable public origin is known, so there is no address to print in a hint. Set the public origin.',
+  'intelligence.capability.chainReasonFastModel':
+    'No fast model is set, so the review and triage sources cannot run.',
+  'intelligence.capability.chainReasonBreaker':
+    'The fast-model breaker is open after repeated failures. Hints from the fast model wait until it closes.',
+  'intelligence.capability.chainReasonUsable':
+    'No capability is ready, or every ready one is left out. Set up a provider on the Capabilities page.',
+  'intelligence.capability.chainReasonExecutor':
+    'The client has no shell or script tool, so it gets a pointer instead of a card.',
+  'intelligence.capability.chainJumpOverview': 'Open the Overview',
+  'intelligence.capability.chainJumpUsers': 'Open the Users tab',
+  'intelligence.capability.chainJumpModels': 'Open the Models tab',
+  'intelligence.capability.chainJumpTiers': 'Open the Tiers tab',
+  'intelligence.capability.chainJumpSwitch': 'Go to the switch above',
+  'intelligence.capability.chainJumpOrigin': 'Go to the public origin',
+  'intelligence.capability.chainJumpCapabilities': 'Open the Capabilities page',
+
+  // Trial with the real fast model
+  'intelligence.capability.dryRunTextLong':
+    'The plain dry run takes up to {max} characters. Use the fast-model trial for longer text.',
+  'intelligence.capability.askFastRun': 'Try with the real fast model',
+  'intelligence.capability.askFastRunning': 'Asking the fast model',
+  'intelligence.capability.askFastNote':
+    'This spends one fast-model call. It is not counted against any member and writes no activity row. Up to {max} characters.',
+  'intelligence.capability.askFastFailed': 'The fast-model trial failed.',
+  'intelligence.capability.askFastRateLimited':
+    'Too many trials in the last minute. Wait a little and try again.',
+  'intelligence.capability.askFastUnavailable':
+    'No fast model can answer right now: none is set, or its breaker is open.',
+  'intelligence.capability.askFastInvalid':
+    'The server refused this text. Check that it is not empty or too long.',
+  'intelligence.capability.askFastBusy': 'The server is busy. Try again in a moment.',
+  'intelligence.capability.intakeResultTitle': 'Triage result',
+  'intelligence.capability.intakeKind': 'Verdict',
+  'intelligence.capability.intakeKindNeed': 'Needs a capability',
+  'intelligence.capability.intakeKindNone': 'No capability needed',
+  'intelligence.capability.intakeKindUnparsed': 'The reply did not follow the protocol',
+  'intelligence.capability.intakeKindFailed': 'The fast-model call failed',
+  'intelligence.capability.intakeKindTimeout': 'The fast model did not answer in time',
+  'intelligence.capability.intakeNeeds': 'Capabilities',
+  'intelligence.capability.intakeNote': 'Note for the Agent',
+  'intelligence.capability.intakeNoteNone': 'No note.',
+  'intelligence.capability.intakeNoteRejected': 'The note was dropped by the safety rules.',
+  'intelligence.capability.intakeLatency': 'Took {ms} ms',
+  'intelligence.capability.intakeEnvelope': 'What the Agent would receive',
+  'intelligence.capability.intakeNoEnvelope': 'Nothing would be added to the request.',
+
+  // Triage metrics
+  'intelligence.capability.intakeMetricsTitle': 'Task triage',
+  'intelligence.capability.intakeMetricsHint':
+    'How often the fast model was asked about a new task, and how it went.',
+  'intelligence.capability.intakeAsked': 'Triaged',
+  'intelligence.capability.intakeHit': 'Hint placed',
+  'intelligence.capability.intakeNone': 'Judged not needed',
+  'intelligence.capability.intakeTimeout': 'Timed out',
+  'intelligence.capability.intakeLate': 'Arrived late',
+  'intelligence.capability.intakeUnparsed': 'Protocol not followed',
+  'intelligence.capability.intakeNoteDropped': 'Note dropped',
+  'intelligence.capability.intakeWaitTitle': 'Wait added to a first request',
+  'intelligence.capability.intakeWaitLine': 'p50 {p50} ms, p95 {p95} ms',
 } as const;

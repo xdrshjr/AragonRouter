@@ -37,6 +37,11 @@ export function reserveFastCall(plan: AgentPlan, config: AgentConfig): boolean {
   return reserve(plan, 'fast', config);
 }
 
+/** Give a reserved fast-model call back (the triage never reached the model). */
+export function refundFastCall(plan: AgentPlan, config: AgentConfig): void {
+  refund(plan, 'fast', config);
+}
+
 function refund(plan: AgentPlan, kind: UsageKind, config: AgentConfig): void {
   if (quotaFor(plan, kind, config) > 0) refundCall(plan.userId, kind);
 }

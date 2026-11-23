@@ -9,12 +9,16 @@ import type {
   SaveConfig,
 } from '@/components/console/intelligence/intelligence-types';
 import {
+  DRY_RUN_ASK_FAST_TEXT_MAX,
   DRY_RUN_TEXT_MAX,
+  MIN_INTAKE_SAMPLE,
   PUBLIC_ORIGIN_MAX,
   type CapabilityDryRunRequest,
   type CapabilityId,
   type CapabilitySettings,
+  type ChainStep,
   type CoverageRow,
+  type IntakeStats,
   type ReadinessState,
   type UserTier,
 } from '@/components/console/intelligence/capability/capability-types';
@@ -126,6 +130,8 @@ export function capabilityPatchOf(
   if (Object.keys(sources).length > 0) patch.sources = sources;
   const pass = changedGroup(draft.pass, base.pass);
   if (Object.keys(pass).length > 0) patch.pass = pass;
+  const intake = changedGroup(draft.intake, base.intake);
+  if (Object.keys(intake).length > 0) patch.intake = intake;
   if (!sameIds(draft.exclude, base.exclude)) patch.exclude = [...draft.exclude];
   if (originProblem(draft.publicOrigin) === null) {
     const origin = normalizeOrigin(draft.publicOrigin);
@@ -165,25 +171,94 @@ export function withExcluded(
   return order.filter((entry) => wanted.has(entry));
 }
 
+/* ---- task triage settings ---- */
+
+/** The single switch the administrator sees: both flags must be on for triage to start. */
+export function isIntakeOn(draft: Pick<CapabilitySettings, 'intake' | 'sources'>): boolean {
+  return draft.intake.enabled && draft.sources.intake;
+}
+
+/** Flip the single triage switch: both flags the server checks move together. */
+export function withIntakeEnabled(
+  draft: Pick<CapabilitySettings, 'intake' | 'sources'>,
+  enabled: boolean,
+): Pick<CapabilitySettings, 'intake' | 'sources'> {
+  return {
+    intake: { ...draft.intake, enabled },
+    sources: { ...draft.sources, intake: enabled },
+  };
+}
+
+/** The wait the server will really apply: it never exceeds the fast model's own timeout. */
+export function effectiveWaitMs(waitMs: number, fastTimeoutMs: number): number {
+  return Math.min(waitMs, fastTimeoutMs);
+}
+
+/** Seconds for a sentence ("2.5"): one decimal at most, no trailing zero. */
+export function waitSeconds(ms: number): string {
+  return String(Math.round(ms / 100) / 10);
+}
+
+/** Percentiles of a handful of triages are noise: show them only from `MIN_INTAKE_SAMPLE`. */
+export function hasIntakeSample(stats: IntakeStats): boolean {
+  return stats.asked >= MIN_INTAKE_SAMPLE && stats.p50WaitMs !== null && stats.p95WaitMs !== null;
+}
+
+/* ---- gate chain ---- */
+
+/** The steps that did not pass, in the server's order. */
+export function failedSteps(steps: readonly ChainStep[]): ChainStep[] {
+  return steps.filter((step) => step.state === 'fail');
+}
+
+/** A request every client understands, so the check isolates the gates and not the wording. */
+const CHAIN_PROBE_TEXT = 'Generate an image of a lighthouse at dusk, flat illustration style';
+
+/** The chain rides on the dry run: a fixed shell-capable request for the chosen model and tier. */
+export function buildChainBody(input: {
+  modelKey: string;
+  tier: UserTier;
+  locale: CapabilityDryRunRequest['locale'];
+}): CapabilityDryRunRequest {
+  return {
+    text: CHAIN_PROBE_TEXT,
+    toolNames: [SHELL_TOOL_NAME],
+    tier: input.tier,
+    locale: input.locale,
+    modelKey: input.modelKey,
+  };
+}
+
 /* ---- dry run ---- */
 
-/** The request body: the shell checkbox decides whether the client reports a shell tool. */
+/**
+ * The request body: the shell checkbox decides whether the client reports a shell tool. With
+ * `askFast` the text may be as long as a task brief, because triage reads its head and tail.
+ */
 export function buildDryRunBody(input: {
   text: string;
   hasShell: boolean;
   tier: UserTier;
   locale: CapabilityDryRunRequest['locale'];
+  askFast?: boolean;
 }): CapabilityDryRunRequest {
+  const max = input.askFast ? DRY_RUN_ASK_FAST_TEXT_MAX : DRY_RUN_TEXT_MAX;
   return {
-    text: input.text.trim().slice(0, DRY_RUN_TEXT_MAX),
+    text: input.text.trim().slice(0, max),
     toolNames: input.hasShell ? [SHELL_TOOL_NAME] : [],
     tier: input.tier,
     locale: input.locale,
+    ...(input.askFast ? { askFast: true } : {}),
   };
 }
 
 export function canRunDryRun(text: string): boolean {
   return text.trim().length > 0 && text.length <= DRY_RUN_TEXT_MAX;
+}
+
+/** The fast-model trial reads a longer text than the plain dry run. */
+export function canAskFast(text: string): boolean {
+  return text.trim().length > 0 && text.length <= DRY_RUN_ASK_FAST_TEXT_MAX;
 }
 
 /**

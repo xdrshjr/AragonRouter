@@ -43,7 +43,7 @@ describe('GET /api/admin/agent/capability (AC-CA-19)', () => {
     expect(response.status).toBe(200);
     const { data } = await readJson<{ data: Record<string, any> }>(response);
     expect(Object.keys(data).sort()).toEqual(
-      ['bySource', 'counters', 'coverage', 'days', 'detectedOrigin', 'executors', 'settings', 'warnings'],
+      ['bySource', 'counters', 'coverage', 'days', 'detectedOrigin', 'executors', 'intake', 'settings', 'warnings'],
     );
     expect(data.coverage.map((row: { id: string }) => row.id)).toEqual(
       ['ai_image', 'ai_video', 'tts', 'image_search', 'video_search', 'audio_search'],
@@ -243,7 +243,7 @@ describe('member switch, client status and preview (AC-CA-12, AC-CA-18)', () => 
     expect(data.capability).toEqual({
       enabled: true,
       active: true,
-      sources: { lexicon: true, reflection: true, gap: true },
+      sources: { lexicon: true, reflection: true, gap: true, intake: true },
       pass: true,
     });
   });

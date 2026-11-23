@@ -41,6 +41,8 @@ function card(
       onSave={SAVE}
       onSaved={NOOP}
       onGoToFastModel={NOOP}
+      hasFastModel
+      fastTimeoutMs={8000}
     />,
   );
 }
@@ -69,7 +71,7 @@ describe('the switches', () => {
   });
 
   it('reflects the stored values in aria-checked', () => {
-    const on = card([], settingsFixture({ enabled: true, sources: { lexicon: true, reflection: false, gap: true } }));
+    const on = card([], settingsFixture({ enabled: true, sources: { lexicon: true, reflection: false, gap: true, intake: true } }));
     const checked = [...on.matchAll(/aria-checked="(true|false)"/g)].map((match) => match[1]);
     expect(checked.slice(0, 4)).toEqual(['true', 'true', 'false', 'true']);
   });
@@ -210,6 +212,8 @@ describe('the save button', () => {
         onSave={SAVE}
         onSaved={NOOP}
         onGoToFastModel={NOOP}
+        hasFastModel
+        fastTimeoutMs={8000}
       />,
     );
     expect(html).toContain('保存更改');

@@ -11,6 +11,7 @@ import {
   formatUntil,
   fullCard,
   pointerBlock,
+  reminderHead,
   type CardContext,
 } from '@/lib/agent/capability/card';
 import {
@@ -21,6 +22,7 @@ import {
 import { detectIntent } from '@/lib/agent/capability/intent';
 import type { NeedSource } from '@/lib/agent/capability/needs';
 import { resolveOrigin } from '@/lib/agent/capability/origin';
+import { shellFlavorOf } from '@/lib/agent/capability/shell';
 import { capabilityStates, type CapabilityState } from '@/lib/agent/capability/state';
 import {
   NO_CAPABILITY,
@@ -30,7 +32,11 @@ import {
   type UnmetHit,
 } from '@/lib/agent/capability/types';
 import { skipCounters } from '@/lib/agent/counters';
-import { CAPABILITY_LIMITS } from '@/lib/agent/limits';
+import {
+  CAPABILITY_CARD_VERSION,
+  CAPABILITY_CARD_VERSION_DIRECTIVE,
+  CAPABILITY_LIMITS,
+} from '@/lib/agent/limits';
 import type { AgentPlan, NeutralConversation, SkipReason } from '@/lib/agent/types';
 import { mintCapabilityPass } from '@/lib/media/pass';
 import type { CapabilityId } from '@/lib/media/types';
@@ -45,8 +51,10 @@ export interface PlanHintsInput {
   request: Request;
   /** Conversation key; without one nothing is remembered between requests. */
   convKey: string | null;
-  /** Needs the fast model or the gap detector parked for this request. */
+  /** Needs the fast model, the triage or the gap detector parked for this request. */
   needs: ReadonlyMap<CapabilityId, NeedSource> | null;
+  /** The triage sentence (already sanitized) that goes with the needs; shown on directive cards. */
+  note?: string | null;
   /** Preview: placeholder pass, nothing remembered, nothing counted. */
   preview?: boolean;
   now?: number;
@@ -75,9 +83,22 @@ function collectWants(input: PlanHintsInput): Map<CapabilityId, CapabilitySource
   return new Map([...wants].slice(0, maxCards));
 }
 
+/**
+ * Did the Agent already call this capability? The parse-time trace is read first because `arg` is
+ * clipped to 120 characters, which a command carrying a 168-character pass pushes the endpoint
+ * past (spec CA2 D-CA2-10); a fixture without the trace still falls back to `arg`.
+ */
 function usedInHistory(conv: NeutralConversation, id: CapabilityId): boolean {
   const fragment = CAPABILITY_HINTS[id].pathFragment;
-  return conv.messages.some((message) => message.toolCalls.some((call) => call.arg.includes(fragment)));
+  return conv.messages.some((message) =>
+    message.toolCalls.some((call) => call.media?.includes(id) || call.arg.includes(fragment)),
+  );
+}
+
+/** Directive (`cap-v2`) wording is on whenever the triage feature is on, even for a lexicon-only card. */
+function isDirective(input: PlanHintsInput): boolean {
+  const { intake, sources } = input.config.capability;
+  return intake.enabled && sources.intake;
 }
 
 function lastToolPreviews(conv: NeutralConversation): string[] {
@@ -98,15 +119,16 @@ function cardContext(input: PlanHintsInput, ids: readonly CapabilityId[]): CardC
   }
   const ttlSec = config.capability.pass.ttlSec;
   const until = formatUntil(now + ttlSec * 1000);
-  if (!config.capability.pass.enabled) return { origin, pass: null, until };
-  if (input.preview) return { origin, pass: PREVIEW_PASS, until };
+  const shell = shellFlavorOf(input.conv.toolNames);
+  if (!config.capability.pass.enabled) return { origin, pass: null, until, shell };
+  if (input.preview) return { origin, pass: PREVIEW_PASS, until, shell };
   try {
     const pass = mintCapabilityPass({ keyId: plan.keyId, capabilities: ids, ttlSec, now });
-    return { origin, pass, until };
+    return { origin, pass, until, shell };
   } catch (error) {
     count(input, 'capability_pass_failed');
     console.error('[agent] unable to mint a capability pass:', error instanceof Error ? error.message : error);
-    return { origin, pass: null, until };
+    return { origin, pass: null, until, shell };
   }
 }
 
@@ -131,7 +153,31 @@ function remember(input: PlanHintsInput, plan: CapabilityPlan): void {
   const shown = { ...state.shown };
   for (const id of plan.ids) shown[id] = { atMs: now, turn };
   const sticky = stickyOf(plan, { conv, config, turn });
-  store.update(convKey, { shown, sticky: plan.mode === 'card' ? sticky : state.sticky }, now);
+  const task = plan.mode === 'card' ? ledgerOf(input, plan, state, turn) : state.task;
+  store.update(convKey, { shown, sticky: plan.mode === 'card' ? sticky : state.sticky, task }, now);
+}
+
+/**
+ * The task ledger opens with the card (spec CA2 15.4.7): it remembers which capabilities the
+ * task needs so a later request can re-send the call shape if the Agent still has not used them.
+ * Its hash is the latest arrival, so a mid-task card from the reviewer hangs under the same task.
+ */
+function ledgerOf(
+  input: PlanHintsInput,
+  plan: CapabilityPlan,
+  state: CapabilityState,
+  turn: number,
+): CapabilityState['task'] {
+  if (!input.config.capability.intake.followThrough) return state.task;
+  return {
+    hash: state.arrival?.hash ?? '',
+    startedTurn: turn,
+    ids: [...plan.ids],
+    note: input.note ?? null,
+    source: plan.sources[0] ?? 'lexicon',
+    reminders: 0,
+    lastReminderTurn: turn,
+  };
 }
 
 function stickyOf(
@@ -145,23 +191,39 @@ function stickyOf(
   return { ids: [...plan.ids], untilTurn: context.turn + span };
 }
 
+/**
+ * A triage answer that only adds its sentence to a capability this task already received in full
+ * (the lexicon card of the same request, sent before the answer was in) gets the compact card.
+ */
+function isShownForThisTask(input: PlanHintsInput, id: CapabilityId, source: CapabilitySource): boolean {
+  if (source !== 'intake' || !input.convKey) return false;
+  const now = input.now ?? Date.now();
+  const state = capabilityStates().get(input.convKey, now);
+  const shown = state.shown[id];
+  const windowMs = input.config.capability.compactWithinSec * 1000;
+  const arrivalTurn = state.arrival?.turn ?? Number.MAX_SAFE_INTEGER;
+  return shown !== undefined && shown.turn >= arrivalTurn && now - shown.atMs <= windowMs;
+}
+
 function cardPlan(
+  input: PlanHintsInput,
   wants: ReadonlyMap<CapabilityId, CapabilitySource>,
-  context: CardContext,
-  views: readonly CapabilityView[],
+  parts: { context: CardContext; views: readonly CapabilityView[] },
 ): CapabilityPlan {
-  const items = [...wants].map(([id, source]) => ({
-    id,
-    source,
-    full: fullCard(id, views.find((view) => view.id === id)),
-    compact: compactCard(id),
-  }));
+  const { context, views } = parts;
+  const directive = isDirective(input);
+  const items = [...wants].map(([id, source]) => {
+    const compact = compactCard(id);
+    const full = isShownForThisTask(input, id, source) ? compact : fullCard(id, views.find((view) => view.id === id));
+    return { id, source, full, compact };
+  });
   return {
     mode: 'card',
-    head: cardHead(context),
+    head: cardHead(context, directive ? { note: input.note ?? null } : undefined),
     items,
     ids: items.map((item) => item.id),
     sources: items.map((item) => item.source),
+    version: directive ? CAPABILITY_CARD_VERSION_DIRECTIVE : CAPABILITY_CARD_VERSION,
   };
 }
 
@@ -171,7 +233,7 @@ function textPlan(
   sources: readonly CapabilitySource[],
   text: string,
 ): CapabilityPlan {
-  return { mode, head: text, items: [], ids: [...ids], sources: [...sources] };
+  return { mode, head: text, items: [], ids: [...ids], sources: [...sources], version: CAPABILITY_CARD_VERSION };
 }
 
 /** A repeat within the window is only worth a reminder if the Agent already used the capability. */
@@ -223,7 +285,7 @@ function planForWants(
   if (executor === 'shell' || executor === 'script') {
     const plan = isRepeat(input, usable)
       ? textPlan('continue', ids, sources, continueBlock(ids, context))
-      : cardPlan(usable, context, views);
+      : cardPlan(input, usable, { context, views });
     remember(input, plan);
     return { plan, unmet };
   }
@@ -261,22 +323,91 @@ function reminderOf(
   return { plan: textPlan('continue', live, sources, continueBlock(live, context)), unmet: [] };
 }
 
-/** Sticky continuation and pass-expiry recovery: requests that carry no new ask (spec CA 5.11). */
+/** The sticky ids still running at this turn, pruned of the ones whose task is over (store updated). */
+function pruneSticky(input: PlanHintsInput, state: CapabilityState, turn: number): CapabilityId[] | null {
+  const { conv, convKey } = input;
+  if (!state.sticky || turn > state.sticky.untilTurn || !convKey) return null;
+  const done = finishedIds(conv, state.sticky.ids);
+  const ids = state.sticky.ids.filter((id) => !done.has(id));
+  if (!input.preview) {
+    capabilityStates().update(convKey, { sticky: ids.length > 0 ? { ...state.sticky, ids } : null }, input.now ?? Date.now());
+  }
+  return ids;
+}
+
+/** What the ledger still owes the Agent at this request, or `null` when nothing is due (spec CA2 15.4.7). */
+function dueLedger(input: PlanHintsInput, state: CapabilityState, turn: number): CapabilityId[] | null {
+  const { task } = state;
+  if (!task || !input.config.capability.intake.followThrough) return null;
+  // The card's own request is the first of the eager ones: reminders follow on requests 2 and 3.
+  const age = turn - task.startedTurn;
+  const isInSpan = age >= 0 && age <= CAPABILITY_LIMITS.ledgerSpanTurns;
+  const isTurn =
+    age < CAPABILITY_LIMITS.ledgerEagerTurns ||
+    turn - task.lastReminderTurn >= CAPABILITY_LIMITS.ledgerSpacingTurns;
+  if (!isInSpan || !isTurn || task.reminders >= CAPABILITY_LIMITS.ledgerReminderMax) return null;
+  const unused = task.ids.filter((id) => !usedInHistory(input.conv, id));
+  return unused.length > 0 ? unused : null;
+}
+
+function ledgerReminder(
+  input: PlanHintsInput,
+  state: CapabilityState,
+  parts: { unused: CapabilityId[]; polling: CapabilityId[]; turn: number },
+): CapabilityOutcome {
+  const { convKey } = input;
+  const views = usableViews(input);
+  const task = state.task;
+  if (!views || !task || !convKey) return NO_CAPABILITY;
+  const live = parts.unused.filter((id) => views.some((view) => view.id === id));
+  const context = live.length > 0 ? cardContext(input, live) : null;
+  if (!context) return NO_CAPABILITY;
+  const plan = reminderPlan(live, context, { note: task.note, poll: parts.polling.length > 0 });
+  if (!input.preview) {
+    const next = { ...task, reminders: task.reminders + 1, lastReminderTurn: parts.turn };
+    capabilityStates().update(convKey, { task: next }, input.now ?? Date.now());
+  }
+  return { plan, unmet: [] };
+}
+
+/** One block of compact cards; past the size bound only the first capability is re-sent. */
+function reminderPlan(
+  ids: readonly CapabilityId[],
+  context: CardContext,
+  extra: { note: string | null; poll: boolean },
+): CapabilityPlan {
+  const build = (list: readonly CapabilityId[]): CapabilityPlan => ({
+    mode: 'reminder',
+    head: reminderHead(list, context, extra),
+    items: list.map((id) => ({ id, source: 'sticky', full: compactCard(id), compact: compactCard(id) })),
+    ids: [...list],
+    sources: list.map(() => 'sticky' as const),
+    version: CAPABILITY_CARD_VERSION_DIRECTIVE,
+  });
+  const whole = build(ids);
+  const chars = whole.head.length + whole.items.reduce((sum, item) => sum + item.full.length + 1, 0);
+  const first = ids[0];
+  return chars > CAPABILITY_LIMITS.reminderMaxChars && first !== undefined ? build([first]) : whole;
+}
+
+/**
+ * Requests that carry no new ask (spec CA 5.11, CA2 15.4.7). The task ledger comes first: while
+ * the Agent has not called a capability the task needs, its compact card is re-sent, because the
+ * original card lived in one upstream request only. Otherwise the sticky reminder; either way the
+ * sticky ids are pruned, and one request produces at most one block.
+ */
 function planContinuation(input: PlanHintsInput): CapabilityOutcome {
   const { conv, convKey } = input;
   if (conv.tailKind !== 'tool_result' || !convKey || conv.assistantTurns === 0) return NO_CAPABILITY;
-  const now = input.now ?? Date.now();
-  const store = capabilityStates();
-  const state = store.get(convKey, now);
+  const state = capabilityStates().get(convKey, input.now ?? Date.now());
   const turn = conv.assistantTurns + 1;
-  if (state.sticky && turn <= state.sticky.untilTurn) {
-    const done = finishedIds(conv, state.sticky.ids);
-    const ids = state.sticky.ids.filter((id) => !done.has(id));
-    if (!input.preview) {
-      store.update(convKey, { sticky: ids.length > 0 ? { ...state.sticky, ids } : null }, now);
-    }
-    return ids.length > 0 ? reminderOf(input, ids, 'sticky') : NO_CAPABILITY;
+  const sticky = pruneSticky(input, state, turn);
+  const unused = dueLedger(input, state, turn);
+  if (unused) {
+    const polling = (sticky ?? []).filter((id) => CAPABILITY_HINTS[id].isAsync && !unused.includes(id));
+    return ledgerReminder(input, state, { unused, polling, turn });
   }
+  if (sticky) return sticky.length > 0 ? reminderOf(input, sticky, 'sticky') : NO_CAPABILITY;
   return planPassRecovery(input, state);
 }
 

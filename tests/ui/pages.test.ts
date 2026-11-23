@@ -736,6 +736,7 @@ const CONSOLE_API_ADDED_LATER = [
   'updateGuidance',
   // Capability awareness (`/api/admin/agent/capability/**`).
   'fetchCapabilitySnapshot',
+  'runCapabilityChain',
   'runCapabilityDryRun',
   'listSkillInstallations', 'createSkillInstallation',
   'getSkillInstallation', 'revokeSkillInstallation',

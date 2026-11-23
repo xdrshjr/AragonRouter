@@ -192,6 +192,18 @@ export function listRuns(options: ListRunsOptions = {}): RunPage {
   return { rows: page, nextCursor: hasMore ? encodeCursor(page[page.length - 1] as AgentRun) : null };
 }
 
+/**
+ * Triage rows (spec CA2 15.4.12) are `kind='reflection'` rows with `detail.mode='intake'`; every
+ * review statistic must leave them out, so "reviews" stays a count of reviews. The `CASE` is lazy:
+ * a row whose `detail_json` is damaged never reaches `json_extract` (which would raise
+ * `malformed JSON`) and simply counts as a review, as it always did.
+ *
+ * `failures` deliberately does NOT use this filter: a triage that timed out or failed is a
+ * failure the administrator wants to see, exactly as for a preflight wait.
+ */
+const NOT_INTAKE_ROW = `CASE WHEN json_valid(detail_json)
+    THEN COALESCE(json_extract(detail_json, '$.mode'), '') ELSE '' END <> 'intake'`;
+
 export interface RunCounts {
   injected: number;
   reviews: number;
@@ -209,8 +221,10 @@ export function countRunsSince(sinceMs: number, userId?: string): RunCounts {
   const row = queryOne<Record<string, number | null>>(
     `SELECT
        SUM(CASE WHEN kind = 'inject' AND status = 'ok' THEN 1 ELSE 0 END) AS injected,
-       SUM(CASE WHEN kind = 'reflection' AND status IN ('ok', 'advice', 'empty') THEN 1 ELSE 0 END) AS reviews,
-       SUM(CASE WHEN kind = 'reflection' AND status = 'advice' THEN 1 ELSE 0 END) AS advice,
+       SUM(CASE WHEN kind = 'reflection' AND status IN ('ok', 'advice', 'empty')
+                 AND ${NOT_INTAKE_ROW} THEN 1 ELSE 0 END) AS reviews,
+       SUM(CASE WHEN kind = 'reflection' AND status = 'advice'
+                 AND ${NOT_INTAKE_ROW} THEN 1 ELSE 0 END) AS advice,
        SUM(CASE WHEN kind = 'learn' AND status = 'ok' THEN 1 ELSE 0 END) AS learned,
        SUM(CASE WHEN status IN ('failed', 'timeout', 'invalid_output') THEN 1 ELSE 0 END) AS failures,
        COALESCE(SUM(input_tokens), 0) AS input_tokens,
@@ -243,8 +257,10 @@ export function dailyRunSeries(sinceMs: number): DailyRunPoint[] {
   const rows = queryAll<Record<string, string | number | null>>(
     `SELECT strftime('%Y-%m-%d', created_at / 1000, 'unixepoch') AS day,
        SUM(CASE WHEN kind = 'inject' AND status = 'ok' THEN 1 ELSE 0 END) AS injected,
-       SUM(CASE WHEN kind = 'reflection' AND status IN ('ok', 'advice', 'empty') THEN 1 ELSE 0 END) AS reviews,
-       SUM(CASE WHEN kind = 'reflection' AND status = 'advice' THEN 1 ELSE 0 END) AS advice,
+       SUM(CASE WHEN kind = 'reflection' AND status IN ('ok', 'advice', 'empty')
+                 AND ${NOT_INTAKE_ROW} THEN 1 ELSE 0 END) AS reviews,
+       SUM(CASE WHEN kind = 'reflection' AND status = 'advice'
+                 AND ${NOT_INTAKE_ROW} THEN 1 ELSE 0 END) AS advice,
        SUM(CASE WHEN kind = 'learn' AND status = 'ok' THEN 1 ELSE 0 END) AS learn_proposals,
        SUM(CASE WHEN status IN ('failed', 'timeout', 'invalid_output') THEN 1 ELSE 0 END) AS failures
      FROM agent_runs WHERE created_at >= ? GROUP BY day ORDER BY day`,

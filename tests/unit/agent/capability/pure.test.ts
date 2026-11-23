@@ -202,8 +202,11 @@ describe('intent gate details (spec CA 5.5)', () => {
     expect(hits('draw a poster and also find stock footage of rain')).toEqual(['ai_image', 'video_search']);
   });
 
-  it('reads at most the first 600 characters', () => {
-    expect(hits(`${'x '.repeat(400)} generate an image of a cat`)).toEqual([]);
+  it('reads the head and the tail of a long task, never the middle (spec CA2 15.4.3)', () => {
+    const filler = 'x '.repeat(1200);
+    expect(hits(`generate an image of a cat ${filler}`)).toEqual(['ai_image']);
+    expect(hits(`${filler} generate an image of a cat`)).toEqual(['ai_image']);
+    expect(hits(`${filler} generate an image of a cat ${filler}`)).toEqual([]);
   });
 });
 
@@ -276,7 +279,7 @@ describe('state store, secrets, critique and configuration', () => {
       exclude: ['ai_image'],
     });
     expect(merged.pass.ttlSec).toBe(300);
-    expect(merged.sources).toEqual({ lexicon: true, reflection: true, gap: false });
+    expect(merged.sources).toEqual({ lexicon: true, reflection: true, gap: false, intake: true });
     expect(merged).not.toHaveProperty('extra');
     expect(mergeAgentConfig(DEFAULT_AGENT_CONFIG, { capability: { publicOrigin: 'https://ok.example' } }).capability.publicOrigin).toBe('https://ok.example');
   });

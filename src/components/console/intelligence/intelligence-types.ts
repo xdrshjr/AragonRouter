@@ -138,9 +138,10 @@ export interface AgentConfigView {
 }
 
 /** The capability block of a PATCH: nested groups are partial too (the server deep-merges). */
-export type CapabilityPatch = Partial<Omit<CapabilitySettings, 'sources' | 'pass'>> & {
+export type CapabilityPatch = Partial<Omit<CapabilitySettings, 'sources' | 'pass' | 'intake'>> & {
   sources?: Partial<CapabilitySettings['sources']>;
   pass?: Partial<CapabilitySettings['pass']>;
+  intake?: Partial<CapabilitySettings['intake']>;
 };
 
 /** Subset of the configuration a PATCH may carry (deep-merged on the server). */

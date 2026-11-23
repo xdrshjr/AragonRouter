@@ -16,7 +16,7 @@ const CACHE_MS = 2000;
 /** Capability awareness (spec CA 7.5): off by default, so an upgrade changes nothing. */
 export interface CapabilityConfig {
   enabled: boolean;
-  sources: { lexicon: boolean; reflection: boolean; gap: boolean };
+  sources: { lexicon: boolean; reflection: boolean; gap: boolean; intake: boolean };
   budgetUnits: number;
   maxCards: number;
   stickyTurns: number;
@@ -26,6 +26,19 @@ export interface CapabilityConfig {
   publicOrigin: string;
   exclude: CapabilityId[];
   studioPointer: boolean;
+  /** Task-intake triage (spec CA2 15.6.1). `enabled` and `followThrough` are independent switches. */
+  intake: IntakeConfig;
+}
+
+export interface IntakeConfig {
+  /** Ask the fast model about a new task, in the request that carries it. */
+  enabled: boolean;
+  /** How long a lexicon-blind first request may wait for the answer (clamped to the fast timeout). */
+  waitMs: number;
+  /** A request the lexicon already matched does not wait: the answer arrives with the next one. */
+  detachOnLexiconHit: boolean;
+  /** Re-send a compact card on later requests until the Agent has called the capability. */
+  followThrough: boolean;
 }
 
 export interface AgentConfig {
@@ -94,7 +107,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   guidance: { enabled: false, budgetUnits: 800, retrieveTopK: 2 },
   capability: {
     enabled: false,
-    sources: { lexicon: true, reflection: true, gap: true },
+    sources: { lexicon: true, reflection: true, gap: true, intake: true },
     budgetUnits: 2000,
     maxCards: 2,
     stickyTurns: 4,
@@ -103,6 +116,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     publicOrigin: '',
     exclude: [],
     studioPointer: true,
+    intake: { enabled: true, waitMs: 2500, detachOnLexiconHit: true, followThrough: true },
   },
   breaker: { maxConsecutiveFailures: 5, cooldownSec: 300 },
   quotas: { fastCallsPerUserPerDay: 300, learnPerUserPerDay: 20 },
@@ -220,6 +234,7 @@ function clampCapability(raw: Rec, d: CapabilityConfig): CapabilityConfig {
       lexicon: bool(sources.lexicon, d.sources.lexicon),
       reflection: bool(sources.reflection, d.sources.reflection),
       gap: bool(sources.gap, d.sources.gap),
+      intake: bool(sources.intake, d.sources.intake),
     },
     budgetUnits: int(raw.budgetUnits, d.budgetUnits, 400, 4000),
     maxCards: int(raw.maxCards, d.maxCards, 1, CAPABILITY_LIMITS.maxCardsCeiling),
@@ -229,6 +244,16 @@ function clampCapability(raw: Rec, d: CapabilityConfig): CapabilityConfig {
     publicOrigin: clampPublicOrigin(raw.publicOrigin, d.publicOrigin),
     exclude: clampExclude(raw.exclude, d.exclude),
     studioPointer: bool(raw.studioPointer, d.studioPointer),
+    intake: clampIntake(rec(raw.intake), d.intake),
+  };
+}
+
+function clampIntake(raw: Rec, d: IntakeConfig): IntakeConfig {
+  return {
+    enabled: bool(raw.enabled, d.enabled),
+    waitMs: int(raw.waitMs, d.waitMs, 500, 6000),
+    detachOnLexiconHit: bool(raw.detachOnLexiconHit, d.detachOnLexiconHit),
+    followThrough: bool(raw.followThrough, d.followThrough),
   };
 }
 
@@ -238,6 +263,14 @@ function clampCapability(raw: Rec, d: CapabilityConfig): CapabilityConfig {
  * A missing key is the default, so an upgrade needs no migration.
  */
 export function clampAgentConfig(input: unknown, base: AgentConfig = DEFAULT_AGENT_CONFIG): AgentConfig {
+  const config = clampAgentConfigFields(input, base);
+  const { intake } = config.capability;
+  // The wait is a bound on the fast call: it can never be longer than the call itself.
+  if (intake.waitMs <= config.fast.timeoutMs) return config;
+  return { ...config, capability: { ...config.capability, intake: { ...intake, waitMs: config.fast.timeoutMs } } };
+}
+
+function clampAgentConfigFields(input: unknown, base: AgentConfig): AgentConfig {
   const raw = rec(input);
   const fast = rec(raw.fast);
   const memory = rec(raw.memory);

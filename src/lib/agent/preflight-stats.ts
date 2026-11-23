@@ -1,7 +1,8 @@
 import type { PreflightStatsDto } from '@/lib/agent/dto';
 import { preflightWaits } from '@/lib/agent/runs';
 
-function percentile(sorted: readonly number[], fraction: number): number | null {
+/** Nearest-rank percentile of an ascending list; `null` for an empty one. */
+export function percentile(sorted: readonly number[], fraction: number): number | null {
   if (sorted.length === 0) return null;
   const index = Math.min(sorted.length - 1, Math.ceil(fraction * sorted.length) - 1);
   return sorted[Math.max(0, index)] ?? null;

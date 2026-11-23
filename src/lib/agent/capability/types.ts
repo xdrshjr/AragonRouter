@@ -1,17 +1,25 @@
 import type { CapabilityId } from '@/lib/media/types';
 
 /** Why a capability was offered: the deterministic gate, the fast model, a refusal, a follow-up. */
-export type CapabilitySource = 'lexicon' | 'reflection' | 'gap' | 'sticky';
+export type CapabilitySource = 'lexicon' | 'reflection' | 'gap' | 'sticky' | 'intake';
 
+/** Every source the aggregate may carry: a value missing here is silently dropped by `stats.ts`. */
 export const CAPABILITY_SOURCES: readonly CapabilitySource[] = [
   'lexicon',
   'reflection',
   'gap',
   'sticky',
+  'intake',
 ] as const;
 
-/** `card`: full cards; `continue`: a short reminder; `pointer`: "the Studio can do it". */
-export type CapabilityMode = 'card' | 'continue' | 'pointer';
+/**
+ * `card`: full cards; `continue`: a short reminder; `pointer`: "the Studio can do it";
+ * `reminder`: the task ledger re-sending compact cards because the Agent has not called yet.
+ */
+export type CapabilityMode = 'card' | 'continue' | 'pointer' | 'reminder';
+
+/** The card wording a block carries: `cap-v1` permissive, `cap-v2` directive (spec CA2 15.4.6). */
+export type CapabilityVersion = 'cap-v1' | 'cap-v2';
 
 /** One capability of a `card` block, rendered twice so the budget can pick the form that fits. */
 export interface CapabilityItem {
@@ -32,6 +40,7 @@ export interface CapabilityPlan {
   items: CapabilityItem[];
   ids: CapabilityId[];
   sources: CapabilitySource[];
+  version: CapabilityVersion;
 }
 
 /** A capability the conversation wanted that this member cannot use right now. */
@@ -51,4 +60,5 @@ export const NO_CAPABILITY: CapabilityOutcome = { plan: null, unmet: [] };
 export interface CapabilityBlock {
   mode: CapabilityMode;
   text: string;
+  version: CapabilityVersion;
 }

@@ -3,7 +3,9 @@
 import { useId, type ReactNode } from 'react';
 import { CapabilityNotice } from '@/components/console/intelligence/capability/CapabilityNotice';
 import {
+  ORIGIN_ANCHOR,
   ORIGIN_PROBLEM_KEYS,
+  SETTINGS_ANCHOR,
   WARNING_KEYS,
 } from '@/components/console/intelligence/capability/capability-copy';
 import {
@@ -36,12 +38,14 @@ interface SwitchRowProps {
   hint?: ReactNode;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  disabled?: boolean;
   /** Muted trailing text (a hint with a link) shown under the description. */
   extra?: ReactNode;
 }
 
 /** A switch whose visible label names it and whose hint describes it (`aria-describedby`). */
-export function SwitchRow({ label, hint, checked, onChange, extra }: SwitchRowProps): ReactNode {
+export function SwitchRow(props: SwitchRowProps): ReactNode {
+  const { label, hint, checked, onChange, disabled = false, extra } = props;
   const id = useId();
   const hintId = hint ? `${id}-hint` : undefined;
   return (
@@ -52,6 +56,7 @@ export function SwitchRow({ label, hint, checked, onChange, extra }: SwitchRowPr
         description={label}
         describedBy={hintId}
         checked={checked}
+        disabled={disabled}
         onCheckedChange={onChange}
         className="min-h-10"
       />
@@ -68,14 +73,16 @@ export function SwitchRow({ label, hint, checked, onChange, extra }: SwitchRowPr
 export function MasterSection({ draft, change }: SectionProps): ReactNode {
   const { t } = useI18n();
   return (
-    <SwitchRow
-      label={t('intelligence.capability.masterLabel')}
-      hint={t('intelligence.capability.estimate')}
-      checked={draft.enabled}
-      onChange={(enabled) => {
-        change({ enabled });
-      }}
-    />
+    <div id={SETTINGS_ANCHOR}>
+      <SwitchRow
+        label={t('intelligence.capability.masterLabel')}
+        hint={t('intelligence.capability.estimate')}
+        checked={draft.enabled}
+        onChange={(enabled) => {
+          change({ enabled });
+        }}
+      />
+    </div>
   );
 }
 
@@ -170,7 +177,7 @@ export function OriginSection(props: OriginSectionProps): ReactNode {
   const { t } = useI18n();
   const problem = originProblem(draft.publicOrigin);
   return (
-    <div className="space-y-2">
+    <div id={ORIGIN_ANCHOR} className="space-y-2">
       <Field
         label={t('intelligence.capability.originLabel')}
         hint={t('intelligence.capability.originHint')}
@@ -276,7 +283,7 @@ const NUMBER_FIELDS: readonly { key: NumberKey; label: MessageKey; hint: Message
   },
 ];
 
-const SUMMARY_CLASS =
+export const SUMMARY_CLASS =
   'flex min-h-10 cursor-pointer select-none items-center text-sm font-medium text-text ' +
   'focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand';
 

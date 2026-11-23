@@ -4,7 +4,7 @@ import { AGENT_LIMITS } from '@/lib/agent/limits';
 export type JobDropReason = 'queue_full' | 'stale';
 
 export interface AgentJob {
-  kind: 'reflection' | 'learn';
+  kind: 'reflection' | 'learn' | 'intake';
   userId: string;
   run: () => Promise<void>;
   /** Called when the job is discarded before it started (the caller refunds its quota). */
@@ -25,7 +25,7 @@ export interface QueueOptions {
 /**
  * Bounded in-process FIFO for model jobs only (reviews and learning; spec 5.11.1). Never
  * throws into the caller, never retries, drops the oldest `learn` and then the oldest
- * `reflection` when full, and abandons reviews that waited longer than `staleMs`.
+ * `reflection` when full, and abandons reviews and triage jobs that waited longer than `staleMs`.
  */
 export class AgentJobQueue {
   private readonly waiting: AgentJob[] = [];
@@ -74,7 +74,7 @@ export class AgentJobQueue {
     while (this.running < Math.max(1, this.concurrency()) && this.waiting.length > 0) {
       const job = this.waiting.shift() as AgentJob;
       const waited = this.clock() - (job.enqueuedAt ?? this.clock());
-      if (job.kind === 'reflection' && waited > this.staleMs) {
+      if (job.kind !== 'learn' && waited > this.staleMs) {
         this.notifyDrop(job, 'stale');
         continue;
       }

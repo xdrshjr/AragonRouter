@@ -2,6 +2,9 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import {
+  IntakeSection,
+} from '@/components/console/intelligence/capability/CapabilityIntakeSection';
+import {
   AdvancedSection,
   ExcludeSection,
   MasterSection,
@@ -34,6 +37,10 @@ export interface CapabilitySettingsCardProps {
   /** Called after a successful save so the read model (warnings, coverage) is fetched again. */
   onSaved: () => void;
   onGoToFastModel: () => void;
+  /** A fast model is set (`config.fast.target`); triage cannot run without one. */
+  hasFastModel: boolean;
+  /** The fast model's timeout: the cap on how long triage may make a request wait. */
+  fastTimeoutMs: number;
 }
 
 interface SaveBarProps {
@@ -128,7 +135,7 @@ function useSettingsDraft(props: CapabilitySettingsCardProps): SettingsDraft {
  * enabled only when something changed and the origin is one the server would keep.
  */
 export function CapabilitySettingsCard(props: CapabilitySettingsCardProps): ReactNode {
-  const { snapshot, onGoToFastModel } = props;
+  const { snapshot, onGoToFastModel, hasFastModel, fastTimeoutMs } = props;
   const { t } = useI18n();
   const { draft, change, revert, isDirty, canSave, isSaving, save } = useSettingsDraft(props);
   const warnings = snapshot?.warnings ?? [];
@@ -146,6 +153,13 @@ export function CapabilitySettingsCard(props: CapabilitySettingsCardProps): Reac
           draft={draft}
           change={change}
           warnings={warnings}
+          onGoToFastModel={onGoToFastModel}
+        />
+        <IntakeSection
+          draft={draft}
+          change={change}
+          hasFastModel={hasFastModel && !warnings.includes('no_fast_model')}
+          fastTimeoutMs={fastTimeoutMs}
           onGoToFastModel={onGoToFastModel}
         />
         <PassSection draft={draft} change={change} />

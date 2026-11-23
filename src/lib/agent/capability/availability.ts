@@ -3,6 +3,9 @@ import type { AgentPlan } from '@/lib/agent/types';
 import { describeCapabilitiesFor } from '@/lib/media/view';
 import type { CapabilityId, MediaCaller } from '@/lib/media/types';
 
+/** The only plan fields availability reads: enough for the chain explainer to ask without a real plan. */
+export type PlanIdentity = Pick<AgentPlan, 'userId' | 'keyId' | 'tier' | 'isAdmin'>;
+
 /** One capability as this caller may use it right now. */
 export interface CapabilityView {
   id: CapabilityId;
@@ -16,7 +19,7 @@ export interface CapabilityView {
  * the media list must agree with what the next real call from the same key would decide, and
  * a test compares the two. An administrator is not tier limited.
  */
-export function callerOfPlan(plan: AgentPlan): MediaCaller {
+export function callerOfPlan(plan: PlanIdentity): MediaCaller {
   return {
     via: 'key',
     userId: plan.userId,
@@ -35,7 +38,7 @@ interface CacheEntry {
 
 const cache = new Map<string, CacheEntry>();
 
-function cacheKeyOf(plan: AgentPlan): string {
+function cacheKeyOf(plan: PlanIdentity): string {
   return `${plan.userId}:${plan.tier}:${plan.isAdmin ? 1 : 0}`;
 }
 
@@ -61,7 +64,7 @@ function usableViews(caller: MediaCaller, now: number): CapabilityView[] {
  * busy Agent may trigger it on consecutive requests. A database error propagates to the
  * caller, which turns it into "no card" (CA-INV-2).
  */
-export function listUsableCapabilities(plan: AgentPlan, now: number = Date.now()): CapabilityView[] {
+export function listUsableCapabilities(plan: PlanIdentity, now: number = Date.now()): CapabilityView[] {
   const key = cacheKeyOf(plan);
   const hit = cache.get(key);
   if (hit && now - hit.at < CAPABILITY_LIMITS.availabilityCacheMs) return hit.views;

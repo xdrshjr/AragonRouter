@@ -1,3 +1,4 @@
+import type { CapabilityId } from '@/lib/media/types';
 import type { Protocol, UserTier } from '@/lib/types';
 
 /** The three augmentations an administrator can switch on per public model. */
@@ -39,7 +40,16 @@ export type SkipReason =
   | 'capability_no_executor'
   | 'capability_no_origin'
   | 'capability_pass_failed'
-  | 'capability_need_invalid';
+  | 'capability_need_invalid'
+  | 'intake_timeout'
+  | 'intake_late'
+  | 'intake_unparsed'
+  | 'intake_busy'
+  | 'intake_cooling'
+  | 'intake_dedup'
+  | 'intake_secret_skip'
+  | 'intake_note_rejected'
+  | 'intake_stale';
 
 /** Reasons that are written to the activity stream (everything else is only counted). */
 export const PERSISTED_SKIP_REASONS: readonly SkipReason[] = [
@@ -114,6 +124,12 @@ export interface ToolCallSketch {
   id: string | null;
   name: string;
   arg: string;
+  /**
+   * Capabilities this call reached, found on the untruncated input at parse time (spec CA2
+   * 15.4.3): `arg` is clipped to 120 characters, so a command that puts a 168-character pass
+   * before the URL would otherwise never show its endpoint.
+   */
+  media?: CapabilityId[];
 }
 
 export interface ToolResultSketch {
@@ -137,6 +153,11 @@ export interface NeutralConversation {
   goal: string;
   lastUserText: string;
   lastUserBlock: string;
+  /**
+   * The new task as typed: head and tail of the last user block (spec CA2 15.4.3). Only set when
+   * the tail is user text; read it through `taskTextOf` so a hand-written fixture still works.
+   */
+  taskText?: string;
   tailKind: TailKind;
   hasTools: boolean;
   /** Names of the tools the client declared plus the ones it already called (spec CA 5.2). */

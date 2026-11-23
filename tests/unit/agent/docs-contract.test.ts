@@ -20,8 +20,8 @@ describe('Agent documentation contract (AC-73)', () => {
     }
   });
 
-  it('has both locales for every new key and the docs version moved to 1.6.0', () => {
-    expect(DOCS_VERSION).toBe('1.6.0');
+  it('has both locales for every new key and the docs version moved to 1.7.0', () => {
+    expect(DOCS_VERSION).toBe('1.7.0');
     for (const key of [...NEW_KEYS, 'docs.agentSectionLink']) {
       expect(en[key as keyof typeof en], key).toBeTruthy();
       expect(zhCN[key as keyof typeof zhCN], key).toBeTruthy();
@@ -44,7 +44,42 @@ describe('Agent documentation contract (AC-73)', () => {
 describe('rendered reference', () => {
   it('carries the new version and the new paragraphs', () => {
     const text = renderReferenceMarkdown('en');
-    expect(text).toContain('docsVersion: 1.6.0');
+    expect(text).toContain('docsVersion: 1.7.0');
     expect(text).toContain('wait=1840');
+  });
+});
+
+describe('capability hints round 2 (AC-CA2-26)', () => {
+  const KEYS = ['docs.capabilityHints.triage', 'docs.capabilityHints.shell'] as const;
+
+  it('adds the triage and shell paragraphs to the one capability-hints section', () => {
+    const sections = getApiDocSections().filter((section) => section.id === 'capability-hints');
+    expect(sections).toHaveLength(1);
+    for (const key of KEYS) {
+      expect(sections[0]?.paragraphKeys).toContain(key);
+      expect(en[key], key).toBeTruthy();
+      expect(zhCN[key], key).toBeTruthy();
+    }
+  });
+
+  it('documents the triage header segment and its five words in both locales', () => {
+    for (const text of [en['docs.capabilityHints.triage'], zhCN['docs.capabilityHints.triage']]) {
+      expect(text).toContain('triage=<');
+      for (const word of ['hit', 'none', 'timeout', 'late', 'detached']) {
+        expect(text).toContain(word);
+      }
+    }
+  });
+
+  it('names the PowerShell advice and that x-aragon-capabilities: off still disables everything', () => {
+    for (const text of [en['docs.capabilityHints.shell'], zhCN['docs.capabilityHints.shell']]) {
+      expect(text).toContain('curl.exe');
+      expect(text).toContain('Invoke-RestMethod');
+      expect(text).toContain('x-aragon-capabilities: off');
+    }
+  });
+
+  it('renders the triage paragraph into the English reference', () => {
+    expect(renderReferenceMarkdown('en')).toContain('triage=<outcome>');
   });
 });

@@ -3,10 +3,15 @@
 import { useId, useState, type ReactNode } from 'react';
 import { runCapabilityDryRun } from '@/components/console/api';
 import {
+  AskFastButton,
+  describeAskFastFailure,
+} from '@/components/console/intelligence/capability/CapabilityDryRunIntake';
+import {
   CapabilityDryRunResultView,
   DryRunExamples,
 } from '@/components/console/intelligence/capability/CapabilityDryRunResult';
 import {
+  DRY_RUN_ASK_FAST_TEXT_MAX,
   DRY_RUN_TEXT_MAX,
   USER_TIERS,
   type CapabilityDryRunRequest,
@@ -15,6 +20,7 @@ import {
 } from '@/components/console/intelligence/capability/capability-types';
 import {
   buildDryRunBody,
+  canAskFast,
   canRunDryRun,
 } from '@/components/console/intelligence/capability/capability-view';
 import { describeFailure } from '@/components/console/intelligence/use-intelligence-toast';
@@ -72,11 +78,15 @@ function DryRunFields(props: DryRunFieldsProps): ReactNode {
     <>
       <Field
         label={t('intelligence.capability.dryRunText')}
-        hint={t('intelligence.capability.dryRunTextHint', { max: DRY_RUN_TEXT_MAX })}
+        hint={
+          text.length > DRY_RUN_TEXT_MAX
+            ? t('intelligence.capability.dryRunTextLong', { max: DRY_RUN_TEXT_MAX })
+            : t('intelligence.capability.dryRunTextHint', { max: DRY_RUN_TEXT_MAX })
+        }
       >
         <Textarea
           rows={3}
-          maxLength={DRY_RUN_TEXT_MAX}
+          maxLength={DRY_RUN_ASK_FAST_TEXT_MAX}
           value={text}
           onChange={(event) => {
             onText(event.target.value);
@@ -114,6 +124,8 @@ interface DryRunState {
   result: CapabilityDryRunResult | null;
   failure: string | null;
   isRunning: boolean;
+  /** The running call is the real fast-model trial, not the plain dry run. */
+  isAsking: boolean;
   run: (body: CapabilityDryRunRequest) => Promise<void>;
 }
 
@@ -121,24 +133,28 @@ interface DryRunState {
 function useDryRun(): DryRunState {
   const { t } = useI18n();
   const [isRunning, setIsRunning] = useState(false);
+  const [isAsking, setIsAsking] = useState(false);
   const [result, setResult] = useState<CapabilityDryRunResult | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
   async function run(body: CapabilityDryRunRequest): Promise<void> {
     setIsRunning(true);
+    setIsAsking(body.askFast === true);
     setFailure(null);
     try {
       setResult(await runCapabilityDryRun(body));
     } catch (cause) {
       setResult(null);
       const reason = describeFailure(t, cause);
-      setFailure(reason.length > 0 ? reason : t('intelligence.capability.dryRunFailed'));
+      const plain = reason.length > 0 ? reason : t('intelligence.capability.dryRunFailed');
+      setFailure(body.askFast ? describeAskFastFailure(t, cause) : plain);
     } finally {
       setIsRunning(false);
+      setIsAsking(false);
     }
   }
 
-  return { result, failure, isRunning, run };
+  return { result, failure, isRunning, isAsking, run };
 }
 
 export interface CapabilityDryRunProps {
@@ -148,14 +164,16 @@ export interface CapabilityDryRunProps {
 
 /**
  * Ask what the router would add for one sentence and one kind of client. Read-only on the
- * server: no model call, no real credential, nothing stored.
+ * server: no real credential, nothing stored, and no model call unless the administrator asks
+ * for the real fast-model trial.
  */
 export function CapabilityDryRun({ budgetUnits }: CapabilityDryRunProps): ReactNode {
   const { t, locale } = useI18n();
   const [text, setText] = useState('');
   const [hasShell, setHasShell] = useState(false);
   const [tier, setTier] = useState<UserTier>('basic');
-  const { result, failure, isRunning, run } = useDryRun();
+  const { result, failure, isRunning, isAsking, run } = useDryRun();
+  const input = { text, hasShell, tier, locale };
 
   return (
     <Card>
@@ -173,14 +191,28 @@ export function CapabilityDryRun({ budgetUnits }: CapabilityDryRunProps): ReactN
           onShell={setHasShell}
           onTier={setTier}
         />
-        <DryRunButton
-          canRun={canRunDryRun(text)}
-          isRunning={isRunning}
-          onRun={() => {
-            void run(buildDryRunBody({ text, hasShell, tier, locale }));
-          }}
-        />
+        <div className="flex flex-wrap items-start gap-3">
+          <DryRunButton
+            canRun={canRunDryRun(text) && !isRunning}
+            isRunning={isRunning && !isAsking}
+            onRun={() => {
+              void run(buildDryRunBody(input));
+            }}
+          />
+          <AskFastButton
+            canRun={canAskFast(text) && !isRunning}
+            isRunning={isAsking}
+            onRun={() => {
+              void run(buildDryRunBody({ ...input, askFast: true }));
+            }}
+          />
+        </div>
         <div aria-live="polite" className="space-y-4">
+          {isAsking ? (
+            <p role="status" className="text-xs text-muted">
+              {t('intelligence.capability.askFastRunning')}
+            </p>
+          ) : null}
           {failure ? (
             <p role="alert" className="text-xs text-danger">
               {failure}

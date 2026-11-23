@@ -5,7 +5,8 @@
  */
 export const agentCapability = {
   'agent.capability.title': '能力提示',
-  'agent.capability.hint': '当你的请求需要画图、配音、做视频或找素材时，提醒你的 Agent 使用路由站的相应能力。',
+  'agent.capability.hint':
+    '当你的请求需要画图、配音、做视频或找素材时，提醒你的 Agent 使用路由站的相应能力。当你的请求不明确提到画图 / 配音，但任务显然需要时，路由站也会判断并提醒（需要已开启反思）。',
   'agent.capability.blockedMaster': '管理员已关闭 Agent 功能，所以没有什么可以提醒你的 Agent。',
   'agent.capability.blockedMember': '请先打开你的 Agent。只有它开着，能力提示才会生效。',
   'agent.capability.blockedReflection': '需要先开启「复盘」。能力提示是在复盘环节里判断的，请先打开复盘开关。',
@@ -22,10 +23,22 @@ export const agentCapability = {
   'agent.capability.modeCard': '完整卡片',
   'agent.capability.modeContinue': '简短提醒',
   'agent.capability.modePointer': '指向 Studio',
+  'agent.capability.modeReminder': '任务补提醒',
   'agent.capability.sourceLexicon': '词表',
   'agent.capability.sourceReflection': '复盘',
   'agent.capability.sourceGap': '缺口检测',
   'agent.capability.sourceSticky': '延续',
+  'agent.capability.sourceIntake': '任务分诊',
   'agent.capability.runHint': '能力提示：{names} · {sources}',
   'agent.capability.needChip': '需求：{id}',
+  'agent.capability.previewNoTriage': '预览不模拟分诊：任务是否被判定需要某项能力，取决于快速模型。',
+  'agent.capability.triageKind': '任务分诊',
+  'agent.capability.triageLine': '任务分诊：{names} · {outcome}',
+  'agent.capability.triageLineBare': '任务分诊：{outcome}',
+  'agent.capability.triageHit': '已注入',
+  'agent.capability.triageLate': '晚到',
+  'agent.capability.triageNone': '判定无需',
+  'agent.capability.triageTimeout': '等待超时',
+  'agent.capability.triageUnparsed': '无法解析',
+  'agent.capability.triageFailed': '调用失败',
 } as const;

@@ -20,6 +20,7 @@ import {
 } from '@/components/console/api/intelligence-capability';
 import type { PreviewCapability } from '@/components/console/agent/agent-types';
 import {
+  CHAIN_STEP_IDS,
   DEFAULT_CAPABILITY_SETTINGS,
   type CapabilityDryRunRequest,
   type CapabilityDryRunResult,
@@ -82,7 +83,12 @@ describe('the settings mirror', () => {
     });
     expect(saved.capability.enabled).toBe(true);
     expect(saved.capability.budgetUnits).toBe(4000);
-    expect(saved.capability.sources).toEqual({ lexicon: true, reflection: true, gap: false });
+    expect(saved.capability.sources).toEqual({
+      lexicon: true,
+      reflection: true,
+      gap: false,
+      intake: true,
+    });
     expect(saved.capability.exclude).toEqual(['tts']);
     const raw = (await rawData('GET', '/agent/config')) as { capability: unknown };
     expect(saved.capability).toEqual(raw.capability);
@@ -117,6 +123,13 @@ describe('the snapshot mirror', () => {
     expect(mirrored.coverage.map((row) => row.id)).toEqual(raw.coverage.map((row: { id: string }) => row.id));
   });
 
+  it('carries the triage block with the same field names as the handler', async () => {
+    const raw = (await rawData('GET', '/agent/capability?days=7')) as Record<string, any>;
+    const snapshot = await fetchCapabilitySnapshot(7);
+    expect(Object.keys(snapshot.intake).sort()).toEqual(Object.keys(raw.intake).sort());
+    expect(snapshot.intake).toEqual(raw.intake);
+  });
+
   it('reports "nothing ready" on an empty database', async () => {
     const snapshot = await fetchCapabilitySnapshot(7);
     expect(snapshot.warnings).toContain('nothing_ready');
@@ -139,6 +152,18 @@ describe('the dry-run mirror', () => {
       expect(result).toEqual(raw);
       expect(Object.keys(result).sort()).toEqual(Object.keys(raw as object).sort());
     }
+  });
+
+  it('returns the fourteen gates in the order the console lists them, and no intake', async () => {
+    const result = await runCapabilityDryRun({ ...body('draw a cat', ['Bash']), modelKey: 'gpt-5' });
+    expect(result.chain.map((step) => step.id)).toEqual([...CHAIN_STEP_IDS]);
+    expect(result.intake).toBeUndefined();
+    const raw = (await rawData('POST', '/agent/capability/dry-run', body('draw a cat'))) as {
+      chain: unknown[];
+      intake?: unknown;
+    };
+    expect(raw.chain).toHaveLength(14);
+    expect('intake' in raw).toBe(false);
   });
 
   it('is accepted by the server in the exact shape the form sends', async () => {

@@ -146,6 +146,9 @@ export function PreviewTab({ models, reflectionMode = 'after' }: PreviewTabProps
         <div>
           <h3 className="text-sm font-semibold text-text">{t('agent.preview.title')}</h3>
           <p className="mt-1 text-xs leading-5 text-muted">{t('agent.preview.description')}</p>
+          <p className="mt-1 text-xs leading-5 text-muted" data-testid="preview-triage-note">
+            {t('agent.capability.previewNoTriage')}
+          </p>
           {reflectionMode === 'preflight' ? (
             <p className="mt-1 text-xs leading-5 text-muted" data-testid="preview-preflight-note">
               {t('agent.preview.preflightNote')}

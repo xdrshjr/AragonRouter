@@ -31,6 +31,14 @@ export function clip(text: string, maxChars: number): string {
   return `${text.slice(0, Math.max(0, maxChars - 1)).trimEnd()}…`;
 }
 
+/** Keep the head and the tail of a long text, joined by an ellipsis line; short text is whole. */
+export function clipMiddle(text: string, headChars: number, tailChars: number): string {
+  if (text.length <= headChars + tailChars) return text;
+  return `${text.slice(0, headChars).trimEnd()}
+…
+${text.slice(text.length - tailChars).trimStart()}`;
+}
+
 /** Clip at a word boundary when one exists in the last 30% of the allowance. */
 export function clipAtWord(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;

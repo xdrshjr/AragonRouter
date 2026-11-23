@@ -2,8 +2,11 @@ import {
   CAPABILITY_IDS,
   CAPABILITY_SOURCES,
   CAPABILITY_WARNINGS,
+  CHAIN_STEP_IDS,
+  CHAIN_STEP_STATES,
   DRY_RUN_MODES,
   EXECUTOR_CLASSES,
+  INTAKE_KINDS,
   READINESS_STATES,
   USER_TIERS,
   type CapabilityDryRunRequest,
@@ -11,7 +14,10 @@ import {
   type CapabilityId,
   type CapabilitySnapshot,
   type CapabilityWindow,
+  type ChainStep,
   type CoverageRow,
+  type DryRunIntake,
+  type IntakeStats,
 } from '@/components/console/intelligence/capability/capability-types';
 import {
   bool,
@@ -22,7 +28,7 @@ import {
   rec,
   text,
 } from './intelligence-shapes';
-import { readCount } from './shapes';
+import { readCount, readOptionalCount } from './shapes';
 import { adminRequest } from './transport';
 
 /**
@@ -71,6 +77,22 @@ function normalizeUnclassified(raw: unknown): CapabilitySnapshot['executors']['u
   });
 }
 
+/** The triage block of the snapshot; a server that predates it reads as an empty window. */
+export function normalizeIntakeStats(raw: unknown): IntakeStats {
+  const r = rec(raw);
+  return {
+    asked: readCount(r.asked),
+    hit: readCount(r.hit),
+    none: readCount(r.none),
+    timeout: readCount(r.timeout),
+    late: readCount(r.late),
+    unparsed: readCount(r.unparsed),
+    noteRejected: readCount(r.noteRejected),
+    p50WaitMs: readOptionalCount(r.p50WaitMs),
+    p95WaitMs: readOptionalCount(r.p95WaitMs),
+  };
+}
+
 /** `GET /capability`: coverage, adoption and warnings, with a safe value for every field. */
 export function normalizeCapabilitySnapshot(raw: unknown): CapabilitySnapshot {
   const r = rec(raw);
@@ -91,6 +113,39 @@ export function normalizeCapabilitySnapshot(raw: unknown): CapabilitySnapshot {
     },
     counters: countsBy(r.counters, ['noExecutor', 'noOrigin', 'needInvalid', 'passFailed']),
     warnings: CAPABILITY_WARNINGS.filter((warning) => warnings.includes(warning)),
+    intake: normalizeIntakeStats(r.intake),
+  };
+}
+
+/**
+ * The gate chain, keeping the server's order. A step whose id this console does not know is
+ * dropped (there is no sentence for it); an unknown state reads as "not applicable" and an
+ * unknown code is kept, because the copy table falls back to a generic line for it.
+ */
+export function normalizeChain(raw: unknown): ChainStep[] {
+  const rows = Array.isArray(raw) ? raw : [];
+  return rows.flatMap((entry) => {
+    const row = rec(entry);
+    const id = CHAIN_STEP_IDS.find((candidate) => candidate === row.id);
+    if (id === undefined) return [];
+    const state = oneOf(row.state, CHAIN_STEP_STATES, 'not_applicable');
+    return [{ id, state, code: text(row.code) }];
+  });
+}
+
+/** The `intake` key of a dry run: present only when the real fast model was asked. */
+function intakeOf(raw: unknown): { intake?: DryRunIntake } {
+  const r = rec(raw);
+  if (typeof r.kind !== 'string') return {};
+  return {
+    intake: {
+      kind: oneOf(r.kind, INTAKE_KINDS, 'failed'),
+      needs: knownIds(r.needs),
+      note: typeof r.note === 'string' && r.note.length > 0 ? r.note : null,
+      noteRejected: bool(r.noteRejected, false),
+      latencyMs: readCount(r.latencyMs),
+      envelope: typeof r.envelope === 'string' && r.envelope.length > 0 ? r.envelope : null,
+    },
   };
 }
 
@@ -112,6 +167,8 @@ export function normalizeCapabilityDryRun(raw: unknown): CapabilityDryRunResult 
     envelope: typeof r.envelope === 'string' && r.envelope.length > 0 ? r.envelope : null,
     units: readCount(r.units),
     reasons: reasons.filter((reason): reason is string => typeof reason === 'string'),
+    chain: normalizeChain(r.chain),
+    ...intakeOf(r.intake),
   };
 }
 
@@ -123,11 +180,22 @@ export async function fetchCapabilitySnapshot(
   return normalizeCapabilitySnapshot(readData(payload, 'capability snapshot'));
 }
 
-/** Read-only: no model call, no real credential, nothing stored on the server. */
+/**
+ * Read-only on the server: no real credential, nothing stored. It calls no model either,
+ * unless the body carries `askFast`, which spends one fast-model call.
+ */
 export async function runCapabilityDryRun(
   body: CapabilityDryRunRequest,
   signal?: AbortSignal,
 ): Promise<CapabilityDryRunResult> {
   const payload = await adminRequest(`${BASE}/dry-run`, { method: 'POST', body, signal });
   return normalizeCapabilityDryRun(readData(payload, 'capability dry run'));
+}
+
+/** The gates between a request and a hint for one model and tier (a dry run's `chain`). */
+export async function runCapabilityChain(
+  body: CapabilityDryRunRequest,
+  signal?: AbortSignal,
+): Promise<ChainStep[]> {
+  return (await runCapabilityDryRun(body, signal)).chain;
 }

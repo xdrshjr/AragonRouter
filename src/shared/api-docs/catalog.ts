@@ -4,7 +4,7 @@ import { LLM_OPERATIONS } from './llm-operations';
 import { MEDIA_OPERATIONS } from './media-operations';
 import { RESOURCE_OPERATIONS } from './resource-operations';
 
-export const DOCS_VERSION = '1.6.0';
+export const DOCS_VERSION = '1.7.0';
 
 const OPERATIONS: readonly DocOperation[] = [
   ...LLM_OPERATIONS, ...AGENT_OPERATIONS, ...MEDIA_OPERATIONS, ...RESOURCE_OPERATIONS,
@@ -42,7 +42,8 @@ const SECTIONS = [
   { id: 'capability-hints', groupKey: 'docs.group.llm', titleKey: 'docs.capabilityHints.title',
     summaryKey: 'docs.capabilityHints.summary',
     paragraphKeys: ['docs.capabilityHints.body', 'docs.capabilityHints.pass',
-      'docs.capabilityHints.control'],
+      'docs.capabilityHints.control', 'docs.capabilityHints.triage',
+      'docs.capabilityHints.shell'],
     operations: findOperations('capability-guide'), relatedOperationIds: ['capabilities'] },
   { id: 'llm-streaming', groupKey: 'docs.group.llm', titleKey: 'docs.streaming.title',
     summaryKey: 'docs.streaming.summary', paragraphKeys: ['docs.streaming.body'], operations: [],

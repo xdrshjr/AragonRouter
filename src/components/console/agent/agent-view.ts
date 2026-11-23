@@ -337,9 +337,41 @@ export function runCapabilityHint(run: AgentRun): RunCapabilityHint | null {
   return { ids, sources };
 }
 
-/** The capability ids a `reflection` row asked for (the "need" line of the review). */
+/** A `reflection` row written by task triage (`detail.mode === 'intake'`), not by a review. */
+export function isTriageRun(run: AgentRun): boolean {
+  return run.kind === 'reflection' && run.detail.mode === 'intake';
+}
+
+/** How one triage ended, as the server records it in `detail.outcome`. */
+export type TriageOutcome = 'hit' | 'none' | 'timeout' | 'late' | 'unparsed' | 'failed';
+export const TRIAGE_OUTCOMES: readonly TriageOutcome[] = [
+  'hit',
+  'none',
+  'timeout',
+  'late',
+  'unparsed',
+  'failed',
+];
+
+export interface RunTriage {
+  outcome: TriageOutcome;
+  needs: string[];
+}
+
+/**
+ * What a triage row says, or `null` for any other row and for a triage row without a known
+ * outcome (a job the queue dropped carries `mode` only).
+ */
+export function runTriage(run: AgentRun): RunTriage | null {
+  if (!isTriageRun(run)) return null;
+  const outcome = TRIAGE_OUTCOMES.find((entry) => entry === run.detail.outcome);
+  return outcome === undefined ? null : { outcome, needs: stringList(run.detail.needs) };
+}
+
+/** The ids a review row asked for (its "need" line); a triage row shows them in its label. */
 export function runCapabilityNeeds(run: AgentRun): string[] {
-  return run.kind === 'reflection' ? stringList(run.detail.needs) : [];
+  if (run.kind !== 'reflection' || isTriageRun(run)) return [];
+  return stringList(run.detail.needs);
 }
 
 export type GuidanceBlock = 'layer' | 'master' | 'noModels' | 'off';

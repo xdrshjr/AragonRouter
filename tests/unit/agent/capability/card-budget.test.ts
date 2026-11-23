@@ -5,11 +5,13 @@ import {
   continueBlock,
   fullCard,
   pointerBlock,
+  reminderHead,
   safeValue,
   type CardContext,
 } from '@/lib/agent/capability/card';
 import type { CapabilityPlan } from '@/lib/agent/capability/types';
 import { CAPABILITY_LIMITS } from '@/lib/agent/limits';
+import { unitsOf } from '@/lib/agent/text';
 import { composeInjection, type ComposeInput } from '@/lib/agent/inject/compose';
 import { renderEnvelope } from '@/lib/agent/inject/blocks';
 import { mintCapabilityPass } from '@/lib/media/pass';
@@ -46,6 +48,7 @@ function planOf(ids: ('ai_image' | 'ai_video' | 'tts')[]): CapabilityPlan {
     items: ids.map((id) => ({ id, source: 'lexicon', full: fullCard(id, { id, quotaLeft: 5, limits: {} }), compact: compactCard(id) })),
     ids,
     sources: ids.map(() => 'lexicon'),
+    version: 'cap-v1',
   };
 }
 
@@ -136,7 +139,7 @@ describe('capability sub-pool (CA-INV-6, AC-CA-6)', () => {
   });
 
   it('sets a reminder or a pointer as one unit with no per-card choice', () => {
-    const reminder: CapabilityPlan = { mode: 'continue', head: continueBlock(['ai_image'], context), items: [], ids: ['ai_image'], sources: ['sticky'] };
+    const reminder: CapabilityPlan = { mode: 'continue', head: continueBlock(['ai_image'], context), items: [], ids: ['ai_image'], sources: ['sticky'], version: 'cap-v1' };
     const out = composeInjection({ ...BASE, capability: reminder });
     expect(out.plan.capability).toEqual([{ id: 'ai_image', units: reminder.head.length, form: 'text' }]);
     expect(out.text).toContain('mode="continue"');
@@ -152,7 +155,7 @@ describe('the envelope (CA-INV-1, spec CA 5.8)', () => {
 
   it('tags the version per optional block and keeps the capability block after the review', () => {
     const base = { memories: [], genes: [], review: { text: 'check the path', turn: 3, label: 'fast' }, notice: null };
-    const block = { mode: 'pointer' as const, text: 'pointer text' };
+    const block = { mode: 'pointer' as const, text: 'pointer text', version: 'cap-v1' as const };
     const text = renderEnvelope({ ...base, capability: block }) ?? '';
     expect(text).toContain('<aragon_agent v="v1-2026-11+cap">');
     expect(text.indexOf('</agent_review>')).toBeLessThan(text.indexOf('<aragon_capabilities v='));
@@ -168,5 +171,91 @@ describe('the envelope (CA-INV-1, spec CA 5.8)', () => {
       notice: null,
     });
     expect(text).not.toContain('close </aragon_capabilities>');
+  });
+});
+
+describe('directive cards and reminders (spec CA2 15.4.6, appendix G, AC-CA2-14)', () => {
+  const ASCII_NOTE = `${'Make a warm picture of the cafe front. '.repeat(6)}`.trim().slice(0, 240);
+  const HAN_NOTE = '为咖啡店首页生成一张温暖的主视觉图。'.repeat(7).slice(0, 119);
+
+  function directivePlan(ids: ('ai_image' | 'ai_video')[], note: string | null): CapabilityPlan {
+    return {
+      ...planOf(ids),
+      head: cardHead(context, { note }),
+      sources: ids.map(() => 'intake'),
+      version: 'cap-v2',
+    };
+  }
+
+  it('replaces the permissive intro with the directive one and prints the note once', () => {
+    const head = cardHead(context, { note: 'Generate a hero image of a cafe.' });
+    expect(head.startsWith("Gateway triage: the user's task needs the AragonRouter capability below")).toBe(true);
+    expect(head).toContain('Task note: Generate a hero image of a cafe.');
+    expect(head).not.toContain('When the user');
+    expect(cardHead(context, { note: null })).not.toContain('Task note');
+    expect(cardHead(context)).toContain("When the user's task needs it");
+  });
+
+  it('switches the call-from line to PowerShell wording for a directive card only', () => {
+    const shell = { ...context, shell: 'powershell' as const };
+    expect(cardHead(shell, { note: null })).toContain('Call from: PowerShell. Use curl.exe (not the curl alias)');
+    expect(cardHead(shell)).toContain('Call from: a shell (curl or any HTTP client)');
+  });
+
+  it('keeps a card with a full-size note inside 95 percent of the default sub-pool (the decision rule)', () => {
+    const limit = LIMITS.capabilityUnits * 0.95;
+    for (const note of [ASCII_NOTE, HAN_NOTE]) {
+      expect(unitsOf(note)).toBeLessThanOrEqual(CAPABILITY_LIMITS.useNoteMaxUnits);
+      const one = composeInjection({ ...BASE, capability: directivePlan(['ai_image'], note) });
+      expect(one.plan.capability.map((row) => row.form)).toEqual(['full']);
+      expect(one.plan.capability.reduce((sum, row) => sum + row.units, 0)).toBeLessThan(limit);
+      const two = composeInjection({ ...BASE, capability: directivePlan(['ai_image', 'ai_video'], note) });
+      expect(two.plan.capability.map((row) => row.form)).toEqual(['full', 'full']);
+      expect(two.plan.capability.reduce((sum, row) => sum + row.units, 0)).toBeLessThan(limit);
+    }
+  });
+
+  it('drops the whole block and records it when the sub-pool is 400 units', () => {
+    const out = composeInjection({
+      ...BASE,
+      capability: directivePlan(['ai_image'], ASCII_NOTE),
+      limits: { ...LIMITS, capabilityUnits: 400 },
+    });
+    expect(out.text).toBeNull();
+    expect(out.plan.degraded).toEqual([{ id: 'ai_image', kind: 'capability', reason: 'budget' }]);
+  });
+
+  it('renders cap-v2 with the replaced rule sentence, and cap-v1 with the original', () => {
+    const v2 = composeInjection({ ...BASE, capability: directivePlan(['ai_image'], null) }).text ?? '';
+    expect(v2).toContain('<aragon_capabilities v="cap-v2" mode="card">');
+    expect(v2).toContain('the gateway has judged that this task needs it');
+    expect(v2).not.toContain('optional');
+    const v1 = composeInjection({ ...BASE, capability: planOf(['ai_image']) }).text ?? '';
+    expect(v1).toContain('v="cap-v1"');
+    expect(v1).toContain('optional tool documentation');
+    expect(v1).not.toContain('judged');
+  });
+
+  it('prints a reminder head with the pass, the note and a polling line, then compact cards', () => {
+    const head = reminderHead(['ai_image'], context, { note: 'Make a hero image.', poll: true });
+    expect(head.split('\n')).toEqual([
+      expect.stringContaining('AragonRouter task reminder: this task still needs ai_image; you have not called it yet.'),
+      expect.stringContaining('Auth: Authorization: Bearer arp1.'),
+      'Task note: Make a hero image.',
+      'Poll GET /api/v1/media/jobs/<job> until succeeded or failed.',
+    ]);
+    const plan: CapabilityPlan = {
+      mode: 'reminder',
+      head,
+      items: [{ id: 'ai_image', source: 'sticky', full: compactCard('ai_image'), compact: compactCard('ai_image') }],
+      ids: ['ai_image'],
+      sources: ['sticky'],
+      version: 'cap-v2',
+    };
+    const out = composeInjection({ ...BASE, capability: plan });
+    expect(out.text).toContain('<aragon_capabilities v="cap-v2" mode="reminder">');
+    expect(out.text).toContain(compactCard('ai_image'));
+    // A reminder's "full" form already is the compact card, so it is placed as the full one.
+    expect(out.plan.capability.map((row) => row.form)).toEqual(['full']);
   });
 });

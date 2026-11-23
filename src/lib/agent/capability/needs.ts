@@ -4,7 +4,7 @@ import type { NeutralConversation } from '@/lib/agent/types';
 import type { CapabilityId } from '@/lib/media/types';
 
 /** Where a need came from; the lexicon is handled synchronously and never parked. */
-export type NeedSource = 'reflection' | 'gap';
+export type NeedSource = 'reflection' | 'gap' | 'intake';
 
 export interface NeedEntry {
   conversationKey: string;
@@ -12,6 +12,10 @@ export interface NeedEntry {
   prefixHash: string;
   /** First writer wins per capability: the source of the earliest report is kept. */
   needs: Map<CapabilityId, NeedSource>;
+  /** The triage sentence that goes with the needs (already sanitized); the first writer's wins. */
+  note: string | null;
+  /** The task arrival that produced them; a newer arrival makes the entry stale (CA2-INV-11). */
+  arrivalHash: string | null;
   createdAt: number;
 }
 
@@ -32,6 +36,8 @@ export interface NeedInput {
   needs: readonly CapabilityId[];
   source: NeedSource;
   now: number;
+  note?: string | null;
+  arrivalHash?: string | null;
 }
 
 /**
@@ -60,6 +66,8 @@ export class NeedStore {
       prefixCount,
       prefixHash: prefixHash(conv.messages, prefixCount),
       needs,
+      note: existing?.entry.note ?? input.note ?? null,
+      arrivalHash: input.arrivalHash ?? existing?.entry.arrivalHash ?? null,
       createdAt: now,
     };
     this.slots.delete(conversationKey);

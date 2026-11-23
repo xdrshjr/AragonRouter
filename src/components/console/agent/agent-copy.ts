@@ -7,7 +7,13 @@ import type {
   RunStatus,
   SignalKind,
 } from '@/components/console/agent/agent-types';
-import { detailCount, type RunCapabilityHint } from '@/components/console/agent/agent-view';
+import {
+  detailCount,
+  isTriageRun,
+  runTriage,
+  type RunCapabilityHint,
+  type TriageOutcome,
+} from '@/components/console/agent/agent-view';
 import { capabilityName } from '@/components/console/media/media-copy';
 import type { MessageKey, Translate } from '@/i18n/types';
 
@@ -126,9 +132,30 @@ export function describeReason(t: Translate, reason: string | null): string {
   return key ? t(key) : reason;
 }
 
+export const TRIAGE_OUTCOME_KEYS: Readonly<Record<TriageOutcome, MessageKey>> = {
+  hit: 'agent.capability.triageHit',
+  none: 'agent.capability.triageNone',
+  timeout: 'agent.capability.triageTimeout',
+  late: 'agent.capability.triageLate',
+  unparsed: 'agent.capability.triageUnparsed',
+  failed: 'agent.capability.triageFailed',
+};
+
+/** "Task triage: Images · injected": a triage row is never worded as a review. */
+function describeTriage(t: Translate, run: AgentRun): string | null {
+  const triage = runTriage(run);
+  if (triage === null) return null;
+  const outcome = t(TRIAGE_OUTCOME_KEYS[triage.outcome]);
+  if (triage.needs.length === 0) return t('agent.capability.triageLineBare', { outcome });
+  const names = triage.needs.map((id) => capabilityName(t, id)).join(', ');
+  return t('agent.capability.triageLine', { names, outcome });
+}
+
 /** One readable line for an activity row. */
 export function describeRun(t: Translate, run: AgentRun): string {
-  const kind = t(RUN_KIND_KEYS[run.kind]);
+  const triage = describeTriage(t, run);
+  if (triage !== null) return triage;
+  const kind = isTriageRun(run) ? t('agent.capability.triageKind') : t(RUN_KIND_KEYS[run.kind]);
   const reason = describeReason(t, run.reason);
   if (run.status === 'failed' || run.status === 'timeout' || run.status === 'invalid_output') {
     return t('agent.activity.lineFailed', { kind, reason });
@@ -220,6 +247,7 @@ export const CAPABILITY_MODE_KEYS: Readonly<Record<CapabilityMode, MessageKey>> 
   card: 'agent.capability.modeCard',
   continue: 'agent.capability.modeContinue',
   pointer: 'agent.capability.modePointer',
+  reminder: 'agent.capability.modeReminder',
 };
 
 const CAPABILITY_SOURCE_KEYS: Readonly<Record<string, MessageKey>> = {
@@ -227,6 +255,7 @@ const CAPABILITY_SOURCE_KEYS: Readonly<Record<string, MessageKey>> = {
   reflection: 'agent.capability.sourceReflection',
   gap: 'agent.capability.sourceGap',
   sticky: 'agent.capability.sourceSticky',
+  intake: 'agent.capability.sourceIntake',
 };
 
 /** The name of a capability id, or the id itself for one this console does not know. */

@@ -8,6 +8,7 @@ import {
   type ExecutorClass,
 } from '@/lib/agent/capability/executors';
 import { isInsecureOrigin, isLoopbackOrigin, resolveOrigin } from '@/lib/agent/capability/origin';
+import { intakeSummary, type IntakeStats } from '@/lib/agent/capability/intake/stats';
 import { readCapabilityStats } from '@/lib/agent/capability/stats';
 import type { CapabilitySource } from '@/lib/agent/capability/types';
 import { listModelPolicies } from '@/lib/agent/policy-repo';
@@ -46,6 +47,8 @@ export interface CapabilityAdminSnapshot {
   bySource: Record<CapabilitySource, number>;
   executors: { counts: Record<ExecutorClass, number>; unclassified: { name: string; count: number }[] };
   counters: { noExecutor: number; noOrigin: number; needInvalid: number; passFailed: number };
+  /** Task triage in the window, from the activity rows (spec CA2 15.4.12). */
+  intake: IntakeStats;
   warnings: CapabilityWarning[];
 }
 
@@ -134,6 +137,7 @@ export function capabilitySnapshot(
       unclassified: unclassifiedTools().list(AGENT_LIMITS.unknownTagMinCount, 10),
     },
     counters: countersOf(),
+    intake: intakeSummary(Date.parse(`${dayBefore(now, windowDays)}T00:00:00Z`)),
     warnings: warningsOf(config, { origin, coverage }),
   };
 }

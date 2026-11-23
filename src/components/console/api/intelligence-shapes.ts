@@ -124,6 +124,7 @@ export function normalizeCapabilitySettings(raw: unknown): CapabilitySettings {
   const d = DEFAULT_CAPABILITY_SETTINGS;
   const sources = rec(r.sources);
   const pass = rec(r.pass);
+  const intake = rec(r.intake);
   const exclude = Array.isArray(r.exclude) ? r.exclude : [];
   return {
     enabled: bool(r.enabled, d.enabled),
@@ -131,6 +132,7 @@ export function normalizeCapabilitySettings(raw: unknown): CapabilitySettings {
       lexicon: bool(sources.lexicon, d.sources.lexicon),
       reflection: bool(sources.reflection, d.sources.reflection),
       gap: bool(sources.gap, d.sources.gap),
+      intake: bool(sources.intake, d.sources.intake),
     },
     budgetUnits: num(r.budgetUnits, d.budgetUnits),
     maxCards: num(r.maxCards, d.maxCards),
@@ -140,6 +142,12 @@ export function normalizeCapabilitySettings(raw: unknown): CapabilitySettings {
     publicOrigin: text(r.publicOrigin, d.publicOrigin),
     exclude: CAPABILITY_IDS.filter((id) => exclude.includes(id)),
     studioPointer: bool(r.studioPointer, d.studioPointer),
+    intake: {
+      enabled: bool(intake.enabled, d.intake.enabled),
+      waitMs: num(intake.waitMs, d.intake.waitMs),
+      detachOnLexiconHit: bool(intake.detachOnLexiconHit, d.intake.detachOnLexiconHit),
+      followThrough: bool(intake.followThrough, d.intake.followThrough),
+    },
   };
 }
 

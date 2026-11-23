@@ -156,18 +156,18 @@ function allocateCapability(
   const pool = Math.min(input.limits.capabilityUnits ?? 0, room);
   const headUnits = unitsOf(cap.head);
   if (headUnits > pool) return degradeCapability(cap, plan);
-  if (cap.mode !== 'card') {
+  if (cap.mode === 'continue' || cap.mode === 'pointer') {
     ledger.spend(headUnits);
     // The head is the whole text: it is charged once, to the first capability it names.
     cap.ids.forEach((id, index) => plan.capability.push({ id, units: index === 0 ? headUnits : 0, form: 'text' }));
-    return { mode: cap.mode, text: cap.head };
+    return { mode: cap.mode, text: cap.head, version: cap.version };
   }
   const { spent, texts } = placeCards(cap, pool, plan);
   if (texts.length === 0) return null;
   const first = plan.capability[0];
   if (first) first.units += headUnits;
   ledger.spend(spent);
-  return { mode: 'card', text: [cap.head, ...texts].join('\n') };
+  return { mode: cap.mode, text: [cap.head, ...texts].join('\n'), version: cap.version };
 }
 
 /**

@@ -10,8 +10,17 @@ import type { CapabilityId } from '@/lib/media/types';
  * availability read also yields an empty list: the duty is lost, the review is not.
  */
 export function reviewCatalogue(plan: AgentPlan, config: AgentConfig): CapabilityId[] {
+  return catalogueFor(plan, config, 'reflection');
+}
+
+/** The same list for the task-intake triage: the source gate is `sources.intake`. */
+export function intakeCatalogue(plan: AgentPlan, config: AgentConfig): CapabilityId[] {
+  return catalogueFor(plan, config, 'intake');
+}
+
+function catalogueFor(plan: AgentPlan, config: AgentConfig, source: 'reflection' | 'intake'): CapabilityId[] {
   const { sources, exclude } = config.capability;
-  if (!plan.capability || !sources.reflection) return [];
+  if (!plan.capability || !sources[source]) return [];
   try {
     return listUsableCapabilities(plan)
       .map((view) => view.id)

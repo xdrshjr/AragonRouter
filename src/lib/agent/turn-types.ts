@@ -1,4 +1,17 @@
+import type { NeedSource } from '@/lib/agent/capability/needs';
+import type { CapabilityId } from '@/lib/media/types';
+
 type Json = Record<string, unknown>;
+
+/** What the triage said about a request, as the `triage=` header segment prints it. */
+export type TriageOutcome = 'hit' | 'none' | 'timeout' | 'late' | 'detached';
+
+/** What a stage hands the injection besides the review: needs, a triage sentence, a header tag. */
+export interface TurnExtra {
+  needs?: ReadonlyMap<CapabilityId, NeedSource>;
+  note?: string | null;
+  triage?: TriageOutcome | null;
+}
 
 /**
  * A preflight review that has been planned but not yet waited for (spec P2-5.1). `run` never

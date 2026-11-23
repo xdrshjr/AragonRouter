@@ -13,11 +13,15 @@ import {
 import {
   type CapabilitySource,
   type CapabilityWarning,
+  type ChainStepId,
+  type ChainStepState,
   type DryRunMode,
   type ExecutorClass,
+  type IntakeKind,
   type ReadinessState,
 } from '@/components/console/intelligence/capability/capability-types';
 import type { DryRunExample } from '@/components/console/intelligence/capability/capability-view';
+import type { TabId } from '@/components/console/intelligence/intelligence-view';
 import type { MessageKey, Translate } from '@/i18n/types';
 
 export const WARNING_KEYS: Readonly<Record<CapabilityWarning, MessageKey>> = {
@@ -47,12 +51,14 @@ export const SOURCE_KEYS: Readonly<Record<CapabilitySource, MessageKey>> = {
   reflection: 'intelligence.capability.sourceReflection',
   gap: 'intelligence.capability.sourceGap',
   sticky: 'intelligence.capability.sourceSticky',
+  intake: 'intelligence.capability.sourceIntake',
 };
 
 export const MODE_KEYS: Readonly<Record<DryRunMode, MessageKey>> = {
   card: 'intelligence.capability.modeCard',
   continue: 'intelligence.capability.modeContinue',
   pointer: 'intelligence.capability.modePointer',
+  reminder: 'intelligence.capability.modeReminder',
   none: 'intelligence.capability.modeNone',
 };
 
@@ -101,6 +107,142 @@ export const EXAMPLE_KEYS: Readonly<Record<DryRunExample['id'], MessageKey>> = {
 
 export function readinessTone(state: ReadinessState): StatusTone {
   return READINESS_TONES[state];
+}
+
+export const INTAKE_KIND_KEYS: Readonly<Record<IntakeKind, MessageKey>> = {
+  need: 'intelligence.capability.intakeKindNeed',
+  none: 'intelligence.capability.intakeKindNone',
+  unparsed: 'intelligence.capability.intakeKindUnparsed',
+  failed: 'intelligence.capability.intakeKindFailed',
+  timeout: 'intelligence.capability.intakeKindTimeout',
+};
+
+/** The gate's name and the sentence for a closed gate. */
+export interface ChainStepKeys {
+  label: MessageKey;
+  reason: MessageKey;
+}
+
+export const CHAIN_STEP_KEYS: Readonly<Record<ChainStepId, ChainStepKeys>> = {
+  layer: {
+    label: 'intelligence.capability.chainStepLayer',
+    reason: 'intelligence.capability.chainReasonLayer',
+  },
+  agent_enabled: {
+    label: 'intelligence.capability.chainStepAgentEnabled',
+    reason: 'intelligence.capability.chainReasonAgentEnabled',
+  },
+  subject: {
+    label: 'intelligence.capability.chainStepSubject',
+    reason: 'intelligence.capability.chainReasonSubject',
+  },
+  member_agent: {
+    label: 'intelligence.capability.chainStepMemberAgent',
+    reason: 'intelligence.capability.chainReasonMemberAgent',
+  },
+  model_policy: {
+    label: 'intelligence.capability.chainStepModelPolicy',
+    reason: 'intelligence.capability.chainReasonModelPolicy',
+  },
+  tier_grant: {
+    label: 'intelligence.capability.chainStepTierGrant',
+    reason: 'intelligence.capability.chainReasonTierGrant',
+  },
+  member_reflection: {
+    label: 'intelligence.capability.chainStepMemberReflection',
+    reason: 'intelligence.capability.chainReasonMemberReflection',
+  },
+  member_capability_hints: {
+    label: 'intelligence.capability.chainStepMemberHints',
+    reason: 'intelligence.capability.chainReasonMemberHints',
+  },
+  capability_master: {
+    label: 'intelligence.capability.chainStepCapabilityMaster',
+    reason: 'intelligence.capability.chainReasonCapabilityMaster',
+  },
+  origin: {
+    label: 'intelligence.capability.chainStepOrigin',
+    reason: 'intelligence.capability.chainReasonOrigin',
+  },
+  fast_model: {
+    label: 'intelligence.capability.chainStepFastModel',
+    reason: 'intelligence.capability.chainReasonFastModel',
+  },
+  breaker: {
+    label: 'intelligence.capability.chainStepBreaker',
+    reason: 'intelligence.capability.chainReasonBreaker',
+  },
+  usable_capability: {
+    label: 'intelligence.capability.chainStepUsable',
+    reason: 'intelligence.capability.chainReasonUsable',
+  },
+  executor: {
+    label: 'intelligence.capability.chainStepExecutor',
+    reason: 'intelligence.capability.chainReasonExecutor',
+  },
+};
+
+export const CHAIN_STATE_KEYS: Readonly<Record<ChainStepState, MessageKey>> = {
+  pass: 'intelligence.capability.chainStatePass',
+  fail: 'intelligence.capability.chainStateFail',
+  not_applicable: 'intelligence.capability.chainStateSkip',
+};
+
+/** Where a closed gate is fixed: a tab, an anchor in the settings above, or another page. */
+export type ChainJump =
+  | { kind: 'tab'; tab: TabId; label: MessageKey }
+  | { kind: 'anchor'; id: string; label: MessageKey }
+  | { kind: 'route'; href: string; label: MessageKey };
+
+export const SETTINGS_ANCHOR = 'capability-settings';
+export const ORIGIN_ANCHOR = 'capability-origin';
+
+/** `null`: nothing the administrator can change from here (an environment flag, the member). */
+export const CHAIN_JUMPS: Readonly<Record<ChainStepId, ChainJump | null>> = {
+  layer: null,
+  agent_enabled: {
+    kind: 'tab',
+    tab: 'overview',
+    label: 'intelligence.capability.chainJumpOverview',
+  },
+  subject: { kind: 'tab', tab: 'users', label: 'intelligence.capability.chainJumpUsers' },
+  member_agent: { kind: 'tab', tab: 'users', label: 'intelligence.capability.chainJumpUsers' },
+  model_policy: { kind: 'tab', tab: 'models', label: 'intelligence.capability.chainJumpModels' },
+  tier_grant: { kind: 'tab', tab: 'tiers', label: 'intelligence.capability.chainJumpTiers' },
+  member_reflection: null,
+  member_capability_hints: null,
+  capability_master: {
+    kind: 'anchor',
+    id: SETTINGS_ANCHOR,
+    label: 'intelligence.capability.chainJumpSwitch',
+  },
+  origin: { kind: 'anchor', id: ORIGIN_ANCHOR, label: 'intelligence.capability.chainJumpOrigin' },
+  fast_model: {
+    kind: 'tab',
+    tab: 'fastModel',
+    label: 'intelligence.capability.noFastModelLink',
+  },
+  breaker: { kind: 'tab', tab: 'fastModel', label: 'intelligence.capability.noFastModelLink' },
+  usable_capability: {
+    kind: 'route',
+    href: '/console/capabilities',
+    label: 'intelligence.capability.chainJumpCapabilities',
+  },
+  executor: null,
+};
+
+/** Failures of the fast-model trial by the server's stable code (or by status for a limit). */
+const ASK_FAST_ERROR_KEYS: Readonly<Record<string, MessageKey>> = {
+  AGENT_VALIDATION: 'intelligence.capability.askFastInvalid',
+  AGENT_BUSY: 'intelligence.capability.askFastBusy',
+  AGENT_RATE_LIMITED: 'intelligence.capability.askFastRateLimited',
+  AGENT_FAST_UNAVAILABLE: 'intelligence.capability.askFastUnavailable',
+};
+
+/** The sentence for a failed trial, or `null` for a failure this table has no wording for. */
+export function askFastFailureKey(code: string | null, status: number): MessageKey | null {
+  if (code !== null && ASK_FAST_ERROR_KEYS[code] !== undefined) return ASK_FAST_ERROR_KEYS[code];
+  return status === 429 ? 'intelligence.capability.askFastRateLimited' : null;
 }
 
 export const ORIGIN_PROBLEM_KEYS = {

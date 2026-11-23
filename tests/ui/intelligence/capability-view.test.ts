@@ -84,7 +84,7 @@ describe('submitCapabilityPatch', () => {
     const save = vi.fn<SaveConfig>(async () => DEFAULT_CONFIG_VIEW);
     const draft = settingsFixture({
       enabled: true,
-      sources: { lexicon: true, reflection: false, gap: true },
+      sources: { lexicon: true, reflection: false, gap: true, intake: true },
     });
     const saved = await submitCapabilityPatch(draft, settingsFixture(), save);
     expect(saved).toBe(DEFAULT_CONFIG_VIEW);

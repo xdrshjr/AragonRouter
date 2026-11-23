@@ -78,11 +78,15 @@ export const docs: Record<keyof typeof EnDocs, string> = {
   'docs.capabilityHints.title': '能力提示',
   'docs.capabilityHints.summary': '无需安装任何东西，你的 Agent 就能从路由站得知图像、视频、语音与素材能力。',
   'docs.capabilityHints.body':
-    '管理员开启能力提示后，当你的请求明确需要图像、视频、配音或素材时，路由站会在最后一条用户消息末尾附上一小段说明：对应的 AragonRouter 能力、使用它的那一个 HTTP 调用，以及怎么取结果。绝大多数请求什么都不会附加，额外上下文为零。这段说明只是可选文档，不会改变你的指令或工具权限。不能发送 HTTP POST 的客户端只会收到一句指向 Studio 页面的提示。若项目里已安装 AragonRouter Skill，则优先使用 Skill。',
+    '管理员开启能力提示后，当你的请求明确需要图像、视频、配音或素材时，路由站会在最后一条用户消息末尾附上一小段说明：对应的 AragonRouter 能力、使用它的那一个 HTTP 调用，以及怎么取结果。绝大多数请求什么都不会附加，额外上下文为零。这段说明不会改变你的指令或工具权限；开启任务分诊（见下）后，它的措辞是针对该任务的指令，而不是可选文档。不能发送 HTTP POST 的客户端只会收到一句指向 Studio 页面的提示。若项目里已安装 AragonRouter Skill，则优先使用 Skill。',
   'docs.capabilityHints.pass':
     '说明里带有一枚能力通行证：arp1.…，放在 Authorization 的 Bearer 中，约 20 分钟有效，只限说明里列出的能力，且只能访问生成、检索、导入、任务读取与资产读取接口。它只能读写自己那把 Key 产生的内容，不能调用 LLM 接口、删除资产或取消任务。与请求的其余部分一样，它可能出现在你的模型供应商的日志里。',
   'docs.capabilityHints.control':
     '发送 x-aragon-capabilities: off 可对单次请求关闭这段说明（x-aragon-agent: off 会关闭全部加持）。成员可在 Agent 设置中关闭它；它依赖「反思」处于开启状态。附加了说明时，响应头 x-aragon-agent 会追加 capability=<n>。',
+  'docs.capabilityHints.triage':
+    '任务分诊：当带 shell 或脚本执行器的客户端发来新任务时，路由站可以在同一个请求里就这个任务问一次快速模型，于是关键词表看不见的需求（例如需要主视觉的落地页）也会附在这个请求上。路由站最多等待快速模型一段有限时间（waitMs，默认 2.5 秒）；关键词表已命中时，分诊转到后台，结论随下一个请求送达。响应头 x-aragon-agent 会追加 triage=<结果> 段，取值只有五个词：hit、none、timeout、late、detached。Agent 还没调用该能力时，会补发简短的提醒块重复调用形状（12 个请求内最多 5 次），因为这段说明不在你的客户端历史里。每个被分诊的任务消耗一次快速模型调用，并把任务文本发给快速模型的供应商；看起来像密钥的文本会被跳过。真实客户端是否照着这段说明去调，路由站并未验证。',
+  'docs.capabilityHints.shell':
+    '调用行跟随客户端暴露的 shell。只有 PowerShell 时它写作：使用 curl.exe（不是 curl 别名）或 Invoke-RestMethod，把 JSON 请求体写入文件，再用 --data-binary "@file.json" 发送。x-aragon-capabilities: off 仍会关闭这里描述的一切，包括分诊与提醒。',
   'docs.capabilityHints.guide':
     'GET /api/v1/capabilities/{id}/guide 以 Markdown 返回某项能力的完整指南（不超过 6 KB），包含你自己的限额与配额。说明里附有它的链接，但不会替你去取。',
   'docs.discovery.title': '发现模型与能力',

@@ -1,7 +1,7 @@
 import { AGENT_LIMITS } from '@/lib/agent/limits';
 import { stripClientEnvelopes } from '@/lib/agent/digest/envelopes';
 import { looksLikeToolError } from '@/lib/agent/digest/tool-error';
-import type { ParsedMessage } from '@/lib/agent/digest/messages-anthropic';
+import { mediaTraceOf, type ParsedMessage } from '@/lib/agent/digest/messages-anthropic';
 import { clip, singleLine } from '@/lib/agent/text';
 import type { NeutralMessage, ToolCallSketch } from '@/lib/agent/types';
 
@@ -34,10 +34,12 @@ function sketchCalls(raw: unknown): ToolCallSketch[] {
     if (typeof entry !== 'object' || entry === null) continue;
     const call = entry as Part;
     const fn = typeof call.function === 'object' && call.function !== null ? (call.function as Part) : {};
+    const media = mediaTraceOf(str(fn.arguments));
     out.push({
       id: str(call.id) || null,
       name: str(fn.name) || 'tool',
       arg: argFromJson(str(fn.arguments)),
+      ...(media ? { media } : {}),
     });
   }
   return out;

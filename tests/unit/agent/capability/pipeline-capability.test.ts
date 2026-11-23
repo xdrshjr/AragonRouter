@@ -95,7 +95,9 @@ describe('capability awareness through relay() (AC-CA-1, AC-CA-8)', () => {
     const sent = JSON.parse(seen) as { messages: { content: { text: string }[] }[] };
     const envelope = sent.messages[0]?.content[1]?.text ?? '';
     expect(envelope).toContain('<aragon_agent v="v1-2026-11+cap">');
-    expect(envelope).toContain('<aragon_capabilities v="cap-v1" mode="card">');
+    expect(envelope).toContain('<aragon_capabilities v="cap-v2" mode="card">');
+    expect(envelope).toContain('Gateway triage:');
+    expect(envelope).not.toContain('optional tool documentation');
     expect(envelope).toContain('Authorization: Bearer arp1.');
     expect(envelope).toContain('POST /api/v1/media/images/generations');
     expect(result.response.headers.get('x-aragon-agent')).toBe('capability=1');

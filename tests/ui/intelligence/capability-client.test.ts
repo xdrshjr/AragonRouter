@@ -121,10 +121,11 @@ describe('normalizeCapabilitySettings', () => {
       publicOrigin: 42,
       exclude: ['tts', 'nope', 7, 'ai_image', 'tts'],
       studioPointer: 'no',
+      intake: { enabled: 'no', waitMs: 'slow', detachOnLexiconHit: false, followThrough: null },
     });
     expect(settings).toEqual({
       enabled: true,
-      sources: { lexicon: false, reflection: true, gap: true },
+      sources: { lexicon: false, reflection: true, gap: true, intake: true },
       budgetUnits: 2000,
       maxCards: 3,
       stickyTurns: 4,
@@ -133,6 +134,7 @@ describe('normalizeCapabilitySettings', () => {
       publicOrigin: '',
       exclude: ['ai_image', 'tts'],
       studioPointer: true,
+      intake: { enabled: true, waitMs: 2500, detachOnLexiconHit: false, followThrough: true },
     });
   });
 
@@ -153,7 +155,7 @@ describe('normalizeCapabilitySnapshot', () => {
       expect(snapshot.days).toBe(7);
       expect(snapshot.warnings).toEqual([]);
       expect(snapshot.settings).toEqual(DEFAULT_CAPABILITY_SETTINGS);
-      expect(snapshot.bySource).toEqual({ lexicon: 0, reflection: 0, gap: 0, sticky: 0 });
+      expect(snapshot.bySource).toEqual({ lexicon: 0, reflection: 0, gap: 0, sticky: 0, intake: 0 });
       expect(snapshot.executors.counts).toEqual({ shell: 0, script: 0, get_only: 0, none: 0 });
       expect(snapshot.executors.unclassified).toEqual([]);
       expect(snapshot.counters).toEqual({ noExecutor: 0, noOrigin: 0, needInvalid: 0, passFailed: 0 });
@@ -188,7 +190,7 @@ describe('normalizeCapabilitySnapshot', () => {
         unmet: 2,
       },
     ]);
-    expect(snapshot.bySource).toEqual({ lexicon: 5, reflection: 0, gap: 0, sticky: 0 });
+    expect(snapshot.bySource).toEqual({ lexicon: 5, reflection: 0, gap: 0, sticky: 0, intake: 0 });
     expect(snapshot.executors.counts).toEqual({ shell: 2, script: 0, get_only: 0, none: 0 });
     expect(snapshot.executors.unclassified).toEqual([{ name: 'mcp_tool', count: 3 }]);
     expect(snapshot.counters).toEqual({ noExecutor: 1, noOrigin: 0, needInvalid: 0, passFailed: 0 });
@@ -225,6 +227,7 @@ describe('normalizeCapabilityDryRun', () => {
         envelope: null,
         units: 0,
         reasons: [],
+        chain: [],
       });
     }
   });
@@ -249,6 +252,7 @@ describe('normalizeCapabilityDryRun', () => {
       envelope: null,
       units: 0,
       reasons: ['no_intent'],
+      chain: [],
     });
   });
 

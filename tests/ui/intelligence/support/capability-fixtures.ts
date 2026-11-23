@@ -2,6 +2,7 @@ import {
   CAPABILITY_IDS,
   DEFAULT_CAPABILITY_SETTINGS,
   type CapabilityDryRunResult,
+  type IntakeStats,
   type CapabilitySettings,
   type CapabilitySnapshot,
   type CoverageRow,
@@ -12,6 +13,7 @@ export function settingsFixture(patch: Partial<CapabilitySettings> = {}): Capabi
   return {
     ...DEFAULT_CAPABILITY_SETTINGS,
     sources: { ...DEFAULT_CAPABILITY_SETTINGS.sources },
+    intake: { ...DEFAULT_CAPABILITY_SETTINGS.intake },
     pass: { ...DEFAULT_CAPABILITY_SETTINGS.pass },
     exclude: [],
     ...patch,
@@ -31,6 +33,22 @@ export function rowFixture(patch: Partial<CoverageRow> = {}): CoverageRow {
   };
 }
 
+/** A triage window with nothing in it (no wait on record). */
+export function intakeFixture(patch: Partial<IntakeStats> = {}): IntakeStats {
+  return {
+    asked: 0,
+    hit: 0,
+    none: 0,
+    timeout: 0,
+    late: 0,
+    unparsed: 0,
+    noteRejected: 0,
+    p50WaitMs: null,
+    p95WaitMs: null,
+    ...patch,
+  };
+}
+
 /** Six ready rows, one per capability, with no traffic. */
 export function snapshotFixture(patch: Partial<CapabilitySnapshot> = {}): CapabilitySnapshot {
   return {
@@ -38,10 +56,11 @@ export function snapshotFixture(patch: Partial<CapabilitySnapshot> = {}): Capabi
     detectedOrigin: 'https://router.example.com',
     days: 7,
     coverage: CAPABILITY_IDS.map((id) => rowFixture({ id })),
-    bySource: { lexicon: 0, reflection: 0, gap: 0, sticky: 0 },
+    bySource: { lexicon: 0, reflection: 0, gap: 0, sticky: 0, intake: 0 },
     executors: { counts: { shell: 0, script: 0, get_only: 0, none: 0 }, unclassified: [] },
     counters: { noExecutor: 0, noOrigin: 0, needInvalid: 0, passFailed: 0 },
     warnings: [],
+    intake: intakeFixture(),
     ...patch,
   };
 }
@@ -56,6 +75,7 @@ export function dryRunFixture(patch: Partial<CapabilityDryRunResult> = {}): Capa
     envelope: '<aragon_capabilities v="cap-v1" mode="card">\nimage generation\n</aragon_capabilities>',
     units: 412,
     reasons: [],
+    chain: [],
     ...patch,
   };
 }

@@ -1,3 +1,4 @@
+import { taskTextOf } from '@/lib/agent/digest/messages';
 import { CAPABILITY_LIMITS } from '@/lib/agent/limits';
 import { EN_LEXICON } from '@/lib/agent/capability/lexicon-en';
 import type { Lexicon, LexiconRule } from '@/lib/agent/capability/lexicon-types';
@@ -38,6 +39,19 @@ function matches(rule: LexiconRule, text: string): boolean {
 }
 
 /**
+ * What the gate reads: the head and the tail of the task, each end stripped of code on its own
+ * and then joined by a newline (spec CA2 15.4.3). Stripping after the join would let a fence that
+ * opens in the head and closes in the tail glue unrelated prose together. A text short enough to
+ * be read whole is not cut at all.
+ */
+function windowOf(taskText: string): string {
+  const each = CAPABILITY_LIMITS.lexiconTextMax;
+  if (taskText.length <= each * 2) return proseOf(taskText);
+  return `${proseOf(taskText.slice(0, each))}
+${proseOf(taskText.slice(taskText.length - each))}`;
+}
+
+/**
  * Deterministic, bilingual, microsecond intent gate (spec CA 5.5). It reads only what the user
  * just typed (CA-INV-9): never a tool result, a web page or the system prompt, because those
  * are exactly where a prompt injection would hide. Returns every matching capability once, in
@@ -45,7 +59,7 @@ function matches(rule: LexiconRule, text: string): boolean {
  */
 export function detectIntent(conv: NeutralConversation): IntentHit[] {
   if (conv.tailKind !== 'user_text') return [];
-  const text = proseOf(conv.lastUserBlock.slice(0, CAPABILITY_LIMITS.lexiconTextMax));
+  const text = windowOf(taskTextOf(conv));
   if (text.trim().length === 0 || BUILD_FEATURE.test(text)) return [];
   const found = new Map<CapabilityId, IntentHit>();
   for (const rule of RULES) {

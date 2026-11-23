@@ -12,6 +12,7 @@ export const AGENT_ERROR_STATUS = {
   AGENT_BUSY: 409,
   AGENT_UNPROBEABLE: 422,
   AGENT_PAYLOAD_TOO_LARGE: 413,
+  AGENT_RATE_LIMITED: 429,
 } as const;
 
 export type AgentErrorCode = keyof typeof AGENT_ERROR_STATUS;
