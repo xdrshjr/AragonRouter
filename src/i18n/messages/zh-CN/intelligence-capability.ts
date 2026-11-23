@@ -184,7 +184,7 @@ export const intelligenceCapability = {
     '同一任务的后续请求会带一条简短提醒，直到 Agent 调用了该能力。关闭后回到普通的延续提醒。',
 
   // 链路解释
-  'intelligence.capability.chainTitle': '为什么我的 Agent 没收到提示？',
+  'intelligence.capability.chainTitle': '为什么 RSI进化 没收到提示？',
   'intelligence.capability.chainDescription':
     '让一条请求走一遍 Agent 与提示之间的所有闸门。十四道闸门会全部列出，而不只是第一道关着的。',
   'intelligence.capability.chainModel': '模型',
@@ -226,7 +226,7 @@ export const intelligenceCapability = {
   'intelligence.capability.chainReasonTierGrant': '这个档位不允许在该模型上使用 Agent 功能。',
   'intelligence.capability.chainReasonMemberReflection':
     '成员关闭了复盘。能力提示是在复盘环节里判断的。',
-  'intelligence.capability.chainReasonMemberHints': '成员在「我的 Agent」页面关闭了能力提示。',
+  'intelligence.capability.chainReasonMemberHints': '成员在「RSI进化」页面关闭了能力提示。',
   'intelligence.capability.chainReasonCapabilityMaster': '能力感知在上方的设置里是关闭的。',
   'intelligence.capability.chainReasonOrigin':
     '不知道可用的公开地址，提示里没有可写的地址。请设置公开地址。',

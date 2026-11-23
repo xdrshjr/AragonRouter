@@ -43,7 +43,7 @@ import {
 } from './transport';
 
 /**
- * The member "My Agent" client: `/api/me/agent/**` through the session cookie.
+ * The member "RSI Evolution" client: `/api/me/agent/**` through the session cookie.
  *
  * Same transport, envelopes and 401 policy as every other scope. Responses are read through
  * `./agent-shapes`, so a payload that drifted never reaches a component as `undefined`.

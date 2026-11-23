@@ -18,7 +18,7 @@ export const nav = {
   'nav.capabilities.hint': 'Image, video, speech and search upstreams',
   'nav.media.label': 'Studio',
   'nav.media.hint': 'Generate images, video and speech, or search stock media',
-  'nav.agent.label': 'My Agent',
+  'nav.agent.label': 'RSI Evolution',
   'nav.agent.hint': 'Your genes, memories and what the router learned for you',
   'nav.intelligence.label': 'Intelligence',
   'nav.intelligence.hint': 'Reflection, genes and memory per model, and the fast model',

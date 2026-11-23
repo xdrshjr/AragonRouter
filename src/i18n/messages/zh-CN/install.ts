@@ -53,7 +53,7 @@ export const install = {
   'install.error.session': '请重新登录以管理连接。',
   'install.error.notFound': '此安装记录已不可用。',
   'install.agentLinkLead': '客户端接入路由站后，你的记忆与基因会自动跟随你。',
-  'install.agentLinkText': '打开「我的 Agent」',
+  'install.agentLinkText': '打开「RSI进化」',
   'install.agentPrompt': "请为当前项目安装 AragonRouter API Skill，目标 Agent 为 " +
     "{target}。先下载并阅读安装器，再执行以下真实命令。不要输出安装票据或任何凭据。安装器会自动配置网关地址和个人 API Key。成功后读取 " +
     "{path}/SKILL.md，并运行 node {path}/scripts/aragon.mjs " +

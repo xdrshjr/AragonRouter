@@ -687,7 +687,8 @@ Entry: `scripts/start-dev.ps1`
 ### src/app/（非 API：页面与外壳，18 个文件 + 2 个图标）
 | File | Description |
 |------|-------------|
-| layout.tsx | 根布局：`<html lang={locale} class="dark">`（语言由 `src/i18n/server.ts` 在首字节前解析）、`THEME_BOOT_SCRIPT` 防闪烁、`metadata`（`robots: index:false`）与 `viewport` |
+| page.tsx | 落地页 `/`（服务端组件，无数据访问、无会话探测）：`generateMetadata` 重写 `title`/`description`/`openGraph`（含 512px 品牌图）并把 `robots` 覆盖为可索引，主体组合 `src/components/landing/` 的 8 个 section；`landing` i18n 命名空间供文案，`public/landing/*` 供图片 |
+| layout.tsx | 根布局：`<html lang={locale} class="dark">`（语言由 `src/i18n/server.ts` 在首字节前解析）、`THEME_BOOT_SCRIPT` 防闪烁、`metadata`（`robots: index:false`，落地页自己覆盖）与 `viewport` |
 | globals.css | Tailwind 入口与全局设计令牌（`:root` 暗色默认，`html.light` 覆盖） |
 | login/page.tsx | `/login` 深链兜底：服务端 `sanitizeNextPath` 防开放重定向 + 会话 Cookie 形状判定显示过期提示 |
 | login/LoginForm.tsx | 客户端登录卡片：自建 `AuthProvider` + `AuthForm` + 主题切换 |
@@ -704,12 +705,12 @@ Entry: `scripts/start-dev.ps1`
 | console/airports/page.tsx | C-EGRESS：机场节点池页（admin），挂 `AirportsPanel` |
 | console/media/page.tsx | C-MEDIA：AI 媒体工作室（成员页，`requiresAuth`），挂 `MediaStudio`；游客在外壳层就被登录遮罩拦下，组件挂载前不会发任何请求 |
 | console/capabilities/page.tsx | C-MEDIA：AI 媒体能力控制台（`adminOnly`），挂 `CapabilitiesPanel`；member 输入网址得到 `AdminRequiredMask`，面板自己也复查一遍 |
-| console/agent/page.tsx | Agent 层：我的 Agent（成员页，`requiresAuth`），挂 `AgentPanel`；游客在外壳层就被登录遮罩拦下，组件挂载前不发任何请求 |
+| console/agent/page.tsx | Agent 层：RSI进化（成员页，`requiresAuth`），挂 `AgentPanel`；游客在外壳层就被登录遮罩拦下，组件挂载前不发任何请求。路由仍是 `/console/agent`（只改文案，不改 URL） |
 | console/intelligence/page.tsx | Agent 层：智能能力控制台（`adminOnly`），挂 `IntelligencePanel`；member 输入网址得到 `AdminRequiredMask` |
 | console/providers/[id]/page.tsx | 单个上游的详情页壳（admin），复用 `ProvidersPanel` 的池视图 |
 | icon.png / apple-icon.png | App Router 文件约定图标产物，`design/build-brand-assets.py` 生成 |
 
-> 说明：无 `src/app/page.tsx`，`/` 由 `next.config.ts` 重定向到 `/console`。
+> 说明：`/` 由 `src/app/page.tsx` 直接服务（200），`next.config.ts` **不再**把站点根重定向到 `/console`。
 > member 可进的页面 = `requiresAuth` 八项（`/console`、`/console/billing`、`/console/logs`、`/console/models`、`/console/media`、`/console/agent`、`/console/my-keys`、`/console/settings`）；admin 另加 `adminOnly` 八项 `/console/subscriptions`、`/console/keys`、`/console/providers`、`/console/airports`、`/console/routes`、`/console/capabilities`、`/console/intelligence`、`/console/users`（共 17 个导航项）。两处清单的唯一真相是 `src/components/console/nav.ts` 的 `NAV_ITEMS`。
 
 ### src/components/console/（控制台逻辑与面板，40 个顶层文件 + 10 个子目录：`airports/` `api/` `capabilities/` `me/` `media/` `models/` `providers/` `routes/` `settings/` `users/`）
@@ -1196,7 +1197,7 @@ Entry: `scripts/start-dev.ps1`
 | package.json | 脚本：`dev` / `build` / `start` / `typecheck` / `test`（= `vitest run`）/ `test:watch`；Node >= 22.5 |
 | design/README.md | 品牌资产流水线的完整说明：产物清单、三种生成通道的取舍、流水线原理与数值阈值 |
 | .env.example | 环境变量模板：`ADMIN_PASSWORD`、`SESSION_SECRET`（遗留）、`ENCRYPTION_KEY`、`DATABASE_PATH` + 可选 `MAX_REQUEST_BODY_BYTES` / `MAX_BUFFERED_RESPONSE_BYTES` / `COOKIE_SECURE` + C-EGRESS 的 18 条 `AIRPORT_*` / `EGRESS_*`（见 README §14）+ AI 媒体面的 17 条 `MEDIA_*`（均可缺省，越界值回落默认，见 README §16.7） |
-| README.md | 中文主文档（2696 行；章节号 1–18，与本文引用的 `§n` 一致）：架构、目录、环境变量、API 与 curl、**§7 用户系统**、**§8 用户档位与模型授权**、**§9 模型路由（虚拟模型 / 聚合模型）**、§10 故障排查、§11 安全说明、§12 品牌资源与图标流水线、§13 已知限制、**§14 机场节点池与出网 Egress**、**§15 界面语言与中英双语（i18n）**、**§16 AI 媒体能力（图片 / 视频 / 语音 / 检索）** |
+| README.md | 中文主文档（2800 行；章节号 1–19，与本文引用的 `§n` 一致）：架构、目录、环境变量、API 与 curl、**§7 用户系统**、**§8 用户档位与模型授权**、**§9 模型路由（虚拟模型 / 聚合模型）**、§10 故障排查、§11 安全说明、§12 品牌资源与图标流水线、§13 已知限制、**§14 机场节点池与出网 Egress**、**§15 界面语言与中英双语（i18n）**、**§16 AI 媒体能力（图片 / 视频 / 语音 / 检索）**、**§19 落地页（`/`）与 RSI进化 命名** |
 | .claude-index/config.md | 索引配置 + **超阈值文件处置登记**（两处源文件已拆分、测试文件补登）+ 全仓统一的行数口径 |
 
 ### 第三轮新增文件（Iteration 3/3；W3-1 … W3-7）

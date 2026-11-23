@@ -1,5 +1,5 @@
 /**
- * Types of the member "My Agent" page. These mirror the wire contract of
+ * Types of the member "RSI Evolution" page. These mirror the wire contract of
  * `/api/me/agent/**` (spec 7.3); the readers in `api/agent-shapes.ts` produce them.
  */
 

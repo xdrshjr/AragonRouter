@@ -60,7 +60,7 @@
 登记人：refactor-split 工作包（2026-10-29），docs-sync 工作包补登测试文件并统一计数口径（同日，评审 rev1）。
 阈值本身**未调整**。
 
-**计数口径（全文档唯一）**：行数 = **换行符个数**，即 `wc -l` 等价口径（`split('\n').length - 1`；只有末行不带换行符时才 +1）。本仓库所有登记过的行数都按这一口径：`README.md` 2696 行、下表 `tests/**` 各行、`scripts/lib/dev-common.ps1` 1416 行都是换行符个数。评审 rev1 指出过本表混用了 `split('\n').length`（拆分后的 13 个源文件行各多 1 行），现已全部改回换行符口径；`tests/users-admin-ui/readme-contract.test.ts` 会按同一口径复算本文件的每一处登记，混用或过期即红。
+**计数口径（全文档唯一）**：行数 = **换行符个数**，即 `wc -l` 等价口径（`split('\n').length - 1`；只有末行不带换行符时才 +1）。本仓库所有登记过的行数都按这一口径：`README.md` 2800 行、下表 `tests/**` 各行、`scripts/lib/dev-common.ps1` 1416 行都是换行符个数。评审 rev1 指出过本表混用了 `split('\n').length`（拆分后的 13 个源文件行各多 1 行），现已全部改回换行符口径；`tests/users-admin-ui/readme-contract.test.ts` 会按同一口径复算本文件的每一处登记，混用或过期即红。
 
 | 文件（拆分前） | 实测行数 | 处置 | 拆分后位置 | 拆分后最大文件 |
 |---|---|---|---|---|
@@ -87,7 +87,7 @@
 | `tests/ui/member-panels.test.tsx` | 1786 | 未拆分，已登记 | 成员三块面板 + 成员日志面板的渲染与请求范围，集中在同一份 `fetch` 桩上；按面板再拆会重复桩代码 |
 | `tests/ui/me-client.test.ts` | 1696 | 未拆分，已登记 | `/api/me/**` 客户端契约（URL / 方法 / 信封 / 401 / 作用域参数），一个域一份断言块 |
 | `tests/unit/user-api/auth-routes.test.ts` | 1363 | 未拆分，已登记 | 六个 `/api/auth/**` 端点的守卫矩阵与限流/验证码分支 |
-| `tests/ui/pages.test.ts` | 1514 | 未拆分，已登记 | 路由文件清单、模块边界与每页预期间的交叉断言，强耦合于目录形状 |
+| `tests/ui/pages.test.ts` | 1516 | 未拆分，已登记 | 路由文件清单、模块边界与每页预期间的交叉断言，强耦合于目录形状 |
 
 补充：`scripts/lib/dev-common.ps1`（1416 行）与 `design/build-brand-assets.py`（1295 行）也超过 1000 行，但 PowerShell 与 Python 在本仓库的占比都 < 10%（见上一节 `Languages Applied`），`MAX_FILE_LINES` 只作用于 TypeScript，故这两者**不构成超阈值条目**，无需 override。`src/lib/upstream.ts`（952 行）在拆分后仍接近但未超过上限，属于"下次再动就要拆"的观察对象；`src/lib/proxy.ts` 经凭证池改造时抽出路由段（`route-relay.ts`）后降到 414 行。
 

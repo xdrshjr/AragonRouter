@@ -299,7 +299,7 @@ export { getAgentEffect } from './intelligence-effect';
 export type { EffectArm, EffectRate, EffectView, EffectVerdict } from './intelligence-effect';
 
 /**
- * The member "My Agent" client (`/api/me/agent/**`): genes, memories, inbox, activity,
+ * The member "RSI Evolution" client (`/api/me/agent/**`): genes, memories, inbox, activity,
  * preview, preferences and the data export / erase.
  */
 export {

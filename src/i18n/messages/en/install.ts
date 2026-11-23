@@ -65,7 +65,7 @@ export const install = {
   'install.error.session': 'Sign in again to manage your connections.',
   'install.error.notFound': 'This installation is no longer available.',
   'install.agentLinkLead': 'Once your client is connected, your memories and genes follow you.',
-  'install.agentLinkText': 'Open My Agent',
+  'install.agentLinkText': 'Open RSI Evolution',
   'install.agentPrompt': "Install the AragonRouter API Skill in the CURRENT project for " +
     "{target}. Download and read the installer before executing the command below. Do not " +
     "output tickets or credentials. The installer configures the gateway URL and a personal " +

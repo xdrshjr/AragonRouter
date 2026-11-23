@@ -1,5 +1,5 @@
 /**
- * The member page "My Agent" (`/console/agent`): English copy.
+ * The member page "RSI Evolution" (`/console/agent`): English copy.
  *
  * Calm, complete sentences, no exclamation marks and no marketing voice. Keys use camelCase
  * segments only (the dictionary test rejects underscores), so server codes such as
@@ -7,16 +7,16 @@
  */
 export const agent = {
   // Page shell
-  'agent.page.title': 'My Agent',
+  'agent.page.title': 'RSI Evolution',
   'agent.page.eyebrow': 'Personal',
   'agent.page.description': 'Let your models remember you and get better from experience.',
   'agent.page.loading': 'Loading your Agent',
-  'agent.page.loadFailedTitle': 'My Agent could not be loaded',
+  'agent.page.loadFailedTitle': 'RSI Evolution could not be loaded',
   'agent.page.retry': 'Try again',
   'agent.page.enableLabel': 'Enabled for me',
 
   // Tabs
-  'agent.tabs.label': 'My Agent sections',
+  'agent.tabs.label': 'RSI Evolution sections',
   'agent.tabs.choose': 'Choose a section',
   'agent.tabs.overview': 'Overview',
   'agent.tabs.genes': 'Genes',

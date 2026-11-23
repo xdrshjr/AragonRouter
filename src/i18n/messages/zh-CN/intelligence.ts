@@ -321,7 +321,7 @@ export const intelligence: Record<keyof typeof EnIntelligence, string> = {
   'intelligence.user.reveal': '查看内容…',
   'intelligence.user.revealTitle': '查看已保存的内容',
   'intelligence.user.revealDescription':
-    '你将读取该用户保存的基因与记忆正文。此操作会被记录，用户可以在「我的 Agent → 设置 → 隐私」里看到有人查看过。',
+    '你将读取该用户保存的基因与记忆正文。此操作会被记录，用户可以在「RSI进化 → 设置 → 隐私」里看到有人查看过。',
   'intelligence.user.revealCheckbox': '我知道这次查看会被记录。',
   'intelligence.user.revealConfirm': '查看内容',
   'intelligence.user.revealFailed': '无法加载内容',

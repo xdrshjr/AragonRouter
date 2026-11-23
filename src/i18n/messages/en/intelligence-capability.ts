@@ -207,7 +207,7 @@ export const intelligenceCapability = {
     'Later requests of the same task carry a short reminder until the Agent calls the capability. Turn it off to fall back to the plain follow-up.',
 
   // Gate chain
-  'intelligence.capability.chainTitle': 'Why did my Agent get no hint?',
+  'intelligence.capability.chainTitle': 'Why did RSI Evolution get no hint?',
   'intelligence.capability.chainDescription':
     'Walk one request through every gate between the Agent and a hint. All fourteen gates are listed, not only the first closed one.',
   'intelligence.capability.chainModel': 'Model',
@@ -255,7 +255,7 @@ export const intelligenceCapability = {
   'intelligence.capability.chainReasonMemberReflection':
     'The member turned Reviews off. Hints are decided in the review step.',
   'intelligence.capability.chainReasonMemberHints':
-    'The member turned Capability hints off on their My Agent page.',
+    'The member turned Capability hints off on their RSI Evolution page.',
   'intelligence.capability.chainReasonCapabilityMaster':
     'Capability awareness is switched off in the settings above.',
   'intelligence.capability.chainReasonOrigin':

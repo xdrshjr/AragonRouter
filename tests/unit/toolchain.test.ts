@@ -19,7 +19,7 @@ import { prepareTestEnv } from './test-helpers';
  *
  * The rest of the suite exercises behaviour; these cases pin the *deliverables*
  * that the spec names explicitly (package.json scripts/deps, tsconfig strict +
- * `@/*` paths, vitest node environment, the `/` -> `/console` redirect, the
+ * `@/*` paths, vitest node environment, the landing page at `/`, the
  * .gitignore coverage) so a silent regression in the skeleton fails the build
  * instead of surfacing weeks later.
  */
@@ -149,11 +149,13 @@ describe('toolchain: tsconfig.json / vitest.config.ts', () => {
     expect(config).toContain("'@': srcDir");
   });
 
-  it('redirects / to /console and hardens response headers (next.config.ts)', async () => {
-    const redirects = await nextConfig.redirects?.();
-    expect(redirects).toEqual(
-      expect.arrayContaining([expect.objectContaining({ source: '/', destination: '/console' })]),
-    );
+  it('serves / as the landing page and hardens response headers (next.config.ts)', async () => {
+    // The site root used to 307 to /console; it is a real page now, served by
+    // `src/app/page.tsx`. Both halves are pinned: no `/` redirect survives, and the
+    // page file the config no longer replaces is on disk.
+    const redirects = (await nextConfig.redirects?.()) ?? [];
+    expect(redirects.filter((entry) => entry.source === '/')).toEqual([]);
+    expect(fs.existsSync(path.join(root, 'src/app/page.tsx'))).toBe(true);
     const headers = await nextConfig.headers?.();
     const flat = (headers ?? []).flatMap((entry) =>
       entry.headers.map((header) => `${header.key}: ${header.value}`),

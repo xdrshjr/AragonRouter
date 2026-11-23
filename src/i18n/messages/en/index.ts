@@ -17,6 +17,7 @@ import { docs } from '@/i18n/messages/en/docs';
 import { install } from '@/i18n/messages/en/install';
 import { intelligence } from '@/i18n/messages/en/intelligence';
 import { intelligenceCapability } from '@/i18n/messages/en/intelligence-capability';
+import { landing } from '@/i18n/messages/en/landing';
 import { media } from '@/i18n/messages/en/media';
 import { meta } from '@/i18n/messages/en/meta';
 import { nav } from '@/i18n/messages/en/nav';
@@ -41,6 +42,7 @@ export const en = {
   ...intelligence,
   ...intelligenceCapability,
   ...billing,
+  ...landing,
 };
 
 /** Every key the console can translate. Chinese must define exactly the same set. */

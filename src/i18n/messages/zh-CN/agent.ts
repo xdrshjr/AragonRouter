@@ -1,18 +1,18 @@
 import type { agent as EnAgent } from '@/i18n/messages/en/agent';
 
-/** “我的 Agent”页面的简体中文文案。键与占位符与英文树完全一致。 */
+/** “RSI进化”页面的简体中文文案。键与占位符与英文树完全一致。 */
 export const agent: Record<keyof typeof EnAgent, string> = {
   // 页面外壳
-  'agent.page.title': '我的 Agent',
+  'agent.page.title': 'RSI进化',
   'agent.page.eyebrow': '个人',
   'agent.page.description': '让你的模型记住你，并从经验里变得更好。',
   'agent.page.loading': '正在加载你的 Agent',
-  'agent.page.loadFailedTitle': '“我的 Agent”加载失败',
+  'agent.page.loadFailedTitle': '“RSI进化”加载失败',
   'agent.page.retry': '重试',
   'agent.page.enableLabel': '为我启用',
 
   // 标签页
-  'agent.tabs.label': '“我的 Agent”分区',
+  'agent.tabs.label': '“RSI进化”分区',
   'agent.tabs.choose': '选择分区',
   'agent.tabs.overview': '概览',
   'agent.tabs.genes': '基因',

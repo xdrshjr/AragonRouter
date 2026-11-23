@@ -1,5 +1,5 @@
 /**
- * 成员「我的 Agent」页面里的能力提示：中文文案。
+ * 成员「RSI进化」页面里的能力提示：中文文案。
  *
  * 能力提示会提醒成员的 Agent：路由站可以画图、配音、做视频，也能检索素材。
  */
@@ -10,7 +10,7 @@ export const agentCapability = {
   'agent.capability.blockedMaster': '管理员已关闭 Agent 功能，所以没有什么可以提醒你的 Agent。',
   'agent.capability.blockedMember': '请先打开你的 Agent。只有它开着，能力提示才会生效。',
   'agent.capability.blockedReflection': '需要先开启「复盘」。能力提示是在复盘环节里判断的，请先打开复盘开关。',
-  'agent.capability.aboutQ': '路由站会提醒我的 Agent 它能做图像、视频和语音吗？',
+  'agent.capability.aboutQ': '路由站会提醒「RSI进化」它能做图像、视频和语音吗？',
   'agent.capability.aboutA':
     '当管理员已开启此功能，而你的请求要画图、配音、做视频或找素材时，会附上一条简短提示，告诉你的 Agent 路由站能做这件事以及怎么调用。请求里没有这类需求就什么也不加。你可以在「设置」里关闭它，也可以在请求头里加上 x-aragon-capabilities: off。',
   'agent.capability.simulateTitle': '模拟工具',

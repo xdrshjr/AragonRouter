@@ -98,6 +98,7 @@ function sourceFiles(relativeDir: string): string[] {
 const COMPONENT_FILES = [...sourceFiles('components')];
 const PAGE_FILES = [
   'app/layout.tsx',
+  'app/page.tsx',
   ...sourceFiles('app/login'),
   ...sourceFiles('app/console'),
 ];
@@ -105,6 +106,7 @@ const PAGE_FILES = [
 describe('console file inventory', () => {
   it('has a page for every route in the specification', () => {
     for (const page of [
+      'app/page.tsx',
       'app/login/page.tsx',
       'app/login/LoginForm.tsx',
       'app/layout.tsx',
@@ -673,7 +675,7 @@ const CONSOLE_API_VALUES = [
 ] as const;
 
 const CONSOLE_API_ADDED_LATER = [
-  // Member "My Agent" console (`/api/me/agent/**`, src/components/console/api/agent.ts).
+  // Member "RSI Evolution" console (`/api/me/agent/**`, src/components/console/api/agent.ts).
   'createAgentGene',
   'createAgentMemory',
   'deleteAgentGene',

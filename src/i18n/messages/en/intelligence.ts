@@ -333,7 +333,7 @@ export const intelligence = {
   'intelligence.user.reveal': 'View content…',
   'intelligence.user.revealTitle': 'View saved content',
   'intelligence.user.revealDescription':
-    'You are about to read the genes and memories this user saved. The view is recorded and the user can see that it happened in My Agent, Settings, Privacy.',
+    'You are about to read the genes and memories this user saved. The view is recorded and the user can see that it happened in RSI Evolution, Settings, Privacy.',
   'intelligence.user.revealCheckbox': 'I understand this view is recorded.',
   'intelligence.user.revealConfirm': 'View content',
   'intelligence.user.revealFailed': 'The content could not be loaded',

@@ -1,0 +1,106 @@
+import Link from 'next/link';
+import { Sparkles } from 'lucide-react';
+import { cn } from '@/components/ui/cn';
+import {
+  CTA_PRIMARY,
+  PATHS,
+  RSI_PROMISES,
+  RSI_STEPS,
+} from '@/components/landing/landing-content';
+import { ThemedImage } from '@/components/landing/ThemedImage';
+import type { Translate } from '@/i18n/types';
+
+/**
+ * `#rsi`: the section the page exists for.
+ *
+ * The loop is four cards - remember, distil into genes, reflect, carry it forward - and
+ * the third one is accented, because reflection is what turns a stored note into a
+ * mechanism. The numbering is real text, not a background image, so the order survives
+ * a screen reader and a greyscale print.
+ *
+ * The four promises below the loop are the honest half of the pitch: the master switch
+ * is byte-for-byte zero when off, an unconfigured model leaves no trace, learning stays
+ * off until onboarding is confirmed, and the effect question is answered by a holdout
+ * comparison rather than by adjectives. `landing.rsi.acronym` is the only place on the
+ * page that spells out what the three letters mean, and it is deliberately not
+ * `.label-caps`: `text-transform: uppercase` does nothing useful to a Chinese
+ * parenthesis.
+ */
+export function LandingRsi({ t }: { t: Translate }) {
+  return (
+    <section id="rsi" aria-labelledby="rsi-title" className="scroll-mt-24 border-t border-border">
+      <div className="mx-auto grid w-full max-w-console gap-12 px-6 py-20 lg:grid-cols-[minmax(0,520px)_minmax(0,1fr)] lg:px-8 lg:py-28">
+        <div>
+          <p className="label-caps">{t('landing.rsi.eyebrow')}</p>
+          <h2 id="rsi-title" className="mt-3 text-balance text-2xl font-semibold tracking-tight">
+            {t('landing.hero.title')}
+          </h2>
+          <p className="mt-2 text-xs text-muted">{t('landing.rsi.acronym')}</p>
+          <p className="mt-4 max-w-[65ch] text-base leading-[26px] text-muted">
+            {t('landing.rsi.lead')}
+          </p>
+
+          <ol className="mt-10 grid gap-3 sm:grid-cols-2">
+            {RSI_STEPS.map((step, index) => {
+              const Icon = step.icon;
+              const isEngine = step.id === 'reflect';
+              return (
+                <li
+                  key={step.id}
+                  className="rounded-card border border-border bg-surface p-4"
+                >
+                  {/* Decorative: the `<ol>` already announces "1 of 4", so the printed
+                      number is for the eye only and must not be read a second time. */}
+                  <span aria-hidden="true" className="mono text-2xs text-muted">
+                    {String(index + 1).padStart(2, '0')}
+                  </span>
+                  <Icon
+                    size={18}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                    className={isEngine ? 'mt-2 text-brand' : 'mt-2 text-text'}
+                  />
+                  <h3 className="mt-2 text-base font-medium">{t(step.titleKey)}</h3>
+                  <p className="mt-1 text-sm leading-[22px] text-muted">{t(step.bodyKey)}</p>
+                </li>
+              );
+            })}
+          </ol>
+
+          <h3 className="mt-10 text-base font-medium">{t('landing.rsi.trust.title')}</h3>
+          <ul className="mt-3 space-y-2">
+            {RSI_PROMISES.map((promise) => (
+              <li key={promise.id} className="flex gap-2 text-sm leading-[22px] text-muted">
+                <Sparkles
+                  size={14}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                  className="mt-1 shrink-0 text-brand"
+                />
+                <span>{t(promise.labelKey)}</span>
+              </li>
+            ))}
+          </ul>
+
+          <Link href={PATHS.rsi} className={cn(CTA_PRIMARY, 'mt-8')}>
+            {t('landing.rsi.cta')}
+          </Link>
+        </div>
+
+        <figure className="lg:pt-10">
+          <ThemedImage
+            src="/landing/rsi-loop.png"
+            width={1200}
+            height={800}
+            loading="lazy"
+            alt={t('landing.rsi.imageAlt')}
+            className="w-full rounded-card border border-border"
+          />
+          <figcaption className="mt-3 text-xs leading-[18px] text-muted">
+            {t('landing.rsi.caption')}
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+  );
+}

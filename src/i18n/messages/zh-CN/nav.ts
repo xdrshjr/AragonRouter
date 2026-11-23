@@ -20,7 +20,7 @@ export const nav: Record<keyof typeof EnNav, string> = {
   'nav.capabilities.hint': '图片、视频、语音与检索的上游',
   'nav.media.label': '创作室',
   'nav.media.hint': '生成图片、视频与语音，或检索素材',
-  'nav.agent.label': '我的 Agent',
+  'nav.agent.label': 'RSI进化',
   'nav.agent.hint': '你的基因、记忆，以及路由为你学到的内容',
   'nav.intelligence.label': '智能能力',
   'nav.intelligence.hint': '按模型配置反思、基因与记忆，以及快速模型',

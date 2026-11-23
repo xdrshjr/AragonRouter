@@ -17,6 +17,9 @@ image, with no network access:
 | `src/app/apple-icon.png` | 180×180 | same plate at Apple's touch-icon size |
 | `design/preview-32.png` | 32×32 | the 16px legibility self-check artefact |
 
+The landing page's images are built by a second script from masters committed alongside the
+brand master; see [Landing-page assets](#landing-page-assets) below.
+
 `public/brand-mark.png` is 24 KB, well under the 120 KB budget: the projection only
 ever emits colours on one line segment, so the PNG's entropy is tiny.
 
@@ -107,6 +110,7 @@ compares it with the plate, failing below 90 % IoU — currently 98.8 %).
 | Script | Purpose |
 | --- | --- |
 | `build-brand-assets.py` | the pipeline above; the only writer of shipped assets |
+| `build-landing-assets.py` | the landing-page images (`public/landing/*`), from the two AI masters plus one photograph |
 | `ai-logo.py` | channel 2: MaaS `qwen-image-3.0-pro` candidate generation |
 | `probe-maas.py` | one-off probe that established the MaaS route and payload shape |
 | `score-logos.py` | ranks candidate masters on coverage, solidity, symmetry, centring, margins, palette fit |
@@ -119,3 +123,56 @@ compares it with the plate, failing below 90 % IoU — currently 98.8 %).
 "is this still one shape at 16px?" and "do these letterforms read as
 AragonRouter?" are questions statistics cannot answer, and both tools answer them
 without an image viewer or a new dependency.
+
+## Landing-page assets
+
+`public/landing/` holds the only images the landing page at `/` renders. They come from three
+masters, all committed, so a bare offline checkout rebuilds every one of them:
+
+| Shipped file | Size | Source |
+| --- | --- | --- |
+| `public/landing/hero-rsi.png` | 1600×1000 | `design/ai/landing-hero.png` (2400×1500) → crop, LANCZOS downsample |
+| `public/landing/hero-rsi@2x.png` | 2400×1500 | the same master, re-encoded at its own size (never upscaled) |
+| `public/landing/hero-rsi-on-light.png` (`@2x`) | as above | the same art re-projected onto the light palette |
+| `public/landing/rsi-loop.png` | 1200×800 | `design/ai/landing-loop.png` (1200×800) → crop, re-encoded |
+| `public/landing/rsi-loop-on-light.png` | 1200×800 | the same diagram re-projected onto the light palette |
+| `public/landing/closing-band.jpg` | 2400×900 | `design/ai/unsplash-closing-band.jpg` → crop, JPEG q82 |
+| `public/landing/CREDITS.md` | — | hand-written provenance of the photograph |
+
+The two illustration pairs exist because the art is line work on a `#121212` field. On a white
+page, unchanged, it reads as a black rectangle floating in the layout — the defect
+`brand-mark-on-light.png` already solved for the logo. A stylesheet cannot recolour a bitmap and
+the theme is a class on `<html>` rather than `prefers-color-scheme`, so `<picture><source media>`
+cannot choose either; the page therefore renders both plates and CSS shows one, exactly as
+`BrandMark.tsx` documents for the logo.
+
+The light plate is a *re-projection*, never a second generation: each pixel keeps its position on
+the master `#121212`→`#3ecf8e` ramp and is repainted on `#ffffff`→`#0a7448`. Two gains are applied
+because "brighter means more prominent" inverts on white: `LIGHT_INK_GAMMA` (0.45) lifts the
+mid-tones so a 35 %-strength routing trace does not turn into pale mint, and `NEUTRAL_INK_GAIN`
+(3.1) does the same for the loop diagram `#3a3a3a` outlines. Both are monotone, so the tiering of
+the drawing survives.
+
+```bash
+python design/build-landing-assets.py              # rebuild the seven files
+python design/build-landing-assets.py --check-only # assert what is on disk, write nothing
+```
+
+The scale runs the same way as the brand set - big master in, smaller published file out -
+because the reverse (a 1600px render upscaled 1.5x to fake a `@2x`) spends a 380 KB budget on
+interpolation noise. It is the exact error an earlier draft of this pipeline made.
+
+The numeric contract, asserted by the script and re-asserted independently by
+`tests/unit/landing/assets.test.ts` (which decodes the PNGs in Node, so the check survives a
+broken script): exact size, 8-bit truecolour PNG, non-interlaced, all four corners and all four
+edge midpoints exactly at that plate background colour (so the art meets the page with no seam),
+and every pixel either on that plate background→brand segment within 12 units **or** a bounded
+neutral. Dark plate: `#121212`…`#727272`. Light plate: `#686868`…`#ffffff`, floored at the relative
+luminance of `#0a7448` - "as dark as the accent" is the edge, so black glyph ink still fails while
+the repainted outlines and their antialiasing pass.
+
+That colour rule is only half of "no text in AI art". Machine-decidable is the half worth
+automating: a glyph, a logo or a stray hue almost certainly leaves the palette. Same-hue
+lettering can pass it, so the second gate is a human 100% / 400% review with screenshots kept
+in `docs/plans/rsi-evolution-landing/verify/`. An assertion with no threshold is not an
+assertion, and this pipeline does not ship one.

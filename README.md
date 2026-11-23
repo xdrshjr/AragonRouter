@@ -299,9 +299,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1
 │   │   ├── login/                              登录页（弹窗表单的直链兜底，服务端校验 next）
 │   │   ├── console/                            控制台页面（概览 / Key / Provider / 模型 / Routes / 日志 /
 │   │   │                                       用户 / 我的凭据 / 设置）
+│   │   ├── page.tsx                            落地页 `/`（服务端渲染，8 个 section，见 §19）
 │   │   ├── icon.png · apple-icon.png           图标路由（App Router 文件约定，构建产物见 brand-mark）
-│   │   └── layout.tsx · globals.css            全局布局与样式（`/` → `/console` 由 next.config.ts 重定向，
-│   │                                           本目录下没有 page.tsx）
+│   │   └── layout.tsx · globals.css            全局布局与样式（`GET /` 由 page.tsx 承接，不再重定向到控制台）
 │   ├── components/                             控制台组件
 │   │   ├── auth/                               登录弹窗、注册表单、AuthProvider、图形验证码
 │   │   ├── console/                            面板、api/（唯一 HTTP 客户端）、导航与格式化
@@ -309,6 +309,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1
 │   │   │   ├── routes/                         模型路由面板：列表、编辑器、目标池、试运行对话框
 │   │   │   ├── me/                             成员自助面板（自己的用量 / 自己的模型 / 账号）
 │   │   │   └── users/                          用户管理的表格、列表状态机与三个对话框
+│   │   ├── landing/                            落地页组件（header / hero / platform / rsi / proof /
+│   │   │                                       quickstart / closing / footer + landing-content.ts）
 │   │   ├── ui/                                 自建设计系统（按钮/表格/弹窗/Toast…）
 │   │   └── brand/BrandMark.tsx                 品牌标识（消费 public/brand-mark.png）
 │   └── lib/                                    db / env / crypto / auth / sessions / users / settings /
@@ -317,6 +319,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1
 │       └── model-routes/                       validation / repository / crud / state / selection +
 │                                               只做重导出的 index.ts（对外仍是 @/lib/model-routes）
 ├── public/
+│   ├── landing/                                落地页图片（hero-rsi.png / hero-rsi@2x.png /
+│   │                                           rsi-loop.png / closing-band.jpg + CREDITS.md）
 │   ├── brand-mark.png                          512×512 品牌母版（页面内使用）
 │   ├── brand/                                  多尺寸位图与矢量品牌资产（由 design/ 流水线生成）
 │   │   ├── brand-mark-1024.png · -256.png · -64.png
@@ -1158,7 +1162,7 @@ IPv4 映射 IPv6 都被拒绝，且只要解析结果里有一个被拒地址就
 | 角色 | 怎么来的 | 能做什么 | 不能做什么 |
 | --- | --- | --- | --- |
 | 游客（无会话） | 默认状态，没有登录 | 可直接阅读 `/console/docs`；其余 `/console/**` 显示外壳与「登录后查看」遮罩，受保护操作弹出登录框 | 读不到账号或管理面板数据；所有 `/api/admin/**` 一律 `401` |
-| `member` | 自助注册（`POST /api/auth/register`）或被管理员创建 | 登录、看控制台外壳、改自己的口令（`POST /api/auth/password`）、在 `/console/my-keys` 管理**自己**的客户端 key；六个页面里五个读的是 `/api/me/**`（作用域恒为本人）：`/console`（自己的用量）、`/console/logs`（自己的请求）、`/console/models`（**我能用的模型**，含 `Route / aggregate` 徽标）、`/console/my-keys`、`/console/settings`（只读）；第六个 `/console/media`（创作室，§16）调用 `/api/v1/capabilities` 与 `/api/v1/media/**`（会话 Cookie 认证）并读 `/api/me/media/**`，同样只见本人的产物与任务；第七个 `/console/agent`（我的 Agent，§17）读 `/api/me/agent/**`，只管本人的基因、记忆与活动；第八个 `/console/billing`（订阅与账单，§18）读 `/api/me/subscription` 与 `/api/me/orders`，只管本人的套餐、用量与订单；默认 `basic` 档，能调的模型与对外模型名都由档位决定 | 调不动 `/api/admin/**`（`403`）；侧边栏看不到 API keys、Providers、Routes 与 Users 入口，直接访问 `/console/keys`、`/console/providers`、`/console/routes`、`/console/capabilities`、`/console/airports`、`/console/users`、`/console/intelligence`、`/console/subscriptions` 会显示「需要管理员权限」遮罩 |
+| `member` | 自助注册（`POST /api/auth/register`）或被管理员创建 | 登录、看控制台外壳、改自己的口令（`POST /api/auth/password`）、在 `/console/my-keys` 管理**自己**的客户端 key；六个页面里五个读的是 `/api/me/**`（作用域恒为本人）：`/console`（自己的用量）、`/console/logs`（自己的请求）、`/console/models`（**我能用的模型**，含 `Route / aggregate` 徽标）、`/console/my-keys`、`/console/settings`（只读）；第六个 `/console/media`（创作室，§16）调用 `/api/v1/capabilities` 与 `/api/v1/media/**`（会话 Cookie 认证）并读 `/api/me/media/**`，同样只见本人的产物与任务；第七个 `/console/agent`（RSI进化，§17）读 `/api/me/agent/**`，只管本人的基因、记忆与活动；第八个 `/console/billing`（订阅与账单，§18）读 `/api/me/subscription` 与 `/api/me/orders`，只管本人的套餐、用量与订单；默认 `basic` 档，能调的模型与对外模型名都由档位决定 | 调不动 `/api/admin/**`（`403`）；侧边栏看不到 API keys、Providers、Routes 与 Users 入口，直接访问 `/console/keys`、`/console/providers`、`/console/routes`、`/console/capabilities`、`/console/airports`、`/console/users`、`/console/intelligence`、`/console/subscriptions` 会显示「需要管理员权限」遮罩 |
 | `admin` | 首次启动用 `ADMIN_PASSWORD` 建出的 `admin` 账号，或被另一个管理员提权 | 全部管理动作：账号与注册开关、模型目录与档位矩阵、**模型路由（虚拟模型）与目标池**、上游与 Key；不受档位限制 | 不能停用/降级/删除自己；不能让实例失去最后一个可用管理员（服务端一律 `400`） |
 
 字段规则（服务端是唯一权威，前端只是提前拦一遍）：
@@ -1814,6 +1818,12 @@ curl -i -H "x-api-key: ar-..." -H "content-type: application/json" ^
 `BrandMark` 只消费这些文件（`src` / `srcSet` / 亮色切换 / 可选文字标），不 import `next/image`，
 也不在运行时做任何图像处理。
 
+落地页的主视觉与收尾色带走同一套纪律，但由另一个脚本产出：`design/build-landing-assets.py` 从
+`design/ai/landing-hero.png`（2400×1500）、`design/ai/landing-loop.png`（1200×800）与
+`design/ai/unsplash-closing-band.jpg` 生成 `public/landing/` 下的七个位图（尺寸、体积、色线与四角
+对缝的数值契约见 §19 与 `public/landing/CREDITS.md`）。两张插图是 codex CLI 内置生图工具画出来的，
+照片是从 Unsplash 下载后入库的 —— 运行时不访问任何第三方，落地页上的每张图都在仓库里。
+
 ### 生成通道与重新生成
 
 母版 `design/ai/codex-fork.png` 是**随仓库提交**的，所以一次全新的 clone 在**完全离线**的情况下
@@ -2438,7 +2448,7 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 - 登录 / 注册没有跨站写防线（未认证端点，已有验证码；登记为 D-40）；无请求体的 Cookie `POST`（如「立即同步」「清理过期」）在**不发 `Sec-Fetch-Site` 的旧浏览器**上只能靠该头，兄弟子域威胁在那类浏览器上仍有残余（登记为 D-44）；`asr`、`voice_clone`、`custom-http`、幂等键、价格与成本、任务完成回调、签名资产直链都不在本期（有重启条件，见设计文档 §16.6）。
 - 本期所有结论只在**桩上游**上验证过：Seedream / Seedance / 火山 TTS / Unsplash / Pexels / Freesound 六个真实上游的行为（`n > 1`、轮询换 Key 的状态码、Freesound 预览直链、TTS 非 `mp3` 格式、Seedance 参考图尺寸线）需要上线后按 §10.3 的手工验收用真实凭证确认。
 
-## 17. Agent 智能加持（反思 / 基因 / 记忆）
+## 17. RSI进化（反思 / 基因 / 记忆）
 
 网关除了转发，现在还能把**终端 Agent 的三种能力**搬到路由站：上游模型经过路由站后，变成「被 Agent 加持过的模型」。
 三件事都由管理员**按对外模型名**逐个点名开启，客户端**零改动**（仍然是 `ar-` Key 打 `/v1/messages` 或 `/v1/chat/completions`）：
@@ -2464,7 +2474,7 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 2. 「快速模型」页签：选「上游 + 模型」或「模型路由」（推荐路由，自带故障转移与冷却），点「测试快速模型」看延迟 / token / 样例回复（测试不计额度、不喂熔断器）。
 3. 「模型」页签：逐个对外模型名（含路由名）开关「反思 / 基因 / 记忆」；批量预设「关闭 / 轻量（记忆+基因）/ 完整」。开了反思却没配快速模型会有内联提示。模型键是**客户端发来的对外名**，大小写不敏感。
 4. 「档位与额度」：3×3 矩阵（功能 × basic/standard/premium，管理员不受限）；每用户每日评审次数（默认 300，0 = 不限）与学习次数（默认 20）。
-5. 「用户」：逐用户暂停 / 恢复加持；「查看内容」需勾选确认并**留审计**（用户在「我的 Agent → 设置」里能看到被查看的时间）；「清除全部数据」要输入用户名确认。
+5. 「用户」：逐用户暂停 / 恢复加持；「查看内容」需勾选确认并**留审计**（用户在「RSI进化 → 设置」里能看到被查看的时间）；「清除全部数据」要输入用户名确认。
 6. 「高级」：放置方式（`tail` 推荐；`system` 会让 Anthropic 提示缓存失效）、总注入预算（默认 3200 单位）、记忆 / 基因预算与上限、熔断阈值、活动保留天数、新用户学习默认（默认「需确认」）。
 7. 熔断器：连续 5 次通道类失败 → 暂停反思与学习 5 分钟（**注入照常**），可在页头手动复位。熔断从关到开的那一次可推送 Webhook 事件 **`agent.breaker_open`**（在 设置 → 告警 Webhook 里勾选；**默认不订阅**，升级零行为变化）。
 
@@ -2511,7 +2521,7 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 | --- | --- |
 | 开了模型却没有任何加持 | 依次检查：`AGENT_LAYER`、总开关、该**对外模型名**是否被点名（路由名与上游真实模型名是两回事）、用户总开关与档位矩阵、请求头是否带了 `x-aragon-agent: off`；「概览 → 跳过原因」（自进程启动起累计，重启清零）会给出分布 |
 | 有记忆 / 基因注入，但没有反思 | 没配快速模型（`no_fast_model`）、熔断器已打开（`breaker_open`）或今日评审额度用尽（`quota_exhausted`）；反思只在「会话还在继续」（模型调了工具）且命中节奏时触发 |
-| 学习从不产出 | 用户没有完成首次引导（`not_onboarded`），或学习模式为「不学习」；先在「我的 Agent」点「确认并开始」 |
+| 学习从不产出 | 用户没有完成首次引导（`not_onboarded`），或学习模式为「不学习」；先在「RSI进化」点「确认并开始」 |
 | 评审建议没有出现在下一轮 | 客户端压缩 / 改写了历史（前缀不匹配，活动流记 `prefix_mismatch`），或建议已过期（默认 10 分钟） |
 | 上游对注入后的请求报 4xx | 个别兼容网关拒绝「tool 之后追加 user」：到「模型」页签打开该模型，运行**兼容性自检**，按建议把该模型的「放置方式」改为 `system`（会削弱提示缓存），或对该模型关闭加持；概览「兼容性」卡会把 400/422 占比高的模型标为「疑似」（网关永不自动改配置、永不去掉加持后重发） |
 | 日志里 `input_tokens` 变大 | 预期内（见成本一条）；调小总注入预算即可 |
@@ -2532,14 +2542,14 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 - **效果度量（可选）**：「设置 → 反思 → 对照组」设 5–20%：该比例的会话**不获得反思**（基因/记忆照常），概览页「反思有用吗？」比较两臂的工具失败率，用设计效应 ×4 的**保守区间**与「每臂 ≥ 300 个工具结果且 ≥ 30 个会话」的门槛；成员概览会披露对照组。表 `agent_effect_daily` **没有 user_id**，只存聚合计数。默认 0 = 关闭。
 - **建议反馈**：活动流里每条反思建议可点 👍/👎（`POST /api/me/agent/runs/[id]/feedback`）；管理员统计显示有帮助率（样本 < 10 显示「样本不足」）。不据此自动调任何设置。
 - **基因包**：基因页「导出 / 导入」。导出只含 `published` 基因的 `type/name/purpose/trigger/body/tags`；导入逐条校验与密钥筛查，一律进**收件箱**（`signal='import'`，永不直接发布）。
-- **侧栏徽标**：`GET /api/me/agent/inbox/count`，「我的 Agent」旁显示待确认条数；不改 `/api/auth/session`。
+- **侧栏徽标**：`GET /api/me/agent/inbox/count`，「RSI进化」旁显示待确认条数；不改 `/api/auth/session`。
 - **建议的灰度顺序**：部署 → 对一个模型跑自检并按需设放置方式 → 在低流量模型把反思切到预检、看一天 `p95` → 开 10% 对照组跑两周 → 通知成员基因包与反馈。
 - **热路径基准**：`AGENT_BENCH=1 npx vitest run tests/unit/agent/hotpath-budget.test.ts` 打印 p50/p95/p99；常开断言只要求 P95 < 60 ms。
 - 未做（留给后续）：自适应降频、逐模型预检开关。组织指引已在三期（§17.10）交付。
 
 ### 17.10 三期：组织指引、试算与「建议是否真的送达」
 
-- **组织指引（管理员发布的只读共享知识）**：「智能能力 → 组织指引」页签。管理员写「代码规范 / 术语 / 提交格式」这类条目，按**模型**与**档位**生效（留空 = 全部；管理员账号不按档位过滤），经与基因/记忆**同一个信封**送达，信封头在有指引时为 `v1-2026-11+org`，`<org_guidance>` 小节排在 `<memory>` 之前。成员在「我的 Agent → 概览」只读地看到适用于自己的条目，不能改。默认关闭（`agent_config.guidance.enabled=false`），关闭时对请求与响应**逐字节零影响**。
+- **组织指引（管理员发布的只读共享知识）**：「智能能力 → 组织指引」页签。管理员写「代码规范 / 术语 / 提交格式」这类条目，按**模型**与**档位**生效（留空 = 全部；管理员账号不按档位过滤），经与基因/记忆**同一个信封**送达，信封头在有指引时为 `v1-2026-11+org`，`<org_guidance>` 小节排在 `<memory>` 之前。成员在「RSI进化 → 概览」只读地看到适用于自己的条目，不能改。默认关闭（`agent_config.guidance.enabled=false`），关闭时对请求与响应**逐字节零影响**。
 - **三条边界（界面与文档都这样写）**：① 成员关闭总开关、管理员停用该成员、请求带 `x-aragon-agent: off`，指引**也不送**；② 该模型没有任何加持（模型未启用）时指引**也不送**——指引只搭已被加持的请求的便车；③ 放不下预算的条目**整条跳过并记录，绝不截断**。**必须永远生效的文本请继续用路由的 `systemPrompt`，不要用组织指引。**
 - **预算**：指引有自己的子预算（默认 `budgetUnits=800`，`retrieveTopK=2`），排在审阅之后、置顶记忆之前，并先为置顶记忆预留额度，所以把它调到 2000 也挤不掉成员置顶的记忆。默认三池之和（记忆 1200 + 基因 1600 + 指引 800 = 3600）大于总预算 3200：满载时相关记忆与基因预览会先被挤；页签里在开启指引后会提示并给出「把总预算调到 N」的一键建议（只填表单，不自动保存）。默认值不动，否则「全部关闭 = 与现状逐字节一致」就不成立。
 - **试算**：页签右上「试算」。选模型、档位、写一句话，看到会送达哪几条、没送达的是为什么（已停用 / 模型不符 / 档位不符 / 与这句话不相关 / 预算放不下）。试算与真实请求共用同一个选择与组合函数，且不写库、不审计、不调用任何模型；它给出的是「只看指引」的上界（没有某个成员的置顶记忆与待送审阅）。
@@ -2559,7 +2569,7 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 - **只在 Agent 真有手的时候才给「怎么调」**：从请求的 `tools` 分出执行器（shell / 脚本 / 仅 GET 抓取 / 无）。有 shell 才发 HTTP 调用卡；只有抓取工具或没有工具的客户端只收到**一句**指向 `/console/media`（Studio）的指针，不骗 Agent 去做它做不到的事。检索类能力带「保留署名」条款，视频带「先向用户确认」条款。
 - **能力通行证（`arp1.`）**：Agent 通常读不到自己的 Key，也不该把 Key 放进上下文，所以卡片里带一枚 HMAC 无状态通行证：默认 20 分钟、只含卡内能力、只能用于生成 / 检索 / 导入 / 读任务 / 读资产（**不能**调 LLM 转发、`/api/me/**`、`/api/admin/**`、删除资产、取消任务），且**只能读写同一把 Key 产出的资产与任务——管理员 Key 铸造的通行证也一样**（归属收窄发生在管理员短路之前，`ownsRecord`）。配额与并发闸与直接用 Key 完全一致。**残余风险**：通行证在 TTL 内无法单独吊销（只能吊销 Key / 禁用账号），被提示注入诱导泄露后可在 ≤ 20 分钟内于该 Key 的配额内调用卡内能力；它也会出现在你的模型供应商的请求日志里（与请求的其余部分一样）。管理员可关 `pass.enabled`，卡片改为「使用与本次 LLM 连接相同的 Key」。通行证密钥由 `ENCRYPTION_KEY` 域隔离派生，**§6.12 轮换 `ENCRYPTION_KEY` 后所有在途通行证立即失效**（TTL ≤ 1 小时，无需迁移）。
 - **启用顺序（运维手册）**：① 在 `/console/capabilities` 确认至少一项能力 `ready`；② 确认某个模型已开启「反思」且档位允许；③ 在「智能能力 → 能力感知」设置**对外 Origin**（生产强烈建议；留空则取请求的 `Host` 与 `X-Forwarded-Proto`，非 HTTPS 的非环回地址会告警，Origin 无法确定时**不发卡**）；④ 用「演练」卡验证一句中文、一句英文；⑤ 打开总开关；⑥ 观察 7 天的「提示 / 采纳 / 未满足」。灰度：先只对一个主力模型开反思；**不要给小模型 / 旁路模型（标题生成等）开反思**，否则它们会收到指针。
-- **控制与透明**：请求头 `x-aragon-capabilities: off` 只关能力感知，`x-aragon-agent: off` 一并关闭；成员在「我的 Agent → 设置」有「能力提示」开关；响应头 `x-aragon-agent` 追加 `capability=<n>`、日志 `agent_applied` 追加 `c<n>`（如 `r1c1g2m1`）；活动流的注入行 `detail.capability` 只存能力 id、来源、形态与单位数，**不存卡片文本，更不存通行证**；`GET /api/v1/agent` 的 `capability` 块报告这把 Key 会不会被提示；成员「预览」与真实注入共用同一个组装函数（通行证显示为 `arp1.preview`，不铸造、不写库）。
+- **控制与透明**：请求头 `x-aragon-capabilities: off` 只关能力感知，`x-aragon-agent: off` 一并关闭；成员在「RSI进化 → 设置」有「能力提示」开关；响应头 `x-aragon-agent` 追加 `capability=<n>`、日志 `agent_applied` 追加 `c<n>`（如 `r1c1g2m1`）；活动流的注入行 `detail.capability` 只存能力 id、来源、形态与单位数，**不存卡片文本，更不存通行证**；`GET /api/v1/agent` 的 `capability` 块报告这把 Key 会不会被提示；成员「预览」与真实注入共用同一个组装函数（通行证显示为 `arp1.preview`，不铸造、不写库）。
 - **观测与运营**：聚合表 `agent_capability_daily`（只有计数，**没有 user_id**，保留 180 天）按能力 × 来源记「展示 / 采纳 / 未满足」。「未满足」= 用户想要、但该能力对此调用者不可用（未开 / 无档位 / 未配置 / 配额耗尽），是给管理员的补货信号。**采纳率**（展示后 30 分钟内同一把 Key 成功调用了同一能力）是**上界估计**，不是因果，页面在展示 < 30 时写「样本不足」；它与「提示」并列展示，不拿它去证明「反思有效」。管理员页还有一句话**演练**与「未分类工具名」小表（用真实流量扩充执行器表）。
 - **成本（本仓库实测，`AGENT_BENCH=1 npx vitest run tests/unit/agent/capability-bench.test.ts`，400 次，单位 ms，p50/p95）**：升级前的直通（计划 `ok:false`）0.056 / 0.152；仅能力有效的计划、请求无意图（含 `parseConversation` 与响应 `tap` 装配）0.096 / 0.243，**p95 比升级前直通多约 0.09 ms**，超出设计目标（增量 < 0.05 ms）；强意图、可用性缓存冷启动（含一次 HMAC 与卡片渲染）0.519 / 1.240（p95 增量约 +1.1 ms，在 < 1.5 ms 目标内）；缓存命中 0.280 / 0.631。无意图路径超标的原因是「只有能力有效」的计划以前零解析直通、现在要解析会话并装 `tap`；**后续优化方向**是「无意图时提前直通、不装 tap」，而不是放宽目标。触发时额外的上下文约 **300–450 token**（实测：公共头 + 单卡约 900–1100 字符），未触发时为 0。
 - **环境缺口（本仓库的验证无法替代）**：真实客户端（Claude Code / Codex / Cline / Cursor）会不会照着卡片去调、各客户端工具名表是否完整、真实上游是否拒收尾部追加的文本、真实快速模型是否稳定遵守 `NEED` 末行协议、真实部署上 `Host` / `X-Forwarded-Proto` 是否正确转发，都**没有**在真实客户端与上游里验证过；在做完之前不要对外宣称它们已验证。浏览器走查见设计文档的「实施过程发现的方案缺陷」一节对验证范围的说明。
@@ -2694,3 +2704,97 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 2. **ZPay 二维码的有效期**：本轮按"订单窗口之后可能仍可支付"的最坏情形设计，24 小时窗口是常量 `LATE_SWEEP_WINDOW_MS`，联调后按实际调整；若二维码更早失效，清扫只是多发几次无效查询，无资金风险。
 3. 真实 SDK / 客户端对 `x-should-retry: false` 的行为只按两家官方 SDK 的文档约定实现，未做真实客户端回归。
 4. 真机 H5 支付仍未验证。
+
+## 19. 落地页（`/`）与 RSI进化 命名
+
+站点根路径是一个**真正的页面**，不再是重定向：`GET /` 返回 200，由 `src/app/page.tsx` 服务端渲染。
+它讲清三件事——这是一个什么产品、为什么可信、怎么接进来——并且**从落地页可以进入功能界面**：
+主 CTA「进入 RSI进化」直达 `/console/agent`，次 CTA「进入控制台」到 `/console`，头部另有两个
+**无需登录**的公开入口 `/console/docs` 与 `/console/install`。
+
+### 19.1 这一轮改了什么
+
+| 变更 | 位置 | 说明 |
+| --- | --- | --- |
+| 新增 `GET /` 落地页 | `src/app/page.tsx` + `src/components/landing/**` | 8 个 section（header / hero / platform / rsi / proof / quickstart / closing / footer），纯服务端渲染 |
+| 删除 `/` → `/console` 的 307 重定向 | `next.config.ts` | 对外唯一的行为变更：`GET /` 由 307 变 200。`/console` 及其子页一行没动，仍可直达 |
+| 成员页改名（旧名 → 新名） | 6 个 i18n 命名空间 × 2 语言 = 12 个文件 / 18 条值 | **只改用户可见文案**：路由 `/console/agent`、`agent_*` 表、`/api/me/agent/**`、`x-aragon-agent` 请求头、代码标识符（`AGENT_HREF`、`AgentPanel`…）全部不动；新名中文为 `RSI进化`、英文为 `RSI Evolution` |
+| 落地页文案进双语字典 | `src/i18n/messages/{en,zh-CN}/landing.ts` | 80 条 key，随控制台一起下发（字典不做按路由拆分，见 §15） |
+| 落地页图片入库 | `public/landing/**` | 七个位图 + `CREDITS.md`；由 `design/build-landing-assets.py` 离线生成，运行时不访问第三方 |
+| 反转钉住旧重定向的测试 | `tests/unit/toolchain.test.ts` | 改成断言「`redirects()` 里没有 `source: '/'`」+「`src/app/page.tsx` 存在」，安全头三条不变 |
+
+**为什么只改文案不改路由**：`/console/agent` 一旦改名就是破坏性变更——外部书签、README 的多处引用、
+`AGENT_HREF` 常量、安装票据里的深链都可能指着它。这一轮的价值在「这个名字能不能让人看懂」，
+不在那个 URL。
+
+### 19.2 页面结构与实现约束
+
+| 约束 | 落实方式 |
+| --- | --- |
+| 零数据访问、零上游请求 | 页面不调 `fetch`、不碰 `@/lib/db`、不探测 `/api/auth/session`；游客打开首页不产生任何 `/api/**` 请求 |
+| 只有一个客户端孤岛 | 复制按钮复用既有的 `CopyButton`；其余 8 个组件全是服务端组件（落地页目录里 `'use client'` 计数为 0） |
+| 视觉不另起一套 | 只用 `globals.css` 的 C10 令牌与 `tailwind.config.ts` 的映射：`max-w-console`(1200px)、`rounded-card`(8px)、`--brand`(#3ecf8e)。展示级标题借 Tailwind 默认 `4xl/5xl/6xl`，只用于 hero 的 `h1` 一处 |
+| 图标不新增依赖 | 只从 `lucide-react@0.468` 里取 `src/components/console/nav.ts` 已 import 过的 18 个名字之一，`size={18}` + `strokeWidth={1.75}` |
+| 图片不用 `next/image` | 沿用 `BrandMark` 的先例：图是预尺寸 PNG / JPG，`next/image` 只会把 `sharp` 拖进生产运行时。全部显式写 `width`/`height`，只有 hero 是 `loading="eager"`，其余 `loading="lazy"` |
+| 无动效依赖 | 只用一次 `animate-fade-in`（160ms），被 `prefers-reduced-motion` 全局归零；没有滚动揭示、视差或轮播 |
+| 双主题 | 颜色全部走令牌，`html.light` 一换即可；插图另出 `-on-light` 板由 `ThemedImage` 切换（§19.3）；收尾色带上压 `bg-bg opacity-70` 遮罩并做上下淡出，保证最亮高光下文字仍过 AA |
+| 可索引 | 根布局给全站 `robots: { index: false, follow: false }`，只有落地页在 `generateMetadata` 里覆盖为 `index: true`。私有部署删掉 `src/app/page.tsx` 里那一行即恢复 `noindex`，不需要环境变量 |
+
+页面渲染是**继承来的动态**，不是刻意选择：根布局读 `cookies()` 决定语言，整棵树本来就每请求渲染一次，
+所以落地页不写 `export const dynamic = 'force-static'`（写了只会误导读者）。
+
+### 19.3 资产与体量
+
+| 文件 | 尺寸 | 预算 | 说明 |
+| --- | --- | --- | --- |
+| `public/landing/hero-rsi.png` | 1600×1000 | ≤ 200 KB | hero 主视觉（深色板），由 2400×1500 母版**降采样**（首屏唯一的关键图片） |
+| `public/landing/hero-rsi@2x.png` | 2400×1500 | ≤ 380 KB | 母版本身重编码，**不放大**；经 `srcSet` 提供 |
+| `public/landing/hero-rsi-on-light.png` / `@2x` | 同上两种尺寸 | 同上 | 同一张图的**浅色板**（见下） |
+| `public/landing/rsi-loop.png` | 1200×800 | ≤ 160 KB | `#rsi` 回路插图（深色板） |
+| `public/landing/rsi-loop-on-light.png` | 1200×800 | ≤ 160 KB | 回路插图的浅色板 |
+| `public/landing/closing-band.jpg` | 2400×900 | ≤ 240 KB | 收尾色带的实景图（出处见 `CREDITS.md`） |
+
+新增图片总体积 < 1 MB。首屏会同时下载深色板与浅色板的 `hero-rsi*.png` 各一张（合计约 65 KB）：
+隐藏的那块板只是不参与布局、不进无障碍树，浏览器照样会把它取下来 —— 主题是 `<html>` 上的 class，服务端渲染时不知道访客会用哪一套，这是「不闪烁」的必然代价，也是 `BrandMark` 早就付过的那一笔。两张插图由 codex CLI 内置生图工具生成，
+提示词见 `docs/plans/rsi-evolution-landing/spec.md` 附录 B；母版提交在 `design/ai/`，所以
+`python design/build-landing-assets.py --check-only` 在完全离线的 clone 上也能校验全部七个产物。
+
+**为什么要两套板**：线稿画在 `#121212` 上，原样贴到白底就是一个浮在版心里的黑方块——
+这正是 `BrandMark` 当年做 `brand-mark-on-light.png` 要解决的那件事。`globals.css` 改不了位图，
+主题又是 `<html>` 上的 class 而不是 `prefers-color-scheme`，`<picture><source media>` 同样挑不了，
+所以 `ThemedImage` 同时渲染两块板、由 CSS 只显示一块（与 `BrandMark` 逐字同款的做法）。
+浅色板不是第二次生图，而是一次**重投影**：每个像素在 `#121212`→`#3ecf8e` 上的位置不变，
+改在 `#ffffff`→`#0a7448` 上取色，并带一个 ink gain（中间调抬亮、灰描边加权重），
+否则 35% 强度的转发线在白底上会淡到看不见。两块板不可能画得不一样，因为它们来自同一张母版。
+
+**数值契约**（脚本断言，`tests/unit/landing/assets.test.ts` 用 Node 自带 zlib 独立再验一遍）：
+尺寸精确、8-bit 真彩 PNG、非交错、四角与四边中点恰好等于该板底色（深色 `#121212` / 浅色 `#ffffff`，
+与页面对缝）、每个像素要么落在该板的 `底色`→`品牌色` 色线上（容差 ≤ 12），要么是一只有界的中性色。
+这条规则就是「AI 生的图里不许混进文字或杂色」的机器可判那一半——字形几乎必然引入色线外的像素；
+同色系描边则靠人眼复核，证据留在 `docs/plans/rsi-evolution-landing/verify/walkthrough.md`。
+
+**中性色那一条是这一轮对设计文档的修正**：附录 B-2 要求回路插图用 `#3a3a3a` 画节点描边，
+而 `#3a3a3a` 并不在绿色色线上，严格按「只许色线」写会把设计要求自己的配色判为不合规。
+现在的规则是「色线（容差 12）**或**有界中性色」——深色板 `#121212`…`#727272`、
+浅色板 `#686868`…`#ffffff`（下限取浅色品牌绿的相对亮度）。彩色字形、近白文字、任何杂色仍然一律失败。
+
+### 19.4 不做什么（以及为什么）
+
+- **不加 `NAV_ITEMS` 条目**：条目数被四处测试钉死为 18，落地页也不需要进侧栏。
+- **不做 CMS / 后台可编辑文案**：文案是 i18n 字典的一部分，编译期校验；给营销页开一张表是过度设计。
+- **不做 A/B、埋点、第三方分析脚本**：本项目的定位是「数据留在自己机器上」，页面也不发起任何第三方请求。
+- **不加 REST / WebSocket / CLI 接口**：落地页没有表单提交。将来要加邮件订阅，那是另一轮 + 一张表 + 一个端点。
+- **不重截控制台截图**：本轮复用已提交的 `public/screenshot-01.png`；带「RSI进化」字样的新截图列入下一轮资产刷新。
+
+### 19.5 验收与回滚
+
+- 闸门在 `tests/unit/landing/*.test.ts`（路由 / 结构 / 文案 / 对比度 / 资产 / README）与
+  `tests/unit/i18n/rsi-rename.test.ts`（改名残留与「改名不外溢」）。它们读源码文本与图片文件头，
+  不起服务、不需要 jsdom、不联网，所以 `npm test` 一条命令就能挡住回归。
+- 手工验收（四个宽度截图、键盘走一遍、中英与浅深双主题、游客点 CTA 的落点、断网刷新）见
+  `docs/plans/rsi-evolution-landing/verify/`。
+- **回滚三步**：恢复 `next.config.ts` 的重定向、删除 `src/app/page.tsx`、恢复 `tests/unit/toolchain.test.ts`。
+  字典与图片留着无害（未被引用的 key 会被「无死文案」测试抓到，删掉即可）。**不需要**回滚数据库：
+  本轮没有迁移、没有新环境变量、没有新表。
+
+---

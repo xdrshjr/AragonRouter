@@ -1,5 +1,5 @@
 /**
- * Capability hints on the member "My Agent" page: English copy.
+ * Capability hints on the member "RSI Evolution" page: English copy.
  *
  * Hints remind the member's Agent that the router can draw, narrate and film, and can find
  * stock media. Keys use camelCase segments only.
@@ -13,7 +13,7 @@ export const agentCapability = {
   'agent.capability.blockedMember': 'Turn your Agent on first. Hints only work while it is on.',
   'agent.capability.blockedReflection':
     'Needs reviews to be on. Capability hints are decided during the review step, so turn on Reviews first.',
-  'agent.capability.aboutQ': 'Does the router remind my Agent that it can make images, video and speech?',
+  'agent.capability.aboutQ': 'Does the router remind RSI Evolution that it can make images, video and speech?',
   'agent.capability.aboutA':
     'When your request asks for a picture, narration, a video or stock media and an administrator has switched this on, a short hint tells your Agent that the router can do it and how to call it. A request that does not ask for any of that gets nothing. Turn it off under Settings, or send the header x-aragon-capabilities: off.',
   'agent.capability.simulateTitle': 'Simulate tools',

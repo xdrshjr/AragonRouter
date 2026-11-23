@@ -478,7 +478,12 @@ const PERMANENT_ENGLISH_ALLOWLIST: readonly PermanentEnglish[] = [
 ];
 
 const COMPONENT_FILES = sourceFiles('components');
-const PAGE_FILES = ['app/layout.tsx', ...sourceFiles('app/login'), ...sourceFiles('app/console')];
+const PAGE_FILES = [
+  'app/layout.tsx',
+  'app/page.tsx',
+  ...sourceFiles('app/login'),
+  ...sourceFiles('app/console'),
+];
 
 describe('CJK lives only in the Chinese dictionary', () => {
   it('keeps src/components, src/app and globals.css free of Han characters', () => {

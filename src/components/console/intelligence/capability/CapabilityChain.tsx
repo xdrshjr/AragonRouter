@@ -248,7 +248,7 @@ export interface CapabilityChainProps {
   onGoTab: (tab: TabId) => void;
 }
 
-/** "Why did my Agent get no hint?": every gate between the Agent and a hint, one by one. */
+/** "Why did RSI Evolution get no hint?": every gate between the Agent and a hint, one by one. */
 export function CapabilityChain({ onGoTab }: CapabilityChainProps): ReactNode {
   const { t, locale } = useI18n();
   const models = useAdminQuery(listAgentModels, []);
