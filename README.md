@@ -2734,8 +2734,12 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 | 新增 `GET /` 落地页 | `src/app/page.tsx` + `src/components/landing/**` | 8 个 section（header / hero / platform / rsi / proof / quickstart / closing / footer），纯服务端渲染 |
 | 删除 `/` → `/console` 的 307 重定向 | `next.config.ts` | 对外唯一的行为变更：`GET /` 由 307 变 200。`/console` 及其子页一行没动，仍可直达 |
 | 成员页改名（旧名 → 新名） | 6 个 i18n 命名空间 × 2 语言 = 12 个文件 / 18 条值 | **只改用户可见文案**：路由 `/console/agent`、`agent_*` 表、`/api/me/agent/**`、`x-aragon-agent` 请求头、代码标识符（`AGENT_HREF`、`AgentPanel`…）全部不动；新名中文为 `RSI进化`、英文为 `RSI Evolution` |
-| 落地页文案进双语字典 | `src/i18n/messages/{en,zh-CN}/landing.ts` | 80 条 key，随控制台一起下发（字典不做按路由拆分，见 §15） |
-| 落地页图片入库 | `public/landing/**` | 七个位图 + `CREDITS.md`；由 `design/build-landing-assets.py` 离线生成，运行时不访问第三方 |
+| 落地页文案进双语字典 | `src/i18n/messages/{en,zh-CN}/landing.ts` | 83 条 key（含页脚语言切换 3 条），随控制台一起下发（字典不做按路由拆分，见 §15） |
+| 落地页图片入库 | `public/landing/**` | 八个位图（含 1200×630 分享卡）+ `CREDITS.md`；由 `design/build-landing-assets.py` 离线生成，运行时不访问第三方 |
+| 首页主视觉重做 | `design/ai/landing-{hero,loop}-v2.{txt,png}` → `public/landing/**` | 线稿换成「石墨与翡翠」实心构图；首屏非底色像素从 5.14% 提到 41%（回路 20.9%），缩到 390px 仍看得出「一进三出、一路折回」 |
+| 点 LOGO 回落地页 | `LandingHeader` / `console/Topbar` / `console/Sidebar` + `nav.ts` | 三处品牌标都指向 `/`，统一无障碍名 `shell.brand.home`；游客在控制台侧栏点它不再被登录框拦下 |
+| 页脚语言切换 | `src/i18n/locale-action.ts` + `LandingFooter` | 原生 `<form>` 提交的 Server Action，无 JS 也能用；写 `aragon_locale` cookie 后回 `/` |
+| 分享卡 | `src/app/page.tsx` | `openGraph.images` 换成 `/landing/open-graph.jpg`（1200×630），并补 `twitter.card = summary_large_image` |
 | 反转钉住旧重定向的测试 | `tests/unit/toolchain.test.ts` | 改成断言「`redirects()` 里没有 `source: '/'`」+「`src/app/page.tsx` 存在」，安全头三条不变 |
 
 **为什么只改文案不改路由**：`/console/agent` 一旦改名就是破坏性变更——外部书签、README 的多处引用、
@@ -2753,6 +2757,8 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 | 图片不用 `next/image` | 沿用 `BrandMark` 的先例：图是预尺寸 PNG / JPG，`next/image` 只会把 `sharp` 拖进生产运行时。全部显式写 `width`/`height`，只有 hero 是 `loading="eager"`，其余 `loading="lazy"` |
 | 无动效依赖 | 只用一次 `animate-fade-in`（160ms），被 `prefers-reduced-motion` 全局归零；没有滚动揭示、视差或轮播 |
 | 双主题 | 颜色全部走令牌，`html.light` 一换即可；插图另出 `-on-light` 板由 `ThemedImage` 切换（§19.3）；收尾色带上压 `bg-bg opacity-70` 遮罩并做上下淡出，保证最亮高光下文字仍过 AA |
+| 窄屏不丢导航 | 页头三个锚点从 `hidden md:flex` 改为 `<md` 时的第二行（可横向滚动），三个 section 的 `scroll-mt-28 md:scroll-mt-24` 补偿变高的吸顶栏 |
+| 主视觉不裸放 | 首屏图进 `<figure>`，加品牌色光晕、`border-border` 与 `shadow-pop`；证据 section 的截图外面用 CSS 画出浏览器窗框（截图本身没有改） |
 | 可索引 | 根布局给全站 `robots: { index: false, follow: false }`，只有落地页在 `generateMetadata` 里覆盖为 `index: true`。私有部署删掉 `src/app/page.tsx` 里那一行即恢复 `noindex`，不需要环境变量 |
 
 页面渲染是**继承来的动态**，不是刻意选择：根布局读 `cookies()` 决定语言，整棵树本来就每请求渲染一次，
@@ -2760,33 +2766,57 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 
 ### 19.3 资产与体量
 
-| 文件 | 尺寸 | 预算 | 说明 |
-| --- | --- | --- | --- |
-| `public/landing/hero-rsi.png` | 1600×1000 | ≤ 200 KB | hero 主视觉（深色板），由 2400×1500 母版**降采样**（首屏唯一的关键图片） |
-| `public/landing/hero-rsi@2x.png` | 2400×1500 | ≤ 380 KB | 母版本身重编码，**不放大**；经 `srcSet` 提供 |
-| `public/landing/hero-rsi-on-light.png` / `@2x` | 同上两种尺寸 | 同上 | 同一张图的**浅色板**（见下） |
-| `public/landing/rsi-loop.png` | 1200×800 | ≤ 160 KB | `#rsi` 回路插图（深色板） |
-| `public/landing/rsi-loop-on-light.png` | 1200×800 | ≤ 160 KB | 回路插图的浅色板 |
-| `public/landing/closing-band.jpg` | 2400×900 | ≤ 240 KB | 收尾色带的实景图（出处见 `CREDITS.md`） |
+| 文件 | 尺寸 | 预算 | 实测 | 说明 |
+| --- | --- | --- | --- | --- |
+| `public/landing/hero-rsi.png` | 1600×1000 | ≤ 200 KB | 127 KB | hero 主视觉（深色板），由 2560×1600 母版降采样 |
+| `public/landing/hero-rsi@2x.png` | 2400×1500 | ≤ 380 KB | 233 KB | 母版的 **0.94 倍下采样**（2560→2400，不放大）；经 `srcSet` 提供 |
+| `public/landing/hero-rsi-on-light.png` | 1600×1000 | ≤ 200 KB | 116 KB | 同一张图的浅色板（见下） |
+| `public/landing/hero-rsi-on-light@2x.png` | 2400×1500 | ≤ 380 KB | 218 KB | 浅色板的 0.94 倍档 |
+| `public/landing/rsi-loop.png` | 1200×800 | ≤ 160 KB | 81 KB | `#rsi` 回路插图（深色板），母版 1440×960 |
+| `public/landing/rsi-loop-on-light.png` | 1200×800 | ≤ 160 KB | 80 KB | 回路插图的浅色板 |
+| `public/landing/closing-band.jpg` | 2400×900 | ≤ 240 KB | 59 KB | 从首屏母版**裁切**的一条带（不缩放，不二次生成） |
+| `public/landing/open-graph.jpg` | 1200×630 | ≤ 180 KB | 27 KB | 分享卡：首屏母版 + 品牌标合成 |
 
-新增图片总体积 < 1 MB。首屏会同时下载深色板与浅色板的 `hero-rsi*.png` 各一张（合计约 65 KB）：
+八个位图合计约 **941 KB**，仍在 1 MB 以内（`tests/unit/landing/assets.test.ts` 遍历预算表逐项累加，新加的分享卡自动计入）。
+首屏会同时下载深色板与浅色板的 `hero-rsi*.png` 各一张（每板命中一档，两板合计远低于 400 KB）：
 隐藏的那块板只是不参与布局、不进无障碍树，浏览器照样会把它取下来 —— 主题是 `<html>` 上的 class，服务端渲染时不知道访客会用哪一套，这是「不闪烁」的必然代价，也是 `BrandMark` 早就付过的那一笔。两张插图由 codex CLI 内置生图工具生成，
-提示词见 `docs/plans/rsi-evolution-landing/spec.md` 附录 B；母版提交在 `design/ai/`，所以
-`python design/build-landing-assets.py --check-only` 在完全离线的 clone 上也能校验全部七个产物。
+提示词与母版成对提交在 `design/ai/landing-{hero,loop}-v2.{txt,png}`；所以
+`python design/build-landing-assets.py --check-only` 在完全离线的 clone 上也能校验全部八个产物。
 
-**为什么要两套板**：线稿画在 `#121212` 上，原样贴到白底就是一个浮在版心里的黑方块——
+**收尾带是裁切，不是另一次生图**：`CROP_BOX_FRACTIONS = (0.0, 0.219, 1.0, 0.781)` 是母版高度的比例框，
+横向居中取 2400 宽、纵向按比例取 900 高，**裁出来的窗口就是发布尺寸**，所以这一步没有缩放——
+2560→2400 的横向压缩会把石墨板的直线边压扁 6.25%，而直线边正是人眼最敏感的地方。
+裁切窗口还要过一道**墨量**闸门：收尾 section 的遮罩是 `bg-bg opacity-70`（这条被 `structure.test.ts` AC-122 钉死），
+合成后亮度必须 **p99 ≥ 60 且 p95 ≥ 38**，否则换窗口，四个窗口都不达标就退回已退役的旧照片
+（实测当前窗口 p99 = 62.7 / p95 = 42.9，不需要降级；数值记在 `docs/plans/landing-visual-refresh/verify/walkthrough.md`）。
+
+**分享卡为什么不是方形 logo**：1:1 的图被每家预览裁成 1.91:1，原先那张 512px logo 会被切掉半个字标。
+`build_og_card()` 从首屏母版中心裁 2400×1260、LANCZOS 到 1200×630，再把 `brand-mark-256.png` 缩到 96×96
+贴在 `(72, 72)`；贴图区四角与中心五个点必须恰好是 `#121212`，否则依次换位、再不满足就不贴（OG 卡不带字标也成立）。
+
+**为什么要两套板**：实心构图同样画在 `#121212` 上，原样贴到白底就是一个浮在版心里的黑方块——
 这正是 `BrandMark` 当年做 `brand-mark-on-light.png` 要解决的那件事。`globals.css` 改不了位图，
 主题又是 `<html>` 上的 class 而不是 `prefers-color-scheme`，`<picture><source media>` 同样挑不了，
 所以 `ThemedImage` 同时渲染两块板、由 CSS 只显示一块（与 `BrandMark` 逐字同款的做法）。
 浅色板不是第二次生图，而是一次**重投影**：每个像素在 `#121212`→`#3ecf8e` 上的位置不变，
-改在 `#ffffff`→`#0a7448` 上取色，并带一个 ink gain（中间调抬亮、灰描边加权重），
-否则 35% 强度的转发线在白底上会淡到看不见。两块板不可能画得不一样，因为它们来自同一张母版。
+改在 `#ffffff`→`#0a7448` 上取色，并带一个 ink gain（中间调抬亮、石墨灰加权重 3.1），
+否则 `#3e3e3e` 的板面在白底上会淡到看不见。两块板不可能画得不一样，因为它们来自同一张母版。
 
 **数值契约**（脚本断言，`tests/unit/landing/assets.test.ts` 用 Node 自带 zlib 独立再验一遍）：
 尺寸精确、8-bit 真彩 PNG、非交错、四角与四边中点恰好等于该板底色（深色 `#121212` / 浅色 `#ffffff`，
 与页面对缝）、每个像素要么落在该板的 `底色`→`品牌色` 色线上（容差 ≤ 12），要么是一只有界的中性色。
 这条规则就是「AI 生的图里不许混进文字或杂色」的机器可判那一半——字形几乎必然引入色线外的像素；
-同色系描边则靠人眼复核，证据留在 `docs/plans/rsi-evolution-landing/verify/walkthrough.md`。
+同色系描边则靠人眼复核，证据留在 `docs/plans/landing-visual-refresh/verify/walkthrough.md`。
+
+**流水线六步，顺序固定**（都在母版域里跑）：`flatten_field`（把画框边缘贴着底色的像素压平，保证对缝）→
+`crop_to_art`（裁到画，再按 86% 光学框居中）→ `flatten_texture`（选择性中值 + 平板量化：只动「邻域本来就平」的像素，
+所以任何轮廓、倒角、槽壁一格不动）→ `resize(LANCZOS)` → `compress_ink`（**只压中性像素**，上限 `INK_CEILING = 0x70`）→
+`project_onto_palette`（既有的重投影 + 越界吸附）。
+`compress_ink` 只动中性像素这一条不是优化，是修 bug：品牌绿 `#3ecf8e` 的相对亮度 171.5 是全图最亮的元素，
+按「全图 99.5 分位」等比压缩会把它一起压暗 40%，而压暗后的绿仍然落在色线上、`assert_palette` 抓不到。
+现在这条性质每次可复跑地被证明：**用旧母版 + 新脚本重建六张插画，必须与 `HEAD` 里的文件逐字节相同**
+（做法见 `docs/plans/landing-visual-refresh/verify/walkthrough.md` 的 A-4：把 `ASSETS` 里六个插画项的母版名临时改回
+`landing-hero.png` / `landing-loop.png`，重建后与 `git show HEAD:public/landing/<file>` 逐字节比对，本轮 6/6 相同）。
 
 **中性色那一条是这一轮对设计文档的修正**：附录 B-2 要求回路插图用 `#3a3a3a` 画节点描边，
 而 `#3a3a3a` 并不在绿色色线上，严格按「只许色线」写会把设计要求自己的配色判为不合规。
@@ -2798,7 +2828,10 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 - **不加 `NAV_ITEMS` 条目**：条目数被四处测试钉死为 18，落地页也不需要进侧栏。
 - **不做 CMS / 后台可编辑文案**：文案是 i18n 字典的一部分，编译期校验；给营销页开一张表是过度设计。
 - **不做 A/B、埋点、第三方分析脚本**：本项目的定位是「数据留在自己机器上」，页面也不发起任何第三方请求。
-- **不加 REST / WebSocket / CLI 接口**：落地页没有表单提交。将来要加邮件订阅，那是另一轮 + 一张表 + 一个端点。
+- **不加 REST / WebSocket / CLI 接口**：落地页唯一的服务端入口是页脚语言的 Server Action（`src/i18n/locale-action.ts`，HTTP 上就是「向当前路由 POST 一个 action id」），没有新增路由。将来要加邮件订阅，那是另一轮 + 一张表 + 一个端点。
+- **不做 JSON-LD 结构化数据**：`SoftwareApplication` 之类要求**绝对 URL**，而本项目是自托管、单实例、没有已知对外域名（本文档里全是 `your-router.example`）。填一个假域名会让爬虫把它当真站点，比没有更糟。
+- **不加 `<link rel=preload>`**：首屏图已经 `fetchPriority="high"` + `srcSet`，再写一条只会让浏览器在同一次协商里多发一个请求。
+- **语言切换不放页头**：320px 下会与 CTA 争宽，明确放页脚；也不把 `aria-pressed` 改成 `aria-current`——这是互斥 toggle button 的语义，`aria-current` 表达的是「当前页/当前项」。
 - **不重截控制台截图**：本轮复用已提交的 `public/screenshot-01.png`；带「RSI进化」字样的新截图列入下一轮资产刷新。
 
 ### 19.5 验收与回滚
@@ -2806,8 +2839,9 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 - 闸门在 `tests/unit/landing/*.test.ts`（路由 / 结构 / 文案 / 对比度 / 资产 / README）与
   `tests/unit/i18n/rsi-rename.test.ts`（改名残留与「改名不外溢」）。它们读源码文本与图片文件头，
   不起服务、不需要 jsdom、不联网，所以 `npm test` 一条命令就能挡住回归。
-- 手工验收（四个宽度截图、键盘走一遍、中英与浅深双主题、游客点 CTA 的落点、断网刷新）见
-  `docs/plans/rsi-evolution-landing/verify/`。
+- 手工验收（五个宽度截图、键盘走一遍、中英与浅深双主题、游客点 CTA 的落点、游客在 `/console/docs` 点侧栏字标、
+  滚动半屏后点页头品牌、桌面滚 `#rsi` 时右图跟随、禁用 JS 切语言、断网刷新）见
+  `docs/plans/landing-visual-refresh/verify/walkthrough.md`。
 - **回滚三步**：恢复 `next.config.ts` 的重定向、删除 `src/app/page.tsx`、恢复 `tests/unit/toolchain.test.ts`。
   字典与图片留着无害（未被引用的 key 会被「无死文案」测试抓到，删掉即可）。**不需要**回滚数据库：
   本轮没有迁移、没有新环境变量、没有新表。

@@ -351,6 +351,16 @@ export function isPublicConsolePath(pathname: string | null | undefined): boolea
   return findNavItemOrNull(pathname)?.public === true;
 }
 
+/**
+ * Site-level destinations a guest may reach without signing in.
+ *
+ * Only the marketing root. `NAV_ITEMS` is a console registry, so `/` cannot be declared
+ * public there without pretending it is a console page; without this exemption the rail's
+ * wordmark - which points at `/` - would answer a guest with the sign-in dialog instead of
+ * the landing page, and "the logo goes home" would only hold for signed-in accounts.
+ */
+const UNGUARDED_SITE_PATHS: ReadonlySet<string> = new Set(['/']);
+
 /** Decide a guest navigation using the actual same-origin anchor URL. */
 export function shouldGuardConsoleNavigation(
   href: string,
@@ -360,7 +370,8 @@ export function shouldGuardConsoleNavigation(
   if (!isGuest) return false;
   try {
     const url = new URL(href, currentOrigin);
-    return url.origin !== currentOrigin || !isPublicConsolePath(url.pathname);
+    if (url.origin !== currentOrigin) return true;
+    return !UNGUARDED_SITE_PATHS.has(url.pathname) && !isPublicConsolePath(url.pathname);
   } catch {
     return true;
   }

@@ -57,7 +57,7 @@ export function Sidebar({ onNavigate }: SidebarProps): React.ReactNode {
   return <nav aria-label={t('shell.sections.label')}
     className="flex h-full min-h-0 flex-col gap-5 px-3 py-4">
     <div className="flex min-w-0 shrink-0 flex-col gap-0.5 px-2 py-1">
-      <Link href="/console" onClick={onNavigate}
+      <Link href="/" onClick={onNavigate} aria-label={t('shell.brand.home')} prefetch={false}
         className="flex min-w-0 items-center overflow-hidden rounded-md
           focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand">
         <BrandMark size={28} withWordmark />

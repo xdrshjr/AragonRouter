@@ -110,7 +110,7 @@ compares it with the plate, failing below 90 % IoU — currently 98.8 %).
 | Script | Purpose |
 | --- | --- |
 | `build-brand-assets.py` | the pipeline above; the only writer of shipped assets |
-| `build-landing-assets.py` | the landing-page images (`public/landing/*`), from the two AI masters plus one photograph |
+| `build-landing-assets.py` | the landing-page images (`public/landing/*`): six illustrations, a cropped closing band and the share card, all from the two AI masters |
 | `ai-logo.py` | channel 2: MaaS `qwen-image-3.0-pro` candidate generation |
 | `probe-maas.py` | one-off probe that established the MaaS route and payload shape |
 | `score-logos.py` | ranks candidate masters on coverage, solidity, symmetry, centring, margins, palette fit |
@@ -126,20 +126,39 @@ without an image viewer or a new dependency.
 
 ## Landing-page assets
 
-`public/landing/` holds the only images the landing page at `/` renders. They come from three
-masters, all committed, so a bare offline checkout rebuilds every one of them:
+`public/landing/` holds the only images the landing page at `/` renders. They come from two
+masters, both committed with their prompts, so a bare offline checkout rebuilds every one of
+them:
 
 | Shipped file | Size | Source |
 | --- | --- | --- |
-| `public/landing/hero-rsi.png` | 1600×1000 | `design/ai/landing-hero.png` (2400×1500) → crop, LANCZOS downsample |
-| `public/landing/hero-rsi@2x.png` | 2400×1500 | the same master, re-encoded at its own size (never upscaled) |
+| `public/landing/hero-rsi.png` | 1600×1000 | `design/ai/landing-hero-v2.png` (2560×1600) → flatten, crop, despeckle, LANCZOS downsample |
+| `public/landing/hero-rsi@2x.png` | 2400×1500 | the same chain at a **0.94× downsample** of the master (never upscaled) |
 | `public/landing/hero-rsi-on-light.png` (`@2x`) | as above | the same art re-projected onto the light palette |
-| `public/landing/rsi-loop.png` | 1200×800 | `design/ai/landing-loop.png` (1200×800) → crop, re-encoded |
+| `public/landing/rsi-loop.png` | 1200×800 | `design/ai/landing-loop-v2.png` (1440×960) → crop, despeckle, downsample |
 | `public/landing/rsi-loop-on-light.png` | 1200×800 | the same diagram re-projected onto the light palette |
-| `public/landing/closing-band.jpg` | 2400×900 | `design/ai/unsplash-closing-band.jpg` → crop, JPEG q82 |
-| `public/landing/CREDITS.md` | — | hand-written provenance of the photograph |
+| `public/landing/closing-band.jpg` | 2400×900 | **cropped, not resized**, out of `landing-hero-v2.png`: a fraction-based 2400×900 window → JPEG q82 |
+| `public/landing/open-graph.jpg` | 1200×630 | `landing-hero-v2.png` centre-cropped to 2400×1260, halved, brand mark pasted at `(72, 72)` |
+| `public/landing/CREDITS.md` | — | hand-written provenance, credits and the retired-material note |
 
-The two illustration pairs exist because the art is line work on a `#121212` field. On a white
+Two passes run over a master before it is projected, both of them *selective*: `flatten_field`
+presses the near-background ring at the frame edge onto the plate colour (so the eight perimeter
+points are exactly `#121212`, not "almost"), and `flatten_texture` medians plus snaps only pixels
+whose neighbourhood is already flat. The generator shades the plates with a sandblasted texture
+the brief forbade; left in, the hero costs 246 KB at 1600×1000 against a 200 KB budget, and the
+light plate's `NEUTRAL_INK_GAIN` multiplies every one-level wobble by 3.1 into visible mottling.
+Neither pass can move a pixel that carries hue, and both are the identity on the previous
+masters - which is the check that keeps them honest: rebuilding the six illustrations from
+`landing-hero.png` / `landing-loop.png` still produces byte-identical files.
+
+The ink clamp is deliberately narrow. `compress_ink` only touches **neutral** pixels, against
+`INK_CEILING` (`#121212` + 0x60 − 2 = `0x70`). A whole-frame "compress the top of the luminance
+histogram" pass would take the brand green - relative luminance 171.5, the brightest element by
+design - down to 104, i.e. darken the only accent colour by 40%, and the palette assertion would
+still pass because the darkened green stays on the ramp. The same ceiling is applied in
+`repaint()`'s dark neutral branch, so a near-white specular highlight cannot escape through it.
+
+The two illustration pairs exist because the art is a graphite composition on a `#121212` field. On a white
 page, unchanged, it reads as a black rectangle floating in the layout — the defect
 `brand-mark-on-light.png` already solved for the logo. A stylesheet cannot recolour a bitmap and
 the theme is a class on `<html>` rather than `prefers-color-scheme`, so `<picture><source media>`
@@ -149,14 +168,24 @@ cannot choose either; the page therefore renders both plates and CSS shows one, 
 The light plate is a *re-projection*, never a second generation: each pixel keeps its position on
 the master `#121212`→`#3ecf8e` ramp and is repainted on `#ffffff`→`#0a7448`. Two gains are applied
 because "brighter means more prominent" inverts on white: `LIGHT_INK_GAMMA` (0.45) lifts the
-mid-tones so a 35 %-strength routing trace does not turn into pale mint, and `NEUTRAL_INK_GAIN`
-(3.1) does the same for the loop diagram `#3a3a3a` outlines. Both are monotone, so the tiering of
-the drawing survives.
+mid-tones so a 50 %-strength channel does not turn into pale mint, and `NEUTRAL_INK_GAIN` (3.1)
+does the same for the graphite plate faces (`#3e3e3e` on `#121212`) and their cast shadows. Both
+are monotone, so the tiering of the drawing survives.
 
 ```bash
-python design/build-landing-assets.py              # rebuild the seven files
+python design/build-landing-assets.py              # rebuild the eight files
 python design/build-landing-assets.py --check-only # assert what is on disk, write nothing
 ```
+
+The closing band has its own two rules. Its crop window is expressed as fractions of the master
+height (`CROP_BOX_FRACTIONS`), and it is cut at exactly the published size, so the step performs
+no resampling at all - a 2560→2400 narrowing would squash the graphite plates' straight edges by
+6.25%, and a straight edge is where the eye notices. It also has to survive the section's own
+`opacity-70` veil: measured after compositing, the band needs p99 ≥ 60 (somewhere on it there is
+a real highlight) and p95 ≥ 38 (it is not flat). A window that misses is abandoned for the next
+one, and if all four miss, the retired photograph is shipped instead of a strip that reads as a
+missing image. The measured numbers for the shipped file are in
+`docs/plans/landing-visual-refresh/verify/walkthrough.md`.
 
 The scale runs the same way as the brand set - big master in, smaller published file out -
 because the reverse (a 1600px render upscaled 1.5x to fake a `@2x`) spends a 380 KB budget on
@@ -174,5 +203,5 @@ the repainted outlines and their antialiasing pass.
 That colour rule is only half of "no text in AI art". Machine-decidable is the half worth
 automating: a glyph, a logo or a stray hue almost certainly leaves the palette. Same-hue
 lettering can pass it, so the second gate is a human 100% / 400% review with screenshots kept
-in `docs/plans/rsi-evolution-landing/verify/`. An assertion with no threshold is not an
+in `docs/plans/landing-visual-refresh/verify/`. An assertion with no threshold is not an
 assertion, and this pipeline does not ship one.

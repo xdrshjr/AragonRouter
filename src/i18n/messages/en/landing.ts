@@ -37,8 +37,9 @@ export const landing = {
   'landing.hero.ctaSecondary': 'Open the console',
   'landing.hero.note': 'Docs and install need no account. RSI Evolution does.',
   'landing.hero.imageAlt':
-    'Illustration: one request forking into several upstreams, with one branch returning '
-    + 'as a growth curve',
+    'Illustration: a graphite plate in three-quarter view; one jade-green channel enters from '
+    + 'the left, meets a circular machined junction, and splits into three channels, one of '
+    + 'which curves back into a milled well in the plate surface',
 
   // Platform: six capability cards
   'landing.platform.eyebrow': 'Platform',
@@ -108,7 +109,9 @@ export const landing = {
   'landing.rsi.cta': 'Open RSI Evolution',
   'landing.rsi.caption': 'Every step of the loop can be turned off, inspected and exported on its own.',
   'landing.rsi.imageAlt':
-    'Illustration: a closed loop of memory, genes, reflection and augmentation',
+    'Illustration: four rounded graphite guide slots arranged in a ring, joined by one '
+    + 'continuous jade-green band; the slot at the top right is raised above the others and '
+    + 'outlined in green',
 
   // Evidence
   'landing.proof.eyebrow': 'Evidence',
@@ -148,7 +151,8 @@ export const landing = {
     + 'machine and let it start learning.',
   'landing.closing.cta': 'Open the console',
   'landing.closing.secondary': 'Read the docs',
-  'landing.closing.imageAlt': 'Illustration: abstract layered light',
+  'landing.closing.imageAlt':
+    'Detail of the graphite plate: the jade-green junction and the channels radiating from it',
 
   // Footer
   'landing.footer.navLabel': 'Footer navigation',
@@ -160,4 +164,10 @@ export const landing = {
   'landing.footer.install': 'Install',
   'landing.footer.signIn': 'Sign in',
   'landing.footer.console': 'Console',
+
+  // Footer language switch. Three keys and not one picker: the control is two mutually
+  // exclusive buttons, so each button needs its own word for its own language.
+  'landing.footer.localeLabel': 'Language',
+  'landing.footer.localeZh': 'Chinese',
+  'landing.footer.localeEn': 'English',
 } as const;

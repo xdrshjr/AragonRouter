@@ -45,7 +45,18 @@ export async function generateMetadata(): Promise<Metadata> {
      * The whole `openGraph` object has to be repeated here. Next replaces metadata field by
      * field rather than deep-merging it, so a page that sets `openGraph` discards the root
      * layout's entire block - `images` included - and a shared link would lose its card.
-     * This is the same 512px master the root layout and `BrandMark` point at.
+     *
+     * The card is a 1200x630 composition built from the hero illustration by
+     * `design/build-landing-assets.py` (`build_og_card`), not the 512px square logo: a 1:1
+     * image is cropped to 1.91:1 by every link preview, which used to cut the wordmark in
+     * half. The square logo stays where it belongs - the root layout's icon slot and the
+     * `BrandMark` source anchor - so nothing else moves.
+     *
+     * `alt` is the one deliberate literal in this file. It is a metadata field read by a
+     * crawler, never rendered on the page, and its value is the product name, which is the
+     * same string in both shipped languages; putting it in the dictionary would create a
+     * key whose Chinese value equals its English one, which
+     * `tests/ui/i18n-dictionary.test.ts` rejects as untranslated.
      */
     openGraph: {
       type: 'website',
@@ -53,7 +64,19 @@ export async function generateMetadata(): Promise<Metadata> {
       url: '/',
       title,
       description,
-      images: [{ url: '/brand-mark.png', width: 512, height: 512, alt: 'AragonRouter' }],
+      images: [{ url: '/landing/open-graph.jpg', width: 1200, height: 630, alt: 'AragonRouter' }],
+    },
+    /**
+     * X, Slack and most chat clients prefer `twitter:*` over Open Graph when it is present,
+     * and the large-image card is the one that shows a 1.91:1 picture at full width. Without
+     * this block those clients fell back to the Open Graph tags, which is exactly the path
+     * that had no usable card at all.
+     */
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: ['/landing/open-graph.jpg'],
     },
     /**
      * The root layout asks search engines to stay out (the conservative choice for a
@@ -66,7 +89,9 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function LandingPage(): Promise<React.ReactNode> {
-  const { t } = await getServerTranslator();
+  // The footer's language switch has to know which language is already active, so the
+  // resolved locale travels with the translator - one request, one resolution.
+  const { locale, t } = await getServerTranslator();
   return (
     <>
       <a href="#main" className="skip-link">
@@ -81,7 +106,7 @@ export default async function LandingPage(): Promise<React.ReactNode> {
         <LandingQuickStart t={t} />
         <LandingClosing t={t} />
       </main>
-      <LandingFooter t={t} />
+      <LandingFooter t={t} locale={locale} />
     </>
   );
 }

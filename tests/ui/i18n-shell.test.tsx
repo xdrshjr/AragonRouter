@@ -320,9 +320,17 @@ describe.each([['en', en], ['zh-CN', zh]] as const)('%s 产品介绍', (locale, 
 
   it('首页链接仅以字标命名，定义紧跟链接', () => {
     const rail = renderWithLocale(createElement(Sidebar), locale);
-    const brand = /<a\b[^>]*href="\/console"[^>]*>(.*?)<\/a><p\b[^>]*>([^<]+)<\/p>/s.exec(rail);
+    const brand = /<a\b[^>]*href="\/"[^>]*>(.*?)<\/a><p\b[^>]*>([^<]+)<\/p>/s.exec(rail);
     expect(brand?.[1]).toContain('AragonRouter</span>');
     expect(brand?.[1]).not.toContain(t('shell.product.definition'));
     expect(brand?.[2]).toBe(t('shell.product.definition'));
+  });
+
+  it('字标指向站点根并带上本地化的目的地名称', () => {
+    // The wordmark used to point at `/console`, so the one thing everybody tries first -
+    // clicking the logo - went to the dashboard instead of the marketing page.
+    const rail = renderWithLocale(createElement(Sidebar), locale);
+    const link = /<a\b[^>]*href="\/"[^>]*>/.exec(rail);
+    expect(link?.[0]).toContain(`aria-label="${t('shell.brand.home')}"`);
   });
 });

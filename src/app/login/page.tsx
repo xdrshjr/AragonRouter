@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { LoginForm } from '@/app/login/LoginForm';
@@ -77,9 +78,22 @@ export default async function LoginPage({
           theme and pulls the matching wordmark SVG, so the light surface shows
           dark ink on white instead of the `#121212` plate; `min-w-0 max-w-full`
           keeps the lockup inside a 320px viewport.
+
+          The lockup is a link home: without it this page is a dead end, and a
+          visitor who arrived from a stale `/login?next=` link has no exit except
+          the browser's back button. The accessible name is the dictionary key the
+          other two brand entries use.
         */}
         <div className="mb-6 flex min-w-0 max-w-full items-center justify-center overflow-hidden">
-          <BrandMark size={32} withWordmark />
+          <Link
+            href="/"
+            aria-label={t('shell.brand.home')}
+            className="flex min-w-0 items-center rounded-md px-1 py-1
+              focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2
+              focus-visible:outline-brand"
+          >
+            <BrandMark size={32} withWordmark />
+          </Link>
         </div>
 
         <LoginForm nextPath={nextPath} sessionExpiredHint={expiredHint} />

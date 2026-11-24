@@ -24,7 +24,9 @@ export const landing: Record<keyof typeof EnLanding, string> = {
   'landing.hero.ctaPrimary': '进入 RSI进化',
   'landing.hero.ctaSecondary': '进入控制台',
   'landing.hero.note': '文档与安装无需登录；RSI进化需要账号。',
-  'landing.hero.imageAlt': '示意图：一条请求分叉进入多个上游，其中一支汇回生长的曲线',
+  'landing.hero.imageAlt':
+    '示意图：一块三/四视角的石墨板，一条翡翠绿通道从左侧进入，在中右侧的圆形机加工接合点分成三路，'
+    + '其中一路弯回板面上的一处铣削凹槽',
 
   'landing.platform.eyebrow': '平台',
   'landing.platform.title': '一个网关，收敛你的全部上游',
@@ -75,7 +77,8 @@ export const landing: Record<keyof typeof EnLanding, string> = {
     '反思到底有没有用，用留出组对比来回答；度量只按天聚合，不含任何内容。',
   'landing.rsi.cta': '打开 RSI进化',
   'landing.rsi.caption': '回路里的每一步都可以单独关闭、查看与导出。',
-  'landing.rsi.imageAlt': '示意图：记忆、基因、反思与加持四个环节组成的闭环',
+  'landing.rsi.imageAlt':
+    '示意图：四块带圆角的石墨导槽呈环形排布，由一条连续的翡翠绿带串起；右上那一块略微抬起并描着绿边',
 
   'landing.proof.eyebrow': '证据',
   'landing.proof.title': '不是概念图，是已经跑起来的东西',
@@ -106,7 +109,7 @@ export const landing: Record<keyof typeof EnLanding, string> = {
     '单进程、一个数据库文件、你自己的上游凭证。部署到自己的机器上，然后让它开始学。',
   'landing.closing.cta': '进入控制台',
   'landing.closing.secondary': '阅读调用文档',
-  'landing.closing.imageAlt': '示意图：抽象的层叠光线',
+  'landing.closing.imageAlt': '石墨板的局部：翡翠绿接合点与从它向外分出的通道',
 
   'landing.footer.navLabel': '页脚导航',
   'landing.footer.builtWith': 'Next.js 15 · TypeScript · SQLite（node:sqlite）· 单进程',
@@ -116,4 +119,8 @@ export const landing: Record<keyof typeof EnLanding, string> = {
   'landing.footer.install': '安装',
   'landing.footer.signIn': '登录',
   'landing.footer.console': '控制台',
+
+  'landing.footer.localeLabel': '界面语言',
+  'landing.footer.localeZh': '中文',
+  'landing.footer.localeEn': '英文',
 };

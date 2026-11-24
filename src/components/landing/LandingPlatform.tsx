@@ -11,21 +11,29 @@ import type { Translate } from '@/i18n/types';
  * page that only lists happy paths is the fastest way to lose a reader who then reads
  * the source.
  *
- * Hover changes the border colour only - no lift, no scale: a card that moves under the
- * cursor jitters the whole page while it is being scrolled.
+ * The card order is the array's own: `01`..`06` printed above each title is the index the
+ * map already hands over, so the numbering cannot drift away from the order the six bodies
+ * were written in. It is `aria-hidden`: the `<ul>` already says how many items there are, and
+ * a reader who hears "zero one" before every card has been given nothing.
+ *
+ * Hover changes the border and the surface tone only - no lift, no scale: a card that moves
+ * under the cursor jitters the whole page while it is being scrolled.
  */
 export function LandingPlatform({ t }: { t: Translate }) {
   return (
     <section
       id="platform"
       aria-labelledby="platform-title"
-      className="scroll-mt-24 border-t border-border"
+      className="scroll-mt-28 border-t border-border md:scroll-mt-24"
     >
-      <div className="mx-auto w-full max-w-console px-6 py-20 lg:px-8 lg:py-28">
-        <p className="label-caps">{t('landing.platform.eyebrow')}</p>
+      <div className="mx-auto w-full max-w-console px-6 py-24 lg:px-8 lg:py-32">
+        <div className="flex items-center gap-3">
+          <span aria-hidden="true" className="h-px w-6 bg-border-strong" />
+          <p className="label-caps">{t('landing.platform.eyebrow')}</p>
+        </div>
         <h2
           id="platform-title"
-          className="mt-3 text-balance text-2xl font-semibold tracking-tight"
+          className="mt-3 text-balance text-3xl font-semibold tracking-tight"
         >
           {t('landing.platform.title')}
         </h2>
@@ -34,15 +42,22 @@ export function LandingPlatform({ t }: { t: Translate }) {
         </p>
 
         <ul className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {CAPABILITIES.map((capability) => {
+          {CAPABILITIES.map((capability, index) => {
             const Icon = capability.icon;
             return (
               <li
                 key={capability.id}
-                className="group h-full rounded-card border border-border bg-surface p-5 transition-colors duration-150 ease-console hover:border-border-strong"
+                className="group h-full rounded-card border border-border bg-surface p-6
+                  transition-colors duration-150 ease-console
+                  hover:border-border-strong hover:bg-surface-2"
               >
-                <Icon size={18} strokeWidth={1.75} aria-hidden="true" className="text-brand" />
-                <h3 className="mt-3 text-base font-medium">{t(capability.titleKey)}</h3>
+                <div className="flex items-start justify-between gap-3">
+                  <span aria-hidden="true" className="mono text-2xs text-muted">
+                    {String(index + 1).padStart(2, '0')}
+                  </span>
+                  <Icon size={18} strokeWidth={1.75} aria-hidden="true" className="text-brand" />
+                </div>
+                <h3 className="mt-4 text-lg font-medium">{t(capability.titleKey)}</h3>
                 <p className="mt-2 text-sm leading-[22px] text-muted">{t(capability.bodyKey)}</p>
               </li>
             );

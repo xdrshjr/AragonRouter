@@ -47,7 +47,7 @@ export function LandingClosing({ t }: { t: Translate }) {
         aria-hidden="true"
         className="absolute inset-0 bg-[linear-gradient(180deg,var(--bg)_0%,transparent_22%,transparent_78%,var(--bg)_100%)]"
       />
-      <div className="relative mx-auto w-full max-w-console px-6 py-20 text-center lg:px-8 lg:py-28">
+      <div className="relative mx-auto w-full max-w-console px-6 py-24 text-center lg:px-8 lg:py-32">
         <h2 id="closing-title" className="text-balance text-2xl font-semibold tracking-tight">
           {t('landing.closing.title')}
         </h2>

@@ -31,8 +31,8 @@ const KEYS = Object.keys(landingEn);
 const PAGE_SOURCE = [PAGE, ...landingFiles()].map(read).join('\n');
 
 describe('AC-113: the landing namespace budget and its shape', () => {
-  it('ships 80 keys, under the 88-key budget', () => {
-    expect(KEYS.length).toBe(80);
+  it('ships 83 keys, under the 88-key budget', () => {
+    expect(KEYS.length).toBe(83);
     expect(KEYS.length).toBeLessThanOrEqual(88);
   });
 
@@ -129,10 +129,19 @@ describe('AC-128: metadata, including the Open Graph image', () => {
 
   it('rewrites the whole openGraph block, images included', () => {
     // Next replaces metadata field by field, so a page that sets `openGraph` loses the root
-    // layout's `images` entirely. Repeating the 512px master is the only way to keep a card.
+    // layout's `images` entirely. Repeating the card here is the only way to keep one.
     expect(source).toMatch(/openGraph:\s*\{/);
-    expect(source).toContain("images: [{ url: '/brand-mark.png', width: 512, height: 512, alt: 'AragonRouter' }]");
+    expect(source).toContain(
+      "images: [{ url: '/landing/open-graph.jpg', width: 1200, height: 630, alt: 'AragonRouter' }]",
+    );
     expect(source).toContain("siteName: 'AragonRouter'");
+  });
+
+  it('ships a 1.91:1 card to Twitter and the chat clients that prefer it', () => {
+    // Without a `twitter` block those clients fall back to Open Graph, which is the path
+    // that used to serve a square logo cropped to 1.91:1.
+    expect(source).toContain("card: 'summary_large_image'");
+    expect(source).toContain("images: ['/landing/open-graph.jpg']");
   });
 
   it('opts this one page back into indexing without touching the root layout', () => {

@@ -39,10 +39,12 @@ describe('AC-106: the site root serves the landing page', () => {
       'LandingProof',
       'LandingQuickStart',
       'LandingClosing',
-      'LandingFooter',
     ]) {
       expect(source, component).toContain(`<${component} t={t} />`);
     }
+    // The footer additionally needs the resolved locale: its language switch has to know
+    // which of the two is already active.
+    expect(source).toContain('<LandingFooter t={t} locale={locale} />');
   });
 });
 

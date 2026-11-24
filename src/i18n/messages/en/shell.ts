@@ -29,6 +29,12 @@ export const shell = {
   'shell.locale.toZhAria': 'Switch to Chinese (中文)',
   'shell.locale.toEnAria': 'Switch to English (English)',
   'shell.product.definition': 'AI Routing and Co-Evolution Platform',
+  /**
+   * Accessible name of every brand lockup that is a link home. `BrandMark` itself still
+   * answers "who is this"; the link answers "where does it go", which is why the two names
+   * are different strings and not one reused.
+   */
+  'shell.brand.home': 'AragonRouter home',
   'shell.product.tagline': 'One gateway for models and memory',
   'shell.product.intro':
     'Route Anthropic and OpenAI-compatible requests through one self-hosted gateway. '

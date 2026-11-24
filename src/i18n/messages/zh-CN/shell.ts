@@ -26,6 +26,7 @@ export const shell: Record<keyof typeof EnShell, string> = {
   'shell.locale.toZhAria': '切换到中文',
   'shell.locale.toEnAria': '切换到英文 (English)',
   'shell.product.definition': 'AI 协同进化路由平台',
+  'shell.brand.home': 'AragonRouter 首页',
   'shell.product.tagline': '一个入口，连接模型与记忆',
   'shell.product.intro':
     '通过同一个自托管网关转发 Anthropic 与 OpenAI 兼容请求。'

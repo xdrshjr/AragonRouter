@@ -224,10 +224,13 @@ describe('the three consumer surfaces render BrandMark', () => {
 
   it('侧栏只裁切字标，链接后的产品定义可自然换行', () => {
     const sidebar = readFileSync(join(ROOT, 'src/components/console/Sidebar.tsx'), 'utf8');
-    const brand = /<Link href="\/console"([^>]+)>\s*<BrandMark size=\{28\} withWordmark \/>/
+    const brand = /<Link href="\/"([^>]+)>\s*<BrandMark size=\{28\} withWordmark \/>/
       .exec(sidebar);
     expect(brand?.[1]).toContain('min-w-0');
     expect(brand?.[1]).toContain('overflow-hidden');
+    // The lockup points at the marketing root, and its accessible name says where it goes;
+    // `BrandMark`'s own wordmark still answers "who is this".
+    expect(brand?.[1]).toContain("aria-label={t('shell.brand.home')}");
     const definition = /<\/Link>\s*<p className="([^"]+)">\{t\('shell\.product\.definition'\)\}/
       .exec(sidebar);
     expect(definition?.[1]).toContain('leading-4');

@@ -26,13 +26,16 @@ export function LandingQuickStart({ t }: { t: Translate }) {
     <section
       id="quickstart"
       aria-labelledby="quickstart-title"
-      className="scroll-mt-24 border-t border-border"
+      className="scroll-mt-28 border-t border-border md:scroll-mt-24"
     >
-      <div className="mx-auto w-full max-w-console px-6 py-20 lg:px-8 lg:py-28">
-        <p className="label-caps">{t('landing.quickstart.eyebrow')}</p>
+      <div className="mx-auto w-full max-w-console px-6 py-24 lg:px-8 lg:py-32">
+        <div className="flex items-center gap-3">
+          <span aria-hidden="true" className="h-px w-6 bg-border-strong" />
+          <p className="label-caps">{t('landing.quickstart.eyebrow')}</p>
+        </div>
         <h2
           id="quickstart-title"
-          className="mt-3 text-balance text-2xl font-semibold tracking-tight"
+          className="mt-3 text-balance text-3xl font-semibold tracking-tight"
         >
           {t('landing.quickstart.title')}
         </h2>

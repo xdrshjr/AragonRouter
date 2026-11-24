@@ -6,12 +6,18 @@ import type { Translate } from '@/i18n/types';
 /**
  * The landing page header: brand, three anchors, the two public pages, one CTA.
  *
- * No hamburger and no drawer below `md`. A three-item anchor list does not justify a
- * client component with its own focus trap, and the visitor's real first action on a
- * narrow screen is the call to action - which stays visible at every width.
+ * No hamburger and no drawer. A three-item anchor list does not justify a client component
+ * with its own focus trap, and the visitor's real first action on a narrow screen is the call
+ * to action - which stays visible at every width. Below `md` the anchors therefore become a
+ * second row that scrolls sideways (`order-last w-full overflow-x-auto`) instead of vanishing:
+ * a phone visitor used to get no in-page navigation at all, and "the whole section list is
+ * hidden" is not a responsive design, it is a missing feature.
  *
- * The CTA is a `Link` carrying {@link CTA_HEADER} (36 px, the console topbar's height),
- * not the `Button` primitive: `Button` renders a `<button>` and has no `href`.
+ * One `<nav>` and not two: the same three links rendered twice - once for the row, once for a
+ * drawer - would be announced as two landmarks with the same name.
+ *
+ * The CTA is a `Link` carrying {@link CTA_HEADER} (36 px, the console topbar's height), not
+ * the `Button` primitive: `Button` renders a `<button>` and has no `href`.
  */
 export function LandingHeader({ t }: { t: Translate }) {
   return (
@@ -25,17 +31,28 @@ export function LandingHeader({ t }: { t: Translate }) {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-bg opacity-80 backdrop-blur"
       />
-      <div className="relative mx-auto flex w-full max-w-console items-center gap-2 px-4 py-3 sm:gap-4 sm:px-6 lg:px-8">
-        <Link href="/" className="flex min-w-0 items-center" aria-label="AragonRouter">
+      <div className="relative mx-auto flex w-full max-w-console flex-wrap items-center gap-x-2 gap-y-1 px-4 py-3 sm:gap-x-4 sm:px-6 lg:px-8">
+        <Link
+          href="/"
+          aria-label={t('shell.brand.home')}
+          className="flex min-w-0 items-center rounded-md
+            focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2
+            focus-visible:outline-brand"
+        >
           <BrandMark size={28} withWordmark />
         </Link>
 
-        <nav aria-label={t('landing.nav.label')} className="hidden md:flex md:items-center md:gap-6">
+        <nav
+          aria-label={t('landing.nav.label')}
+          className="order-last flex w-full gap-6 overflow-x-auto pb-3 text-sm
+            md:order-none md:w-auto md:items-center md:pb-0"
+        >
           {ANCHORS.map((anchor) => (
             <a
               key={anchor.id}
               href={`#${anchor.id}`}
-              className="text-sm text-muted transition-colors duration-150 ease-console hover:text-text"
+              className="whitespace-nowrap text-sm text-muted transition-colors duration-150
+                ease-console hover:text-text"
             >
               {t(anchor.labelKey)}
             </a>

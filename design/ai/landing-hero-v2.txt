@@ -1,0 +1,33 @@
+Generate ONE image and save it as design/ai/landing-hero-v2.png (2560x1600, 8:5 landscape).
+Call the image generation tool directly; do not draw it with SVG, HTML, canvas or code.
+
+Subject: a single dark graphite plate seen from a 55-degree three-quarter top-down angle.
+The plate is matte, sandblasted, near-black charcoal, with a visible fine grain and softly
+bevelled edges. One inlaid channel cuts across the top surface: polished translucent jade
+green, sitting flush with the plate.
+
+Composition: the channel enters at the left edge of the plate, runs to a precision-machined
+junction at 55-65 percent of the frame width, and splits there into three narrower channels
+that run to the right edge of the plate. One of the three channels curves back and rejoins
+the plate surface lower down, ending in a shallow milled well. The junction is the visual
+focus: a circular machined boss with the three channels radiating from it.
+
+Style: flat editorial illustration with solid, confident shapes and clean silhouette edges,
+two-tone palette only - charcoal grey values (from near-black to #727272) and one jade green
+accent (#3ecf8e). Depth is expressed as flat grey plates stacked with small offsets, cast
+shadow shapes in darker grey, and a thin bevelled highlight edge. No gradients beyond smooth
+grey steps. No photographic texture, no noise, no grain overlay, no glow, no neon.
+
+Light and mood: low-key, low overall exposure, no bright white areas anywhere. The jade green
+is the brightest element in the image.
+
+Framing: the plate occupies about 78 percent of the frame width and is fully inside the frame;
+leave at least 10 percent of pure uniform background on all four sides, corners included.
+The background is a flat uniform #121212 with no vignette and no gradient.
+
+Absolutely forbidden: any text, letters, numbers, labels, arrows, icons, diagrams captions,
+user interface elements, logos, watermarks, borders, frames, grids, ruler marks, or decorative
+particles. Do not add a second object.
+
+In your final message, state the model you used, the exact file path you saved, and the image
+dimensions.

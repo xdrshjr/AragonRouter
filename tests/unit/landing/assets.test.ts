@@ -70,6 +70,7 @@ const BUDGET = {
   'rsi-loop.png': 160 * 1024,
   'rsi-loop-on-light.png': 160 * 1024,
   'closing-band.jpg': 240 * 1024,
+  'open-graph.jpg': 180 * 1024,
 } as const;
 
 describe('AC-120: the shipped bitmaps', () => {
@@ -102,6 +103,15 @@ describe('AC-120: the shipped bitmaps', () => {
     expect(buffer.length).toBeLessThanOrEqual(BUDGET['closing-band.jpg']);
   });
 
+  it('open-graph.jpg is 1200x630 and within its budget', () => {
+    // The share card replaced a 512px square logo, which every link preview cropped to
+    // 1.91:1 and lost half of. `design/build-landing-assets.py::build_og_card` composes it
+    // from the hero master, so it has to keep the size the metadata block declares.
+    const buffer = file('open-graph.jpg');
+    expect(readJpegSize(buffer)).toEqual({ width: 1200, height: 630 });
+    expect(buffer.length).toBeLessThanOrEqual(BUDGET['open-graph.jpg']);
+  });
+
   it('keeps the total published image weight under 1 MB', () => {
     const total = Object.keys(BUDGET).reduce(
       (sum, name) => sum + fs.statSync(path.join(LANDING_DIR, name)).size,
@@ -111,10 +121,10 @@ describe('AC-120: the shipped bitmaps', () => {
   });
 
   it('never ships a hi-dpi file larger in pixels than the master it copies', () => {
-    // The `@2x` used to be produced by upscaling a 1600px render. It must stay the master's
-    // own size, so the downsampled file is the smaller of the two by definition.
+    // The `@2x` used to come from upscaling a 1600px render. It is now a 0.94x downsample of
+    // the 2560x1600 master, so the published file is the smaller of the two by definition.
     const master = readPngHeader(
-      fs.readFileSync(path.join(root, 'design/ai/landing-hero.png')),
+      fs.readFileSync(path.join(root, 'design/ai/landing-hero-v2.png')),
     );
     const hero = readPngHeader(file('hero-rsi.png'));
     expect(master.width).toBeGreaterThan(hero.width);

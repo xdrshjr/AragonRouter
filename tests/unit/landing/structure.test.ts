@@ -139,8 +139,36 @@ describe('AC-109: heading order', () => {
 
   it('labels the footer navigation differently from the header navigation', () => {
     // Two landmarks with one accessible name read as a single "navigation" region.
-    expect(read(`${LANDING_DIR}/LandingFooter.tsx`)).toContain("t('landing.footer.navLabel')");
+    const footer = read(`${LANDING_DIR}/LandingFooter.tsx`);
+    expect(footer).toContain("t('landing.footer.navLabel')");
     expect(read(`${LANDING_DIR}/LandingHeader.tsx`)).toContain("t('landing.nav.label')");
+    // One language form, two mutually exclusive toggle buttons.
+    expect(footer).toContain('action={switchLandingLocale}');
+    expect(footer).toContain('aria-pressed={locale === \'zh-CN\'}');
+    expect(footer).toContain('aria-pressed={locale === \'en\'}');
+  });
+});
+
+describe('the brand lockup goes home', () => {
+  it('points the header brand at the site root, named by the dictionary', () => {
+    const header = read(`${LANDING_DIR}/LandingHeader.tsx`);
+    expect(header).toContain('href="/"');
+    expect(header).toContain("aria-label={t('shell.brand.home')}");
+    // A native `<a>` here would be a full document reload of a route we are already on.
+    expect(header).toContain("from 'next/link'");
+    expect(header).not.toContain('aria-label="AragonRouter"');
+  });
+
+  it('keeps the anchors on screen below md and compensates the taller header', () => {
+    // The three anchors used to be `hidden md:flex`, so a phone visitor had no in-page
+    // navigation at all. They are now the header's second row, and every sticky section has
+    // to leave room for that extra row when a jump link lands on it.
+    const header = read(`${LANDING_DIR}/LandingHeader.tsx`);
+    expect(header).toContain('order-last flex w-full gap-6 overflow-x-auto');
+    expect(header).not.toContain('hidden md:flex');
+    for (const file of ['LandingPlatform.tsx', 'LandingRsi.tsx', 'LandingQuickStart.tsx']) {
+      expect(read(`${LANDING_DIR}/${file}`), file).toContain('scroll-mt-28');
+    }
   });
 });
 

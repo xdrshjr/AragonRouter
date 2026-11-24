@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import Link from 'next/link';
 import { LogIn, LogOut, Menu } from 'lucide-react';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { Badge } from '@/components/ui/Badge';
@@ -105,10 +106,26 @@ export function Topbar({ pathname, onOpenNav }: TopbarProps): React.ReactNode {
               `BrandMark` owns the per-theme plate swap (dark plate vs
               `/brand/brand-mark-on-light.png`), so the light surface never shows a
               near-black square here; `shrink-0` keeps the square from squashing
-              while the title truncates. */}
-          <span className="flex shrink-0 items-center">
+              while the title truncates.
+
+              It is a link to the marketing root, and the hit area is 36x36 while the
+              box that occupies layout stays 20x20: `p-2 -m-2` grows the target and
+              cancels the padding back out, so `tests/ui/header-actions.test.tsx`
+              (which budgets the title's width from `BRAND_MARK = 20`) keeps holding.
+              `prefetch={false}` because leaving the console is not the likely next
+              step, and this tree is per-request dynamic anyway. */}
+          <Link
+            href="/"
+            aria-label={t('shell.brand.home')}
+            title={t('shell.brand.home')}
+            prefetch={false}
+            className="-m-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-md p-2
+              transition-colors duration-150 ease-console hover:bg-surface-2
+              focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2
+              focus-visible:outline-brand"
+          >
             <BrandMark size={20} />
-          </span>
+          </Link>
           <div className="min-w-0">
             <h1
               className="flex min-w-0 items-center gap-1.5 text-sm font-semibold leading-5 text-text"

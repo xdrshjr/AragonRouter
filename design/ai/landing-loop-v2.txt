@@ -1,0 +1,22 @@
+Generate ONE image and save it as design/ai/landing-loop-v2.png (1440x960, 3:2 landscape).
+Call the image generation tool directly; do not draw it with SVG, HTML, canvas or code.
+
+Subject: four rounded rectangular graphite channels (like shallow machined guide slots) laid
+out in a ring, plus one continuous inlaid jade-green band that passes through all four and
+closes the loop. Three of the four slots sit flush; the top-right one is raised slightly
+above the others and carries a soft green rim, as if it is the active stage.
+
+Style: same as the hero - flat editorial illustration, solid shapes, clean edges, two-tone
+palette of charcoal greys (near-black to #727272) and a single jade green (#3ecf8e) accent.
+Depth from flat stacked plates, small offsets and darker grey cast-shadow shapes only.
+
+Light and mood: low-key, no bright white areas, the green band is the brightest element.
+
+Framing: the ring occupies about 75 percent of the frame, centred, fully inside the frame,
+with at least 10 percent of flat uniform #121212 background on all four sides (no vignette).
+
+Absolutely forbidden: any text, letters, numbers, labels, arrows, icons, UI elements, logos,
+watermarks, borders, grids or decorative particles. Do not add a fifth slot.
+
+In your final message, state the model you used, the exact file path you saved, and the image
+dimensions.
