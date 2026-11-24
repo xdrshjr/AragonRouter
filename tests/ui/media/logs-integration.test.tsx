@@ -113,6 +113,27 @@ describe('the log table', () => {
     expect(textOf(relay)).not.toContain('Capability');
   });
 
+  it('shows the failure sentence of an administrator row and none for a member row', () => {
+    // The code alone cannot answer "did this call leave the host?" - that is the operator's
+    // first question after a failed media call, and the address is only in the sentence.
+    const sentence = 'no HTTP answer: fetch failed: connect ETIMEDOUT 180.184.47.154:443';
+    const admin = renderToStaticMarkup(
+      <LogDetailList
+        showCredential
+        row={row({ status: 502, error: 'unreachable', errorDetail: sentence })}
+      />,
+    );
+    expect(textOf(admin)).toContain('Error detail');
+    expect(textOf(admin)).toContain('connect ETIMEDOUT 180.184.47.154:443');
+
+    // The member view of an ordinary failed row: the code stays, the sentence never appears.
+    const member = renderToStaticMarkup(
+      <LogDetailList row={row({ status: 502, error: 'unreachable' })} />,
+    );
+    expect(textOf(member)).toContain('unreachable');
+    expect(textOf(member)).not.toContain('Error detail');
+  });
+
   it('names the capability in the member language', () => {
     expect(textOf(renderZh(<CapabilityBadge capability="tts" />))).toContain('语音');
     expect(renderToStaticMarkup(<CapabilityBadge capability={undefined} />)).toBe('');

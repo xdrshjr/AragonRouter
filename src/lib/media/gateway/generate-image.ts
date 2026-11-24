@@ -17,7 +17,12 @@ import { getImageAdapter } from '../adapters/registry';
 import { assertCallerHasStorageRoom } from '../assets/storage-quota';
 import { storeAssetFromRemote } from '../assets/store';
 import { MediaError } from '../errors';
-import { failureClientFields, failureLogFields, logMediaRequest } from '../logging';
+import {
+  failureClientFields,
+  failureDetailField,
+  failureLogFields,
+  logMediaRequest,
+} from '../logging';
 import type { MediaAssetRow, MediaCaller } from '../types';
 import { admit, countRefundable, isRefundableFailure } from './admission';
 import { runAttempts, type AttemptSuccess } from './attempt';
@@ -149,6 +154,8 @@ function logImageBatch(request: ImageRequest, outcome: BatchOutcome): void {
     caller: request.caller,
     status: failed ? failed.status : 200,
     error: failed ? failed.error : null,
+    // The transport sentence behind the failure that dead-ends `submission_unknown` on video.
+    errorDetail: failureDetailField(failure),
     latencyMs: (request.now ?? Date.now)() - startedAt,
     model: first?.model ?? null,
     upstream: first?.won.provider.name ?? null,

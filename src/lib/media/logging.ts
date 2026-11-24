@@ -32,6 +32,11 @@ export interface MediaLogEntry {
   /** Stable error token (`tier_denied`, `stream_truncated`, a failure code); `null` on success. */
   error?: string | null;
   /**
+   * The operator sentence behind `error` (`no HTTP answer: fetch failed: connect ETIMEDOUT
+   * <ip>:443`). Kept apart from `error` so that column stays an enumerable code.
+   */
+  errorDetail?: string | null;
+  /**
    * Quota units the call finally consumed (`Admission.consumedUnits()`): 0 for a refused or
    * refunded call. `null` for a call that is not metered, e.g. an administrator's live test.
    */
@@ -68,6 +73,7 @@ export function logMediaRequest(entry: MediaLogEntry): string | null {
       outputTokens: null,
       apiKeyId: entry.caller.apiKeyId,
       error: entry.error ?? null,
+      errorDetail: entry.errorDetail ?? null,
       stream: entry.stream === true,
       attempts: entry.attempts ?? undefined,
       credentialId: entry.credentialId ?? null,
@@ -159,4 +165,19 @@ export function failureLogFields(error: unknown): { status: number; error: strin
     return { status: error.code === 'invalid_request' ? 400 : 502, error: error.code };
   }
   return { status: 500, error: 'internal_error' };
+}
+
+/**
+ * The `error_detail` column of a failed row: the operator sentence behind the stable `error`
+ * code.
+ *
+ * The discriminating bit is the prefix: `no HTTP answer` means the call died in the transport
+ * (nothing reached the upstream, so nothing was billed), while `HTTP 502` means the upstream
+ * itself refused. Telling those two apart from the log used to need a probe on the host.
+ */
+export function failureDetailField(error: unknown): string | null {
+  if (!(error instanceof CapabilityRequestError)) return null;
+  // An answered call already leads with `HTTP <status>:` (the classifier words it that way); a
+  // call that never got one gets the prefix that matters: nothing reached the upstream.
+  return error.upstreamStatus === null ? `no HTTP answer: ${error.message}` : error.message;
 }

@@ -45,7 +45,7 @@ import { runAttempts } from './gateway/attempt';
 import { planCandidates } from './gateway/candidates';
 import { generateOneImage } from './gateway/generate-image';
 import { insertJob } from './jobs/repository';
-import { failureLogFields, logMediaRequest } from './logging';
+import { failureDetailField, failureLogFields, logMediaRequest } from './logging';
 import { getProvider, parseProviderParams, setProviderLastLive } from './providers/repository';
 import type { CapabilityId, CapabilityProviderRow, MediaCaller, ProbeOutcome } from './types';
 import type { LiveTestResultDto } from './view-types';
@@ -358,6 +358,9 @@ export async function runLiveTest(options: LiveTestOptions): Promise<LiveTestRes
   const credentialLabel = getCredential(credentialId)?.label ?? credentialId;
   const startedAt = now();
   let result: LiveTestResultDto;
+  // Kept beside the DTO: a transport sentence has no place in the response contract, but the log
+  // row of a failed probe is exactly where an operator looks for it next.
+  let failure: unknown;
   try {
     const sample = await SAMPLE_RUNNERS[capabilityId]({
       provider,
@@ -378,9 +381,10 @@ export async function runLiveTest(options: LiveTestOptions): Promise<LiveTestRes
     };
   } catch (error) {
     if (error instanceof MediaError && error.code === 'invalid_request') throw error;
+    failure = error;
     result = failedResult(error, { latencyMs: now() - startedAt, credentialLabel });
   }
-  recordLiveTest({ provider, caller, credentialId, result, now: now() });
+  recordLiveTest({ provider, caller, credentialId, result, failure, now: now() });
   return result;
 }
 
@@ -389,6 +393,8 @@ interface LiveRecord {
   caller: MediaCaller;
   credentialId: string;
   result: LiveTestResultDto;
+  /** The thrown failure behind `result`, when the sample failed instead of answering. */
+  failure?: unknown;
   now: number;
 }
 
@@ -402,6 +408,7 @@ function recordLiveTest(record: LiveRecord): void {
     caller: { userId: caller.userId, apiKeyId: null },
     status: result.ok ? 200 : LIVE_TEST_FAILURE_STATUS,
     error: result.ok ? null : result.failure,
+    errorDetail: result.ok ? null : failureDetailField(record.failure),
     latencyMs: result.latencyMs,
     upstream: provider.name,
     providerId: provider.id,

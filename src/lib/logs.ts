@@ -6,6 +6,12 @@ import type { Protocol, RequestLogProtocol, RequestLogPublic } from '@/lib/types
 const MODEL_MAX_LENGTH = 200;
 const PATH_MAX_LENGTH = 300;
 const ERROR_MAX_LENGTH = 1000;
+/**
+ * Defensive cap only: the media plane already redacts and shortens the sentence (300 chars), so
+ * this fires on nothing the media plane writes today - it is here so a future caller cannot turn
+ * a diagnostic column into a stack-trace dump.
+ */
+const ERROR_DETAIL_MAX_LENGTH = 500;
 const UPSTREAM_MAX_LENGTH = 200;
 /** `model_routes.id` is a 32 hex id; the cap keeps a caller from storing a novel. */
 const ROUTE_ID_MAX_LENGTH = 64;
@@ -25,6 +31,12 @@ export interface RequestLogInput {
   outputTokens?: number | null;
   apiKeyId?: string | null;
   error?: string | null;
+  /**
+   * The operator sentence behind `error`, as the media plane words it: an answered call leads
+   * with `HTTP <status>:`, one that got no answer with `no HTTP answer:`. Left out, the column
+   * stays NULL, which is how a reader tells "nothing recorded" from "recorded empty".
+   */
+  errorDetail?: string | null;
   stream?: boolean;
   createdAt?: number;
   id?: string;
@@ -86,6 +98,8 @@ export interface RequestLogRow {
   output_tokens: number | null;
   api_key_id: string | null;
   error: string | null;
+  /** Media plane: the sentence behind `error`; `null` for rows written before the column. */
+  error_detail?: string | null;
   stream: number;
   /** C-RELAY-LOG columns; `null` for rows written before routing existed. */
   route_id: string | null;
@@ -151,9 +165,9 @@ export function insertRequestLog(input: RequestLogInput): string {
        credential_id, credential_attempts,
        egress_airport_id, egress_node_id, egress_node_name, egress_attempts,
        capability, capability_provider_id, job_id, asset_id, user_id, capability_units,
-       agent_applied)
+       agent_applied, error_detail)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-             ?, ?, ?, ?, ?, ?, ?)`,
+             ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       Math.trunc(createdAt),
@@ -185,6 +199,7 @@ export function insertRequestLog(input: RequestLogInput): string {
       optionalText(input.userId, ROUTE_ID_MAX_LENGTH),
       optionalTokenCount(input.capabilityUnits),
       optionalText(input.agentApplied, AGENT_APPLIED_MAX_LENGTH),
+      optionalText(input.errorDetail, ERROR_DETAIL_MAX_LENGTH),
     ],
   );
   return id;
@@ -231,9 +246,27 @@ export interface RequestLogEgressFields {
   egressAttempts?: number | null;
 }
 
+/**
+ * Media diagnosis column, admin console only.
+ *
+ * `error` is a stable code on purpose (log filters and the documented code table depend on
+ * it), so the sentence behind it - `no HTTP answer: fetch failed: connect ETIMEDOUT
+ * <ip>:443` - lives in `error_detail`. It names internal addresses and the operator's own
+ * upstream topology, so the member DTO never carries it: it is attached by `listRequestLogs`
+ * on the same gate as the credential and egress fields.
+ *
+ * Absent (not `null`) on a row that recorded no sentence, so a consumer can tell "nothing was
+ * written" from "written empty" without gaining a new key on every relay row.
+ */
+export interface RequestLogDiagnosticFields {
+  errorDetail?: string;
+}
+
 export type RequestLogDetail = RequestLogPublic &
   RequestLogRouteFields &
-  RequestLogCredentialFields & RequestLogEgressFields;
+  RequestLogCredentialFields &
+  RequestLogEgressFields &
+  RequestLogDiagnosticFields;
 
 function toPublic(row: RequestLogRow): RequestLogDetail {
   const entry: RequestLogDetail = {
@@ -505,6 +538,7 @@ export function listRequestLogs(options: ListLogsOptions = {}): ListLogsResult {
   if (options.includeCredentials) {
     attachCredentialFields(page, data);
     attachEgressFields(page, data);
+    attachDiagnosticFields(page, data);
   }
   return {
     data,
@@ -535,6 +569,21 @@ function attachCredentialFields(rows: RequestLogRow[], details: RequestLogDetail
       row.credential_attempts === null || row.credential_attempts === undefined
         ? null
         : Number(row.credential_attempts);
+  });
+}
+
+/**
+ * Add `errorDetail` to admin log rows that recorded one.
+ *
+ * Same gate as the egress and credential fields: the sentence can name the operator's upstream
+ * addresses, and a member has no business reading the operator's side of a failure (the member
+ * DTO keeps `error`, which is an enumerable code).
+ */
+function attachDiagnosticFields(rows: RequestLogRow[], details: RequestLogDetail[]): void {
+  rows.forEach((row, index) => {
+    const detail = details[index];
+    if (!detail || !row.error_detail) return;
+    detail.errorDetail = row.error_detail;
   });
 }
 

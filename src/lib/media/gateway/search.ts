@@ -19,7 +19,7 @@ import {
   getVideoSearchAdapter,
 } from '../adapters/registry';
 import { MediaValidationError } from '../errors';
-import { failureLogFields, logMediaRequest } from '../logging';
+import { failureDetailField, failureLogFields, logMediaRequest } from '../logging';
 import { getProvider } from '../providers/repository';
 import type { Attribution, CapabilityId, CapabilityProviderRow, MediaCaller } from '../types';
 import { admit } from './admission';
@@ -112,6 +112,8 @@ function logSearch(entry: SearchLog): void {
     caller: request.caller,
     status: failed ? failed.status : 200,
     error: failed ? failed.error : null,
+    // The transport sentence behind the failure that dead-ends `submission_unknown` on video.
+    errorDetail: failureDetailField(entry.failure),
     latencyMs: (request.now ?? Date.now)() - entry.startedAt,
     upstream: won?.provider.name ?? null,
     providerId: won?.provider.id ?? null,

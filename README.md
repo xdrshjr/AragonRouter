@@ -2369,6 +2369,8 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 - **用量单位入日志**：每次媒体调用最终消耗的配额单位写进 `request_logs.capability_units`（成功 = 预占、可退的失败 = 0、不可退的失败 = 预占、批量 = 成功项数、TTS = `ceil(字数/1000)`、管理员免配额也计），
   管理总览的「用量」列按能力取单位名（张 / 条 / 千字 / 次）；窗口内全是旧行（升级前）显示「—」而不是一个误导的 0。该列是**运营口径**，日志列表与成员接口都不暴露。管理总览的「平均延迟」只算 LLM 行，媒体延迟看各能力的 P50。
   小时拍同时裁剪事件时间线（30 天 / 5000 行，含已删除上游与安静范围）。
+- **失败句子入日志**：媒体调用失败时 `request_logs.error` 仍是稳定可枚举的失败码（日志过滤与文档错误码表都依赖它），具体句子写在新列 `request_logs.error_detail`——上游答过就是 `HTTP 502: …`，一个字节都没发出就是 `no HTTP answer: fetch failed: connect ETIMEDOUT <ip>:443 | connect ENETUNREACH …`。两者一眼可辨，「这次是不是真的付了钱」不必再上主机跑探针（`media_jobs.error_message` 保持固定文案，靠 `job_id` 与日志行关联）。
+  这一列由**管理员**的 `GET /api/admin/logs` 以 `errorDetail` 字段透出（有句子才出现，普通 LLM 转发行不会有这个键），控制台的日志详情里也有一条「Error detail」行（同样只在有句子时出现）；成员的 `GET /api/me/logs` 与成员自己的日志详情**都不显示**——句子会带上游地址与运营侧的出网拓扑。六个能力的失败都会写，不只视频提交；管理员手点「实测」失败时也写（一次跑不通的探针同样需要一个地址）。
 - 检索结果**不落资产库**（版权与成本）；要保存走 `ingest`，且必须带署名。音效只提供预览音质（Freesound 原文件需要 OAuth2）。
 - **账号被删后的产物与任务**：管理员删除账号时，路由在返回前回收它的媒体——每条存活资产走与「成员自己删除」同一条路径（同 sha 还有别的账号引用就保留文件），存活任务本地取消后连同该账号的全部任务行删除（提示词原文也就不再留存），账号与其 Key 的配额覆盖行清空。
   一次请求内最多处理 500 条资产（`INLINE_RECLAIM_ASSET_LIMIT`），余下的与**历史遗留的孤儿**一并由每小时的小时拍回收：小时拍对「库里不存在的账号」只做**软删**并沿用 `MEDIA_PURGE_GRACE_DAYS` 的宽限期
@@ -2425,7 +2427,7 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 
 ### 16.9 迁移、回滚与主备部署
 
-- **迁移**纯增量：10 张新表 `CREATE TABLE IF NOT EXISTS`，`request_logs` 六个可空列（`capability`、`capability_provider_id`、`job_id`、`asset_id`、`user_id`、`capability_units`）走 `ADDITIVE_COLUMNS`；
+- **迁移**纯增量：10 张新表 `CREATE TABLE IF NOT EXISTS`，`request_logs` 七个可空列（`capability`、`capability_provider_id`、`job_id`、`asset_id`、`user_id`、`capability_units`、`error_detail`）走 `ADDITIVE_COLUMNS`；
   `capability_providers` 另有三列告警状态（`alert_level` 默认 `ok`、`alert_notified_at`、`alert_failures` 默认 `0`，见 §6.13），同样在旧库上自动补齐、二次启动不报 `duplicate column`；对外没有任何既有端点、信封或字段语义改变。
 - **回滚**：把六个能力全部关掉 → 媒体门面立即 `403 capability_disabled`，LLM 路径不受影响。**回滚前先设 `MEDIA_JOBS=off`**。
   清理：先 `DELETE FROM media_jobs; DELETE FROM media_assets;`，再删 `data/media/`。

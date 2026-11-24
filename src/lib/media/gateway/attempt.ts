@@ -12,7 +12,9 @@
  *    an upstream that sends headers and then stalls would otherwise hold the slot forever);
  *  - a paid POST that may already have reached the upstream is never retried on another key,
  *    another node or another upstream (the classifier answers `submission_unknown`, RV-4;
- *    an egress failure after the request was written is the same case, RW-2);
+ *    an egress failure after the request was written is the same case, RW-2). The one
+ *    exception is a failure that proves nothing was written (`networkPhaseOf` -> `not_sent`);
+ *    that one earns the next node, because no upstream can have billed it;
  *  - an egress failure is never the credential's fault and books nothing against it.
  */
 
@@ -128,16 +130,53 @@ const NOT_SENT_CODES: ReadonlySet<string> = new Set([
   'ECONNREFUSED',
   'ENETUNREACH',
   'EHOSTUNREACH',
+  // undici's own connect timeout: the socket never opened, so nothing was written.
+  'UND_ERR_CONNECT_TIMEOUT',
 ]);
 
-function errorCodeOf(error: unknown): string | undefined {
+/**
+ * Syscalls that can only fail while the connection is still being established.
+ *
+ * `read` and `write` are deliberately absent: a timeout there means the request may well have
+ * been accepted and billed, which is exactly the case that has to stay `maybe_sent`.
+ */
+const NOT_SENT_SYSCALLS: ReadonlySet<string> = new Set(['connect', 'lookup', 'getaddrinfo']);
+
+/** How deep the cause chain is followed: undici nests `TypeError -> AggregateError -> syscall`. */
+const CAUSE_DEPTH_LIMIT = 4;
+
+/** One address's failure, as far as the delivery verdict cares about it. */
+interface FailureLink {
+  code?: string;
+  syscall?: string;
+}
+
+function linkOf(value: unknown): FailureLink {
+  if (typeof value !== 'object' || value === null) return {};
+  const { code, syscall } = value as { code?: unknown; syscall?: unknown };
+  return {
+    code: typeof code === 'string' ? code : undefined,
+    syscall: typeof syscall === 'string' ? syscall : undefined,
+  };
+}
+
+/**
+ * Every address the machine tried, not just the first code it found.
+ *
+ * Happy-eyeballs reports one `errors[]` entry per address and the aggregate only claims "none
+ * of them connected", so the outer code (`ETIMEDOUT`) says nothing about *when* the call died:
+ * the interesting link is the child carrying `syscall: 'connect'`.
+ */
+function failureLinksOf(error: unknown): FailureLink[] {
+  const links: FailureLink[] = [];
   let current: unknown = error;
-  for (let depth = 0; depth < 4 && current; depth += 1) {
-    const code = (current as { code?: unknown }).code;
-    if (typeof code === 'string') return code;
+  for (let depth = 0; depth < CAUSE_DEPTH_LIMIT && current; depth += 1) {
+    links.push(linkOf(current));
+    const aggregated = (current as { errors?: unknown }).errors;
+    if (Array.isArray(aggregated)) for (const entry of aggregated) links.push(linkOf(entry));
     current = (current as { cause?: unknown }).cause;
   }
-  return undefined;
+  return links;
 }
 
 /** True for a handshake failure: the TLS layer refused before any HTTP byte was sent. */
@@ -145,14 +184,24 @@ function isTlsFailure(code: string | undefined): boolean {
   return code !== undefined && /^(ERR_SSL|ERR_TLS|CERT_|UNABLE_TO_VERIFY|DEPTH_ZERO)/.test(code);
 }
 
+/** Does this one address prove the request never left? See `networkPhaseOf`. */
+function isProvablyNotSent(link: FailureLink): boolean {
+  if (link.syscall !== undefined && NOT_SENT_SYSCALLS.has(link.syscall)) return true;
+  return link.code !== undefined && (NOT_SENT_CODES.has(link.code) || isTlsFailure(link.code));
+}
+
 /**
  * Was the request provably not delivered? Only then may a paid call be repeated; a timeout
  * or a reset after the request left is "maybe sent" and must be treated as spent.
+ *
+ * The `syscall` is what separates the two: `connect ETIMEDOUT` (the address never answered the
+ * handshake, so not one request byte exists - safe to repeat) versus a bare `ETIMEDOUT` raised
+ * after the write (the upstream may be working on it). Reading only `code` used to swallow the
+ * first case as "maybe sent", which turned a 250 ms happy-eyeballs cut-off on a slow CDN
+ * address into a permanently failed paid submission that nobody could retry.
  */
 export function networkPhaseOf(error: unknown): 'not_sent' | 'maybe_sent' {
-  const code = errorCodeOf(error);
-  if (code && (NOT_SENT_CODES.has(code) || isTlsFailure(code))) return 'not_sent';
-  return 'maybe_sent';
+  return failureLinksOf(error).some(isProvablyNotSent) ? 'not_sent' : 'maybe_sent';
 }
 
 /** The per-call signal: caller disconnect OR the upstream's own timeout, whichever is first. */
@@ -207,6 +256,39 @@ function buildUrl(provider: CapabilityProviderRow, request: BuiltRequest): strin
 
 function summarise(message: string, secret: string): string {
   return redactPreview(message, [secret], ERROR_MESSAGE_MAX, 'upstream error');
+}
+
+function messageOf(value: unknown): string {
+  return value instanceof Error ? value.message : typeof value === 'string' ? value : '';
+}
+
+/**
+ * The most specific sentence an unknown transport error can offer.
+ *
+ * undici's own message is always `fetch failed`; the address, the syscall and the errno live one
+ * level down, and happy-eyeballs keeps one of them per address inside `errors[]`. Writing that
+ * down is what turns the next such incident into a five-minute log read instead of a probe
+ * session on the host (the failure that produced `submission_unknown` left exactly this hole).
+ */
+function describeTransportError(error: unknown): string {
+  const trail: string[] = [];
+  let current: unknown = error;
+  for (let depth = 0; depth < CAUSE_DEPTH_LIMIT && current; depth += 1) {
+    const aggregated = (current as { errors?: unknown }).errors;
+    if (Array.isArray(aggregated)) {
+      for (const entry of aggregated) {
+        const sub = messageOf(entry);
+        if (sub) trail.push(sub);
+      }
+      break;
+    }
+    const message = messageOf(current);
+    if (message && !trail.includes(message)) trail.push(message);
+    current = (current as { cause?: unknown }).cause;
+  }
+  if (trail.length === 0) return messageOf(error) || 'the upstream call failed';
+  const [head = 'the upstream call failed', ...rest] = trail;
+  return rest.length === 0 ? head : `${head}: ${rest.join(' | ')}`;
 }
 
 /** Distinct failures: the credential is dead, the egress is dead, the caller left. */
@@ -455,13 +537,17 @@ function failedCall<Output>(
   if (error instanceof CapabilityRequestError) {
     return { done: false, next: 'stop', failure: error };
   }
-  const message = error instanceof Error ? error.message : String(error);
+  const message = describeTransportError(error);
   const outcome = classifyCapabilityOutcome({
     presetId: target.provider.preset,
     status: 0,
     bodyPeek: '',
     retryAfter: null,
     networkPhase: networkPhaseOf(error),
+    // A plan with a second node can still serve this call from another address. Without this
+    // the `node` retry was unreachable and a direct call and a dialed call answered the same
+    // "cannot connect" with two opposite verdicts.
+    hasOtherNodes: target.plan.summary.nodes > 1,
     idempotent: ctx.input.idempotent,
     now: ctx.now(),
   });

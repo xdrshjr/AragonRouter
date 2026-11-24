@@ -291,6 +291,8 @@ export interface LogRow {
   user_id: string | null;
   /** Quota units the call finally consumed; `null` on a row that is not metered. */
   capability_units: number | null;
+  /** The operator sentence behind `error`; `null` on a successful row. */
+  error_detail: string | null;
 }
 
 export function readLogRows(): LogRow[] {

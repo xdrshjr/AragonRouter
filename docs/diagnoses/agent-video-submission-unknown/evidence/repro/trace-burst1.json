@@ -1,0 +1,45 @@
+{
+  "base": "https://skillrouter.net",
+  "bodyBytes": 377,
+  "submits": [
+    {
+      "http": 202,
+      "seconds": 13.328,
+      "job": "a7a99cb7-6389-40f1-9bfa-fbc11e72312c",
+      "state": "queued",
+      "phase": "queued",
+      "code": null,
+      "message": null,
+      "model": "doubao-seedance-2-0-mini-260615",
+      "asset": null
+    },
+    {
+      "http": 429,
+      "seconds": 5.844,
+      "job": null,
+      "state": null,
+      "phase": null,
+      "code": null,
+      "message": null,
+      "model": null,
+      "asset": null
+    },
+    {
+      "http": 429,
+      "seconds": 6.25,
+      "job": null,
+      "state": null,
+      "phase": null,
+      "code": null,
+      "message": null,
+      "model": null,
+      "asset": null
+    }
+  ],
+  "startedAt": 1795527024.5928204,
+  "guide": {
+    "http": 200,
+    "seconds": 8.266,
+    "bytes": 2027
+  }
+}

@@ -131,6 +131,12 @@ export interface RequestLogPublic {
   userId?: string | null;
   jobId?: string | null;
   assetId?: string | null;
+  /**
+   * Administrator log only: the sentence behind `error`. `no HTTP answer: … connect ETIMEDOUT
+   * <ip>:443` never reached the upstream, `HTTP 502: …` did - the one thing the code cannot say.
+   * A member's own log carries the code and never this field.
+   */
+  errorDetail?: string | null;
 }
 
 /** C7: supported dashboard windows. */

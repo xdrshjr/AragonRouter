@@ -171,6 +171,20 @@ function capabilityEntries(row: RequestLogPublic): DetailEntry[] {
   return [['Capability', <CapabilityBadge key="capability" capability={row.capability} />]];
 }
 
+/**
+ * The failure sentence of an administrator's row, when the server recorded one.
+ *
+ * `error` is an enumerable code; the address and the syscall live in `errorDetail`. Rendered
+ * only when the field is present, because a member's row never carries it - the gate is the
+ * server's, not this function's.
+ */
+function diagnosticEntries(row: RequestLogPublic): DetailEntry[] {
+  if (!row.errorDetail) return [];
+  return [
+    ['Error detail', <span key="error-detail" className="mono text-xs">{row.errorDetail}</span>],
+  ];
+}
+
 /** The two extra rows of the administrator view. */
 function credentialEntries(row: RequestLogPublic): DetailEntry[] {
   const attempts = row.credentialAttempts;
@@ -243,6 +257,7 @@ export function LogDetailList({
     ...(showCredential ? credentialEntries(row) : []),
     ...egressRows,
     ['Error', row.error ?? '—'],
+    ...diagnosticEntries(row),
   ];
 
   return (

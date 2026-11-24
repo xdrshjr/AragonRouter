@@ -63,7 +63,7 @@ const LOG_COLUMNS = [
 ];
 const MEDIA_LOG_COLUMNS = [
   'capability', 'capability_provider_id', 'job_id', 'asset_id', 'user_id', 'capability_units',
-  'agent_applied']; // the Agent layer's column rides along
+  'agent_applied', 'error_detail']; // Agent layer column, then the media failure sentence
 const INDEX_CONFIG = readFileSync(join(REPO_ROOT, '.claude-index/config.md'), 'utf8');
 
 /** The text of one heading block, up to the next heading of the same or a higher level. */

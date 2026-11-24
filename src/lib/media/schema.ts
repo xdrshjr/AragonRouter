@@ -212,8 +212,8 @@ export interface MediaAdditiveColumn {
 }
 
 /**
- * Six nullable columns on `request_logs` (then the three alert columns of
- * `capability_providers`). NULL on an old log row in the first five means "not a media call".
+ * Seven nullable columns on `request_logs` (then the three alert columns of
+ * `capability_providers`). NULL on an old log row in the first six means "not a media call".
  * `user_id` ships in the first tranche so "what did this account spend" is queryable.
  * `capability_units` is the quota units the call finally consumed; it is only ever summed, so
  * it has no index, and NULL (a row from before the column) must stay distinguishable from 0.
@@ -233,6 +233,10 @@ export const MEDIA_ADDITIVE_COLUMNS: readonly MediaAdditiveColumn[] = [
     column: 'capability_units',
     definition: 'capability_units INTEGER',
   },
+  // The operator sentence behind the stable `error` code. `error` has to stay enumerable (log
+  // filters and the documented code table depend on it), so what the transport actually said -
+  // `connect ETIMEDOUT 180.184.47.154:443` - is kept here instead of being folded into it.
+  { table: 'request_logs', column: 'error_detail', definition: 'error_detail TEXT' },
   // The pool-alert state machine of an upstream, column for column the one `providers` has.
   {
     table: 'capability_providers',

@@ -322,15 +322,16 @@ describe('submitVideo', () => {
 
   describe('a submission of unknown outcome', () => {
     it.each([
-      ['a_504', () => textReply('gateway timeout', 504)],
-      ['a_502', () => textReply('bad gateway', 502)],
+      ['a_504', () => textReply('gateway timeout', 504), 'HTTP 504'],
+      ['a_502', () => textReply('bad gateway', 502), 'HTTP 502'],
       [
         'a_connection_reset',
         () => {
           throw networkError('ECONNRESET');
         },
+        'no HTTP answer: fetch failed: ECONNRESET',
       ],
-    ])('ends_as_an_already_failed_job_after_%s', async (_name, answer) => {
+    ])('ends_as_an_already_failed_job_after_%s', async (_name, answer, detail) => {
       const stub = createVideoStub(answer);
 
       const job = await submit(stub, { prompt: 'a calm lake at sunrise' }, { now: () => NOW });
@@ -352,6 +353,9 @@ describe('submitVideo', () => {
       const rows = readLogRows();
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ status: 202, error: 'submission_unknown', job_id: job.id });
+      // The sentence behind the code: an answered call leads with its status, a transport
+      // failure with `no HTTP answer`, so the operator needs no probe to tell them apart.
+      expect(rows[0]?.error_detail).toContain(detail);
     });
 
     it('records_the_upstream_that_actually_received_the_request', async () => {
@@ -372,6 +376,44 @@ describe('submitVideo', () => {
         provider_id: second.id,
         credential_id: secondKey.id,
       });
+    });
+
+    it('never_produces_an_unknown_submission_when_the_connect_never_opened', async () => {
+      // A connect-phase failure proves the paid request never left: the classifier says
+      // `unreachable`, so no job row is written, the unit is refunded and the client gets a
+      // retryable 502 instead of a dead-ended 202 with a failed job inside it.
+      const stub = createVideoStub(() => {
+        throw new TypeError('fetch failed', {
+          cause: Object.assign(
+            new AggregateError([
+              Object.assign(new Error('connect ETIMEDOUT 180.184.47.154:443'), {
+                code: 'ETIMEDOUT',
+                syscall: 'connect',
+              }),
+              Object.assign(new Error('connect ENETUNREACH 2406:d440::2:443'), {
+                code: 'ENETUNREACH',
+                syscall: 'connect',
+              }),
+            ]),
+            { code: 'ETIMEDOUT' },
+          ),
+        });
+      });
+
+      const error = await failureOf(
+        submit(stub, { prompt: 'a calm lake at sunrise' }, { now: () => NOW }),
+      );
+
+      expect(error).toMatchObject({ failure: 'unreachable' });
+      expect(countRows('media_jobs')).toBe(0);
+      expect(quotaUsed(caller, 'ai_video')).toBe(0);
+      const rows = readLogRows();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ status: 502, error: 'unreachable', job_id: null });
+      expect(rows[0]?.capability_units).toBe(0);
+      // F5': the transport evidence survives into the row, tied to no job but with the address.
+      expect(rows[0]?.error_detail).toContain('no HTTP answer');
+      expect(rows[0]?.error_detail).toContain('connect ETIMEDOUT 180.184.47.154:443');
     });
 
     it('is_never_polled', async () => {

@@ -1,0 +1,24 @@
+{
+  "base": "https://skillrouter.net",
+  "bodyBytes": 377,
+  "submits": [
+    {
+      "http": 429,
+      "seconds": 5.547,
+      "job": null,
+      "state": null,
+      "phase": null,
+      "code": "too_many_jobs",
+      "message": "too many jobs are already running; wait for one to finish",
+      "model": null,
+      "asset": null,
+      "body": null
+    }
+  ],
+  "startedAt": 1795527073.1511755,
+  "guide": {
+    "http": 200,
+    "seconds": 6.609,
+    "bytes": 2027
+  }
+}

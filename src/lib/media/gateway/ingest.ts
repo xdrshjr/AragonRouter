@@ -21,7 +21,7 @@ import { storeAssetFromRemote } from '../assets/store';
 import { openCapabilityCredential } from '../credentials/repository';
 import { selectCapabilityCredentialOrder } from '../credentials/selection';
 import { MediaValidationError } from '../errors';
-import { failureLogFields, logMediaRequest } from '../logging';
+import { failureDetailField, failureLogFields, logMediaRequest } from '../logging';
 import { authHeadersFor, getPreset } from '../presets';
 import { listEnabledProviders, parseProviderParams } from '../providers/repository';
 import type {
@@ -186,6 +186,8 @@ function logIngest(entry: IngestLog): void {
     caller: request.caller,
     status: failed ? failed.status : 201,
     error: failed ? failed.error : null,
+    // The transport sentence behind the failure that dead-ends `submission_unknown` on video.
+    errorDetail: failureDetailField(entry.failure),
     latencyMs: (request.now ?? Date.now)() - entry.startedAt,
     upstream: source.provider.name,
     providerId: source.provider.id,

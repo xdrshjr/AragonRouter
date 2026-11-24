@@ -17,7 +17,7 @@ import type { VideoGenerationInput, VideoSubmission } from '../adapters/types';
 import { getVideoAdapter } from '../adapters/registry';
 import { CapabilityRequestError } from '../errors';
 import { insertFailedJob, insertJob, getJob } from '../jobs/repository';
-import { failureLogFields, logMediaRequest } from '../logging';
+import { failureDetailField, failureLogFields, logMediaRequest } from '../logging';
 import type { MediaCaller, MediaJobRow } from '../types';
 import { assertCallerHasStorageRoom } from '../assets/storage-quota';
 import { admit, isRefundableFailure, type Admission } from './admission';
@@ -116,6 +116,8 @@ interface LogContext {
   failure?: unknown;
   /** A 202 that still carries a reason (the unknown submission), logged in `error`. */
   note?: string;
+  /** Overrides the derived detail where `failure` is not the error being reported. */
+  detail?: string | null;
 }
 
 function logSubmission(context: LogContext): void {
@@ -127,6 +129,7 @@ function logSubmission(context: LogContext): void {
     caller: request.caller,
     status: failed ? failed.status : 202,
     error: failed ? failed.error : (context.note ?? null),
+    errorDetail: context.detail ?? failureDetailField(failure),
     latencyMs: (request.now ?? Date.now)() - context.startedAt,
     model: context.model ?? null,
     upstream: won?.provider.name ?? null,
@@ -251,6 +254,9 @@ function recordUnknownSubmission(
     jobId: id,
     model: spec.model,
     note: 'submission_unknown',
+    // The job row keeps its fixed message (the UI maps it to a translated sentence); the
+    // transport evidence goes to the log row, tied to the same `job_id`.
+    detail: failureDetailField(error),
   });
   const job = getJob(id);
   if (!job) throw new Error(`job ${id} vanished right after it was written`);

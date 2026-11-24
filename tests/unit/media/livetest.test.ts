@@ -523,6 +523,22 @@ describe('runLiveTest', () => {
       expect(readLogRows()[0]).toMatchObject({ status: 502, error: failure, user_id: ADMIN_ID });
     });
 
+    it('writes_the_transport_sentence_of_a_failed_probe_into_the_log_row', async () => {
+      // The live test is where an operator asks "can this upstream be reached at all?", so the
+      // answer belongs on the log row too, not only in a response that scrolls away.
+      const provider = unsplashProviderAt(HOST.primary);
+      addCredential(provider.id, 'a');
+      const stub = createStub(() => {
+        throw networkError('ENOTFOUND');
+      });
+
+      await test(provider, stub);
+
+      const row = readLogRows()[0];
+      expect(row).toMatchObject({ status: 502, error: 'unreachable' });
+      expect(row?.error_detail).toContain('no HTTP answer: fetch failed: ENOTFOUND');
+    });
+
     it('reports_a_download_that_fails_after_the_generation_succeeded', async () => {
       const provider = imageProviderAt(HOST.primary);
       addCredential(provider.id, 'a');

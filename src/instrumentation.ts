@@ -7,8 +7,31 @@
  * form (`!== 'nodejs'` then `return`) built fine, but `next dev` kept the import in the Edge
  * compilation and every page answered 500 with "UnhandledSchemeError: node:crypto".
  */
+/** How long one address gets to answer a TCP handshake; see `applyConnectWindow`. */
+const FAMILY_ATTEMPT_TIMEOUT_MS = 1500;
+
+/**
+ * Widen the happy-eyeballs window for the whole process.
+ *
+ * Node's own default is 250 ms. A paid media call runs for 1-16 s, so an upstream CDN address
+ * that needs ~700 ms to connect is not dead, merely slow - yet the default window drops it, the
+ * only IPv6 candidate fails at once with `ENETUNREACH`, and the whole connection ends as
+ * `connect ETIMEDOUT` (see `docs/diagnoses/agent-video-submission-unknown`). The direct media
+ * path uses the bundled global `fetch`, whose connector exposes no per-call knob, so the window
+ * is widened once here instead.
+ *
+ * `node:net` is imported inside the function, not at module scope: Next replaces `NEXT_RUNTIME`
+ * per compilation and the Edge bundle must never see it.
+ */
+export async function applyConnectWindow(): Promise<void> {
+  const net = await import('node:net');
+  net.setDefaultAutoSelectFamilyAttemptTimeout(FAMILY_ATTEMPT_TIMEOUT_MS);
+}
+
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
+    // First statement of the node runtime: no upstream connection may open before this.
+    await applyConnectWindow();
     const { startSkillInstallMaintenance } = await import('@/lib/skill-install/maintenance');
     startSkillInstallMaintenance();
     const { startPatrolFromEnvironment } = await import(

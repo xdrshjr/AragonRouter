@@ -26,6 +26,7 @@ import { respondToMediaError } from '@/app/api/v1/media/_shared';
 import {
   CLIENT_FAILURE_MESSAGES,
   failureClientFields,
+  failureDetailField,
   failureLogFields,
   logMediaRequest,
 } from '@/lib/media/logging';
@@ -93,6 +94,26 @@ describe('the media log row', () => {
       job_id: 'job-1',
       asset_id: 'asset-1',
       user_id: 'user-1',
+    });
+  });
+
+  it('keeps_the_failure_code_in_error_and_the_sentence_in_error_detail', () => {
+    logMediaRequest({
+      path: '/api/v1/media/videos/generations',
+      capability: 'ai_video',
+      caller: memberCaller(),
+      status: 502,
+      latencyMs: 271,
+      error: 'unreachable',
+      errorDetail: 'no HTTP answer: fetch failed: connect ETIMEDOUT 180.184.47.154:443',
+      now: NOW,
+    });
+
+    // Two columns for two audiences: `error` is the enumerable code the console filters on,
+    // `error_detail` is what tells an operator whether the call ever left this host.
+    expect(readLogRows()[0]).toMatchObject({
+      error: 'unreachable',
+      error_detail: 'no HTTP answer: fetch failed: connect ETIMEDOUT 180.184.47.154:443',
     });
   });
 
@@ -300,6 +321,38 @@ describe('failureLogFields', () => {
   ])('logs_the_upstream_failure_%s_as_%i_with_the_failure_as_the_token', (failure, status) => {
     const error = new CapabilityRequestError(failure, 'x');
     expect(failureLogFields(error)).toEqual({ status, error: failure });
+  });
+});
+
+describe('failureDetailField', () => {
+  it('prefixes_a_failure_that_never_got_an_http_answer', () => {
+    // The sentence the diagnosis needed and could not find: which address, which syscall.
+    // `upstreamStatus` is null exactly when nothing came back.
+    const error = new CapabilityRequestError(
+      'unreachable',
+      'fetch failed: connect ETIMEDOUT 180.184.47.154:443',
+    );
+
+    expect(failureDetailField(error)).toBe(
+      'no HTTP answer: fetch failed: connect ETIMEDOUT 180.184.47.154:443',
+    );
+  });
+
+  it('leaves_an_answered_failure_alone_so_the_status_is_not_written_twice', () => {
+    const error = new CapabilityRequestError('upstream_error', 'HTTP 502: the upstream failed', {
+      upstreamStatus: 502,
+    });
+
+    expect(failureDetailField(error)).toBe('HTTP 502: the upstream failed');
+  });
+
+  it('records_nothing_when_the_failure_carries_no_transport_sentence', () => {
+    // A refusal never reached a socket: the code is the whole story, and the column keeps
+    // NULL so a reader can tell "nothing to say" from "said nothing".
+    expect(failureDetailField(new MediaError('quota_exceeded', 'x'))).toBeNull();
+    expect(failureDetailField(new EgressError('no node'))).toBeNull();
+    expect(failureDetailField(new Error('boom'))).toBeNull();
+    expect(failureDetailField(undefined)).toBeNull();
   });
 });
 

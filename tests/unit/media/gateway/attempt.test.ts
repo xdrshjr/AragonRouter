@@ -333,11 +333,59 @@ describe('runAttempts', () => {
       ['UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'not_sent'],
       ['DEPTH_ZERO_SELF_SIGNED_CERT', 'not_sent'],
       ['ECONNRESET', 'maybe_sent'],
+      // A bare `ETIMEDOUT` carries no syscall: it may have been raised after the write.
       ['ETIMEDOUT', 'maybe_sent'],
       ['UND_ERR_BODY_TIMEOUT', 'maybe_sent'],
+      ['UND_ERR_HEADERS_TIMEOUT', 'maybe_sent'],
+      // undici's connect timeout can only be reached before the socket exists.
+      ['UND_ERR_CONNECT_TIMEOUT', 'not_sent'],
     ])('reads_the_network_code_%s_as_%s', (code, expected) => {
       expect(networkPhaseOf(networkError(code))).toBe(expected);
       expect(networkPhaseOf(Object.assign(new Error('direct'), { code }))).toBe(expected);
+    });
+
+    it.each(['connect', 'lookup', 'getaddrinfo'])(
+      'reads_a_%s_timeout_as_not_sent_whatever_its_code',
+      (syscall) => {
+        const failure = Object.assign(new Error(`connect ETIMEDOUT 180.184.47.154:443`), {
+          code: 'ETIMEDOUT',
+          syscall,
+        });
+        expect(networkPhaseOf(new Error('fetch failed', { cause: failure }))).toBe('not_sent');
+      },
+    );
+
+    it('reads_a_happy_eyeballs_aggregate_as_not_sent_when_every_address_died_connecting', () => {
+      // The exact shape this gateway produced in production: one slow IPv4 address abandoned
+      // after the 250 ms window, one unreachable IPv6 address, and an outer `ETIMEDOUT` that
+      // alone says nothing about whether the request left.
+      const aggregate = Object.assign(
+        new AggregateError([
+          Object.assign(new Error('connect ETIMEDOUT 180.184.47.154:443'), {
+            code: 'ETIMEDOUT',
+            errno: -110,
+            syscall: 'connect',
+            address: '180.184.47.154',
+            port: 443,
+          }),
+          Object.assign(new Error('connect ENETUNREACH 2406:d440:104:e717::2:443'), {
+            code: 'ENETUNREACH',
+            errno: -101,
+            syscall: 'connect',
+          }),
+        ]),
+        { code: 'ETIMEDOUT' },
+      );
+
+      expect(networkPhaseOf(new TypeError('fetch failed', { cause: aggregate }))).toBe('not_sent');
+    });
+
+    it('keeps_a_timeout_after_the_write_as_possibly_sent', () => {
+      const afterWrite = Object.assign(new Error('read ETIMEDOUT'), {
+        code: 'ETIMEDOUT',
+        syscall: 'read',
+      });
+      expect(networkPhaseOf(new Error('fetch failed', { cause: afterWrite }))).toBe('maybe_sent');
     });
 
     it('treats_an_error_without_a_code_as_possibly_delivered', () => {

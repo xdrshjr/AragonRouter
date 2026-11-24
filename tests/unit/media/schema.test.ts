@@ -107,9 +107,18 @@ describe('media schema migration', () => {
     expect(after.columns.filter((name) => name === 'capability')).toHaveLength(1);
   });
 
-  it('gives request_logs 30 columns: the 23 it had, the 6 media ones and agent_applied', () => {
+  it('gives request_logs 31 columns: 23 older ones, 7 media ones and agent_applied', () => {
     getDb(file);
-    expect(inspect().columns).toHaveLength(30);
+    expect(inspect().columns).toHaveLength(31);
+  });
+
+  it('adds error_detail to an old file so a media failure keeps its sentence', () => {
+    buildLegacyDatabase();
+    expect(inspect().columns).not.toContain('error_detail');
+    getDb(file);
+    const columns = inspect().columns;
+    expect(columns).toContain('error_detail');
+    expect(columns.filter((name) => name === 'error_detail')).toHaveLength(1);
   });
 
   describe('request_logs.capability_units (W3-5 a)', () => {

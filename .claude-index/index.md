@@ -48,7 +48,7 @@
 | `model_route_cursor` | 轮转状态：主键 `(route_id, protocol)`、`cursor`、`state`（加权状态 JSON） |
 | `api_keys` | 客户端 Key：`key_prefix`、`key_hash`(sha256)、`name`、`owner_user_id`(NULL=系统级)、`revoked_at`、`last_used_at` |
 | `providers` | 上游：`base_url`、`protocol`、AES-256-GCM 加密的 `api_key_*`、`enabled`、排序 |
-| `request_logs` | 每次转发一行：`status`、`model`、`path`、`protocol`、`api_key_id`、耗时、token 用量，以及 C-RELAY-LOG 的 `route_id` / `route_model` / `upstream_model` / `attempts`（四列均可空，非路由请求为 NULL）、凭证池的 `credential_id` / `credential_attempts`，以及 C-EGRESS 的 `egress_airport_id` / `egress_node_id` / `egress_node_name` / `egress_attempts`（四列无默认值：NULL 就是「直连 / 没有这个概念」，不是哨兵字符串），以及第三轮的 `capability_units`（该次调用最终消耗的配额单位，可空，只被 `SUM`，日志列表与成员接口不暴露；旧行为 NULL），以及 AI 媒体面的五个可空列 `capability` / `capability_provider_id` / `job_id` / `asset_id` / `user_id`（NULL = 这不是媒体调用；媒体行 `protocol='media'`、token 两列为 NULL）。以及 Agent 层的 `agent_applied`（本次请求携带的加持，如 `r1g2m3`，可空，只被展示不被聚合；NULL = 没有加持）。**共 29 列**：13 个基础列 + 路由 4 + 凭证池 2 + 出网 4 + 媒体 5 + Agent 1 |
+| `request_logs` | 每次转发一行：`status`、`model`、`path`、`protocol`、`api_key_id`、耗时、token 用量，以及 C-RELAY-LOG 的 `route_id` / `route_model` / `upstream_model` / `attempts`（四列均可空，非路由请求为 NULL）、凭证池的 `credential_id` / `credential_attempts`，以及 C-EGRESS 的 `egress_airport_id` / `egress_node_id` / `egress_node_name` / `egress_attempts`（四列无默认值：NULL 就是「直连 / 没有这个概念」，不是哨兵字符串），以及第三轮的 `capability_units`（该次调用最终消耗的配额单位，可空，只被 `SUM`，日志列表与成员接口不暴露；旧行为 NULL），以及 AI 媒体面的五个可空列 `capability` / `capability_provider_id` / `job_id` / `asset_id` / `user_id`（NULL = 这不是媒体调用；媒体行 `protocol='media'`、token 两列为 NULL）。以及 Agent 层的 `agent_applied`（本次请求携带的加持，如 `r1g2m3`，可空，只被展示不被聚合；NULL = 没有加持），以及媒体诊断列 `error_detail`（失败句子：上游答过是 `HTTP <status>: …`，没答过是 `no HTTP answer: … connect ETIMEDOUT <ip>:443`；`error` 列仍是可枚举失败码，UI 过滤与错误码表依赖它）。**共 31 列**：13 个基础列 + 路由 4 + 凭证池 2 + 出网 4 + 媒体 6 + Agent 1 + 诊断 1 |
 | `agent_model_policies` | 逐对外模型名的三开关（`reflection` / `gene` / `memory`）+ 可选的快速模型覆盖 / 评审节奏 / 关注点；主键 `model_id_lower`，**刻意无外键**（路由被删后行仍在，界面标 orphan） |
 | `agent_tier_grants` | 功能 × 档位矩阵，主键 `(feature, tier)`，缺行 = 允许 |
 | `agent_user_prefs` | 每用户偏好（总开关、三项使用、两个学习模式、`explicit_commands`、`disabled_by_admin`、`onboarded_at`）；没有行 = 默认值，不为每个用户预建行；`onboarded_at` 为空且两个学习列为空 = 学习恒为 off |
@@ -1197,7 +1197,7 @@ Entry: `scripts/start-dev.ps1`
 | package.json | 脚本：`dev` / `build` / `start` / `typecheck` / `test`（= `vitest run`）/ `test:watch`；Node >= 22.5 |
 | design/README.md | 品牌资产流水线的完整说明：产物清单、三种生成通道的取舍、流水线原理与数值阈值 |
 | .env.example | 环境变量模板：`ADMIN_PASSWORD`、`SESSION_SECRET`（遗留）、`ENCRYPTION_KEY`、`DATABASE_PATH` + 可选 `MAX_REQUEST_BODY_BYTES` / `MAX_BUFFERED_RESPONSE_BYTES` / `COOKIE_SECURE` + C-EGRESS 的 18 条 `AIRPORT_*` / `EGRESS_*`（见 README §14）+ AI 媒体面的 17 条 `MEDIA_*`（均可缺省，越界值回落默认，见 README §16.7） |
-| README.md | 中文主文档（2849 行；章节号 1–19，与本文引用的 `§n` 一致）：架构、目录、环境变量、API 与 curl、**§7 用户系统**、**§8 用户档位与模型授权**、**§9 模型路由（虚拟模型 / 聚合模型）**、§10 故障排查、§11 安全说明、§12 品牌资源与图标流水线、§13 已知限制、**§14 机场节点池与出网 Egress**、**§15 界面语言与中英双语（i18n）**、**§16 AI 媒体能力（图片 / 视频 / 语音 / 检索）**、**§19 落地页（`/`）与 RSI进化 命名** |
+| README.md | 中文主文档（2851 行；章节号 1–19，与本文引用的 `§n` 一致）：架构、目录、环境变量、API 与 curl、**§7 用户系统**、**§8 用户档位与模型授权**、**§9 模型路由（虚拟模型 / 聚合模型）**、§10 故障排查、§11 安全说明、§12 品牌资源与图标流水线、§13 已知限制、**§14 机场节点池与出网 Egress**、**§15 界面语言与中英双语（i18n）**、**§16 AI 媒体能力（图片 / 视频 / 语音 / 检索）**、**§19 落地页（`/`）与 RSI进化 命名** |
 | .claude-index/config.md | 索引配置 + **超阈值文件处置登记**（两处源文件已拆分、测试文件补登）+ 全仓统一的行数口径 |
 
 ### 第三轮新增文件（Iteration 3/3；W3-1 … W3-7）

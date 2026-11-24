@@ -164,6 +164,10 @@ describe('generateImages', () => {
       const rows = readLogRows();
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ status: 422, error: 'content_rejected' });
+      // F5' covers every capability, not only the video submitter: an answered failure keeps
+      // the classifier's sentence, which leads with the status the upstream actually sent
+      // (400 here, while the client is told the documented 422 for `content_rejected`).
+      expect(rows[0]?.error_detail).toContain('HTTP 400: the upstream moderation refused');
       expect(countRows('media_assets')).toBe(0);
     });
 

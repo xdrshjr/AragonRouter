@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as adminLogsRoute from '@/app/api/admin/logs/route';
 import * as statsRoute from '@/app/api/admin/stats/route';
 import { closeDb, queryAll, queryOne } from '@/lib/db';
-import { insertRequestLog } from '@/lib/logs';
+import { insertRequestLog, listRequestLogs } from '@/lib/logs';
 import { logMediaRequest } from '@/lib/media/logging';
 import type { RequestLogPublic, StatsPayload } from '@/lib/types';
 import {
@@ -53,6 +53,8 @@ interface MediaRowOptions {
   latencyMs?: number;
   jobId?: string | null;
   assetId?: string | null;
+  error?: string | null;
+  errorDetail?: string | null;
 }
 
 function mediaRow(options: MediaRowOptions = {}): string {
@@ -67,6 +69,8 @@ function mediaRow(options: MediaRowOptions = {}): string {
     providerId: 'provider-1',
     jobId: options.jobId ?? null,
     assetId: options.assetId ?? null,
+    error: options.error ?? null,
+    errorDetail: options.errorDetail ?? null,
   });
   if (!id) throw new Error('fixture: the media log row was not written');
   return id;
@@ -117,6 +121,22 @@ describe('the five media columns of request_logs', () => {
       asset_id: null,
       user_id: null,
     });
+  });
+
+  it('reports_the_failure_sentence_to_an_administrator_and_never_to_a_member', async () => {
+    const detail = 'no HTTP answer: fetch failed: connect ETIMEDOUT 180.184.47.154:443';
+    mediaRow({ userId: 'user-1', status: 502, error: 'unreachable', errorDetail: detail });
+
+    // The administrator gets the sentence the diagnosis was missing, on the same row as the
+    // enumerable code.
+    const admin = await logsOf('?capability=ai_image');
+    expect(admin[0]).toMatchObject({ status: 502, error: 'unreachable', errorDetail: detail });
+
+    // The member view of the same row (no credential fields, as `GET /api/me/logs` asks for):
+    // the code stays, the internal addresses and the operator's upstream do not ride along.
+    const member = listRequestLogs({ limit: 50, capability: 'ai_image' });
+    expect(member.data[0]).toMatchObject({ error: 'unreachable' });
+    expect(member.data[0]).not.toHaveProperty('errorDetail');
   });
 
   it('read_back_by_the_admin_log_endpoint_with_media_told_from_relay_rows', async () => {

@@ -1,0 +1,33 @@
+# ai_video: Generate a short video (asynchronous)
+## 状态
+available. Today: 6 used, 94 left (video).
+## 调用
+POST /api/v1/media/videos/generations  (Authorization: Bearer <key or pass>)
+- prompt (string, required)
+- model (string, optional)
+- mode (string, optional, default description)
+- duration (integer, optional, default 5)
+- aspectRatio (string, optional, default 16:9)
+- resolution (string, optional, default 720p)
+- watermark (boolean, optional, default false)
+- cameraFixed (boolean, optional, default false)
+- firstFrameUrl (string, optional)
+- lastFrameUrl (string, optional)
+- referenceImageUrls (string[], optional)
+curl -X POST https://skillrouter.net/api/v1/media/videos/generations -H "Authorization: Bearer <key-or-pass>" -H "Content-Type: application/json" -d '{"prompt":"…","duration":5}'
+## 结果
+Result: 202 {"data":{"job":{"id":"<job>"}}}. Poll GET /api/v1/media/jobs/<job> every 10-15 s until status is succeeded (asset.url) or failed; it can take minutes.
+## 错误处理
+- quota_exceeded: tell the user the daily quota is used up; do not retry.
+- upstream_rate_limited / upstream_timeout: retry once after the Retry-After header.
+- content_rejected: rewrite the prompt, or tell the user it was refused.
+- authentication_error: the pass expired; a later gateway reply carries a fresh one, or use the API key configured for this project.
+- capability_disabled: this pass does not include the capability; call GET /api/v1/capabilities.
+## 礼仪
+- Do not generate in a loop; one result per request unless the user asks for more.
+- Paid and slow: confirm with the user first unless they asked for it.
+Limits:
+- models: [{"id":"doubao-seedance-2-0-260128","label":"Seedance 2.0","profile":"seedance_2","modes":["description","keyframe","reference"],"resolutions":["480p","720p","1080p"],"maxRefImages":4,"supportsLastFrame":true,"supportsCameraFixed":false},{"id":"doubao-seedance-2-0-fast-260128","label":"Seedance 2.0 …
+- duration: {"min":4,"max":12,"default":5}
+- aspectRatios: ["16:9","9:16","1:1"]
+- promptMaxChars: 2000

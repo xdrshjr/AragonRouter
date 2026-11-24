@@ -19,7 +19,7 @@ import { createSpeechFrameDecoder, type SpeechFrame } from '../adapters/ndjson';
 import { getSpeechAdapter } from '../adapters/registry';
 import { storeAssetFromBytes } from '../assets/store';
 import { CapabilityRequestError, MediaValidationError } from '../errors';
-import { failureLogFields, logMediaRequest } from '../logging';
+import { failureDetailField, failureLogFields, logMediaRequest } from '../logging';
 import { quotaUnitsFor } from '../registry';
 import type { MediaAssetRow, MediaCaller } from '../types';
 import { assertCallerHasStorageRoom } from '../assets/storage-quota';
@@ -92,6 +92,8 @@ function logSpeech(
     caller: request.caller,
     status: failed ? failed.status : 200,
     error: failed ? failed.error : (entry.note ?? null),
+    // The transport sentence behind the failure that dead-ends `submission_unknown` on video.
+    errorDetail: failureDetailField(entry.failure),
     latencyMs: (request.now ?? Date.now)() - startedAt,
     model: entry.model ?? null,
     upstream: won?.provider.name ?? null,

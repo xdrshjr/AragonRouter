@@ -229,7 +229,9 @@ CREATE TABLE IF NOT EXISTS request_logs (
   asset_id TEXT,
   user_id TEXT,
   capability_units INTEGER,
-  agent_applied TEXT
+  agent_applied TEXT,
+  -- Media diagnosis F5: the operator sentence behind the stable error code.
+  error_detail TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_request_logs_created_at ON request_logs (created_at DESC);
