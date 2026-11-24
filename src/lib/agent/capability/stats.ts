@@ -61,7 +61,14 @@ export function readCapabilityStats(sinceDay: string): CapabilityStatsWindow {
   const totals = new Map<CapabilityId, CapabilityTotals>(
     CAPABILITY_IDS.map((id) => [id, { id, hints: 0, followed: 0, unmet: 0 }]),
   );
-  const bySource: Record<CapabilitySource, number> = { lexicon: 0, reflection: 0, gap: 0, sticky: 0, intake: 0 };
+  const bySource: Record<CapabilitySource, number> = {
+    lexicon: 0,
+    reflection: 0,
+    gap: 0,
+    sticky: 0,
+    intake: 0,
+    menu: 0,
+  };
   for (const row of rows) {
     if (!isCapabilityId(row.capability) || !isSource(row.source)) continue;
     const entry = totals.get(row.capability);
@@ -69,7 +76,8 @@ export function readCapabilityStats(sinceDay: string): CapabilityStatsWindow {
     entry.hints += Number(row.hints);
     entry.followed += Number(row.followed);
     entry.unmet += Number(row.unmet);
-    bySource[row.source] += Number(row.hints);
+    // `?? 0`: a row written by a newer build must not turn a known source into `NaN`.
+    bySource[row.source] = (bySource[row.source] ?? 0) + Number(row.hints);
   }
   return { byCapability: [...totals.values()], bySource };
 }

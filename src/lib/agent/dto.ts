@@ -199,7 +199,7 @@ export interface PreviewDto {
     genes: { id: string; name: string; score: number; tier: 1 | 2 }[];
     memories: { id: string; title: string; score: number; pinned: boolean }[];
     /** Capability awareness: what was placed (ids and form only; the pass is a placeholder). */
-    capability: { ids: string[]; mode: 'card' | 'continue' | 'pointer' | 'reminder'; units: number } | null;
+    capability: { ids: string[]; mode: 'card' | 'continue' | 'pointer' | 'reminder' | 'menu'; units: number } | null;
     units: number;
     budgetUnits: number;
   };

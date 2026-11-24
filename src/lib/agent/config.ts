@@ -28,6 +28,27 @@ export interface CapabilityConfig {
   studioPointer: boolean;
   /** Task-intake triage (spec CA2 15.6.1). `enabled` and `followThrough` are independent switches. */
   intake: IntakeConfig;
+  /** The deterministic arrival menu (spec CG 4.3): background knowledge, never a pass. */
+  menu: MenuConfig;
+  /** The failure closure (spec CG 4.5): answer a failed media call with the smallest useful block. */
+  failureRecovery: FailureRecoveryConfig;
+}
+
+export interface MenuConfig {
+  enabled: boolean;
+  /** How many capabilities one menu names (1..`menuMaxIdsCeiling`), independent of `maxCards`. */
+  maxIds: number;
+  /** Arrival threshold for CJK text; lower than the triage's, so "画只猫" counts as a task. */
+  minCjkChars: number;
+  minChars: number;
+}
+
+export interface FailureRecoveryConfig {
+  enabled: boolean;
+  /** Silent turns a `wait` action buys (1..4). */
+  muteTurns: number;
+  /** Allow the one parameter-level escalation block per task. */
+  escalate: boolean;
 }
 
 export interface IntakeConfig {
@@ -117,6 +138,8 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     exclude: [],
     studioPointer: true,
     intake: { enabled: true, waitMs: 2500, detachOnLexiconHit: true, followThrough: true },
+    menu: { enabled: true, maxIds: 3, minCjkChars: 3, minChars: 8 },
+    failureRecovery: { enabled: true, muteTurns: CAPABILITY_LIMITS.waitMuteTurns, escalate: true },
   },
   breaker: { maxConsecutiveFailures: 5, cooldownSec: 300 },
   quotas: { fastCallsPerUserPerDay: 300, learnPerUserPerDay: 20 },
@@ -245,6 +268,25 @@ function clampCapability(raw: Rec, d: CapabilityConfig): CapabilityConfig {
     exclude: clampExclude(raw.exclude, d.exclude),
     studioPointer: bool(raw.studioPointer, d.studioPointer),
     intake: clampIntake(rec(raw.intake), d.intake),
+    menu: clampMenu(rec(raw.menu), d.menu),
+    failureRecovery: clampFailureRecovery(rec(raw.failureRecovery), d.failureRecovery),
+  };
+}
+
+function clampMenu(raw: Rec, d: MenuConfig): MenuConfig {
+  return {
+    enabled: bool(raw.enabled, d.enabled),
+    maxIds: int(raw.maxIds, d.maxIds, 1, CAPABILITY_LIMITS.menuMaxIdsCeiling),
+    minCjkChars: int(raw.minCjkChars, d.minCjkChars, 2, 8),
+    minChars: int(raw.minChars, d.minChars, 6, 40),
+  };
+}
+
+function clampFailureRecovery(raw: Rec, d: FailureRecoveryConfig): FailureRecoveryConfig {
+  return {
+    enabled: bool(raw.enabled, d.enabled),
+    muteTurns: int(raw.muteTurns, d.muteTurns, 1, 4),
+    escalate: bool(raw.escalate, d.escalate),
   };
 }
 

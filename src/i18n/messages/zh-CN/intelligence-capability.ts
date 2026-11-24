@@ -186,7 +186,7 @@ export const intelligenceCapability = {
   // 链路解释
   'intelligence.capability.chainTitle': '为什么 RSI进化 没收到提示？',
   'intelligence.capability.chainDescription':
-    '让一条请求走一遍 Agent 与提示之间的所有闸门。十四道闸门会全部列出，而不只是第一道关着的。',
+    '让一个请求走完 Agent 与提示之间的每一道闸门。十五道闸门全部列出，而不只是第一道没过的那道。',
   'intelligence.capability.chainModel': '模型',
   'intelligence.capability.chainNoModels': '还没有配置任何模型，没有可检查的对象。',
   'intelligence.capability.chainModelsFailed': '模型列表加载失败。',
@@ -284,4 +284,36 @@ export const intelligenceCapability = {
   'intelligence.capability.intakeNoteDropped': '说明被丢弃',
   'intelligence.capability.intakeWaitTitle': '首个请求多等的时间',
   'intelligence.capability.intakeWaitLine': 'p50 {p50} 毫秒，p95 {p95} 毫秒',
+
+  // 能力调用闭环（spec CG）
+  'intelligence.capability.sourceMenu': '到达菜单',
+  'intelligence.capability.modeMenu': '到达菜单',
+  'intelligence.capability.closureTitle': '到达菜单与失败恢复',
+  'intelligence.capability.menuLabel': '任务到达时发一条简短的能力菜单',
+  'intelligence.capability.menuHint':
+    '一块确定性文本，只列出这把 Key 能通过 HTTP 调用的能力；每个任务至多一次，全长不超过 320 字符。不需要快速模型，不等待，也绝不签发通行证。',
+  'intelligence.capability.menuMaxIdsLabel': '菜单里的能力数',
+  'intelligence.capability.menuMaxIdsHint': '与上面的卡片上限互相独立：调小一个不会连带缩小另一个。',
+  'intelligence.capability.recoveryLabel': '对失败的网关调用作出反应',
+  'intelligence.capability.recoveryHint':
+    '媒体调用失败时，只补一块最有可能改变 Agent 下一步动作的内容：一枚新通行证、请求字段表、一句稍后重试，或者一句终态并把 Studio 作为出口。',
+  'intelligence.capability.recoveryEscalateLabel': '每个任务附带一次请求字段表',
+  'intelligence.capability.recoveryEscalateHint':
+    '参数级块会逐条列出文档里请求体的每个字段。每个任务至多一次。',
+  'intelligence.capability.recoveryMuteLabel': '等待之后的安静轮数',
+  'intelligence.capability.recoveryMuteHint': '告诉 Agent 稍后重试之后，后续多少次请求保持安静。',
+  'intelligence.capability.chainStepMenu': '任务到达时能收到能力菜单',
+  'intelligence.capability.chainReasonMenu':
+    '上方设置里关掉了到达菜单。卡片与补发不受影响。',
+  'intelligence.capability.reasonMenuOff': '到达菜单已关闭。',
+  'intelligence.capability.reasonMenuSuperseded': '分诊已经替这次到达说话，菜单因此让位。',
+  'intelligence.capability.reasonMenuNoArrival':
+    '这段文字不构成任务到达（太短、是斜杠命令，或只是一句确认）。',
+  'intelligence.capability.reasonMenuNoSession': '需要会话键才能做到每个任务只发一次菜单。',
+  'intelligence.capability.reasonMenuDedup': '这个任务已经收到过菜单。',
+  'intelligence.capability.reasonMenuEmpty': '所有可用能力都在排除名单里，菜单没有可点名的能力。',
+  'intelligence.capability.reasonNoOrigin': '没有可用的公开地址，菜单没有可以指向的地址。',
+  'intelligence.capability.menuDecisionTitle': '到达菜单',
+  'intelligence.capability.menuDecisionShow': '会发出菜单：',
+  'intelligence.capability.menuDecisionHide': '不会发出菜单：{reason}',
 } as const;

@@ -132,6 +132,10 @@ export function capabilityPatchOf(
   if (Object.keys(pass).length > 0) patch.pass = pass;
   const intake = changedGroup(draft.intake, base.intake);
   if (Object.keys(intake).length > 0) patch.intake = intake;
+  const menu = changedGroup(draft.menu, base.menu);
+  if (Object.keys(menu).length > 0) patch.menu = menu;
+  const recovery = changedGroup(draft.failureRecovery, base.failureRecovery);
+  if (Object.keys(recovery).length > 0) patch.failureRecovery = recovery;
   if (!sameIds(draft.exclude, base.exclude)) patch.exclude = [...draft.exclude];
   if (originProblem(draft.publicOrigin) === null) {
     const origin = normalizeOrigin(draft.publicOrigin);

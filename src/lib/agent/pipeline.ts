@@ -247,7 +247,16 @@ function planCapability(parts: TurnParts, parked: Parked, extra: TurnExtra): Cap
   const needs = new Map([...(parked.needs?.entry.needs ?? []), ...(extra.needs ?? [])]);
   const note = extra.note ?? parked.needs?.entry.note ?? null;
   try {
-    return planCapabilityHints({ plan, conv, config, request: input.request, convKey, needs, note });
+    return planCapabilityHints({
+      plan,
+      conv,
+      config,
+      request: input.request,
+      convKey,
+      needs,
+      note,
+      triage: extra.triage ?? null,
+    });
   } catch (error) {
     reportFailure('capability', error);
     skipCounters().record('inject_error');
@@ -325,7 +334,8 @@ function capabilityDetail(placed: Placed): Record<string, unknown> | null {
   const ids = budget.capability.map((entry) => entry.id);
   const sources = capability.ids.flatMap((id, index) => (ids.includes(id) ? [capability.sources[index]] : []));
   const units = budget.capability.reduce((sum, entry) => sum + entry.units, 0);
-  return { ids, sources, mode: capability.mode, units };
+  const reactsTo = capability.reactsTo ? { reactsTo: capability.reactsTo } : {};
+  return { ids, sources, mode: capability.mode, units, ...reactsTo };
 }
 
 /** One aggregate increment per placed capability (spec CA 5.12); buffered, never a sync write. */

@@ -135,6 +135,8 @@ describe('normalizeCapabilitySettings', () => {
       exclude: ['ai_image', 'tts'],
       studioPointer: true,
       intake: { enabled: true, waitMs: 2500, detachOnLexiconHit: false, followThrough: true },
+      menu: { enabled: true, maxIds: 3, minCjkChars: 3, minChars: 8 },
+      failureRecovery: { enabled: true, muteTurns: 2, escalate: true },
     });
   });
 
@@ -155,7 +157,14 @@ describe('normalizeCapabilitySnapshot', () => {
       expect(snapshot.days).toBe(7);
       expect(snapshot.warnings).toEqual([]);
       expect(snapshot.settings).toEqual(DEFAULT_CAPABILITY_SETTINGS);
-      expect(snapshot.bySource).toEqual({ lexicon: 0, reflection: 0, gap: 0, sticky: 0, intake: 0 });
+      expect(snapshot.bySource).toEqual({
+        lexicon: 0,
+        reflection: 0,
+        gap: 0,
+        sticky: 0,
+        intake: 0,
+        menu: 0,
+      });
       expect(snapshot.executors.counts).toEqual({ shell: 0, script: 0, get_only: 0, none: 0 });
       expect(snapshot.executors.unclassified).toEqual([]);
       expect(snapshot.counters).toEqual({ noExecutor: 0, noOrigin: 0, needInvalid: 0, passFailed: 0 });
@@ -190,7 +199,14 @@ describe('normalizeCapabilitySnapshot', () => {
         unmet: 2,
       },
     ]);
-    expect(snapshot.bySource).toEqual({ lexicon: 5, reflection: 0, gap: 0, sticky: 0, intake: 0 });
+    expect(snapshot.bySource).toEqual({
+      lexicon: 5,
+      reflection: 0,
+      gap: 0,
+      sticky: 0,
+      intake: 0,
+      menu: 0,
+    });
     expect(snapshot.executors.counts).toEqual({ shell: 2, script: 0, get_only: 0, none: 0 });
     expect(snapshot.executors.unclassified).toEqual([{ name: 'mcp_tool', count: 3 }]);
     expect(snapshot.counters).toEqual({ noExecutor: 1, noOrigin: 0, needInvalid: 0, passFailed: 0 });
@@ -228,6 +244,7 @@ describe('normalizeCapabilityDryRun', () => {
         units: 0,
         reasons: [],
         chain: [],
+        menu: { wouldShow: false, reason: null, ids: [] },
       });
     }
   });
@@ -253,6 +270,7 @@ describe('normalizeCapabilityDryRun', () => {
       units: 0,
       reasons: ['no_intent'],
       chain: [],
+      menu: { wouldShow: false, reason: null, ids: [] },
     });
   });
 

@@ -154,7 +154,7 @@ describe('the dry-run mirror', () => {
     }
   });
 
-  it('returns the fourteen gates in the order the console lists them, and no intake', async () => {
+  it('returns the fifteen gates in the order the console lists them, and no intake', async () => {
     const result = await runCapabilityDryRun({ ...body('draw a cat', ['Bash']), modelKey: 'gpt-5' });
     expect(result.chain.map((step) => step.id)).toEqual([...CHAIN_STEP_IDS]);
     expect(result.intake).toBeUndefined();
@@ -162,7 +162,7 @@ describe('the dry-run mirror', () => {
       chain: unknown[];
       intake?: unknown;
     };
-    expect(raw.chain).toHaveLength(14);
+    expect(raw.chain).toHaveLength(15);
     expect('intake' in raw).toBe(false);
   });
 

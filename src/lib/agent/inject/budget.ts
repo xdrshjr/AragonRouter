@@ -156,7 +156,7 @@ function allocateCapability(
   const pool = Math.min(input.limits.capabilityUnits ?? 0, room);
   const headUnits = unitsOf(cap.head);
   if (headUnits > pool) return degradeCapability(cap, plan);
-  if (cap.mode === 'continue' || cap.mode === 'pointer') {
+  if (cap.mode === 'continue' || cap.mode === 'pointer' || cap.mode === 'menu') {
     ledger.spend(headUnits);
     // The head is the whole text: it is charged once, to the first capability it names.
     cap.ids.forEach((id, index) => plan.capability.push({ id, units: index === 0 ? headUnits : 0, form: 'text' }));

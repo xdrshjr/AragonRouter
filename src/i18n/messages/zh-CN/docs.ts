@@ -85,6 +85,10 @@ export const docs: Record<keyof typeof EnDocs, string> = {
     '发送 x-aragon-capabilities: off 可对单次请求关闭这段说明（x-aragon-agent: off 会关闭全部加持）。成员可在 Agent 设置中关闭它；它依赖「反思」处于开启状态。附加了说明时，响应头 x-aragon-agent 会追加 capability=<n>。',
   'docs.capabilityHints.triage':
     '任务分诊：当带 shell 或脚本执行器的客户端发来新任务时，路由站可以在同一个请求里就这个任务问一次快速模型，于是关键词表看不见的需求（例如需要主视觉的落地页）也会附在这个请求上。路由站最多等待快速模型一段有限时间（waitMs，默认 2.5 秒）；关键词表已命中时，分诊转到后台，结论随下一个请求送达。响应头 x-aragon-agent 会追加 triage=<结果> 段，取值只有五个词：hit、none、timeout、late、detached。Agent 还没调用该能力时，会补发简短的提醒块重复调用形状（12 个请求内最多 5 次），因为这段说明不在你的客户端历史里。每个被分诊的任务消耗一次快速模型调用，并把任务文本发给快速模型的供应商；看起来像密钥的文本会被跳过。真实客户端是否照着这段说明去调，路由站并未验证。',
+  'docs.capabilityHints.menu':
+    '当带 shell 或脚本工具的客户端把一个任务发到网关，而没有更具体的内容替这个任务说话时，网关会附上一块简短的确定性菜单（不超过 320 字符，每个任务至多一次），只列出这把 Key 当前能用的能力与各自的 HTTP 路径。它不需要快速模型、不产生等待，也不携带通行证：用的是这条 LLM 连接的同一把 API Key，形状见 GET /api/v1/capabilities。它只是背景知识，所以只说「需要时再调用」。部署可以关掉它，关掉后每个请求都与这块出现之前逐字节相同。',
+  'docs.capabilityHints.closure':
+    '能力调用失败后，网关会对该任务的下一个请求补一块最有可能改变 Agent 下一步动作的内容，依据工具结果里的错误码选择：通行证过期就换一枚新的；请求体不对就补一次字段表（每个任务一次）；被限流或配额用尽就补一句「稍后再试」并安静若干轮；这把 Key 永远调不通就补一句终态并把 Studio 作为出口。响应头 x-aragon-agent 的形状不变；块按任务设上限，绝不重复自己。网关未验证真实客户端是否会把它读取的错误体回显出来。',
   'docs.capabilityHints.shell':
     '调用行跟随客户端暴露的 shell。只有 PowerShell 时它写作：使用 curl.exe（不是 curl 别名）或 Invoke-RestMethod，把 JSON 请求体写入文件，再用 --data-binary "@file.json" 发送。x-aragon-capabilities: off 仍会关闭这里描述的一切，包括分诊与提醒。',
   'docs.capabilityHints.guide':

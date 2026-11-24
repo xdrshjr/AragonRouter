@@ -11,10 +11,15 @@ import {
   OriginSection,
   PassSection,
   SourcesSection,
+  SwitchRow,
+  type SectionProps,
 } from '@/components/console/intelligence/capability/CapabilitySettingsParts';
-import type {
-  CapabilitySettings,
-  CapabilitySnapshot,
+import {
+  CAPABILITY_BOUNDS,
+  type CapabilitySettings,
+  type CapabilitySnapshot,
+  type FailureRecoverySettings,
+  type MenuSettings,
 } from '@/components/console/intelligence/capability/capability-types';
 import {
   capabilityPatchOf,
@@ -24,6 +29,7 @@ import {
 } from '@/components/console/intelligence/capability/capability-view';
 import type { SaveConfig } from '@/components/console/intelligence/intelligence-types';
 import { useIntelligenceToasts } from '@/components/console/intelligence/use-intelligence-toast';
+import { NumberField } from '@/components/console/intelligence/NumberField';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { useI18n } from '@/i18n/LocaleProvider';
@@ -80,6 +86,74 @@ function SaveBar({ isDirty, canSave, isSaving, onSave, onRevert }: SaveBarProps)
         </span>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The two round-3 switches (spec CG 6.1): the deterministic arrival menu and the failure closure.
+ * Both are independent of the triage: a deployment without a fast model still gets the menu.
+ */
+function ClosureSection({ draft, change }: SectionProps): ReactNode {
+  const { t } = useI18n();
+  const setMenu = (next: Partial<MenuSettings>): void => {
+    change({ menu: { ...draft.menu, ...next } });
+  };
+  const setRecovery = (next: Partial<FailureRecoverySettings>): void => {
+    change({ failureRecovery: { ...draft.failureRecovery, ...next } });
+  };
+  return (
+    <fieldset className="space-y-2" data-capability-closure={draft.menu.enabled ? 'on' : 'off'}>
+      <legend className="label-caps mb-1">{t('intelligence.capability.closureTitle')}</legend>
+      <SwitchRow
+        label={t('intelligence.capability.menuLabel')}
+        hint={t('intelligence.capability.menuHint')}
+        checked={draft.menu.enabled}
+        onChange={(enabled) => {
+          setMenu({ enabled });
+        }}
+      />
+      <div className="max-w-xs pl-[46px]">
+        <NumberField
+          label={t('intelligence.capability.menuMaxIdsLabel')}
+          hint={t('intelligence.capability.menuMaxIdsHint')}
+          value={draft.menu.maxIds}
+          bounds={CAPABILITY_BOUNDS.menuMaxIds}
+          disabled={!draft.menu.enabled}
+          onChange={(maxIds) => {
+            setMenu({ maxIds });
+          }}
+        />
+      </div>
+      <SwitchRow
+        label={t('intelligence.capability.recoveryLabel')}
+        hint={t('intelligence.capability.recoveryHint')}
+        checked={draft.failureRecovery.enabled}
+        onChange={(enabled) => {
+          setRecovery({ enabled });
+        }}
+      />
+      <SwitchRow
+        label={t('intelligence.capability.recoveryEscalateLabel')}
+        hint={t('intelligence.capability.recoveryEscalateHint')}
+        checked={draft.failureRecovery.escalate}
+        disabled={!draft.failureRecovery.enabled}
+        onChange={(escalate) => {
+          setRecovery({ escalate });
+        }}
+      />
+      <div className="max-w-xs pl-[46px]">
+        <NumberField
+          label={t('intelligence.capability.recoveryMuteLabel')}
+          hint={t('intelligence.capability.recoveryMuteHint')}
+          value={draft.failureRecovery.muteTurns}
+          bounds={CAPABILITY_BOUNDS.recoveryMuteTurns}
+          disabled={!draft.failureRecovery.enabled}
+          onChange={(muteTurns) => {
+            setRecovery({ muteTurns });
+          }}
+        />
+      </div>
+    </fieldset>
   );
 }
 
@@ -162,6 +236,7 @@ export function CapabilitySettingsCard(props: CapabilitySettingsCardProps): Reac
           fastTimeoutMs={fastTimeoutMs}
           onGoToFastModel={onGoToFastModel}
         />
+        <ClosureSection draft={draft} change={change} />
         <PassSection draft={draft} change={change} />
         <OriginSection
           draft={draft}

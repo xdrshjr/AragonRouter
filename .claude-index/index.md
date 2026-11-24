@@ -759,7 +759,7 @@ Entry: `scripts/start-dev.ps1`
 
 ### src/components/console/api/（唯一 HTTP 客户端，35 个文件，C-TRIVIAL-EXPORTS）
 
-每个文件的行数（换行符口径，与 `config.md` 同一口径，`tests/users-admin-ui/readme-contract.test.ts` 会复算）：`barrel`(447) · `admin`(414) · `agent`(340) · `agent-feedback`(21) · `agent-shapes`(391) · `airports`(267) · `airports-shapes`(328) · `alerts`(77) · `auth`(128) · `billing`(171) · `billing-admin`(318) · `billing-admin-shapes`(449) · `billing-readers`(54) · `billing-shapes`(395) · `capability`(288) · `capability-media`(121) · `capability-media-shapes`(192) · `capability-pool-shapes`(232) · `capability-query`(32) · `capability-shapes`(270) · `credential-ops`(261) · `credentials`(483) · `guidance`(211) · `intelligence`(242) · `intelligence-capability`(201) · `intelligence-effect`(97) · `intelligence-probe`(28) · `intelligence-shapes`(450) · `intelligence-user-shapes`(116) · `me`(324) · `media`(183) · `media-shapes`(342) · `media-types`(128) · `routes`(253) · `shapes`(40) · `skill-install`(78) · `transport`(441)。其中 `barrel` 即 `index.ts`。
+每个文件的行数（换行符口径，与 `config.md` 同一口径，`tests/users-admin-ui/readme-contract.test.ts` 会复算）：`barrel`(447) · `admin`(414) · `agent`(340) · `agent-feedback`(21) · `agent-shapes`(391) · `airports`(267) · `airports-shapes`(328) · `alerts`(77) · `auth`(128) · `billing`(171) · `billing-admin`(318) · `billing-admin-shapes`(449) · `billing-readers`(54) · `billing-shapes`(395) · `capability`(288) · `capability-media`(121) · `capability-media-shapes`(192) · `capability-pool-shapes`(232) · `capability-query`(32) · `capability-shapes`(270) · `credential-ops`(261) · `credentials`(483) · `guidance`(211) · `intelligence`(242) · `intelligence-capability`(212) · `intelligence-effect`(97) · `intelligence-probe`(28) · `intelligence-shapes`(463) · `intelligence-user-shapes`(116) · `me`(324) · `media`(183) · `media-shapes`(342) · `media-types`(128) · `routes`(253) · `shapes`(40) · `skill-install`(78) · `transport`(441)。其中 `barrel` 即 `index.ts`。
 
 | File | Description |
 |------|-------------|
@@ -1197,7 +1197,7 @@ Entry: `scripts/start-dev.ps1`
 | package.json | 脚本：`dev` / `build` / `start` / `typecheck` / `test`（= `vitest run`）/ `test:watch`；Node >= 22.5 |
 | design/README.md | 品牌资产流水线的完整说明：产物清单、三种生成通道的取舍、流水线原理与数值阈值 |
 | .env.example | 环境变量模板：`ADMIN_PASSWORD`、`SESSION_SECRET`（遗留）、`ENCRYPTION_KEY`、`DATABASE_PATH` + 可选 `MAX_REQUEST_BODY_BYTES` / `MAX_BUFFERED_RESPONSE_BYTES` / `COOKIE_SECURE` + C-EGRESS 的 18 条 `AIRPORT_*` / `EGRESS_*`（见 README §14）+ AI 媒体面的 17 条 `MEDIA_*`（均可缺省，越界值回落默认，见 README §16.7） |
-| README.md | 中文主文档（2800 行；章节号 1–19，与本文引用的 `§n` 一致）：架构、目录、环境变量、API 与 curl、**§7 用户系统**、**§8 用户档位与模型授权**、**§9 模型路由（虚拟模型 / 聚合模型）**、§10 故障排查、§11 安全说明、§12 品牌资源与图标流水线、§13 已知限制、**§14 机场节点池与出网 Egress**、**§15 界面语言与中英双语（i18n）**、**§16 AI 媒体能力（图片 / 视频 / 语音 / 检索）**、**§19 落地页（`/`）与 RSI进化 命名** |
+| README.md | 中文主文档（2815 行；章节号 1–19，与本文引用的 `§n` 一致）：架构、目录、环境变量、API 与 curl、**§7 用户系统**、**§8 用户档位与模型授权**、**§9 模型路由（虚拟模型 / 聚合模型）**、§10 故障排查、§11 安全说明、§12 品牌资源与图标流水线、§13 已知限制、**§14 机场节点池与出网 Egress**、**§15 界面语言与中英双语（i18n）**、**§16 AI 媒体能力（图片 / 视频 / 语音 / 检索）**、**§19 落地页（`/`）与 RSI进化 命名** |
 | .claude-index/config.md | 索引配置 + **超阈值文件处置登记**（两处源文件已拆分、测试文件补登）+ 全仓统一的行数口径 |
 
 ### 第三轮新增文件（Iteration 3/3；W3-1 … W3-7）
@@ -1336,8 +1336,9 @@ npm run typecheck                                     # tsc --noEmit
 | lexicon-{types,zh,en}.ts · intent.ts | 中英词表（强命中 + 反例，纯数据）与 `detectIntent`：只读用户新输入、跳过代码围栏、构建功能措辞全局反例 |
 | executors.ts · origin.ts | `classifyExecutor`（shell / script / get_only / none）与未分类工具名有界计数；`resolveOrigin`（`publicOrigin` 优先，否则 `Host` + `X-Forwarded-Proto`，校验失败 = 不发卡） |
 | card.ts · plan.ts · state.ts · types.ts | L1 / L1b / 指针渲染（动态值走白名单字符集；第二轮增指令式头 `cap-v2`、`reminder` 补发块与 PowerShell 的 `Call from`）；`planCapabilityHints` 唯一入口（词表 ∪ NeedStore ∪ 任务账本补发 ∪ 续接 ∪ 通行证过期恢复）；会话状态 LRU（含任务账本与到达记录）；共享类型 |
+| menu.ts · failure.ts · usage-trace.ts | 第三轮（能力调用闭环）：`planCapabilityMenu` 的 9 道门与确定性菜单（≤320 字符、每任务一次、**不铸通行证**，`menuContext` 只解析 ORIGIN）；`classifyMediaFailure` 把 `MEDIA_ERROR_CODES` 的 28 个码穷举成 recover / escalate / wait / terminal / silent，`mediaCodeOf` 从未截断的工具结果里抽取错误码；`calledSince` 用 `request_logs` 的一条只读索引查询复核「真的调过」，数据库异常 fail-open |
 | need-line.ts · needs.ts · duty.ts · gap.ts | 快速模型第二职责：`NEED:` 末行解析、独立于评审槽位的 `NeedStore`、反思目录、缺口检测（无需快速模型） |
-| shell.ts · chain.ts | 第二轮：`shellFlavorOf`（posix / powershell 风味，只换卡里的 `Call from` 一行）；`explainCapabilityChain`（14 步闸门链路，全部列出而非只列首个否决，纯读） |
+| shell.ts · chain.ts | 第二轮：`shellFlavorOf`（posix / powershell 风味，只换卡里的 `Call from` 一行）；`explainCapabilityChain`（15 步闸门链路，全部列出而非只列首个否决，纯读） |
 | intake/{arrival,plan,prompt,parse,run,ticket,memory,guard}.ts | 第二轮入口分诊（README §17.11.1）：到达判定与哈希、12 道闸门与 `wait / detached / reuse / join` 四种模式、分诊提示（`intake-v1-2026-11`）、`parseIntakeReply` 与 `sanitizeUseNote`（白名单 + 领域词绑定）、`runIntake` 与晚到寄存、等待票据与后台入队、会话内任务去重、冷却器；零 DDL、零路由（路由仍 174、表仍 50） |
 | guide.ts · dry-run.ts · admin.ts · stats.ts · adoption.ts | L2 指南渲染、管理员演练与快照、`agent_capability_daily` 读写、采纳率重算（纯聚合 SQL，无 user_id） |
 | `src/lib/media/pass.ts` | `arp1.` 能力通行证（HMAC 无状态、域隔离密钥）：铸造与纯函数校验，**不** import `lib/agent/**`；接入点是 `authorizeMediaCaller(request, {allowPass})`（默认拒绝，路由显式开启）、`ownsRecord`（通行证分支在管理员短路之前）、`authorizeCapabilityAccess`（作用域） |

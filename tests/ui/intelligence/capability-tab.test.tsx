@@ -18,7 +18,23 @@ import {
   tabSearch,
 } from '@/components/console/intelligence/intelligence-view';
 import { en, renderZh } from '../support/i18n';
-import { rowFixture, settingsFixture, snapshotFixture } from './support/capability-fixtures';
+import {
+  CHAIN_STEP_KEYS,
+  MODE_KEYS,
+  SOURCE_KEYS,
+} from '@/components/console/intelligence/capability/capability-copy';
+import { CapabilityDryRunResultView } from '@/components/console/intelligence/capability/CapabilityDryRunResult';
+import {
+  CAPABILITY_BOUNDS,
+  CHAIN_STEP_IDS,
+  DEFAULT_CAPABILITY_SETTINGS,
+} from '@/components/console/intelligence/capability/capability-types';
+import {
+  dryRunFixture,
+  rowFixture,
+  settingsFixture,
+  snapshotFixture,
+} from './support/capability-fixtures';
 import { danglingReferences, textOf } from './support/markup';
 
 const NOOP = (): void => undefined;
@@ -136,5 +152,78 @@ describe('loaded', () => {
     );
     expect(html).toContain('能力感知');
     expect(html).toContain('前往配置');
+  });
+});
+
+describe('the arrival menu and the failure closure (AC-CG-15, AC-CG-17)', () => {
+  it('renders both switches and the menu limit', () => {
+    const html = render({ snapshot: snapshotFixture(), isRefreshing: false, error: null });
+    expect(html).toContain('data-capability-closure="on"');
+    expect(textOf(html)).toContain(en('intelligence.capability.menuLabel'));
+    expect(textOf(html)).toContain(en('intelligence.capability.recoveryLabel'));
+    expect(textOf(html)).toContain(en('intelligence.capability.recoveryEscalateLabel'));
+    expect(textOf(html)).toContain(en('intelligence.capability.menuMaxIdsLabel'));
+  });
+
+  it('starts from the defaults the server starts from', () => {
+    expect(DEFAULT_CAPABILITY_SETTINGS.menu).toEqual({
+      enabled: true,
+      maxIds: 3,
+      minCjkChars: 3,
+      minChars: 8,
+    });
+    expect(DEFAULT_CAPABILITY_SETTINGS.failureRecovery).toEqual({
+      enabled: true,
+      muteTurns: 2,
+      escalate: true,
+    });
+    expect(CAPABILITY_BOUNDS.menuMaxIds).toEqual({ min: 1, max: 3 });
+  });
+
+  it('shows the arrival menu as a source of its own in the distribution', () => {
+    const html = render({
+      snapshot: snapshotFixture({
+        bySource: { lexicon: 4, reflection: 0, gap: 0, sticky: 0, intake: 0, menu: 9 },
+      }),
+      isRefreshing: false,
+      error: null,
+    });
+    expect(html).toContain('data-distribution="menu"');
+    expect(textOf(html)).toContain(en('intelligence.capability.sourceMenu'));
+  });
+
+  it('renders the menu decision of a dry run in both of its shapes', () => {
+    const shown = renderToStaticMarkup(
+      <CapabilityDryRunResultView
+        result={dryRunFixture({ menu: { wouldShow: true, reason: null, ids: ['ai_image'] } })}
+        budgetUnits={2000}
+      />,
+    );
+    expect(textOf(shown)).toContain(en('intelligence.capability.menuDecisionShow'));
+    const hidden = renderToStaticMarkup(
+      <CapabilityDryRunResultView
+        result={dryRunFixture({
+          menu: { wouldShow: false, reason: 'capability_menu_no_arrival', ids: [] },
+        })}
+        budgetUnits={2000}
+      />,
+    );
+    expect(textOf(hidden)).toContain(en('intelligence.capability.reasonMenuNoArrival'));
+  });
+
+  it('names the fifteenth gate and gives every gate a label and a reason', () => {
+    expect(CHAIN_STEP_IDS).toHaveLength(15);
+    expect(CHAIN_STEP_IDS[CHAIN_STEP_IDS.length - 1]).toBe('menu');
+    expect(Object.keys(CHAIN_STEP_KEYS).sort()).toEqual([...CHAIN_STEP_IDS].sort());
+    for (const id of CHAIN_STEP_IDS) {
+      expect(en(CHAIN_STEP_KEYS[id].label).length, id).toBeGreaterThan(0);
+      expect(en(CHAIN_STEP_KEYS[id].reason).length, id).toBeGreaterThan(0);
+    }
+    expect(en(CHAIN_STEP_KEYS.menu.label)).toBe('A task arrival gets the capability menu');
+  });
+
+  it('gives the arrival menu its own mode label and source label', () => {
+    expect(en(MODE_KEYS.menu)).toBe('arrival menu');
+    expect(en(SOURCE_KEYS.menu)).toBe('arrival menu');
   });
 });

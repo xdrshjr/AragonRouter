@@ -17,9 +17,10 @@ import { getUserById } from '@/lib/users';
 import type { UserTier } from '@/lib/types';
 
 /**
- * The 14 gates between "an Agent sends a request" and "its Agent receives a capability card", in
- * the order a request meets them (spec CA2 15.4.11). `code` is a stable string, never free text:
- * the console turns it into a sentence. Where a code names a `SkipReason`, it is that same word.
+ * The 15 gates between "an Agent sends a request" and "its Agent receives a capability card or the
+ * arrival menu", in the order a request meets them (spec CA2 15.4.11, spec CG 6.5). `code` is a
+ * stable string, never free text: the console turns it into a sentence. Where a code names a
+ * `SkipReason`, it is that same word.
  */
 export type ChainStepId =
   | 'layer'
@@ -35,7 +36,8 @@ export type ChainStepId =
   | 'fast_model'
   | 'breaker'
   | 'usable_capability'
-  | 'executor';
+  | 'executor'
+  | 'menu';
 
 export interface ChainStep {
   id: ChainStepId;
@@ -188,6 +190,21 @@ function executorStep(ctx: Context): ChainStep {
 }
 
 /**
+ * The 15th step (spec CG 6.5): would a new task of this shape get the deterministic menu? The
+ * chain has no conversation text, so it judges the switches, the origin, the usable set and the
+ * executor; `no_arrival` and `already_shown` belong to a live request and are never reported here.
+ */
+function menuStep(ctx: Context): ChainStep {
+  if (!ctx.config.capability.menu.enabled) return fail('menu', 'off');
+  if (originStep(ctx).state === 'fail') return fail('menu', 'no_origin');
+  if (usableStep(ctx).state === 'fail') return fail('menu', 'no_usable');
+  const executor = executorStep(ctx);
+  if (executor.state === 'fail') return fail('menu', 'no_executor');
+  if (executor.state === 'not_applicable') return notApplicable('menu', executor.code);
+  return pass('menu');
+}
+
+/**
  * Judge every gate on its own, in the order of the table above, and list all of them: unlike
  * `resolveAgentPlan`, which stops at its first veto, the administrator sees every closed gate at
  * once. It reads exactly what `resolveAgentPlan` and `decideCapability` read and writes nothing
@@ -220,5 +237,6 @@ export function explainCapabilityChain(input: ChainInput): ChainStep[] {
     breakerStep(ctx),
     usableStep(ctx),
     executorStep(ctx),
+    menuStep(ctx),
   ];
 }

@@ -125,6 +125,8 @@ export function normalizeCapabilitySettings(raw: unknown): CapabilitySettings {
   const sources = rec(r.sources);
   const pass = rec(r.pass);
   const intake = rec(r.intake);
+  const menu = rec(r.menu);
+  const recovery = rec(r.failureRecovery);
   const exclude = Array.isArray(r.exclude) ? r.exclude : [];
   return {
     enabled: bool(r.enabled, d.enabled),
@@ -147,6 +149,17 @@ export function normalizeCapabilitySettings(raw: unknown): CapabilitySettings {
       waitMs: num(intake.waitMs, d.intake.waitMs),
       detachOnLexiconHit: bool(intake.detachOnLexiconHit, d.intake.detachOnLexiconHit),
       followThrough: bool(intake.followThrough, d.intake.followThrough),
+    },
+    menu: {
+      enabled: bool(menu.enabled, d.menu.enabled),
+      maxIds: num(menu.maxIds, d.menu.maxIds),
+      minCjkChars: num(menu.minCjkChars, d.menu.minCjkChars),
+      minChars: num(menu.minChars, d.menu.minChars),
+    },
+    failureRecovery: {
+      enabled: bool(recovery.enabled, d.failureRecovery.enabled),
+      muteTurns: num(recovery.muteTurns, d.failureRecovery.muteTurns),
+      escalate: bool(recovery.escalate, d.failureRecovery.escalate),
     },
   };
 }

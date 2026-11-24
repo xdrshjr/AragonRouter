@@ -23,12 +23,22 @@ export function setupReadyMedia(): { userId: string } {
   return { userId: createMemberUser('carol').id };
 }
 
+/**
+ * The capability layer with the round-2 shape: the deterministic arrival menu and the failure
+ * closure are **off** unless a test turns them on, because these suites assert round-2 card and
+ * reminder bytes. `menu.test.ts` and the closure suites opt in through the same patch.
+ */
 export function enableCapability(patch: Record<string, unknown> = {}): void {
   saveAgentConfig(
     mergeAgentConfig(loadAgentConfig(), {
       enabled: true,
       defaults: { reflection: true },
-      capability: { enabled: true, ...patch },
+      capability: {
+        enabled: true,
+        menu: { enabled: false },
+        failureRecovery: { enabled: false },
+        ...patch,
+      },
     }),
   );
 }

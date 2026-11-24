@@ -1,6 +1,6 @@
 import { AGENT_LIMITS } from '@/lib/agent/limits';
 import type { CapabilitySource } from '@/lib/agent/capability/types';
-import type { CapabilityId } from '@/lib/media/types';
+import type { CapabilityId, MediaErrorCode } from '@/lib/media/types';
 
 /** What one task still owes the Agent: the capabilities judged necessary and the reminders spent. */
 export interface TaskLedger {
@@ -11,6 +11,15 @@ export interface TaskLedger {
   source: CapabilitySource;
   reminders: number;
   lastReminderTurn: number;
+  /* ---- round 3 (spec CG 4.5) ---- */
+  /** Failure actions already spent on this task: at most 1 escalate, 3 wait, 1 terminal. */
+  escalations: number;
+  waits: number;
+  terminal: boolean;
+  /** The media error code this task last answered (`null`: none since the card). */
+  lastError: MediaErrorCode | null;
+  /** Reminders are muted until this turn (a `wait` action buys silence). */
+  mutedUntilTurn: number;
 }
 
 /** What the gateway already told one conversation (spec CA 5.11). */
@@ -24,6 +33,8 @@ export interface CapabilityState {
   task: TaskLedger | null;
   /** The latest task arrival; every arrival replaces it, so a stale answer can be told apart. */
   arrival: { hash: string; turn: number } | null;
+  /** The last task that received the deterministic menu (`null`: none). One menu per task hash. */
+  menu: { hash: string; atMs: number; turn: number } | null;
 }
 
 interface Slot {
@@ -32,7 +43,7 @@ interface Slot {
 }
 
 function fresh(): CapabilityState {
-  return { shown: {}, sticky: null, refreshes: 0, task: null, arrival: null };
+  return { shown: {}, sticky: null, refreshes: 0, task: null, arrival: null, menu: null };
 }
 
 function copyOf(state: CapabilityState): CapabilityState {
@@ -42,6 +53,7 @@ function copyOf(state: CapabilityState): CapabilityState {
     refreshes: state.refreshes,
     task: state.task ? { ...state.task, ids: [...state.task.ids] } : null,
     arrival: state.arrival ? { ...state.arrival } : null,
+    menu: state.menu ? { ...state.menu } : null,
   };
 }
 

@@ -30,7 +30,7 @@ const busy = snapshotFixture({
     rowFixture({ id: 'tts', hints: MIN_HINTS_FOR_RATE - 1, followed: 5 }),
     rowFixture({ id: 'ai_video', hints: 0, followed: 0, unmet: 4 }),
   ],
-  bySource: { lexicon: 70, reflection: 20, gap: 10, sticky: 0, intake: 0 },
+  bySource: { lexicon: 70, reflection: 20, gap: 10, sticky: 0, intake: 0, menu: 0 },
   executors: {
     counts: { shell: 60, script: 0, get_only: 25, none: 15 },
     unclassified: [{ name: 'mcp__ide__runTask', count: 12 }],

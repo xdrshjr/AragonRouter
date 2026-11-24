@@ -2,6 +2,7 @@ import { AGENT_LIMITS } from '@/lib/agent/limits';
 import { stripClientEnvelopes } from '@/lib/agent/digest/envelopes';
 import { looksLikeToolError } from '@/lib/agent/digest/tool-error';
 import { mediaTraceOf, type ParsedMessage } from '@/lib/agent/digest/messages-anthropic';
+import { mediaCodeOf } from '@/lib/agent/capability/failure';
 import { clip, singleLine } from '@/lib/agent/text';
 import type { NeutralMessage, ToolCallSketch } from '@/lib/agent/types';
 
@@ -76,6 +77,8 @@ export function parseOpenAiMessage(raw: unknown): ParsedMessage | null {
   const textBlocks = parts.map((part) => (role === 'user' ? stripClientEnvelopes(part) : singleLine(part)));
   const fullText = textBlocks.filter((text) => text.length > 0).join(' ').trim();
   if (role === 'tool') {
+    const full = parts.join('\n');
+    const mediaCode = mediaCodeOf(full);
     const message: NeutralMessage = {
       role,
       text: '',
@@ -83,8 +86,9 @@ export function parseOpenAiMessage(raw: unknown): ParsedMessage | null {
       toolResults: [
         {
           id: str(record.tool_call_id) || null,
-          isError: looksLikeToolError(parts.join('\n')),
+          isError: looksLikeToolError(full),
           preview: clip(singleLine(parts.join(' ')), AGENT_LIMITS.toolResultPreviewChars),
+          ...(mediaCode ? { mediaCode } : {}),
         },
       ],
     };

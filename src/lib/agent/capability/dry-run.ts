@@ -4,6 +4,7 @@ import { intakeCatalogue } from '@/lib/agent/capability/duty';
 import { classifyExecutor, type ExecutorClass } from '@/lib/agent/capability/executors';
 import { detectIntent } from '@/lib/agent/capability/intent';
 import { runIntake, type IntakeDeps, type IntakeVerdict } from '@/lib/agent/capability/intake/run';
+import { describeMenuDecision, type MenuDecision } from '@/lib/agent/capability/menu';
 import { planCapabilityHints } from '@/lib/agent/capability/plan';
 import type { CapabilityMode } from '@/lib/agent/capability/types';
 import { loadAgentConfig, type AgentConfig } from '@/lib/agent/config';
@@ -13,6 +14,7 @@ import { resolveFastTarget } from '@/lib/agent/fast/target';
 import { assembleInjection } from '@/lib/agent/inject/assemble';
 import { AGENT_LIMITS, CAPABILITY_LIMITS } from '@/lib/agent/limits';
 import { getModelPolicy, policyKey } from '@/lib/agent/policy-repo';
+import type { TriageOutcome } from '@/lib/agent/turn-types';
 import type { AgentPlan, NeutralConversation, ResolvedFastTarget } from '@/lib/agent/types';
 import type { CapabilityId } from '@/lib/media/types';
 import { USER_TIERS, type UserTier } from '@/lib/types';
@@ -60,6 +62,8 @@ export interface CapabilityDryRunDto {
   reasons: string[];
   /** Every gate between a request and a card, each judged on its own (always present). */
   chain: ChainStep[];
+  /** What the deterministic arrival menu would do for this sentence (spec CG 4.7.5). */
+  menu: MenuDecision;
   /** Only when `askFast` was true. */
   intake?: CapabilityDryRunIntake;
 }
@@ -156,7 +160,15 @@ function reasonsOf(dto: Pick<CapabilityDryRunDto, 'hits' | 'usable' | 'unmet' | 
 interface TriageInput {
   needs: ReadonlyMap<CapabilityId, 'intake'>;
   note: string | null;
+  /** The verdict as the planner sees it; only the menu reads it. */
+  outcome: TriageOutcome | null;
 }
+
+/**
+ * The dry run is a preview: nothing is remembered, so a synthetic conversation key is safe and it
+ * is what lets the menu decision render (the menu remembers one per task, which needs a key).
+ */
+const DRY_RUN_CONV_KEY = 'dry-run';
 
 interface PlacedBlock {
   /** `null` when nothing would be sent. */
@@ -179,9 +191,10 @@ function placeBlock(
     conv,
     config,
     request: http,
-    convKey: null,
+    convKey: DRY_RUN_CONV_KEY,
     needs: triage?.needs ?? null,
     note: triage?.note ?? null,
+    triage: triage?.outcome ?? null,
     preview: true,
   });
   const assembly = assembleInjection({ plan, conv, config, review: null, capability: outcome.plan, notice: null });
@@ -214,11 +227,21 @@ export function dryRunCapability(
   const usable = hits.map((hit) => hit.id).filter((id) => ready.has(id));
   const unmet = hits.map((hit) => hit.id).filter((id) => !ready.has(id));
   const base = { hits, executor, usable, unmet, mode: block.mode };
+  const menu = describeMenuDecision({
+    plan,
+    conv,
+    config,
+    convKey: DRY_RUN_CONV_KEY,
+    triage: null,
+    request: http,
+    preview: true,
+  });
   return {
     ...base,
     envelope: block.envelope,
     units: block.units,
     reasons: reasonsOf(base),
+    menu,
     chain: explainCapabilityChain({
       modelKey: request.modelKey ?? '',
       keyId: request.keyId,
@@ -338,7 +361,9 @@ async function trialIntake(
           { callFast: deps.callFast },
         );
   const needs = new Map(verdict.needs.map((id) => [id, 'intake' as const]));
-  const block = placeBlock(request, http, config, { needs, note: verdict.note });
+  const outcome: TriageOutcome | null =
+    verdict.kind === 'need' ? 'hit' : verdict.kind === 'none' ? 'none' : null;
+  const block = placeBlock(request, http, config, { needs, note: verdict.note, outcome });
   return {
     kind: verdict.kind,
     needs: [...verdict.needs],

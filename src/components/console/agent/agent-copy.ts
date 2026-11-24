@@ -248,6 +248,7 @@ export const CAPABILITY_MODE_KEYS: Readonly<Record<CapabilityMode, MessageKey>> 
   continue: 'agent.capability.modeContinue',
   pointer: 'agent.capability.modePointer',
   reminder: 'agent.capability.modeReminder',
+  menu: 'agent.capability.modeMenu',
 };
 
 const CAPABILITY_SOURCE_KEYS: Readonly<Record<string, MessageKey>> = {
@@ -256,6 +257,7 @@ const CAPABILITY_SOURCE_KEYS: Readonly<Record<string, MessageKey>> = {
   gap: 'agent.capability.sourceGap',
   sticky: 'agent.capability.sourceSticky',
   intake: 'agent.capability.sourceIntake',
+  menu: 'agent.capability.sourceMenu',
 };
 
 /** The name of a capability id, or the id itself for one this console does not know. */

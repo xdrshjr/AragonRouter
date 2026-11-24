@@ -23,9 +23,17 @@ const ACKNOWLEDGEMENTS: ReadonlySet<string> = new Set([
 
 const EDGE_PUNCTUATION = /^[\s\p{P}\p{S}]+|[\s\p{P}\p{S}]+$/gu;
 
-function isSubstantial(text: string): boolean {
+/** The arrival thresholds: the triage's defaults, or the menu's own (spec CG 4.3, CG-5). */
+export interface ArrivalThreshold {
+  minChars?: number;
+  minCjkChars?: number;
+}
+
+function isSubstantial(text: string, threshold: ArrivalThreshold): boolean {
   const cjk = text.match(CJK)?.length ?? 0;
-  return text.trim().length >= CAPABILITY_LIMITS.taskMinChars || cjk >= CAPABILITY_LIMITS.taskMinCjkChars;
+  const minChars = threshold.minChars ?? CAPABILITY_LIMITS.taskMinChars;
+  const minCjkChars = threshold.minCjkChars ?? CAPABILITY_LIMITS.taskMinCjkChars;
+  return text.trim().length >= minChars || cjk >= minCjkChars;
 }
 
 function isGatewayCommand(text: string): boolean {
@@ -43,10 +51,13 @@ function isAcknowledgement(text: string): boolean {
  * is not a bare "ok". A follow-up in the middle of a session counts, because "now add a
  * voice-over" is how people really talk; whether it needs a capability is the fast model's call.
  */
-export function detectTaskArrival(conv: NeutralConversation): TaskArrival | null {
+export function detectTaskArrival(
+  conv: NeutralConversation,
+  threshold: ArrivalThreshold = {},
+): TaskArrival | null {
   if (conv.tailKind !== 'user_text') return null;
   const text = taskTextOf(conv);
-  if (!isSubstantial(text) || isGatewayCommand(text) || isAcknowledgement(text)) return null;
+  if (!isSubstantial(text, threshold) || isGatewayCommand(text) || isAcknowledgement(text)) return null;
   return {
     hash: sha256Hex(collapseWhitespace(text)).slice(0, 24),
     text,

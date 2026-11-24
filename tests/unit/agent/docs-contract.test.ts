@@ -20,8 +20,8 @@ describe('Agent documentation contract (AC-73)', () => {
     }
   });
 
-  it('has both locales for every new key and the docs version moved to 1.7.0', () => {
-    expect(DOCS_VERSION).toBe('1.7.0');
+  it('has both locales for every new key and the docs version moved past 1.7.0', () => {
+    expect(DOCS_VERSION).toBe('1.8.0');
     for (const key of [...NEW_KEYS, 'docs.agentSectionLink']) {
       expect(en[key as keyof typeof en], key).toBeTruthy();
       expect(zhCN[key as keyof typeof zhCN], key).toBeTruthy();
@@ -44,7 +44,7 @@ describe('Agent documentation contract (AC-73)', () => {
 describe('rendered reference', () => {
   it('carries the new version and the new paragraphs', () => {
     const text = renderReferenceMarkdown('en');
-    expect(text).toContain('docsVersion: 1.7.0');
+    expect(text).toContain('docsVersion: 1.8.0');
     expect(text).toContain('wait=1840');
   });
 });
@@ -81,5 +81,34 @@ describe('capability hints round 2 (AC-CA2-26)', () => {
 
   it('renders the triage paragraph into the English reference', () => {
     expect(renderReferenceMarkdown('en')).toContain('triage=<outcome>');
+  });
+});
+
+describe('capability call closure round 3 (AC-CG-15)', () => {
+  const KEYS = ['docs.capabilityHints.menu', 'docs.capabilityHints.closure'] as const;
+
+  it('adds the menu and closure paragraphs to the one capability-hints section', () => {
+    const sections = getApiDocSections().filter((section) => section.id === 'capability-hints');
+    expect(sections).toHaveLength(1);
+    for (const key of KEYS) {
+      expect(sections[0]?.paragraphKeys).toContain(key);
+      expect(en[key], key).toBeTruthy();
+      expect(zhCN[key], key).toBeTruthy();
+    }
+  });
+
+  it('says the menu is deterministic, once per task and carries no pass', () => {
+    for (const text of [en['docs.capabilityHints.menu'], zhCN['docs.capabilityHints.menu']]) {
+      expect(text).toContain('320');
+      expect(text).toContain('GET /api/v1/capabilities');
+    }
+    expect(en['docs.capabilityHints.menu']).toContain('no fast model');
+    expect(en['docs.capabilityHints.menu']).toContain('no capability pass');
+  });
+
+  it('renders both paragraphs into the English reference', () => {
+    const text = renderReferenceMarkdown('en');
+    expect(text).toContain('under 320 characters');
+    expect(text).toContain('the request fields once per task');
   });
 });

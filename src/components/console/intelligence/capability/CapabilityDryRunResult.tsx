@@ -135,6 +135,20 @@ export function CapabilityDryRunResultView(props: DryRunResultViewProps): ReactN
           <EnvelopeBox envelope={result.envelope} units={result.units} budget={budgetUnits} />
         )}
       </Block>
+      <Block title={t('intelligence.capability.menuDecisionTitle')}>
+        {result.menu.wouldShow ? (
+          <p data-dry-run="menu">
+            {t('intelligence.capability.menuDecisionShow')}{' '}
+            <IdList ids={result.menu.ids} empty={t('intelligence.capability.listNone')} />
+          </p>
+        ) : (
+          <p className="text-xs text-muted" data-dry-run="menu">
+            {t('intelligence.capability.menuDecisionHide', {
+              reason: describeReason(t, result.menu.reason ?? ''),
+            })}
+          </p>
+        )}
+      </Block>
       <Block title={t('intelligence.capability.reasonsTitle')}>
         {result.reasons.length === 0 ? (
           <span className="text-xs text-muted">{t('intelligence.capability.reasonsNone')}</span>

@@ -29,11 +29,13 @@ export const agentCapability = {
   'agent.capability.modeContinue': 'short reminder',
   'agent.capability.modePointer': 'pointer to the Studio',
   'agent.capability.modeReminder': 'task reminder',
+  'agent.capability.modeMenu': 'arrival menu',
   'agent.capability.sourceLexicon': 'word list',
   'agent.capability.sourceReflection': 'review',
   'agent.capability.sourceGap': 'gap check',
   'agent.capability.sourceSticky': 'follow-up',
   'agent.capability.sourceIntake': 'task triage',
+  'agent.capability.sourceMenu': 'arrival menu',
   'agent.capability.runHint': 'Capability hint: {names} · {sources}',
   'agent.capability.needChip': 'Need: {id}',
   'agent.capability.previewNoTriage':

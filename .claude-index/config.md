@@ -60,12 +60,12 @@
 登记人：refactor-split 工作包（2026-10-29），docs-sync 工作包补登测试文件并统一计数口径（同日，评审 rev1）。
 阈值本身**未调整**。
 
-**计数口径（全文档唯一）**：行数 = **换行符个数**，即 `wc -l` 等价口径（`split('\n').length - 1`；只有末行不带换行符时才 +1）。本仓库所有登记过的行数都按这一口径：`README.md` 2800 行、下表 `tests/**` 各行、`scripts/lib/dev-common.ps1` 1416 行都是换行符个数。评审 rev1 指出过本表混用了 `split('\n').length`（拆分后的 13 个源文件行各多 1 行），现已全部改回换行符口径；`tests/users-admin-ui/readme-contract.test.ts` 会按同一口径复算本文件的每一处登记，混用或过期即红。
+**计数口径（全文档唯一）**：行数 = **换行符个数**，即 `wc -l` 等价口径（`split('\n').length - 1`；只有末行不带换行符时才 +1）。本仓库所有登记过的行数都按这一口径：`README.md` 2815 行、下表 `tests/**` 各行、`scripts/lib/dev-common.ps1` 1416 行都是换行符个数。评审 rev1 指出过本表混用了 `split('\n').length`（拆分后的 13 个源文件行各多 1 行），现已全部改回换行符口径；`tests/users-admin-ui/readme-contract.test.ts` 会按同一口径复算本文件的每一处登记，混用或过期即红。
 
 | 文件（拆分前） | 实测行数 | 处置 | 拆分后位置 | 拆分后最大文件 |
 |---|---|---|---|---|
 | `src/lib/model-routes.ts` | 1408 | 已等价拆分，原文件删除 | `src/lib/model-routes/`：`validation.ts` 297 · `repository.ts` 198 · `crud.ts` 291 · `state.ts` 264 · `selection.ts` 414 · `index.ts` 88 | 414 行 |
-| `src/components/console/api.ts` | 1365 | 已等价拆分，原文件删除 | `src/components/console/api/`：`credentials.ts` 483 · `transport.ts` 441 · `admin.ts` 414 · `intelligence-shapes.ts` 450 · `agent-shapes.ts` 391 · `media-shapes.ts` 342 · `agent.ts` 340 · `index.ts` 447 · `airports-shapes.ts` 328 · `me.ts` 324 · `capability.ts` 288 · `capability-shapes.ts` 270 · `airports.ts` 267 · `credential-ops.ts` 261 · `routes.ts` 253 · `intelligence.ts` 242 · `capability-pool-shapes.ts` 232 · `guidance.ts` 211 · `capability-media-shapes.ts` 192 · `media.ts` 183 · `intelligence-capability.ts` 201 · `auth.ts` 128 · `media-types.ts` 128 · `capability-media.ts` 121 · `intelligence-user-shapes.ts` 116 · `intelligence-effect.ts` 97 · `skill-install.ts` 78 · `alerts.ts` 77 · `shapes.ts` 40 · `capability-query.ts` 32 · `intelligence-probe.ts` 28 · `agent-feedback.ts` 21 | 483 行 |
+| `src/components/console/api.ts` | 1365 | 已等价拆分，原文件删除 | `src/components/console/api/`：`credentials.ts` 483 · `transport.ts` 441 · `admin.ts` 414 · `intelligence-shapes.ts` 463 · `agent-shapes.ts` 391 · `media-shapes.ts` 342 · `agent.ts` 340 · `index.ts` 447 · `airports-shapes.ts` 328 · `me.ts` 324 · `capability.ts` 288 · `capability-shapes.ts` 270 · `airports.ts` 267 · `credential-ops.ts` 261 · `routes.ts` 253 · `intelligence.ts` 242 · `capability-pool-shapes.ts` 232 · `guidance.ts` 211 · `capability-media-shapes.ts` 192 · `media.ts` 183 · `intelligence-capability.ts` 212 · `auth.ts` 128 · `media-types.ts` 128 · `capability-media.ts` 121 · `intelligence-user-shapes.ts` 116 · `intelligence-effect.ts` 97 · `skill-install.ts` 78 · `alerts.ts` 77 · `shapes.ts` 40 · `capability-query.ts` 32 · `intelligence-probe.ts` 28 · `agent-feedback.ts` 21 | 483 行 |
 
 > 「实测行数」列的两个拆分前数值按裁决记录原样保留（源文件已删除，无法复算）；可复算的是「拆分后位置」与「拆分后最大文件」两列，它们与上表其余登记一样按换行符口径计。
 

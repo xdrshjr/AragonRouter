@@ -1,4 +1,4 @@
-import type { CapabilityId } from '@/lib/media/types';
+import type { CapabilityId, MediaErrorCode } from '@/lib/media/types';
 import type { Protocol, UserTier } from '@/lib/types';
 
 /** The three augmentations an administrator can switch on per public model. */
@@ -49,7 +49,20 @@ export type SkipReason =
   | 'intake_dedup'
   | 'intake_secret_skip'
   | 'intake_note_rejected'
-  | 'intake_stale';
+  | 'intake_stale'
+  /* ---- round 3 (spec CG 6.2): capability call closure, memory counters only ---- */
+  | 'capability_menu_off'
+  | 'capability_menu_superseded'
+  | 'capability_menu_no_arrival'
+  | 'capability_menu_dedup'
+  | 'capability_menu_empty'
+  | 'capability_failure_recover'
+  | 'capability_failure_escalate'
+  | 'capability_failure_wait'
+  | 'capability_failure_terminal'
+  | 'capability_failure_silent'
+  | 'capability_usage_trace'
+  | 'capability_usage_trace_error';
 
 /** Reasons that are written to the activity stream (everything else is only counted). */
 export const PERSISTED_SKIP_REASONS: readonly SkipReason[] = [
@@ -136,6 +149,12 @@ export interface ToolResultSketch {
   id: string | null;
   isError: boolean;
   preview: string;
+  /**
+   * The media error code found on the untruncated result text at parse time (spec CG 4.4):
+   * `preview` keeps only the first 160 characters, and the code sits *after* `message` in
+   * `{ error: { message, code } }`, so it would otherwise be invisible.
+   */
+  mediaCode?: MediaErrorCode;
 }
 
 export interface NeutralMessage {

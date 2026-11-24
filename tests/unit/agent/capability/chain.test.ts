@@ -38,6 +38,7 @@ const STEP_IDS: ChainStepId[] = [
   'breaker',
   'usable_capability',
   'executor',
+  'menu',
 ];
 
 let world: OpsWorld;
@@ -83,7 +84,7 @@ function dropCaches(): void {
 }
 
 describe('explainCapabilityChain (AC-CA2-19)', () => {
-  it('lists the 14 gates in a fixed order and all of them pass on a fully open set-up', () => {
+  it('lists the 15 gates in a fixed order and all of them pass on a fully open set-up', () => {
     const steps = chainOf();
     expect(steps.map((step) => step.id)).toEqual(STEP_IDS);
     expect(steps.every((step) => step.state === 'pass')).toBe(true);
@@ -113,8 +114,11 @@ describe('explainCapabilityChain (AC-CA2-19)', () => {
     const others = after.filter((step) => step.id !== id);
     const sameBefore = before.filter((step) => step.id !== id);
     // Gates are judged independently: closing one never changes another, except the ones that
-    // are by definition not applicable without it (no fast model -> no breaker to look at).
-    const dependent = new Set<ChainStepId>(id === 'fast_model' ? ['breaker'] : []);
+    // are by definition not applicable without it (no fast model -> no breaker to look at) and the
+    // arrival menu, which needs an origin, a usable capability and an executor (spec CG 6.5).
+    const dependent = new Set<ChainStepId>(
+      id === 'fast_model' ? ['breaker'] : id === 'usable_capability' ? ['menu'] : [],
+    );
     for (const step of others) {
       if (dependent.has(step.id)) continue;
       expect(step).toEqual(sameBefore.find((entry) => entry.id === step.id));
@@ -156,7 +160,10 @@ describe('explainCapabilityChain (AC-CA2-19)', () => {
     setCapabilityEnabled('ai_image', false, 'user:test');
     setCapabilityEnabled('video_search', false, 'user:test');
     dropCaches();
-    expect(failing(chainOf())).toEqual({ usable_capability: 'nothing_usable' });
+    expect(failing(chainOf())).toEqual({
+      usable_capability: 'nothing_usable',
+      menu: 'no_usable',
+    });
   });
 
   describe('subject (dedicated case)', () => {
@@ -215,6 +222,7 @@ describe('explainCapabilityChain (AC-CA2-19)', () => {
       capability_master: 'capability_off',
       fast_model: 'no_fast_model',
       executor: 'capability_no_executor',
+      menu: 'no_executor',
     });
   });
 

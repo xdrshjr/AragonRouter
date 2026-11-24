@@ -180,14 +180,14 @@ function steps(overrides: Partial<Record<ChainStep['id'], ChainStep['state']>> =
 }
 
 describe('the gate-chain panel', () => {
-  it('lists all fourteen gates in order, each with an icon and written state', () => {
+  it('lists all fifteen gates in order, each with an icon and written state', () => {
     const html = renderToStaticMarkup(<ChainResult steps={steps()} failure={null} onGoTab={NOOP} />);
     const ids = [...html.matchAll(/data-chain-step="([a-z_]+)"/g)].map((m) => m[1]);
-    expect(CHAIN_STEP_IDS).toHaveLength(14);
+    expect(CHAIN_STEP_IDS).toHaveLength(15);
     expect(ids).toEqual([...CHAIN_STEP_IDS]);
-    expect(html.match(/<svg/g)?.length).toBe(14);
-    expect(html.match(/aria-hidden="true"/g)?.length).toBeGreaterThanOrEqual(14);
-    expect(textOf(html).split(en('intelligence.capability.chainStatePass')).length - 1).toBe(14);
+    expect(html.match(/<svg/g)?.length).toBe(15);
+    expect(html.match(/aria-hidden="true"/g)?.length).toBeGreaterThanOrEqual(15);
+    expect(textOf(html).split(en('intelligence.capability.chainStatePass')).length - 1).toBe(15);
     expect(html).toContain('<ol');
   });
 
@@ -440,7 +440,9 @@ describe('the triage metrics and the intake source', () => {
 
   it('lists the intake source next to the other sources', () => {
     const html = card(
-      snapshotFixture({ bySource: { lexicon: 5, reflection: 0, gap: 0, sticky: 0, intake: 15 } }),
+      snapshotFixture({
+        bySource: { lexicon: 5, reflection: 0, gap: 0, sticky: 0, intake: 15, menu: 0 },
+      }),
     );
     expect(html).toContain('data-distribution="intake"');
     expect(textOf(html)).toContain(en('intelligence.capability.sourceIntake'));

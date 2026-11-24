@@ -208,11 +208,15 @@ describe('a task arriving through relay() (AC-CA2-2, 5, 8, 17)', () => {
     expect(queryOne<{ n: number }>("SELECT COUNT(*) AS n FROM agent_runs WHERE status = 'advice'")?.n).toBe(0);
   });
 
-  it('treats NEED: none as an answer: no card, no error, one counted call', async () => {
+  it('treats NEED: none as an answer: no card, but the arrival menu (AC-CG-04)', async () => {
     configure();
     fast.reply = 'NEED: none';
     const { sent, header } = await send(taskBody('Refactor the parser module to use iterators'));
-    expect(envelopeOf(sent)).not.toContain('aragon_capabilities');
+    // `none` speaks for the arrival but does not replace it: the deterministic menu still rides
+    // along (spec CG 4.3 gate 2), so the Agent learns what the gateway offers on this task.
+    expect(envelopeOf(sent)).toContain('mode="menu"');
+    expect(envelopeOf(sent)).not.toContain('mode="card"');
+    expect(envelopeOf(sent)).not.toContain('arp1.');
     expect(header).toContain('triage=none');
     expect(counted('capability_need_invalid')).toBe(0);
     expect(intakeRows()[0]?.status).toBe('empty');
@@ -222,7 +226,8 @@ describe('a task arriving through relay() (AC-CA2-2, 5, 8, 17)', () => {
     configure();
     fast.reply = 'Sure! I think the agent needs an image.';
     const { sent, header } = await send(taskBody(LANDING));
-    expect(envelopeOf(sent)).not.toContain('aragon_capabilities');
+    expect(envelopeOf(sent)).not.toContain('mode="card"');
+    expect(envelopeOf(sent)).toContain('mode="menu"');
     expect(header).not.toContain('triage');
     expect(counted('intake_unparsed')).toBe(1);
   });
@@ -449,7 +454,12 @@ describe('the task ledger (AC-CA2-12, 13)', () => {
 });
 
 describe('the switches (CA2-INV-1, AC-CA2-1, AC-CA2-14)', () => {
-  const OFF = { intake: { enabled: false, followThrough: false, waitMs: WAIT_MS } };
+  // Round 2, byte for byte: the triage, the ledger, the arrival menu and the failure closure off.
+  const OFF = {
+    intake: { enabled: false, followThrough: false, waitMs: WAIT_MS },
+    menu: { enabled: false },
+    failureRecovery: { enabled: false },
+  };
 
   it('prints the permissive cap-v1 card, byte for byte, when the triage and the ledger are off', async () => {
     configure(OFF);

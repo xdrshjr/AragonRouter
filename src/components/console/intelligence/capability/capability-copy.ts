@@ -52,6 +52,7 @@ export const SOURCE_KEYS: Readonly<Record<CapabilitySource, MessageKey>> = {
   gap: 'intelligence.capability.sourceGap',
   sticky: 'intelligence.capability.sourceSticky',
   intake: 'intelligence.capability.sourceIntake',
+  menu: 'intelligence.capability.sourceMenu',
 };
 
 export const MODE_KEYS: Readonly<Record<DryRunMode, MessageKey>> = {
@@ -59,6 +60,7 @@ export const MODE_KEYS: Readonly<Record<DryRunMode, MessageKey>> = {
   continue: 'intelligence.capability.modeContinue',
   pointer: 'intelligence.capability.modePointer',
   reminder: 'intelligence.capability.modeReminder',
+  menu: 'intelligence.capability.modeMenu',
   none: 'intelligence.capability.modeNone',
 };
 
@@ -91,6 +93,13 @@ const REASON_KEYS: Readonly<Record<string, MessageKey>> = {
   nothing_usable: 'intelligence.capability.reasonNothingUsable',
   capability_no_executor: 'intelligence.capability.reasonNoExecutor',
   nothing_placed: 'intelligence.capability.reasonNothingPlaced',
+  capability_menu_off: 'intelligence.capability.reasonMenuOff',
+  capability_menu_superseded: 'intelligence.capability.reasonMenuSuperseded',
+  capability_menu_no_arrival: 'intelligence.capability.reasonMenuNoArrival',
+  capability_menu_no_session: 'intelligence.capability.reasonMenuNoSession',
+  capability_menu_dedup: 'intelligence.capability.reasonMenuDedup',
+  capability_menu_empty: 'intelligence.capability.reasonMenuEmpty',
+  capability_no_origin: 'intelligence.capability.reasonNoOrigin',
 };
 
 /** The sentence for a dry-run reason; a token the console does not know is shown as it is. */
@@ -180,6 +189,10 @@ export const CHAIN_STEP_KEYS: Readonly<Record<ChainStepId, ChainStepKeys>> = {
     label: 'intelligence.capability.chainStepExecutor',
     reason: 'intelligence.capability.chainReasonExecutor',
   },
+  menu: {
+    label: 'intelligence.capability.chainStepMenu',
+    reason: 'intelligence.capability.chainReasonMenu',
+  },
 };
 
 export const CHAIN_STATE_KEYS: Readonly<Record<ChainStepState, MessageKey>> = {
@@ -229,6 +242,7 @@ export const CHAIN_JUMPS: Readonly<Record<ChainStepId, ChainJump | null>> = {
     label: 'intelligence.capability.chainJumpCapabilities',
   },
   executor: null,
+  menu: { kind: 'anchor', id: SETTINGS_ANCHOR, label: 'intelligence.capability.chainJumpSwitch' },
 };
 
 /** Failures of the fast-model trial by the server's stable code (or by status for a limit). */

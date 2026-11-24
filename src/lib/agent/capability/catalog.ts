@@ -1,5 +1,6 @@
 import { MEDIA_OPERATIONS } from '@/shared/api-docs/media-operations';
-import type { DocOperation } from '@/shared/api-docs/types';
+import type { DocField, DocOperation } from '@/shared/api-docs/types';
+import { CAPABILITY_LIMITS } from '@/lib/agent/limits';
 import type { CapabilityId } from '@/lib/media/types';
 
 /**
@@ -141,6 +142,51 @@ export function buildCallLine(spec: HintSpec): string {
   }
   if (spec.extraKey && spec.extraKey in example) shape[spec.extraKey] = example[spec.extraKey];
   return `${operation.method} ${operation.path} ${JSON.stringify(shape)}`;
+}
+
+/** One documented field as a short phrase: `prompt (string, required)`. */
+function describeField(field: DocField): string {
+  const flags = [
+    field.required ? 'required' : '',
+    field.defaultValue ? `default ${field.defaultValue}` : '',
+  ];
+  const suffix = flags.filter((flag) => flag.length > 0).join(', ');
+  return `${field.name} (${field.type}${suffix ? `, ${suffix}` : ''})`;
+}
+
+/** Width one rendered field line may reach before the list wraps onto the next line. */
+const FIELD_LINE_WIDTH = 96;
+
+/**
+ * The request body of one capability, field by field, derived from the documented operation
+ * (spec CG 4.5). Nothing here is hand-written, so a documentation change cannot drift. The list
+ * loses whole fields at a time once it would pass `escalateMaxChars`; it never cuts one in half
+ * (CG-INV-6).
+ */
+export function bodyFieldLines(spec: HintSpec): string[] {
+  const parts = operationOf(spec).fields.map(describeField);
+  const lines: string[] = [];
+  let current = '';
+  let spent = 0;
+  for (const part of parts) {
+    const joined = current.length === 0 ? part : `${current}, ${part}`;
+    if (current.length > 0 && joined.length > FIELD_LINE_WIDTH) {
+      lines.push(current);
+      spent += current.length + 1;
+      if (spent >= CAPABILITY_LIMITS.escalateMaxChars) return lines;
+      current = part;
+      continue;
+    }
+    current = joined;
+  }
+  if (current.length > 0) lines.push(current);
+  return lines;
+}
+
+/** The method and path of one capability's documented operation, as the menu prints it. */
+export function callTargetOf(id: CapabilityId): string {
+  const operation = operationOf(CAPABILITY_HINTS[id]);
+  return `${operation.method} ${operation.path}`;
 }
 
 /** One line of the fast model's catalogue (spec CA appendix B). */

@@ -20,6 +20,9 @@ import {
   type Member,
 } from './media-harness';
 import { FIXTURES } from './media-stub-upstream.mjs';
+import { classifyMediaFailure } from '@/lib/agent/capability/failure';
+import { parseConversation } from '@/lib/agent/digest/messages';
+import type { NeutralConversation } from '@/lib/agent/types';
 
 /**
  * AC-CA-7 / AC-CA-8 through the real route handlers: a capability pass does what a card tells
@@ -145,5 +148,62 @@ describe('a capability pass against the real media routes', () => {
     expect((await send(guideRoute.GET, 'GET', '/api/v1/capabilities/ai_image/guide?lang=fr', { as: actor, params: { id: 'ai_image' } })).status).toBe(400);
     const zh = await send(guideRoute.GET, 'GET', '/api/v1/capabilities/ai_image/guide?lang=zh-CN', { as: actor, params: { id: 'ai_image' } });
     expect(zh.text).toContain('状态');
+  });
+});
+
+/**
+ * The closure reads what the media plane really sends (spec CG 4.4, AC-CG-07): the classifier is
+ * fed the exact bytes of a live error response, through the same digest parser a real request
+ * uses, so the action it picks cannot drift from the API the Agent is talking to.
+ */
+function convFromToolResult(body: string): NeutralConversation {
+  const parsed = parseConversation('anthropic', {
+    messages: [
+      { role: 'user', content: '画一张猫的海报' },
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool_use',
+            id: 'call-1',
+            name: 'Bash',
+            input: { command: 'curl -X POST https://gw.test/api/v1/media/images/generations' },
+          },
+        ],
+      },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call-1', content: body }] },
+    ],
+  });
+  if (!parsed) throw new Error('the fixture does not parse');
+  return parsed;
+}
+
+describe('the failure closure against the real media routes (AC-CG-07)', () => {
+  it('reads a live 403 as the terminal action it is', async () => {
+    await provisionUpstream(world, 'image');
+    const maria = await createMember('maria');
+    const { actor } = passActor(maria, ['tts']);
+    const refused = await generate(actor);
+    expect(refused.status).toBe(403);
+
+    const failure = classifyMediaFailure(convFromToolResult(refused.text));
+    expect(failure?.code).toBe('capability_disabled');
+    expect(failure?.action).toBe('terminal');
+    // The body names no endpoint, so the ledger supplies the capability (spec CG 4.5).
+    expect(failure?.id).toBeNull();
+  });
+
+  it('reads a live 400 as the parameter-level action it is', async () => {
+    await provisionUpstream(world, 'image');
+    const maria = await createMember('maria');
+    const rejected = await send(imagesRoute.POST, 'POST', '/api/v1/media/images/generations', {
+      as: maria.apiKey,
+      body: { count: 1 },
+    });
+    expect(rejected.status).toBe(400);
+
+    const failure = classifyMediaFailure(convFromToolResult(rejected.text));
+    expect(failure?.code).toBe('invalid_request');
+    expect(failure?.action).toBe('escalate');
   });
 });

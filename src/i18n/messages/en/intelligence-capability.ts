@@ -209,7 +209,7 @@ export const intelligenceCapability = {
   // Gate chain
   'intelligence.capability.chainTitle': 'Why did RSI Evolution get no hint?',
   'intelligence.capability.chainDescription':
-    'Walk one request through every gate between the Agent and a hint. All fourteen gates are listed, not only the first closed one.',
+    'Walk one request through every gate between the Agent and a hint. All fifteen gates are listed, not only the first closed one.',
   'intelligence.capability.chainModel': 'Model',
   'intelligence.capability.chainNoModels': 'No model is configured yet, so there is nothing to check.',
   'intelligence.capability.chainModelsFailed': 'The model list could not be loaded.',
@@ -319,4 +319,44 @@ export const intelligenceCapability = {
   'intelligence.capability.intakeNoteDropped': 'Note dropped',
   'intelligence.capability.intakeWaitTitle': 'Wait added to a first request',
   'intelligence.capability.intakeWaitLine': 'p50 {p50} ms, p95 {p95} ms',
+
+  // Capability call closure (spec CG)
+  'intelligence.capability.sourceMenu': 'arrival menu',
+  'intelligence.capability.modeMenu': 'arrival menu',
+  'intelligence.capability.closureTitle': 'Arrival menu and failure recovery',
+  'intelligence.capability.menuLabel':
+    'Send a short capability menu when a task arrives',
+  'intelligence.capability.menuHint':
+    'A deterministic block naming what this key can do over HTTP, at most once per task and under 320 characters. It needs no fast model, waits for nothing and never issues a pass.',
+  'intelligence.capability.menuMaxIdsLabel': 'Capabilities in the menu',
+  'intelligence.capability.menuMaxIdsHint':
+    'Independent of the card limit: lowering one never shrinks the other.',
+  'intelligence.capability.recoveryLabel': 'Answer a failed router call',
+  'intelligence.capability.recoveryHint':
+    'A failed media call gets the smallest block that changes the agent\'s next move: a fresh pass, the request fields, a short wait, or a final sentence with the Studio as the way out.',
+  'intelligence.capability.recoveryEscalateLabel':
+    'Include the request fields once per task',
+  'intelligence.capability.recoveryEscalateHint':
+    'The parameter-level block lists every field of the documented request body. At most once per task.',
+  'intelligence.capability.recoveryMuteLabel': 'Quiet turns after a wait',
+  'intelligence.capability.recoveryMuteHint':
+    'How many later requests stay silent after the agent was told to wait.',
+  'intelligence.capability.chainStepMenu': 'A task arrival gets the capability menu',
+  'intelligence.capability.chainReasonMenu':
+    'The arrival menu is switched off in the settings above. Cards and reminders are unaffected.',
+  'intelligence.capability.reasonMenuOff': 'The arrival menu is switched off.',
+  'intelligence.capability.reasonMenuSuperseded':
+    'The triage answered this arrival, so the menu gave way to it.',
+  'intelligence.capability.reasonMenuNoArrival':
+    'This text is not a task arrival (too short, a slash command or a bare acknowledgement).',
+  'intelligence.capability.reasonMenuNoSession':
+    'A conversation key is needed to send the menu only once per task.',
+  'intelligence.capability.reasonMenuDedup': 'This task already received its menu.',
+  'intelligence.capability.reasonMenuEmpty':
+    'Every usable capability is on the exclude list, so the menu would name nothing.',
+  'intelligence.capability.reasonNoOrigin':
+    'No usable public origin is known, so the menu has no address to point at.',
+  'intelligence.capability.menuDecisionTitle': 'Arrival menu',
+  'intelligence.capability.menuDecisionShow': 'The menu would be sent:',
+  'intelligence.capability.menuDecisionHide': 'The menu would not be sent: {reason}',
 } as const;

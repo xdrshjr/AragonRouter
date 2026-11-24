@@ -49,10 +49,10 @@ describe('dry run without askFast (AC-CA2-20)', () => {
     const { status, data } = await dryRun({ text: '帮我画一张赛博朋克风格的猫', toolNames: ['Bash'] });
     expect(status).toBe(200);
     expect(Object.keys(data).sort()).toEqual(
-      ['chain', 'envelope', 'executor', 'hits', 'mode', 'reasons', 'units', 'unmet', 'usable'],
+      ['chain', 'envelope', 'executor', 'hits', 'menu', 'mode', 'reasons', 'units', 'unmet', 'usable'],
     );
     expect(data).toMatchObject({ executor: 'shell', usable: ['ai_image'], mode: 'card', reasons: [] });
-    expect(data.chain).toHaveLength(14);
+    expect(data.chain).toHaveLength(15);
     expect(calls).toHaveLength(0);
   });
 

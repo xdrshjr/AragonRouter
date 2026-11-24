@@ -21,22 +21,24 @@ export type { CapabilityId, ReadinessState, UserTier };
 export type ExecutorClass = 'shell' | 'script' | 'get_only' | 'none';
 export const EXECUTOR_CLASSES: readonly ExecutorClass[] = ['shell', 'script', 'get_only', 'none'];
 
-export type CapabilitySource = 'lexicon' | 'reflection' | 'gap' | 'sticky' | 'intake';
+export type CapabilitySource = 'lexicon' | 'reflection' | 'gap' | 'sticky' | 'intake' | 'menu';
 export const CAPABILITY_SOURCES: readonly CapabilitySource[] = [
   'lexicon',
   'reflection',
   'gap',
   'sticky',
   'intake',
+  'menu',
 ];
 
-export type CapabilityMode = 'card' | 'continue' | 'pointer' | 'reminder';
+export type CapabilityMode = 'card' | 'continue' | 'pointer' | 'reminder' | 'menu';
 export type DryRunMode = CapabilityMode | 'none';
 export const DRY_RUN_MODES: readonly DryRunMode[] = [
   'card',
   'continue',
   'pointer',
   'reminder',
+  'menu',
   'none',
 ];
 
@@ -72,6 +74,24 @@ export interface IntakeSettings {
   followThrough: boolean;
 }
 
+/** The deterministic arrival menu (spec CG 4.3, 6.1). */
+export interface MenuSettings {
+  enabled: boolean;
+  /** How many capabilities one menu names; independent of `maxCards`. */
+  maxIds: number;
+  minCjkChars: number;
+  minChars: number;
+}
+
+/** The failure closure of a media call (spec CG 4.5, 6.1). */
+export interface FailureRecoverySettings {
+  enabled: boolean;
+  /** Turns a `wait` action keeps the reminders quiet for. */
+  muteTurns: number;
+  /** Allow the one parameter-level block per task. */
+  escalate: boolean;
+}
+
 /** `agent_config.capability`: what the administrator edits. */
 export interface CapabilitySettings {
   enabled: boolean;
@@ -86,6 +106,8 @@ export interface CapabilitySettings {
   exclude: CapabilityId[];
   studioPointer: boolean;
   intake: IntakeSettings;
+  menu: MenuSettings;
+  failureRecovery: FailureRecoverySettings;
 }
 
 /** The server's defaults; the readers fall back to these for a missing or malformed field. */
@@ -101,6 +123,8 @@ export const DEFAULT_CAPABILITY_SETTINGS: CapabilitySettings = {
   exclude: [],
   studioPointer: true,
   intake: { enabled: true, waitMs: 2500, detachOnLexiconHit: true, followThrough: true },
+  menu: { enabled: true, maxIds: 3, minCjkChars: 3, minChars: 8 },
+  failureRecovery: { enabled: true, muteTurns: 2, escalate: true },
 };
 
 /** The ranges the server clamps to; the number boxes show and apply the same ones. */
@@ -111,6 +135,8 @@ export const CAPABILITY_BOUNDS = {
   compactWithinSec: { min: 60, max: 3600 },
   ttlSec: { min: 300, max: 3600 },
   intakeWaitMs: { min: 500, max: 6000 },
+  menuMaxIds: { min: 1, max: 3 },
+  recoveryMuteTurns: { min: 1, max: 4 },
 } as const;
 
 /** Triage runs needed before the wait percentiles and shares mean anything. */
@@ -176,7 +202,7 @@ export interface CapabilityDryRunRequest {
   keyId?: string;
 }
 
-/** The fourteen gates between a request and a hint, in the order the server checks them. */
+/** The fifteen gates between a request and a hint, in the order the server checks them. */
 export const CHAIN_STEP_IDS = [
   'layer',
   'agent_enabled',
@@ -192,6 +218,7 @@ export const CHAIN_STEP_IDS = [
   'breaker',
   'usable_capability',
   'executor',
+  'menu',
 ] as const;
 export type ChainStepId = (typeof CHAIN_STEP_IDS)[number];
 
@@ -237,6 +264,8 @@ export interface CapabilityDryRunResult {
   units: number;
   reasons: string[];
   chain: ChainStep[];
+  /** What the arrival menu would do for this sentence (spec CG 4.7.5). */
+  menu: { wouldShow: boolean; reason: string | null; ids: CapabilityId[] };
   intake?: DryRunIntake;
 }
 

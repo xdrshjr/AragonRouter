@@ -56,7 +56,7 @@ export function snapshotFixture(patch: Partial<CapabilitySnapshot> = {}): Capabi
     detectedOrigin: 'https://router.example.com',
     days: 7,
     coverage: CAPABILITY_IDS.map((id) => rowFixture({ id })),
-    bySource: { lexicon: 0, reflection: 0, gap: 0, sticky: 0, intake: 0 },
+    bySource: { lexicon: 0, reflection: 0, gap: 0, sticky: 0, intake: 0, menu: 0 },
     executors: { counts: { shell: 0, script: 0, get_only: 0, none: 0 }, unclassified: [] },
     counters: { noExecutor: 0, noOrigin: 0, needInvalid: 0, passFailed: 0 },
     warnings: [],
@@ -76,6 +76,7 @@ export function dryRunFixture(patch: Partial<CapabilityDryRunResult> = {}): Capa
     units: 412,
     reasons: [],
     chain: [],
+    menu: { wouldShow: false, reason: null, ids: [] },
     ...patch,
   };
 }

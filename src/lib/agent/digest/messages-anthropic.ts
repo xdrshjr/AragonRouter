@@ -1,3 +1,4 @@
+import { mediaCodeOf } from '@/lib/agent/capability/failure';
 import { CAPABILITY_HINTS } from '@/lib/agent/capability/catalog';
 import { AGENT_LIMITS, CAPABILITY_LIMITS } from '@/lib/agent/limits';
 import { stripClientEnvelopes } from '@/lib/agent/digest/envelopes';
@@ -58,10 +59,12 @@ function resultText(content: unknown): string {
 
 function sketchResult(block: Block): ToolResultSketch {
   const text = resultText(block.content);
+  const mediaCode = mediaCodeOf(text);
   return {
     id: str(block.tool_use_id) || null,
     isError: block.is_error === true,
     preview: clip(singleLine(text), AGENT_LIMITS.toolResultPreviewChars),
+    ...(mediaCode ? { mediaCode } : {}),
   };
 }
 

@@ -148,6 +148,18 @@ export const CAPABILITY_LIMITS = {
   reminderMaxChars: 1400,
   dryRunAskFastPerMinute: 10,
   dryRunAskFastTextMax: 4000,
+  /* ---- round 3 (spec CG 4.5): capability call closure ---- */
+  /** Hard render-time ceiling of the arrival menu; over it the block deletes ids, never cuts text. */
+  menuMaxChars: 320,
+  /** Ceiling of `capability.menu.maxIds`: an administrator may only lower it (spec CG L-CG-2). */
+  menuMaxIdsCeiling: 3,
+  /** How much of one tool result the media-code extractor reads (it is not the 160-char preview). */
+  failureScanChars: 2000,
+  escalateMaxChars: 900,
+  escalatePerTaskMax: 1,
+  waitPerTaskMax: 3,
+  waitMuteTurns: 2,
+  terminalMaxChars: 300,
 } as const;
 
 export const GENE_LIMITS = {

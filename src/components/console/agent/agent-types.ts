@@ -226,12 +226,13 @@ export interface PreviewResult {
   degraded: { id: string; kind: DegradedKind; reason: string }[];
 }
 
-export type CapabilityMode = 'card' | 'continue' | 'pointer' | 'reminder';
+export type CapabilityMode = 'card' | 'continue' | 'pointer' | 'reminder' | 'menu';
 export const CAPABILITY_MODES: readonly CapabilityMode[] = [
   'card',
   'continue',
   'pointer',
   'reminder',
+  'menu',
 ];
 
 export interface PreviewCapability {

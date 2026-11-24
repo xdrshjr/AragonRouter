@@ -168,7 +168,18 @@ export function normalizeCapabilityDryRun(raw: unknown): CapabilityDryRunResult 
     units: readCount(r.units),
     reasons: reasons.filter((reason): reason is string => typeof reason === 'string'),
     chain: normalizeChain(r.chain),
+    menu: menuOf(r.menu),
     ...intakeOf(r.intake),
+  };
+}
+
+/** The arrival-menu decision of a dry run; a body from an older build reads as "not shown". */
+function menuOf(raw: unknown): CapabilityDryRunResult['menu'] {
+  const r = rec(raw);
+  return {
+    wouldShow: bool(r.wouldShow, false),
+    reason: typeof r.reason === 'string' && r.reason.length > 0 ? r.reason : null,
+    ids: knownIds(r.ids),
   };
 }
 

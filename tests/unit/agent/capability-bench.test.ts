@@ -56,12 +56,21 @@ function sample(run: (index: number) => void): number[] {
   return out;
 }
 
+/**
+ * Round-2 shape (`menu` and `failureRecovery` off): every path here measures a round-2 hot path,
+ * so the deterministic menu must not add its own block to the `idle` sample (spec CG AC-CG-19
+ * measures the same non-arrival path).
+ */
 function configure(capability: boolean): void {
   saveAgentConfig(
     mergeAgentConfig(loadAgentConfig(), {
       enabled: true,
       defaults: { reflection: capability },
-      capability: { enabled: capability },
+      capability: {
+        enabled: capability,
+        menu: { enabled: false },
+        failureRecovery: { enabled: false },
+      },
     }),
   );
 }
@@ -99,7 +108,25 @@ describe.skipIf(!RUN)('capability awareness hot path (AC-CA-23)', () => {
     );
     const repeat = percentiles(sample((i) => expect(begin(`帮我画一张猫 ${i}`).applied).toBe('c1')));
 
-    const rows = { off, idle, intent, repeat };
+    // The round-3 arrival menu: the same request shape as `idle`, but the task reaches the router
+    // and nothing more specific speaks for it (spec CG 8.3: printed, never gated).
+    saveAgentConfig(
+      mergeAgentConfig(loadAgentConfig(), {
+        capability: {
+          menu: { enabled: true, maxIds: 3 },
+          failureRecovery: { enabled: true },
+        },
+      }),
+    );
+    resetCapabilityStatesForTests();
+    const arrival = percentiles(
+      sample((i) => {
+        resetCapabilityStatesForTests();
+        expect(begin(`build a landing page for a coffee shop ${i}`).applied).toBe('c1');
+      }),
+    );
+
+    const rows = { off, idle, arrival, intent, repeat };
     console.log(
       `[capability-bench] ms p50/p95/p99 ${Object.entries(rows)
         .map(([name, row]) => `${name}=${row.p50.toFixed(3)}/${row.p95.toFixed(3)}/${row.p99.toFixed(3)}`)
@@ -108,6 +135,7 @@ describe.skipIf(!RUN)('capability awareness hot path (AC-CA-23)', () => {
     console.log(
       `[capability-bench] p95 delta vs off: idle +${(idle.p95 - off.p95).toFixed(3)} ms, ` +
         `intent +${(intent.p95 - off.p95).toFixed(3)} ms (cold availability), ` +
+        `arrival(menu) +${(arrival.p95 - off.p95).toFixed(3)} ms, ` +
         `repeat +${(repeat.p95 - off.p95).toFixed(3)} ms`,
     );
     for (const row of Object.values(rows)) expect(row.p95).toBeLessThan(60);
@@ -120,5 +148,25 @@ describe('capability awareness hot path, always on', () => {
     const turn = begin('fix the failing test');
     expect(turn.applied).toBeNull();
     expect(JSON.stringify(turn.body)).not.toContain('aragon');
+  });
+
+  it('adds only the menu when the round-3 closure is on and nothing else speaks (AC-CG-01)', () => {
+    saveAgentConfig(
+      mergeAgentConfig(loadAgentConfig(), {
+        enabled: true,
+        defaults: { reflection: true },
+        capability: {
+          enabled: true,
+          menu: { enabled: true, maxIds: 3 },
+          failureRecovery: { enabled: true },
+        },
+      }),
+    );
+    const turn = begin('build a landing page for a coffee shop');
+    // The body is JSON, so the envelope's quoting is escaped; assert on the words it carries.
+    const body = JSON.stringify(turn.body);
+    expect(body).toContain('AragonRouter can also do these over HTTP for this task');
+    expect(body).toContain("Use one only if the user's task needs it.");
+    expect(body).not.toContain('arp1.');
   });
 });
