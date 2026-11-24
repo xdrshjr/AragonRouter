@@ -149,6 +149,28 @@ describe('a capability pass against the real media routes', () => {
     const zh = await send(guideRoute.GET, 'GET', '/api/v1/capabilities/ai_image/guide?lang=zh-CN', { as: actor, params: { id: 'ai_image' } });
     expect(zh.text).toContain('状态');
   });
+
+  it('serves the PowerShell form on request and refuses an unknown shell (spec CG 4.7)', async () => {
+    await provisionUpstream(world, 'image');
+    const maria = await createMember('maria');
+    const { actor } = passActor(maria);
+
+    const win = await send(guideRoute.GET, 'GET', '/api/v1/capabilities/ai_image/guide?shell=powershell', { as: actor, params: { id: 'ai_image' } });
+    expect(win.status).toBe(200);
+    // A bare PowerShell resolves `curl` to Invoke-WebRequest, and a GBK console mangles the body.
+    expect(win.text).toContain('curl.exe');
+    expect(win.text).toContain("--data-binary '@body.json'");
+    expect(win.text).not.toContain("-d '");
+    expect(win.bytes.length).toBeLessThanOrEqual(6144);
+
+    const posix = await send(guideRoute.GET, 'GET', '/api/v1/capabilities/ai_image/guide?shell=posix', { as: actor, params: { id: 'ai_image' } });
+    expect(posix.status).toBe(200);
+    expect(posix.text).toContain("-d '");
+
+    const bad = await send(guideRoute.GET, 'GET', '/api/v1/capabilities/ai_image/guide?shell=cmd', { as: actor, params: { id: 'ai_image' } });
+    expect(bad.status).toBe(400);
+    expect(bad.text).toContain('shell must be posix or powershell');
+  });
 });
 
 /**
@@ -205,5 +227,26 @@ describe('the failure closure against the real media routes (AC-CG-07)', () => {
     const failure = classifyMediaFailure(convFromToolResult(rejected.text));
     expect(failure?.code).toBe('invalid_request');
     expect(failure?.action).toBe('escalate');
+  });
+
+  it('answers a real connect failure with retryable:true and a retry hint, not a wait (spec CG 4.7)', async () => {
+    // The reported failure reproduced at the only layer a test can own: the upstream is unreachable,
+    // so the classifier says `not_sent`, the envelope must say `retryable: true`, and the Agent must
+    // be told to retry instead of being told there is nothing to do.
+    // A closed high port, not port 1: undici refuses the RFC 1700 "bad ports" locally with
+    // `bad port` and no syscall, which is correctly read as "may have been sent". A refused TCP
+    // connect is the case that proves `not_sent`.
+    await provisionUpstream(world, 'image', { baseUrl: 'http://127.0.0.1:45999/v1' });
+    const maria = await createMember('maria');
+    const refused = await generate(maria.apiKey);
+    expect(refused.status, refused.text).toBe(502);
+
+    const body = JSON.parse(refused.text) as { error: { code: string; retryable?: boolean } };
+    expect(body.error.code).toBe('upstream_unavailable');
+    expect(body.error.retryable).toBe(true);
+
+    const failure = classifyMediaFailure(convFromToolResult(refused.text));
+    expect(failure?.action).toBe('retry');
+    expect(failure?.retryable).toBe(true);
   });
 });

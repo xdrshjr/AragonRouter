@@ -1,4 +1,4 @@
-import type { CapabilityId, MediaErrorCode } from '@/lib/media/types';
+import type { CapabilityId, MediaFailureCode } from '@/lib/media/types';
 
 /**
  * Why a capability was offered: the deterministic gate, the fast model, a refusal, a follow-up,
@@ -47,7 +47,7 @@ export interface CapabilityPlan {
   sources: CapabilitySource[];
   version: CapabilityVersion;
   /** The media error code this block answers (round 3); only failure-response blocks carry one. */
-  reactsTo?: MediaErrorCode;
+  reactsTo?: MediaFailureCode;
 }
 
 /** A capability the conversation wanted that this member cannot use right now. */

@@ -276,6 +276,36 @@ describe('upstream failures reach the client through the classifier table (secti
     expect(answer.retryAfter).toBe('30');
   });
 
+  it('tells_the_client_whether_the_request_ever_left_the_machine (spec CG 4.7)', async () => {
+    // One code, four situations: only `unreachable` means nothing was sent, so only it is retryable.
+    const unsent = await answerOf(new CapabilityRequestError('unreachable', 'm'));
+    expect(unsent.error).toMatchObject({ code: 'upstream_unavailable', retryable: true });
+    const answered = await answerOf(new CapabilityRequestError('upstream_error', 'm'));
+    expect(answered.error).toMatchObject({ code: 'upstream_unavailable', retryable: false });
+    const unknown = await answerOf(new CapabilityRequestError('submission_unknown', 'm'));
+    expect(unknown.error).toMatchObject({ code: 'upstream_unavailable', retryable: false });
+    const cancelled = await answerOf(new CapabilityRequestError('aborted', 'm'));
+    expect(cancelled.error).toMatchObject({ code: 'upstream_unavailable', retryable: false });
+  });
+
+  it('answers_the_same_question_for_the_egress_path_by_requestSent (spec CG 4.7)', async () => {
+    // Same error class, two conclusions: the tunnel never got the bytes, or it did.
+    const neverSent = await answerOf(new EgressError('pool empty', { requestSent: false }));
+    expect(neverSent.error).toMatchObject({ code: 'egress_unavailable', retryable: true });
+    const maybeSent = await answerOf(new EgressError('node died mid-call', { requestSent: true }));
+    expect(maybeSent.error).toMatchObject({ code: 'egress_unavailable', retryable: false });
+  });
+
+  it('hands_the_agent_a_readable_envelope_with_the_verdict_last (spec CG 4.7)', async () => {
+    // The digest parser finds `retryable` only because it reads the untruncated text; this asserts
+    // the shape it is looking for, not an implementation detail: `{ message, code, retryable }`.
+    const answer = await answerOf(new CapabilityRequestError('unreachable', 'm'));
+    expect(Object.keys(answer.error)).toEqual(['message', 'code', 'retryable']);
+    expect(JSON.stringify(answer.error).endsWith(':true}')).toBe(true);
+    // Last field of the envelope, so a client keeping the tail of the body still finds it.
+    expect(JSON.stringify(answer.error).endsWith('"retryable":true}')).toBe(true);
+  });
+
   it('sends_no_retry_hint_for_a_failure_that_is_not_a_rate_limit', async () => {
     const late = new CapabilityRequestError('timeout', 'late', { retryAfterMs: 5_000 });
 

@@ -1,0 +1,30 @@
+# 生产环境（skillrouter.net = 47.82.166.177）版本核查
+# 采集时间：2026-11-24（第二轮诊断节点），全部为只读命令
+# 主机：iZt4n9dgelxaebckclz1g2Z / Ubuntu 24.04 / 部署目录 /opt/aragon-router / systemd aragon-router
+#
+# 目的：确认迭代 1 的第一批修复（F1′ attempt.ts 判据 + F2′ instrumentation applyConnectWindow
+#       + F5′ request_logs.error_detail）是否已经上线。
+
+$ ssh root@47.82.166.177 "cd /opt/aragon-router; pwd; git log --oneline -1; systemctl is-active aragon-router"
+/opt/aragon-router
+fatal: not a git repository (or any of the parent directories): .git
+active
+
+# 说明：线上是"构建产物同步"部署，没有 .git，因此改用"源码里是否存在第一批的独有标识"判定。
+
+$ ssh root@47.82.166.177 "grep -c applyConnectWindow /opt/aragon-router/src/instrumentation.ts"
+0
+
+$ ssh root@47.82.166.177 "grep -c error_detail /opt/aragon-router/src/lib/media/schema.ts"
+0
+
+$ ssh root@47.82.166.177 "ls -la /opt/aragon-router/.next/BUILD_ID; cat /opt/aragon-router/.next/BUILD_ID"
+-rw-rw-r-- 1 aragon aragon 21 Nov 24 17:22 /opt/aragon-router/.next/BUILD_ID
+laAB7QtzgivVlokiIG3f4
+
+# 结论：
+#   1) 生产源码里没有 applyConnectWindow（F2′ 的独有函数名），也没有 error_detail（F5′ 的新列）。
+#   2) 生产构建时间为 Nov 24 17:22（服务器本地时区 UTC+8），而第一批提交 6e9ea3e 的时间是
+#      Nov 24 10:06 -0500 = 15:06 UTC = 23:06 UTC+8 —— 构建早于提交 6 小时。
+#   ⇒ 第一批修复已经合并进本地仓库，但**尚未部署到 skillrouter.net**：线上仍是"202 + 已 failed 的
+#     submission_unknown"的旧行为（见 prod-media-jobs.txt 里最后一条 11:10 UTC 的记录）。

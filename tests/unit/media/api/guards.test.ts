@@ -749,8 +749,10 @@ describe('what a member is told when the operator has a problem (spec 5.9)', () 
 
     expect(response.status).toBe(503);
     const text = await response.text();
+    // The exact envelope still pins every byte the member sees: `retryable` is a fixed word
+    // (the upstream answered, so nothing may be repeated), never a quote of the operator detail.
     expect(JSON.parse(text)).toEqual({
-      error: { message: NEUTRAL, code: 'capability_unavailable' },
+      error: { message: NEUTRAL, code: 'capability_unavailable', retryable: false },
     });
     const leaked = new RegExp(`HTTP ${status}|${UPSTREAM_WORDS}|${secret}|upstream`, 'i');
     expect(text).not.toMatch(leaked);

@@ -1,6 +1,6 @@
 import { AGENT_LIMITS } from '@/lib/agent/limits';
 import type { CapabilitySource } from '@/lib/agent/capability/types';
-import type { CapabilityId, MediaErrorCode } from '@/lib/media/types';
+import type { CapabilityId, MediaFailureCode } from '@/lib/media/types';
 
 /** What one task still owes the Agent: the capabilities judged necessary and the reminders spent. */
 export interface TaskLedger {
@@ -16,8 +16,16 @@ export interface TaskLedger {
   escalations: number;
   waits: number;
   terminal: boolean;
+  /** `retry` actions already spent on this task: the counter that replaces a mute (spec CG 4.7). */
+  retries: number;
+  /**
+   * The `tool_use_id`s a `retry` line was already written for. A client that replays the same
+   * `tool_result` must not get the same sentence again (`AC-CG-11`), and unlike `wait` this action
+   * does not mute, so the replay guard is the id plus `retries`.
+   */
+  retriedResultIds: string[];
   /** The media error code this task last answered (`null`: none since the card). */
-  lastError: MediaErrorCode | null;
+  lastError: MediaFailureCode | null;
   /** Reminders are muted until this turn (a `wait` action buys silence). */
   mutedUntilTurn: number;
 }
@@ -51,7 +59,9 @@ function copyOf(state: CapabilityState): CapabilityState {
     shown: { ...state.shown },
     sticky: state.sticky ? { ids: [...state.sticky.ids], untilTurn: state.sticky.untilTurn } : null,
     refreshes: state.refreshes,
-    task: state.task ? { ...state.task, ids: [...state.task.ids] } : null,
+    task: state.task
+      ? { ...state.task, ids: [...state.task.ids], retriedResultIds: [...state.task.retriedResultIds] }
+      : null,
     arrival: state.arrival ? { ...state.arrival } : null,
     menu: state.menu ? { ...state.menu } : null,
   };

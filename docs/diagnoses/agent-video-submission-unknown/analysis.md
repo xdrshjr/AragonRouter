@@ -654,6 +654,73 @@ Error: error in table request_logs after drop column: incomplete input
 2. **`ETIMEDOUT` 单独出现仍是 `maybe_sent`**：新判据只认 `syscall ∈ {connect, lookup, getaddrinfo}` 或 `code ∈ NOT_SENT_CODES ∪ TLS ∪ {UND_ERR_CONNECT_TIMEOUT}`。`attempt.test.ts` 原来那行 `['ETIMEDOUT','maybe_sent']` **保留**（它模拟的是无 syscall 的裸码），新增 `connect ETIMEDOUT`、`lookup`/`getaddrinfo`、真实 `AggregateError`（v4 ETIMEDOUT + v6 ENETUNREACH）、`UND_ERR_CONNECT_TIMEOUT` 五条，`UND_ERR_HEADERS_TIMEOUT` 明确留在 `maybe_sent`。
 3. **`AggregateError` 判据的安全性**依赖一个已核实的 Node 语义：happy-eyeballs 只在"名单里所有地址都失败"时抛聚合错误，所以"某一条子错误是 connect 阶段失败"⇒"这次连接没有建立"⇒"一个字节都没发"。这条前提写进了 `failureLinksOf()` 的注释，若将来 Node 改变聚合语义，需要重新审视。
 
+### 第二批实施（F3′a′ + F4′a + F4′b′ + F8′ + F7′）发现的方案缺陷与收紧
+
+实施节点按 §评审结论·三 的唯一定义落地第二批时，又发现 4 处「照字面实施会出错或会误导」的地方。全部**按修正后的做法实现**，并把理由写进代码注释。
+
+#### 缺陷 5：`wait` 那一句话对 4 个任务级码都是错的，而方案只规定了「各给一条动作」
+
+§评审结论·二 缺陷 1 要求「6 个 job 码各一条动作」，但没说**动作模板的句子**也得对。`waitLine` 的句式是 `is rate limited or busy (code: …). Retrying now would likely hit the same state`，而这恰好是 `asset_download_failed` 最危险的一句：
+
+- 该码的真实语义是「**视频已经生成好了，只是文件没取回来**」；
+- 「别重试，等一等」会推着 Agent 重新提交一次生成 → **一份视频付两次钱**，正是本轮红线里的那一条；
+- 它也不该走 `escalate`（那块会列 `The request body takes: …`，等于教它改写请求体再提交）。
+
+**改正**：`wait` 动作保持「一行 + 静默」的预算，但 `waitLine` 对 `asset_download_failed` 单独给一句：「文件已生成、下载失败，重新取资产，**不要**再提交一次生成」。其余 5 个 job 码按语义分流：`upstream_generation_failed` / `upstream_task_expired` / `local_deadline_exceeded` → `escalate`（该任务确实结束了，请求体可能要改），`submission_unknown` → 见缺陷 6，`invalid_provider_response` 沿用既有的 `wait`（与请求级同名码语义一致）。
+
+#### 缺陷 6：`submission_unknown` 的「非可重试」兜底动作，方案给的是二选一，而两个候选句都是错的
+
+§评审结论·三 F4′a 写「`retryable:true` 才 `retry`，否则 `terminal`/`escalate` 的『停手交用户』」。直接取任一候选都错：
+
+- `terminal` 的原句是 `is not available for this API key (code: …), so retrying will not work` —— 对「可能已到上游」的提交，第一句**是假的**（不是权限问题），而「别重试」也没说清该做什么；
+- `escalate` 的原句会摆出 `The request body takes: …`，把 Agent 推向**重新提交**，而这正是该码最不该做的事。
+
+**改正**：动作仍取 `terminal`（它自带一次性墓碑，不会重复自己），但 `terminalBlock` 对该码给专属的一句：「这次调用可能已到上游（`submission_unknown`），先读 `GET /api/v1/media/jobs` 再决定，不要盲目重提」。实测 185 字符，仍在 `terminalMaxChars` 300 之内，`closure.test.ts` 断言了这条上界。
+
+#### 缺陷 7：`retryable` 必须在**解析期**提取，`mediaCode` 的先例本身就是证据（§11.4 的加强版）
+
+§11.4 只算了信封裸长度（121 / 147 字符），结论「带前缀就出界」。实施时又确认了一条更强的事实：`mediaFail` 把 `...extra` 排在最末，所以**信封里 `retryable` 永远是最后一个字段**，而 `code` 能读到恰恰是因为它被提前到 `sketchResult` 里提取（`digest/messages-anthropic.ts`）。`capability` 同理：
+
+- 若从 `preview` 读 `retryable`：带命令行前缀必然读不到 → `action` 恒为表值 → **`retry` 分支永远是死代码，且完全静默**（这正是 §11.4 说的后果）。
+- 若从 `preview` 读 `capability`：`GET /api/v1/media/jobs/<id>` 的失败结果前 160 字符里**恰好**通常包含 `"capability":"ai_video"`（它排在 `job.id` 之后），但一旦客户端在正文前加了命令回显就会丢——与 `retryable` 同一个病。
+
+**改正**：`ToolResultSketch` 一次加两个解析期字段 `mediaRetryable` / `mediaCapability`，与 `mediaCode` 共用 2000 字符预算与同一套反转义。三者在两个协议解析器里都只在「找到了 code」时才读，因此没有 code 的普通工具结果零成本。
+
+#### 缺陷 8：`egress_unavailable` 的 `retryable` 会覆盖「引擎/配置坏掉」这一类，方案里那句解释与它的判据自相矛盾
+
+§11.3 同时说了两件事：判据必须是 `EgressError.requestSent`（不是错误类型）；以及「空机场池 + 关直连回落是配置问题，重试无意义，那里 `requestSent` 也是 false」。**这两句在同一个实现里不可能同时成立** —— 只要照字面写 `requestSent === false ⇒ retryable: true`，配置类失败也会得到 `retryable: true`。
+
+**本节点按判据（`requestSent === false`）实现，不额外排除 `EgressEngineError`**，理由有两条，并记录在此供下一轮裁决：
+
+1. 对待发字节而言它**是**真的：「一个字节都没出去、也没计费」，与 `retry` 那句文案完全一致，不是假话；
+2. 代价被两道上限兜住：`retryPerTaskMax = 2`，且同一 `tool_use_id` 只答一次；最坏情况是 Agent 多试一次、拿到同一个 503，然后落回 `wait`。
+
+**代价与后续动作**：`egress_unavailable` 在「引擎关掉 / 池子空且关回落」时会给一次免费重试的机会。若运维上认为这种噪声不能接受，下一轮的最小改法是给 `EgressEngineError` 一个 `retryable: false` 的独立映射行（一行），而不是改判据——判据是这份修复的地基。
+
+### 缺陷 9（**P0，第一批遗留，本节点不修**）：`next dev` 已被第一批量化的 `node:net` 打坏，两个集成套件因此整片变红
+
+复跑门禁时发现 `npm run dev`（以及 `scripts/start-dev.ps1`、两个靠它起服务的集成套件）整体不可用：
+
+```
+⨯ ./src/instrumentation.ts
+node:net
+Module build failed: UnhandledSchemeError: Reading from "node:net" is not handled by plugins
+POST /api/admin/session 500
+```
+
+- **来源**：第一批的 F2′ 在 `src/instrumentation.ts` 里新增了 `applyConnectWindow()`，其函数体是 `await import('node:net')`。该函数在模块作用域被 `export`，于是 Edge 编译也会看到它并直接报 `UnhandledSchemeError`——与该文件注释里记录的旧事故（`node:crypto`）**是同一类问题，只是换了个模块**：那次把 import 挪进了 `register()` 的 `NEXT_RUNTIME === 'nodejs'` 正分支，这次却把新的 `node:net` 动态 import 放在了一个导出函数里，绕过了这层保护。
+- **证据**：`npm run build` 与 `npx next start` 均正常（生产模式 `/api/admin/session` 回 401 而不是 500，说明服务能起来）；只有 `next dev` 的 Edge 编译失败 → 所有路由 500。集成套件 `scripts-runtime`（4 failed）与 `skill-install`（5 failed）靠 `start-dev.ps1` 起 dev server，因此整片红；**把本节点的改动 `git stash` 后在干净 HEAD 上复跑 `skill-install.integration.test.ts`，同样是 5 failed / 5 passed**，所以这不是本批引入的。
+- **为什么本节点不修**：它属于第一批的文件（`src/instrumentation.ts`），修法要么是 webpack magic comment（运行时行为不确定），要么是把 `applyConnectWindow` 挪进 `src/lib/net-window.ts` 并让 `register()` 在 nodejs 分支里动态 import（同时要迁移 `tests/unit/instrumentation.test.ts` 的引用）。两者都超出「只实现推荐修复」的范围，且直接决定线上 1500 ms 连接窗口，应当由下一个修复节点带着不变量证明单独做。
+- **下一轮的最小修法（建议，未实施）**：把 `applyConnectWindow` 移到 `src/lib/net-window.ts`，`instrumentation.ts` 的 `register()` 在 `NEXT_RUNTIME === 'nodejs'` 分支里 `await import('@/lib/net-window')` 后调用；`tests/unit/instrumentation.test.ts` 改为从新模块导入。验收：`npm run dev` 启动、`POST /api/admin/session` 非 500、`grep -c applyConnectWindow` 仍 ≥ 1（运维那条验收不变）。
+
+### 顺带记录的两条实施事实（非缺陷）
+
+0. **`bad port` 不是 `not_sent`（实测，值得记住）**：端到端复现最初把上游指向 `http://127.0.0.1:1`，拿到的是 `retryable: false` 的 `submission_unknown` 而不是 `unreachable`。原因不是判据错，而是 undici 会**在本地拒掉 RFC 1700 的保留端口**（1、7、9、11…），抛出的 `TypeError: fetch failed` 只有 `cause.message = 'bad port'`，既无 `code` 也无 `syscall`，于是按第一批的规则（只认可证明的情况）落到 `maybe_sent`。改用关闭的高端口（45999）后 `cause` 是 `code: ECONNREFUSED, syscall: connect` → `not_sent` → 502 + `retryable: true`，所以集成用例用 45999 而不是 1。**这条不改代码**：本地被拒的端口确实「一个字节都没发」，但保守算 `maybe_sent` 只损失一次免费重试，错判成 `not_sent` 却是双计费。
+
+0b. **本批实测得到的字节与端到端证据**：guide 的 24 组合最大一组 **2956 B**（ai_video / zh-CN / powershell，旧版 2051 B 是 ai_video / en / posix），距 `guideMaxBytes` 6144 尚有 3188 B；集成用例「上游指向关闭的高端口 45999」拿到 `502 upstream_unavailable` + `retryable: true`，`classifyMediaFailure` 给出 `action: 'retry'`——即本次事故的失败形态在真实路由上已经变成「可以免费重试一次」。
+
+1. **`TerminalBlock` 的专属句只按码分支，不按动作分支**：`submission_unknown` 是唯一一个「终态但不是拒绝」的码，所以分支写在 `terminalBlock` 里（读 `parts.code`），而不是给 `FailureAction` 再加一个第七动作。多一个动作会牵动 `FAILURE_ACTIONS` 的穷举断言、`planFailureResponse` 的分发与 `reactsTo` 的口径，收益却只是同一个一次性墓碑。
+2. **`retry` 不写 `mutedUntilTurn`，但账本多两个字段**：`TaskLedger` 从 12 个字段扩到 14 个（`retries` / `retriedResultIds`），`copyOf` 与 `carryLedger` 都同步拷贝，`closure.test.ts` / `usage-trace.test.ts` 的夹具也补齐——否则 `carryLedger` 会让「升级块」把重试计数清零，那正是 §11.7 担心的重放面。
 ---
 
 ## 评审节点的复核与改动（第一批 F1′/F2′/F5′ 收尾）
@@ -691,3 +758,460 @@ Error: error in table request_logs after drop column: incomplete input
 | 回归力 | 临时把 `errorDetail` 写回 `null`、删掉详情行后重跑 | 两条新断言各自变红，恢复后转绿 |
 
 **未做（仍属第二批 F3′/F4′）**：`retryable` 信封字段、`submission_unknown` 的动作表收紧、`ERROR_LINES` 扩写与 `docs.ts` 条件句、`asset_download_failed` 的端点或改判。
+
+---
+
+## 10. 第二轮诊断（迭代 2/2）：第一批尚未上线，而监察者的"下一步"仍然说错
+
+> 本节由第 2 轮诊断节点追加。前提：迭代 1 已把第一批（F1′ 判据 / F2′ 连接窗口 / F5′ 日志可读）**提交进仓库**（`6e9ea3e`，49 文件，见「评审结论·三」）。本轮**不重述**已闭合的根因（§3、§9），只回答两个新问题：
+>
+> **Q1** 第一批之后，"客户端与监察者"眼里的失败长什么样？
+> **Q2** 遗留的第二批（F3′/F4′）要落成什么形状，才不会把 Agent 从"无提示"改成"错误提示"？
+
+### 10.1 问题描述（Problem description）
+
+1. **生产仍是第一批之前的版本。** `skillrouter.net`（`47.82.166.177` / `/opt/aragon-router`）的源码里没有 `applyConnectWindow`，也没有 `request_logs.error_detail`，构建时间早于修复提交 6 小时（§10.2-A）。现网视频提交依然是"`202` + 已 `failed` 的 `submission_unknown`"：实测 19 次提交 7 次失败（36.8%），最后一条 `2026-11-24 11:10:29 UTC`（§10.2-C）。**第一批修在仓库里，用户还在一分钱一分钱地撞它。**
+2. **即使把第一批部署上去，视频失败会从一个死胡同换成一个误导。** `not_sent` 失败在客户端变成 `502 upstream_unavailable`（`classify.ts:434`），而监察者把这个码映射成 `wait`（`failure.ts:49`），注入的句子是"rate limited or busy … Retrying now would likely hit the same state; wait, or tell the user."（`card.ts:262-272`），之后静默 2 轮（`plan.ts:674-680` + `limits.ts:161`）。**一个"一个字节都没发出、重试免费且大概率成功"的失败，会被系统亲口劝退。**
+3. **用户点名的"监察者指导"在任务级失败上仍然完全哑火**：6 个任务级码里 5 个不在注入词表（§10.2-E 的实测输出），而即便补齐词表，`capabilityOf()` 也只认提交路径（`failure.ts:107-109`）——任务级码只出现在 `GET /api/v1/media/jobs/<id>` 的结果里，那里没有提交路径。**"扩词表"单独上线是无效改动。**
+
+一句话：`202 submission_unknown` → `502 upstream_unavailable` 只是一次**错误口径搬家**，如果客户端的"下一步"仍然只能从散文里猜、监察者仍然按码说话，Agent 侧体感不会变好。
+
+### 10.2 复现步骤（Reproduction steps）
+
+四步全部只读、可复跑，预期输出均为本机实测值。
+
+**A. 版本核查（30 秒）**
+
+```bash
+ssh -i ~/.ssh/inkclaw.pem root@47.82.166.177 \
+  "grep -c applyConnectWindow /opt/aragon-router/src/instrumentation.ts; \
+   grep -c error_detail /opt/aragon-router/src/lib/media/schema.ts; \
+   cat /opt/aragon-router/.next/BUILD_ID"
+# 实测：0 / 0 / laAB7QtzgivVlokiIG3f4      （BUILD_ID 的 mtime = Nov 24 17:22 UTC+8）
+# 对照：第一批提交 6e9ea3e 的时间 = Nov 24 10:06 -0500 = 23:06 UTC+8 → 构建早于修复
+```
+落盘：`evidence/round2/prod-version-check.txt`
+
+**B. 线上 L2 guide 原文（一次免费 GET，不消耗生成配额）**
+
+```bash
+curl -s --max-time 25 -H "Authorization: Bearer $SR_KEY" \
+  https://skillrouter.net/api/v1/capabilities/ai_video/guide \
+  -o evidence/round2/live-guide-ai_video-en-2026-11-24.txt
+# 实测：2051 B；第 17 行 `-d '{"prompt":"…","duration":5}'`（POSIX 单引号）；
+#       "## Errors" 一节 5 行 / 6 个码，没有 upstream_unavailable，没有任何 job 级码
+```
+落盘：`evidence/round2/live-guide-ai_video-en-2026-11-24.txt`
+
+**C. 线上真实失败分布（只读 SQL）**
+
+```bash
+ssh -i ~/.ssh/inkclaw.pem root@47.82.166.177 "/opt/node22/bin/node /tmp/prod-query.mjs"
+# 脚本 = evidence/round2/prod-query.mjs（new DatabaseSync(path, { readOnly: true })）
+# 实测：VIDEO_BY_STATUS succeeded 12 / failed 7（error_code 全为 submission_unknown）
+#       JOB_ERRORS 只有 submission_unknown 一种值，last_at 2026-11-24 11:10:29
+#       ai_image 另有 6 次 submission_unknown（last_at 11:15:29）→ 同一根因的另一个出口
+```
+落盘：`evidence/round2/prod-media-jobs.txt`
+
+**D. 四条"不变量"（不需要网络，任何人可复跑；本节每条引用都由此可查）**
+
+```bash
+findstr /n /c:"upstream_unavailable: 'wait'" src\lib\agent\capability\failure.ts   # → 49
+findstr /n /c:"Retrying now would likely"     src\lib\agent\capability\card.ts       # → 270
+findstr /n /c:"const POLL_LINE"               src\lib\agent\capability\card.ts       # → 153
+findstr /n /c:"waitMuteTurns"                 src\lib\agent\limits.ts                # → 161（值 2）
+```
+
+**E. 词表交集（证明"5 个任务级码进不了注入层"）**
+
+> 这条是多行命令，请在 Git Bash / WSL 下执行（`cmd.exe` 不支持行尾反斜杠续行；`cmd.exe` 版的等价检查见 D）。
+
+```bash
+python -c "import re;t=open('src/lib/media/types.ts',encoding='utf-8').read();\
+m=re.findall(r\"'([a-z_]+)'\",re.search(r'MEDIA_ERROR_CODES = \[(.*?)\] as const',t,re.S).group(1));\
+j=re.findall(r\"'([a-z_]+)'\",re.search(r'JOB_ERROR_CODES = \[(.*?)\] as const',t,re.S).group(1));\
+print(len(m),len(j),[c for c in j if c not in m])"
+# 实测：28 6 ['submission_unknown', 'upstream_generation_failed', 'upstream_task_expired',
+#              'local_deadline_exceeded', 'asset_download_failed']
+# 交集只有 invalid_provider_response（types.ts:405 与 :153）——与 §9.7 的更正一致
+```
+
+### 10.3 根因分析（Root cause analysis）
+
+#### 10.3.1 客户端码空间描述"失败原因"，不描述"下一步动作"
+
+| 客户端看到的码 | 服务端 `CapabilityFailure` | 真实语义 | Agent 此刻正确的动作 |
+| --- | --- | --- | --- |
+| `502 upstream_unavailable` | `unreachable`（`not_sent`） | 地址连不上，**一个字节都没发** | 立刻重试（免费、大概率成功） |
+| `502 upstream_unavailable` | `upstream_error` | 上游 5xx，请求**已被处理** | 停手 / 问用户 |
+| `502 upstream_unavailable` | `aborted` | 调用方自己断开 | 无意义 |
+| `502 upstream_unavailable` | `submission_unknown`（旧行为，现网） | 可能已提交、可能已计费 | 停手（保留 job id） |
+
+证据：`src/lib/media/classify.ts:424-438`（四者同归 `httpFor('upstream_unavailable')`）、`src/app/api/v1/media/_shared.ts:51-60`（信封只回 `{code, message}`）、`src/lib/media/view-types.ts:61-68`（`JobDto.error` 同样只有 `{code, message}`）。
+
+**结论：同一串字节承载 4 种语义，任何"按码说话"的句子必然有一半是错的。** 这就是 F3′ 的实质：把"能不能重试"作为**服务端判定**写进信封，而不是让客户端与监察者从码上反推。
+
+#### 10.3.2 第一批把"没发出"翻译成了一个监察者会误读的码（本轮最重要的一条，P1）
+
+一次 `not_sent` 的视频提交，从上游抛错到 Agent 看到的那句话，逐跳如下（全部在当前源码逐行核对过）：
+
+| # | 文件:行 | 发生什么 |
+| --- | --- | --- |
+| 1 | `attempt.ts` `networkPhaseOf`（F1′ 已改） | `syscall ∈ {connect,lookup,getaddrinfo}` → `not_sent` |
+| 2 | `classify.ts:339-345` | `not_sent` → `failure:'unreachable'`、`kind:'aborted'`、`retry:'provider'/'node'` |
+| 3 | `classify.ts:434` | `unreachable` → `502` + `upstream_unavailable` |
+| 4 | `_shared.ts:51-60` | 客户端信封 `{"error":{"code":"upstream_unavailable","message":…}}` |
+| 5 | `digest/messages-anthropic.ts:60-68`（+ `failure.ts:82-90`） | 工具结果里扫到 `"code":"upstream_unavailable"` → `ToolResultSketch.mediaCode` |
+| 6 | `failure.ts:119-135` + `failure.ts:49` | `classifyMediaFailure` → `{code:'upstream_unavailable', action:'wait'}` |
+| 7 | `plan.ts:663-684` | `waitFailure`：注入一句 + `mutedUntilTurn = turn + muteTurns`（默认 2，`limits.ts:161`） |
+| 8 | `card.ts:262-272` | 句子：`AragonRouter: ai_video is rate limited or busy (code: upstream_unavailable). Retrying now would likely hit the same state; wait, or tell the user.` |
+
+另外 `waitPerTaskMax: 3`（`limits.ts:160`）：同一个任务最多说 3 次，之后彻底沉默。
+
+**反差就是风险：** 修复前，这个失败根本没被分类（§3.5-1），监察者一个字都不说；修复后，它只说一句错话，然后闭嘴 2 轮。对 Agent 来说"系统说别重试"比"没人说话"更糟——它会把结论写进 TODO 并结束任务。用户日志第 233 行正是这个动作：
+
+> `● 视频任务返回 submission_unknown（可能已到上游也可能没到）。我先轮询两个 job 确认实际状态，不重复提交。`
+
+**这不是文案问题，是判据错位**：`FAILURE_ACTIONS` 以码为键（`failure.ts:36-65`），而"能不能重试"是逐次判定的服务端结论（`kind:'aborted'` + `not_sent`），二者不是同一个维度。
+
+#### 10.3.3 任务级失败仍然哑火，而且"扩词表"单独上线是无效改动
+
+**(a) 词表缺 5 个码。** `JOB_ERROR_CODES`（`types.ts:147-154`）6 个码 vs `MEDIA_ERROR_CODES`（`types.ts:381-410`）28 个码，交集只有 `invalid_provider_response`（§10.2-E 实测）。`CODE_PATTERN`（`failure.ts:72`）只按后者建正则 → `"code":"submission_unknown"` 匹配不上 → `classifyMediaFailure()` 返回 `null`（`failure.ts:119-135`）→ `planContinuation` 的 failure 分支不触发（`plan.ts:766-768`）。
+
+**(b) 归属依赖提交路径。** `capabilityOf()`（`failure.ts:107-109`）只在结果文本里找 `CAPABILITY_HINTS[id].pathFragment`（`catalog.ts:44-121`；video 是 `/media/videos/generations`）。任务级码只出现在 `GET /api/v1/media/jobs/<id>` 的响应里，那里没有提交路径 → `failure.id = null` → `ledgerForFailure`（`plan.ts:554-582`）只能兜底到 `calledIds`（`plan.ts:540-547`，读 tool **input** 的 media 痕迹，`digest/messages-anthropic.ts:79-85`）或 `state.shown`。
+
+**(c) 兜底会空的三条真实路径（都会导致"依然不注入"）：**
+
+1. 客户端只回传 `tool_result`、不回传 `tool_use`（部分 CLI/网关会这样裁剪），`calledIds` 为空；
+2. Agent 开新会话继续轮询（这是它面对长任务时的常见动作），`capabilityStates` 里没有 task ledger、也没有 `shown`；
+3. 读 guide → 直接 curl → 从没收到过卡片：`state.shown` 为空、`state.task` 为空（`ledgerForFailure` 是**只在有失败结果时**才建 ledger，见 `plan.ts:554-582`）。
+
+→ **F4′ 必须同时做"词表"与"归属"**：只补词表，会得到一个"认得出码、认不出能力"的分支，`id` 为空时 `waitFailure/terminalFailure` 依然 `return null`（`plan.ts:671-672`、`698-700`）。这条是第一轮没有写出来的实施前提。
+
+#### 10.3.4 L2 guide 是 POSIX-only，且没有一个字讲编码
+
+- `renderGuide` 的入参 `GuideInput`（`guide.ts:16-22`）**没有 shell 字段**；`exampleLine`（`guide.ts:67-77`）拼的是 `-d '<body>'`（线上原文 §10.2-B 第 17 行）。
+- 项目其实**已经有** shell 判定：`shellFlavorOf`（`shell.ts:23-27`）+ `CALL_FROM_POWERSHELL`（`card.ts:63-65`），但只被卡片用（`card.ts:103`），guide 不用。
+- 后果两连击，都在用户日志里出现了：`cmd.exe` 里单引号不合法（照抄 → `400 invalid_request`）；改成双引号内联中文 → GBK 字节被当 UTF-8 收下（§3.6 的 `һֻ���…`，其中确实含 U+FFFD）。而 `--data-binary @file.json` 是 Agent **自己**想到的（用户日志第 210-222 行），不是我们教的。
+- `guideLine()`（`card.ts:118-120`）不带 `lang`，而 guide 路由默认 `en`（`src/app/api/v1/capabilities/[id]/guide/route.ts:17-21`：`if (raw === null) return 'en'`）→ 中文用户的卡片把 Agent 引到英文 guide（低危，一行可改）。
+
+#### 10.3.5 机器可读的"下一步"不存在
+
+`JobDto.error` 只有 `{code, message}`（`view-types.ts:61-68`，`view.ts:197`）：没有 `retryable`，没有 `poll: {url, afterMs}`，没有 `next`。Agent 只能从 guide 的散文里猜；它猜对了轮询 URL（`catalog.ts:61-63`），但**猜不出"这次能不能重试"**——而这恰好是本次事故里唯一需要判断的事。
+
+### 10.4 影响面（Impact surface）
+
+| 面向 | 影响 | 严重度 |
+| --- | --- | --- |
+| 现网用户（第一批未部署） | 视频 36.8% 提交返回 `202` + 已 failed；图片同样 6 次 `submission_unknown`；配额白扣、凭证 health 抖动照旧 | **P0（运营动作，非代码）** |
+| 部署第一批之后的 Agent 调用方 | 失败变成 `502 upstream_unavailable`，然后被"rate limited or busy / 别重试"劝退，且静默 2 轮 → Agent 结束任务、用户拿到"生成失败" | **P1** |
+| 异步任务（视频/旁白组合，正是用户日志里的任务形态） | 轮询阶段的任务级失败（`upstream_task_expired` / `asset_download_failed` / `local_deadline_exceeded`）永远不产生注入 | P1 |
+| 非 Windows 之外的平台 | guide 的单引号 curl 在 POSIX shell 下**是对的**；只有 Windows/`cmd.exe` 客户端受害——而本项目的调试客户端恰好在 Windows 上 | P2 |
+| 中文用户 | 卡片把 Agent 引到英文 guide（无 `lang`） | P3 |
+| 不是问题的地方 | 上游链路、轮询与下载、资产入库、鉴权、配额闸门（本轮唯一一次真实 `GET` 与只读 SQL 都正常；生产 12 次成功视频即证明链路可用） | — |
+
+### 10.5 候选修复（Candidate fixes）
+
+| 编号 | 做法 | 侵入性 | 风险 | 工作量 | 解决什么 |
+| --- | --- | --- | --- | --- | --- |
+| **F3′a 信封带判定**（推荐） | `respondToCapabilityFailure`（`_shared.ts:51-60`）给信封加 `retryable: boolean`，取 `failure === 'unreachable'`（= `not_sent`）；`mediaFail` 已有 `extra` 通道（`api-helpers.ts:588-599`），零新机制 | 极小：1 文件 + 3 行 | 极低：纯增量字段，旧客户端忽略 | 0.1 人日 | 让"能不能重试"变成服务端判定，而不是 4 种语义挤一个码（§10.3.1） |
+| **F3′b 未发出自动重发一次** | `tryCredential` 内部对 `not_sent` 的付费 POST 同上游同凭据重发一次 | 中：动 `attempt.ts` 重试骨架 | 中：任何误判 = 双计费（红线） | 2-3 人日 | 少一次用户可见失败 |
+| **F4′a 词表并集**（推荐） | `FAILURE_ACTIONS` 扩为 `Record<MediaErrorCode \| JobErrorCode, FailureAction>`，6 个 job 码各有动作与一句提示；`CODE_PATTERN` 改为并集 | 小：`failure.ts:36-135` + 测试 | 低：类型系统会强制补全（`failure.test.ts` 已有穷举断言） | 0.5 人日 | 任务级失败第一次能被分类 |
+| **F4′b 失败归属**（推荐） | 结果侧无法归因时，用 `capabilityStates` 的 task ledger / 最近的提交调用回填 `failure.id`；`catalog.ts` 的 `HintSpec` 增加 `pollPathFragment`（`/media/jobs/`）作为"这是异步任务的后续"信号 | 中：`failure.ts` + `plan.ts` + `catalog.ts` | 中：归错能力会注入错卡；必须"宁可不说，不可说错" | 1 人日 | §10.3.3(c) 的三条哑火路径 |
+| **F8 wait 语义拆分**（推荐） | 新增 `'retry'` 动作：`retryable === true`（或 `failure === 'unreachable'`）时注入"未发出，可立即重试一次"，**不设 mute**、不消耗 `waitPerTaskMax` | 小：`failure.ts` + `plan.ts:663-684` + `card.ts:262-272` | 低：只改文案与静默策略 | 0.5 人日 | §10.3.2 的劝退 |
+| **F7 guide 平台化**（推荐） | `renderGuide` 增加 `shell` 输入（`?shell=powershell` 或从 `resolveOrigin` 同级判定），示例给"写 UTF-8 文件 + `--data-binary @body.json`"这条**跨平台安全式**，并在 Errors 前加一行"非 ASCII 请勿内联"；错误表补 `upstream_unavailable`（`retryable` 语义）、`too_many_jobs/inflight`、6 个 job 码（只加在 `isAsync` 能力上） | 小：`guide.ts` + guide 路由 + 集成测试 | 低：`guideMaxBytes` 6144、现用 2051 B，余量足够；截断逻辑在 `guide.ts:109-112`，`limits` 不会被挤掉 | 1 人日 | §10.3.4 + §3.6 的编码墙 |
+| **F9 编码守卫** | 拒绝含 U+FFFD 的 `prompt`（`fields.ts:60-73` 加一条），回 `400` + "写 UTF-8 文件用 `--data-binary`" | 小 | **中：给出假安全感**——GBK 字节常常恰好构成合法 UTF-8（本次 `һֻ` 就是 `D2BB D6BB` 解成 U+04BB U+05BB），只有一部分留下 U+FFFD。能拦住本次，拦不住同类 | 0.5 人日 | 部分止血 |
+
+### 10.6 推荐修复（Recommended fix）
+
+> **第二批 = F3′a + F4′a + F4′b + F8 + F7（一次交付，5 个源文件 + 4 个测试文件）。**
+> **不做 F3′b（自动重发），不做 F9（编码守卫）。**
+> **上线顺序：先部署第一批（现在就在生效的那一半），再上第二批。** 单独上第二批没有意义：现网连 `retryable` 的产地（`not_sent` 判据）都还没有。
+
+**为什么是这五项**
+
+1. **F3′a 是这批的地基**：它把"能不能重试"从"码的字面"挪到"服务端的判定"，是 F8 与 F4′a 唯一可靠的输入。改动最小（一个 `extra` 字段），旧客户端读到多余字段无副作用。
+2. **F8 修的是第一批引入的行为反转**（§10.3.2）。如果不做，第一批上线后 Agent 的体感会比现在更差——现在至少是"没人说话"，之后是"系统说别重试"。
+3. **F4′a + F4′b 必须成对**（§10.3.3）：词表让码能被认出，归属让能力能被认出；只做一半，分支会 `return null`（`plan.ts:671-672`、`698-700`），等于没做。
+4. **F7 是用户第二个诉求的直接答案**（"指导系统提示词"）：guide 是 Agent 唯一真正读到的文档（用户日志第 132 行），而它现在教的是 Windows 上用不了的命令，且一个字不提编码。修它的一次投入覆盖图片/视频/TTS/检索全部六个能力。
+5. **不做 F3′b**：第一批的 1500 ms 连接窗口已经把"慢地址被杀"这个主要诱因消掉（§评审结论 F2′），自动重发的收益只剩"边缘网络抖动"；而它触碰的是付费 POST 的双计费红线，需要新的不变量证明。**等 `error_detail`（F5′）上线后按数据决定**：如果 `no HTTP answer:` 且 `connect` 的记录仍高频，再做。
+6. **不做 F9**：见上表"假安全感"一列。它会把一个系统性文档问题降级成一个偶发 400，反而掩盖 F7。
+
+**落地锚点（给实施节点的精确位置）**
+
+| # | 文件:行 | 具体改动 |
+| --- | --- | --- |
+| 1 | `src/app/api/v1/media/_shared.ts:51-60` | 在 `mediaFail(..., { retryAfterSeconds })` 的选项里加 `extra: { retryable: error.failure === 'unreachable' }`；注释写明"只有 `not_sent` 才是真重试免费，`upstream_error` 不是" |
+| 2 | `src/lib/agent/capability/failure.ts:36-65` | 动作表并集 `MediaErrorCode \| JobErrorCode`；新增 `'retry'` 动作；`upstream_unavailable` 保留 `wait`（上游 5xx 走它），`unreachable` 由信封的 `retryable` 决定 → 见 #3 |
+| 3 | `src/lib/agent/capability/failure.ts:119-135` | `classifyMediaFailure` 增加从结果文本读 `"retryable":true` 的判定（与 `mediaCodeOf` 同风格，`failureScanChars` 2000 内），命中则 `action:'retry'`；`MediaFailure` 增加 `retryable: boolean` |
+| 4 | `src/lib/agent/capability/plan.ts:663-684`（`waitFailure`） | 新增 `retryFailure`：`textPlan('continue', …)` 注入 `retryLine`，**不写** `mutedUntilTurn`、**不**`waits+1`；`planFailureResponse`（`plan.ts:728-749`）加 `case 'retry'` |
+| 5 | `src/lib/agent/capability/card.ts:262-272` | 新增 `retryLine(id, code)`：`AragonRouter: the ${id} call never reached the upstream (code: ${code}); nothing was billed, so you can retry it once now.` |
+| 6 | `src/lib/agent/capability/failure.ts:107-109` | `capabilityOf` 之外的归因：`plan.ts:554-582` 的 `ledgerForFailure` 在 `failure.id === null` 时，用 `state.task?.ids[0] ?? calledIds(conv)[0]` 回填；仍为空则**不注入**（宁可不说，不可说错） |
+| 7 | `src/lib/agent/capability/catalog.ts:44-121` | `HintSpec` 增 `pollPathFragment`（video: `/media/jobs/`），供 #6 判断"这是异步任务的后续结果" |
+| 8 | `src/lib/agent/capability/guide.ts:16-22, 50-57, 67-77` | `GuideInput` 增 `shell: ShellFlavor`（默认 `posix`）；`exampleLine` 在 `powershell` 下改教 `--data-binary '@body.json'`；`ERROR_LINES` 增 `upstream_unavailable`（含 `retryable` 的说法）、`too_many_jobs`/`too_many_inflight`（"按响应的 `Retry-After` 等待"）；`isAsync` 能力追加一行 job 码总述（**一句带过**，勿逐码成段，避免挤掉 `Limits`） |
+| 9 | `src/app/api/v1/capabilities/[id]/guide/route.ts:17-21` | 读 `?shell=posix\|powershell`（非法值回 400，与 `lang` 同风格），透传给 `renderGuide` |
+| 10 | `src/lib/agent/capability/card.ts:118-120` | `guideLine(id, locale)` 带上 `?lang=zh-CN`（卡片头部已有 locale 语义时），或维持英文但至少不再误导 |
+| 11 | `tests/unit/agent/capability/failure.test.ts`、`plan.test.ts`、`tests/integration/agent-capability.integration.test.ts:135-150`、`tests/unit/media/api/error-mapping.test.ts` | 补：job 码分类、`retryable` 透传、`retry` 动作不静默、guide 的 `?shell=powershell` 分支、错误表新增行的字节上限（`guideMaxBytes` 6144 断言仍在） |
+
+**为什么这些改动"足够小"**：五个源文件里三个是**纯数据表**（动作表、`ERROR_LINES`、`HintSpec`），两个是一句话的注入文案；唯一带逻辑的是 #3 的 `retryable` 读取与 #6 的回填，二者都有"为空就不说话"的安全阀。
+
+### 10.7 验收标准（可执行）
+
+1. **信封**：`curl` 一次必然连不上的媒体调用（把上游 `base_url` 临时指向 `https://127.0.0.1:1`），响应体必须含 `"retryable":true` 且 `code` 为 `upstream_unavailable`；把上游指向一个返回 500 的地址，`"retryable":false`。
+2. **劝退已消除**：构造一个 `not_sent` 失败的工具结果（或用 `failure.test.ts` 的会话夹具），`planCapabilityHints` 的输出必须包含"never reached the upstream … retry it once"，且 `capabilityStates` 的 `mutedUntilTurn` **不前进**。
+3. **任务级失败不再哑火**：夹具里放一条 `GET /api/v1/media/jobs/<id>` 的失败结果（`"code":"submission_unknown"`），必须产生一次注入；把 `state.task` 与 `calledIds` 都清空时，必须产生**零**注入（宁可不说）。
+4. **guide 平台化**：`GET /api/v1/capabilities/ai_video/guide?shell=powershell` 的正文含 `--data-binary`，不含 `-d '`；`?shell=fr` 回 400；正文仍 ≤ `guideMaxBytes`（6144），且 `Limits:` 一节四项（models / duration / aspectRatios / promptMaxChars）一个不少。
+5. **回归**：`npx vitest run tests/unit/agent tests/unit/media tests/integration/agent-capability.integration.test.ts` 全绿；`npm run typecheck` / `npm run build` 通过。
+6. **线上端到端**（需要先部署，非本节点）：`aragonagent-cli` 跑"生成一个 5 秒约克夏小狗视频"，日志里必须出现一条明确的"可重试/不可重试 + 下一步"，且**不再**以"我不重复提交"结束；`request_logs.error_detail` 能读到 `<ip>:443` 与失败阶段。
+7. **运营**：生产 `grep -c applyConnectWindow` ≥ 1、`grep -c error_detail` ≥ 1（当前都是 0），且部署后 24 小时内 `media_jobs.error_code='submission_unknown'` 的新增数为 0。
+
+### 10.8 风险与未验证项（诚实标注）
+
+- **本节点未改任何业务代码、未 `git commit`、未部署**（约束：诊断节点不写修复代码）。生产 DB 全部只读句柄。
+- **最重要的一条运营事实**：第一批已在仓库、未在生产。任何"已经修好了"的结论都不成立，直到 §10.2-A 的两个 `grep -c` 变成 1。本报告把它标成 P0，因为它不需要写代码，只需要一次发布。
+- **`retryable` 的判据只有一个人证**：`failure === 'unreachable'` ⇔ `not_sent` ⇔ "一个字节都没发"。这条依赖第一批的 `networkPhaseOf` 判据（§9.3 的 `AggregateError` 语义前提）；若将来 Node 改变聚合语义，`retryable:true` 会变成双计费风险，必须同时复审 `attempt.ts` 的注释。
+- **F4′b 的"宁可不说"是刻意的**：注入错卡比不注入更伤（Agent 会去调一个不相关的能力）。如果实施节点发现回填率过低（验收 3 的第二半总是成立），应当先看 `capabilityStates` 的 key（`convKey`）是否在客户端换会话后失效，而不是放宽归因。
+- **未做端到端复跑**：需要先部署第一批 + 第二批，并装 `aragonagent-cli`；本节点没有在 Windows 客户端上重跑那个 5 秒视频任务，因此"Agent 侧体感变好"这条只能给到验收标准，不能给到实测。
+- **`upstream_unavailable` 的语义仍有残留模糊**：`aborted` 也映射到它（`classify.ts:437`），此时"能不能重试"其实无意义。F3′a 里 `aborted` 会得到 `retryable:false`，这是保守但正确的选择。
+- **"1500 ms 窗口消掉主要诱因"仍是推理，不是线上实测**（§评审结论 F2′ 的结论，本轮无法证伪也无法证实：第一批未部署，生产上不存在这段代码路径）。第一批上线后必须用 `evidence/probe/repeat-fresh-process.sh` 复跑一次，把"窗口确实放宽了"落盘，再决定要不要做 F3′b。
+- **未验证**：`?shell` 是新增的公开查询参数，需要在 API 文档（`src/shared/api-docs/`）与 README §16 同步一行，否则契约测试会漏。
+
+---
+
+## 11. 第二轮评审补强（迭代 2/2）：对 §10 的逐项审计
+
+> 本节由评审节点追加。**结论先行：§10 的根因判断成立，"第二批 = F3′a + F4′a + F4′b + F8 + F7"的方向可以照做；但其中 3 处会在实施时把「错误提示」换成「永远不触发」，另有 2 处判断需要收紧。** 下面每条都给出可在当前源码逐行核对的锚点。本节点只修改 `analysis.md`：未改业务代码、未 `git commit`、未触碰线上服务。
+
+### 11.1 引用复核：19 条命中，2 处需收紧
+
+§10 只挑最关键的 19 处引用逐一开文件核对（不改结论，改细节，避免实施节点照着偏差清单动手）：
+
+| §10 引用 | 实测 | 判定 |
+| --- | --- | --- |
+| `failure.ts:36-65` 动作表键是 `MediaErrorCode` | `export const FAILURE_ACTIONS: Record<MediaErrorCode, FailureAction>`（`:36`），`upstream_unavailable: 'wait'` 在 **`:49`** | ✔ 准确 |
+| `failure.ts:72` 的 `CODE_PATTERN` | 模板字符串，`MEDIA_ERROR_CODES.join('|')`，单一 alternation | ✔ 准确 |
+| `failure.ts:107-109` `capabilityOf` | `CAPABILITY_IDS.find((id) => text.includes(CAPABILITY_HINTS[id].pathFragment))`，只看提交路径 | ✔ 准确 |
+| `failure.ts:119-135` `classifyMediaFailure` | 只拿到 `result.mediaCode ?? mediaCodeOf(result.preview)`；`retryAfterS` 从 **`preview`** 读 | ✔ 准确（也正是 §11.4 的病根） |
+| `types.ts:147-154` `JOB_ERROR_CODES` | 6 个码，`submission_unknown` 在 `:148` | ✔ 准确 |
+| `classify.ts:339-345` 网络判据 | `not_sent` → `failure:'unreachable'`, `retry: hasOtherNodes?'node':'provider'`, `kind:'aborted'` | ✔ 准确 |
+| `classify.ts:434` `unreachable → upstream_unavailable` | `unreachable: httpFor('upstream_unavailable')` 就在 `:434` | ✔ 准确 |
+| `_shared.ts:51-60` 信封 | `respondToCapabilityFailure` = 51-60，只回 `{code, message}`（+`Retry-After` 头） | ✔ 准确 |
+| `_shared.ts` 的 `extra` 通道 | `mediaFail(code, message, status, {retryAfterSeconds, extra})`（`api-helpers.ts:588-599`），信封是 `{ error: { message, code, ...extra } }`（`:598`） | ✔ 准确（F3′a 可实现） |
+| `submit-video.ts` 只有 unknown 建 job 行 | `:179-184` 只拦 `CapabilityRequestError.failure==='submission_unknown'`，其余 `throw` | ✔ 准确（第一批后的 502 由此成立） |
+| `admission.ts:31-34` `MAY_BE_BILLED` | `:34` 一行：`new Set(['aborted','submission_unknown'])`；`isRefundableFailure` 在 `:44-55` | ✔ 结论对，行号收紧为 **34 / 44-55** |
+| `card.ts:262-272` `waitLine` | 函数 262-272，句子在 `:269-270`：`is rate limited or busy (code: …). Retrying now would likely hit the same state; wait, or tell the user.` | ✔ 准确 |
+| `plan.ts:663-684` `waitFailure` | 671 取 `failure.id ?? task.ids[0]`；674-681 写 `waits+1` 与 `mutedUntilTurn = turn + mute` | ✔ 准确（写库块到 681） |
+| `plan.ts:674-680` 静默 | 同上一行，`mutedUntilTurn` 在 `:678` | ✔ 范围微调为 **674-681** |
+| `plan.ts:690-721` `terminalFailure` | 697 `if (task.terminal) return null`；713-717 写墓碑 `{terminal:true, ids:[]}` | ✔ 准确 |
+| `plan.ts:728-749` 动作分发 | `switch (failure.action)`，`default` 落 `silent`（745-747） | ✔ 准确 |
+| `plan.ts:766-768` failure 分支 | 765 `muted`、766 `classifyMediaFailure`、767 `planFailureResponse` | ✔ 准确 |
+| `limits.ts:160-161` | `waitPerTaskMax: 3`（`:160`）、`waitMuteTurns: 2`（`:161`）；`failureScanChars: 2000`（`:157`） | ✔ 准确 |
+| `guide.ts:50-57` 与 `67-77` | `ERROR_LINES` 5 行 / 6 个码；`exampleLine` 拼 `-d '<body>'`；`GuideInput`（16-22）无 shell 字段 | ✔ 准确 |
+
+**新增一条本轮才核到的关键事实**：`toolResultPreviewChars: 160`（`limits.ts`）与 `ToolResultSketch.mediaCode` 的注释（`agent/types.ts`）把 §11.4 的问题已经写死在代码里了 —— 注释原文：`preview` keeps only the first 160 characters, and the code sits *after* `message` in `{ error: { message, code } }`, so it would otherwise be invisible。
+
+### 11.2 §10.3.2 的"劝退链"复核：成立，并补上它为什么是唯一通路
+
+§10.3.2 的 8 跳全部核对通过，且比原文更强：**第一批之后，坏地址窗口内的视频提交不再有 job 行** —— `submit-video.ts:179-184` 只对 `submission_unknown` 调用 `recordUnknownSubmission`，`unreachable` 会走到 `:185-189`（退额度 + 写日志）后原样 `throw`，再由 `_shared.ts:120-126` 的映射表给出 502。所以"客户端只能看到 502 `upstream_unavailable`、监察者按码说话必然说错"不是一种可能，是**这一条路径上唯一的结果**。
+
+顺带确认一个对验收有用的细节：`MAY_BE_BILLED` 只含 `aborted` 与 `submission_unknown`，所以第一批之后 `not_sent` 的付费 POST **确实会退额度** —— §10 的"配额不再白扣"可以按事实写，不必写成"应当"。
+
+### 11.3 新发现 1（P1，§10 未覆盖）：劝退不止一条来路 —— `egress_unavailable` 说同一句错话，而 F3′a 够不到它
+
+F3′a 只改 `respondToCapabilityFailure`（`_shared.ts:51-60`），即只覆盖 `CapabilityRequestError`。但**同一次"连不上"还有第二条出口**，它不走这个函数：
+
+| # | 文件:行 | 发生什么 |
+| --- | --- | --- |
+| 1 | `attempt.ts:520-522` | `canHaveBeenBilled = error.requestSent && !idempotent` |
+| 2 | `attempt.ts:534-535` | `EgressError && !canHaveBeenBilled` → `{ next:'provider', failure: error }`，**携带的是原始 `EgressError`，不是 `CapabilityRequestError`** |
+| 3 | `attempt.ts:655-658` | provider 用尽后 `throw state.lastFailure`，于是客户端拿到的是 `EgressError` |
+| 4 | `_shared.ts:103-106` | `EgressError → mediaFail('egress_unavailable', …, 503)`，**没有 `extra`、没有 `retryable`** |
+| 5 | `failure.ts:52` | `egress_unavailable: 'wait'` |
+| 6 | `card.ts:269-270` | 同一句 `is rate limited or busy … Retrying now would likely hit the same state` |
+
+也就是说：**机场/节点路径上的"请求一个字节都没发"（`requestSent === false`）同样被劝退，而且拿不到 `retryable`。** 今天这条路径是死代码（生产 `capability_provider_egress` 为空，只有直连），但 §评审结论·二 F6 明确建议"给媒体上游绑机场作为加固"——**F6 一落地，这条路径立刻变成主路径，而 F3′a 恰好照不到它。** 这是"加固措施反而打开新的误导面"的典型，必须在第二批一起处理。
+
+**最小改法（不新增机制）**：`_shared.ts` 的 `EgressError` 映射行改为 `mediaFail('egress_unavailable', …, 503, { extra: { retryable: error.requestSent === false } })`；同时 `FAILURE_ACTIONS.egress_unavailable` 从 `wait` 改成"由信封决定"（与 `upstream_unavailable` 同一条路径，见 §11.9 的 F3′a 处置）。**不要**把 `egress_unavailable` 整体改成 `'retry'`：空机场池 + 关直连回落（`attempt.ts:602-604` 注释写明）是配置问题，重试无意义，那里 `requestSent` 也是 false —— 这正是为什么判据必须是 `requestSent`，而不是错误类型。
+
+### 11.4 新发现 2（P1，§10 未覆盖）：`retryable` 极可能读不到 —— 它落在 160 字预览的尾部
+
+§10.6 锚点 #3 写"从结果文本读 `"retryable":true`（与 `mediaCodeOf` 同风格，`failureScanChars` 2000 内）"。**照字面实现会读不到**，因为 `classifyMediaFailure` 手上只有两样东西（`failure.ts:122-132`）：`result.mediaCode`（解析期提取）与 `result.preview`（**160 字符**）。没有"整段文本"可用。
+
+实测两个真实信封的长度（`CLIENT_FAILURE_MESSAGES` 是固定文案，长度可算）：
+
+```
+unreachable          121 字符，  "retryable" 从第 103 字符开始   → 余量 39
+submission_unknown   147 字符，  "retryable" 从第 128 字符开始   → 余量 32
+```
+
+裸信封刚好塞得进 160，但**只要客户端在正文前带一点前缀就出界**——而这不是假设：用户日志第 191-196 行的工具结果，`$ curl -s -X POST …` 的命令回显本身就超过 160 字符。`code` 之所以能读到，正是因为它被提前到解析期提取（`digest/messages-anthropic.ts:60-68` 的 `sketchResult`），而 `retryable` 在信封里排在 `code` **之后**（`api-helpers.ts:598` 的 `{ message, code, ...extra }`），位置最差。
+
+**最小改法**：在 `ToolResultSketch` 增加 `mediaRetryable?: boolean`（`agent/types.ts:148-157`，紧邻 `mediaCode`），由 `sketchResult` 用同一个 `failureScanChars` 预算提取；`classifyMediaFailure` 读该字段而不是 `preview`。**若跳过这一步，后果是静默的**：`retryable` 恒为 undefined → `action` 永远是 `wait` → F8 的 `retry` 分支成为死代码，而 §10.7 验收 2 的"注入必须包含 can retry"会永远红（或者被实施者用预览文本凑绿，线上再翻车）。
+
+### 11.5 新发现 3（P2，§10 的方案本身有缺陷）：F4′b 的 `pollPathFragment` 归不到能力
+
+§10.6 锚点 #7 建议给 `HintSpec` 增加 `pollPathFragment`（video：`/media/jobs/`），供归因判断。**这个判据无法区分能力**：`/api/v1/media/jobs/<id>` 是所有异步能力共用的路径，而 `capabilityOf` 是 `CAPABILITY_IDS.find(...)`——取**第一个**命中。今天只有 `ai_video` 是 `isAsync`（`catalog.ts:65`），所以看起来能用；将来第二个异步能力上线（音频长任务、视频检索任务）就会**稳定归错**，属于"今天正确、明天错"的判据。
+
+**更好的、且更省事的判据已经在响应体里**：`JobDto` 自带 `capability: string`（`view-types.ts:63` 与 `:68` 的 `error`），用户日志第 197-202 行的实拍响应就是 `{"data":{"job":{"id":"c49aaad3-…","capability":"ai_video",…}}}`。它出现在**同一个 tool result 文本里**，与码同源，不需要新字段、不需要猜路径：
+
+```
+归因顺序（建议写进 F4′b）：
+ 1) 结果文本里的 "capability":"<id>"   ← JobDto 自带，最可靠
+ 2) 提交路径 pathFragment（现状，:107-109）
+ 3) ledger / calledIds 回填（现状，plan.ts:671/698）
+ 4) 全空 → 不注入（宁可不说）
+```
+
+这也顺带把 `HintSpec` 的改动从方案里去掉一项（少一个"明天会错"的常量）。
+
+### 11.6 两处判断需要收紧
+
+**(a) §10.3.3 说"`id` 为空时 `waitFailure/terminalFailure` 依然 `return null`"，把缺口说宽了。**
+真正的判决是 `const id = failure.id ?? task.ids[0]`（`plan.ts:671`）、`failure.id ? [failure.id] : task.ids.slice(0,1)`（`plan.ts:698`）——**ledger 回填已经存在**。所以 F4′b 不需要"再造一个回填"，它真正要解决的是 `task.ids` 也为空的那三种路径（`ledgerForFailure` 的 `called.length>0 ? called : shown`，`plan.ts:567`）。结论不变（这三条路径真实存在，新会话轮询尤其常见），但**改法应该从"改 ledgerForFailure"改为"给 `capabilityOf` 加 §11.5 的第一来源"**，否则就是重复劳动 + 多一处状态写入。
+
+**(b) F4′a 的类型影响面是 12 处 / 6 文件，不是 §10 列的 5 个源文件。**
+`MediaErrorCode` 在 agent 层被显式引用的位置（实测）：
+
+| 文件:行 | 签名 |
+| --- | --- |
+| `agent/types.ts:157` | `mediaCode?: MediaErrorCode`（+ §11.4 要加的 `mediaRetryable`） |
+| `agent/capability/types.ts:50` | `reactsTo?: MediaErrorCode` |
+| `agent/capability/state.ts:20` | `lastError: MediaErrorCode \| null` |
+| `agent/capability/failure.ts:17,36,82,89` | `MediaFailure.code` / 动作表 / `mediaCodeOf` 返回与断言 |
+| `agent/capability/plan.ts:585` | `rememberError(code: MediaErrorCode)` |
+| `agent/capability/card.ts:233,264,280` | `escalatedHead` / `waitLine` / `terminalBlock` 的 `code` |
+
+以及 `tests/unit/agent/capability/failure.test.ts` 的穷举断言：`expect(flat).toHaveLength(MEDIA_ERROR_CODES.length)` + `for (const code of MEDIA_ERROR_CODES)` —— **改成并集后这两条会直接变红**。这不是坏事（说明护栏在工作），但实施节点必须知道"改 5 个源文件"会变成"改 11 处签名 + 改穷举测试"，否则会在中途把 `as` 断言塞进去绕过 tsc（那是把类型护栏拆掉，禁止）。
+
+### 11.7 F8 的边界：不设 mute，就必须换一个上限
+
+§10.5 的 F8 写"**不设 mute**、不消耗 `waitPerTaskMax`"。方向对（一个可免费重试的失败不该被静音），但**不能无限量**：`wait` 有 `waitMuteTurns=2` 挡重复，`terminal` 有墓碑（`plan.ts:697,715`）挡重复，`recover` 有 `refreshes` 计数（`:601`）挡重复——**每一个动作都自带防重放**，`plan.ts:764-765` 的注释与 `AC-CG-11` 也明说了"同一个失败结果不能被回答两次"。F8 若什么都不设，同一段 `tool_result` 被重复规划时（客户端重发同一请求、流中断重试、harness 重放）就会把同一句话反复注入，每次还占掉一个注入块预算。
+
+**最小改法**：新增 `retryPerTaskMax`（建议 2，`limits.ts` 与 `waitPerTaskMax` 并列），并以失败结果的 `tool_use_id`（`ToolResultSketch.id` 已有）去重；测试写一条"同一 tail 连发 3 次，只注入 1 次"。**这条不是洁癖**：注入层是"每请求最多一块"的预算制（`planContinuation` 只返回一个 `reacted`），一句重复的话会把本该出现的 card/reminder 挤掉。
+
+### 11.8 F7 的字节预算：断言矩阵必须是 6 能力 × 2 语言 × 2 shell
+
+`renderGuide` 的截断是 `while (… > guideMaxBytes) fitting.pop()`（`guide.ts:109-112`），而 `fitting` **只装 `Limits`**。所以"超预算"的后果不是文字被截断，而是**`Limits:` 一节整段消失**——正是 §评审结论·二 F4 ④ 担心的那件事。§10.7 验收 4 只验 `ai_video` 一条，不够：
+
+- `ERROR_LINES` 是**不分语言**的常量（`guide.ts:50-57`），所以中英文增长的字节数相同；
+- 但中文标题与 `statusLine` / `fieldLines` 的字节基数不同，`limits` 的 JSON 也不同（`aspectRatios` 数组很长）；
+- `?shell=powershell` 的示例行更长（`--data-binary '@body.json'` vs `-d '…'`）。
+
+验收应断言：**6 个能力 × {en, zh-CN} × {posix, powershell} = 24 组合，每个都满足 `byteLength ≤ 6144` 且 `Limits:` 四项（models / duration / aspectRatios / promptMaxChars，随能力而变）一个不少。** 现用约 2051 B 只是 `ai_video/en/posix` 组合的实测值，不能当其余 23 组的证据。
+
+### 11.9 逐项边界审计（覆盖、最小性、新回归）
+
+| 项 | 覆盖全部边界？ | 是不是最小改动？ | 会不会引入新回归？ |
+| --- | --- | --- | --- |
+| **F3′a 信封 `retryable`** | ✘ 只覆盖 `CapabilityRequestError`；`EgressError → egress_unavailable`（`_shared.ts:103-106`）与 `MediaError`（429/403 等，本来就不该 retryable）不同源 → **必须按 §11.3 一并覆盖 EgressError** | ✔ `extra` 通道已存在 | 低。但它是**对外契约的新字段**：`src/shared/api-docs/` 与 README §16 的错误信封说明要同步，否则契约测试漏检（§10.8 已提到 `?shell`，`retryable` 同理） |
+| **F4′a 词表并集** | ✔ 6 个 job 码各有动作后类型完整 | ✔ 纯数据表 | **中**：12 处签名（§11.6b）+ 穷举测试变红；另外 `mediaCodeOf` 的正则变长，需确认 `CODE_PATTERN` 的 alternation 仍无前缀歧义（`invalid_provider_response` 两边都有，**只能出现一次**，否则 `join` 出重复分支） |
+| **F4′b 归因** | ✘ 用 `pollPathFragment` 会在第二个异步能力上线后稳定归错（§11.5）→ 改用 `"capability":"…"` | ✘ 计划里"改 `ledgerForFailure` + 加 `HintSpec` 字段"是两处多余改动（§11.6a） | 中：归错能力会注入错卡，比不注入更伤 → 保留"全空就不注入"的安全阀 |
+| **F8 `retry` 动作** | ✘ 无防重放（§11.7） | ✔ 一句话文案 + 一个 switch 分支 | 低-中：**必须补上限**，否则与 `AC-CG-11`（同一失败不回答两次）冲突，属于把旧护栏拆掉 |
+| **F7 guide 平台化** | ✘ 验收只验一条（§11.8） | ✔ 一个入参 + 一个查询参数 | 中：`ERROR_LINES` 变长会挤掉 `Limits`（`guide.ts:111` 先丢 `Limits`）→ 必须 24 组合断言；`?shell` 非法值要和 `lang` 一样回 400（`guide/route.ts:17-21` 同风格） |
+| **不做 F3′b（自动重发）** | — | — | **认可不做的理由**，但要把判断依据落到数据上：`error_detail` 里 `no HTTP answer:` 且含 `connect` 的行数（F5′ 已上线到仓库），而不是"主要诱因已消"这一推理 |
+| **不做 F9（U+FFFD 守卫）** | — | — | **认可**。补一条实证支持：本次 `һֻ` = `D2BB D6BB` 在 UTF-8 下是 **两个合法的双字节字符**（U+04BB / U+05BB），一个 U+FFFD 都不产生 → 守卫拦不住同类，只会给假安全感 |
+
+### 11.10 仍然薄弱、本轮无法验证的点（诚实标注）
+
+- **§11.3 的 `egress_unavailable` 路径是静态推导**（读 `attempt.ts:534-535` → `:655-658` → `_shared.ts:103-106`），本轮没有绑机场做端到端实测（生产 `capability_provider_egress` 为空，改配置属于运维动作，不在诊断节点权限内）。它的"是否真的走到 `wait`"由 `failure.ts:52` 的常量决定，这一点是确定的。
+- **§11.4 的 160 字符余量是算出来的**（121/147 字符），不是抓到的线上 tool result 原文长度；结论"必须解析期提取"不依赖这个精确值 —— 它依赖的是"`retryable` 排在 `code` 之后"这一结构事实（`api-helpers.ts:598`）。
+- **仍未做端到端复跑**：需要在 Windows 客户端上用 `aragonagent-cli` 跑一次"5 秒约克夏小狗视频"，且**必须先部署第一批**（`grep -c applyConnectWindow` 与 `grep -c error_detail` ≥ 1）。在此之前，"Agent 体感变好"只能给验收标准，不能给实测。
+- **本节点未验证 `src/shared/api-docs/` 是否已有"媒体错误信封"的字段清单**（未打开该目录）：若已有，`retryable` 与 `?shell` 两处要一起补；若没有，则需新增一节，工作量要算进第二批。
+
+---
+
+## 评审结论（迭代 2 · 第二轮评审）
+
+### 一、根因证据审计：通过（§10 的判据成立，链路唯一）
+
+1. **被引用的代码确实在失败路径上。** §10.3.2 的 8 跳 + §11.2 的补充核对全部逐行成立，且比原文更强：第一批之后 `unreachable` 在 `submit-video.ts:179-184` 就被 `throw` 出去，**不写 job 行**，唯一出口是 `_shared.ts:120-126` 的 502。这不是"可能相关"，是唯一通路。
+2. **证据确实解释现象。** `wait` 的注入句（`card.ts:269-270`）与用户日志第 233 行的自述（"我先轮询两个 job 确认实际状态，不重复提交"）在语义上完全对应；`waitPerTaskMax=3` / `waitMuteTurns=2`（`limits.ts:160-161`）解释了"为什么之后就不说话了"。§10.3.2 的结论"这不是文案问题，是判据错位"**成立**：`FAILURE_ACTIONS` 以码为键，而"能不能重试"是逐次的 `kind:'aborted'` + `not_sent` 结论，两者不是同一维度。
+3. **反例已排除，且我另排除了一个。** §10 排除了"任务级码只是没扩词表"这一单点解释（`capabilityOf` 只认提交路径）。我另外确认：把 `retryable` 挂到 `JobDto` 上（第一轮 F3 的原方案）确实恒为 false —— `submit-video.ts:179-184` 决定了 `not_sent` 根本不产生 job 行。**第一轮评审对 F3 的这一条改正，本轮复核为正确。**
+4. **§10 的两处判断需要收紧**（§11.6）：ledger 回填已存在（`plan.ts:671/698`），F4′b 的缺口比它说的窄、改法比它说的更简单；`MediaErrorCode` 的类型影响面是 12 处 / 6 文件 + 1 个穷举测试，不是 5 个源文件。
+
+### 二、三处必须补进方案的缺陷（本轮新增，均为实施阻断项）
+
+| # | 缺陷 | 不修的后果 | 修法（最小） |
+| --- | --- | --- | --- |
+| 1 | **`egress_unavailable` 说同一句错话，F3′a 照不到**（§11.3） | 一旦按 §评审结论·二 F6 给媒体上游绑机场，劝退从"没有"变成"主路径"，且客户端连 `retryable` 都拿不到 | `_shared.ts:103-106` 用 `requestSent === false` 判 `retryable`；`FAILURE_ACTIONS.egress_unavailable` 与 `upstream_unavailable` 同路 |
+| 2 | **`retryable` 落在 160 字预览之外**（§11.4） | F8 的 `retry` 分支成为死代码，`action` 永远是 `wait` —— **改完比不改更糟，因为静默** | `ToolResultSketch` 增 `mediaRetryable`，`sketchResult` 解析期提取，`classifyMediaFailure` 读该字段 |
+| 3 | **`pollPathFragment` 归不到能力 + F8 无防重放**（§11.5、§11.7） | 第二个异步能力上线即归错；同一 tail 重放会把同一句注入无限次，挤掉 card/reminder | 归因改读 `"capability":"…"`（`JobDto` 自带）；`retry` 动作加 `retryPerTaskMax`（建议 2）+ 按失败结果 `tool_use_id` 去重 |
+
+### 三、最终推荐修复（唯一）
+
+> **第二批 = F3′a′ + F4′a + F4′b′ + F8′ + F7′，一次交付。**
+> 五个字母项与 §10.6 同名，但按本轮收紧后的定义实施（带 ′ 的三个是**改法变了**，不是加了活）：
+>
+> - **F3′a′（信封判定，含 EgressError）** —— `_shared.ts:51-60` 与 `:103-106` 两处都写 `retryable`：`CapabilityRequestError` 取 `failure === 'unreachable'`；`EgressError` 取 `requestSent === false`。判据只有一个问题：**"这一字节发出去了吗"**，不是"错误是什么类型"。
+> - **F4′a（词表并集）** —— `FAILURE_ACTIONS: Record<MediaErrorCode | JobErrorCode, FailureAction>`；6 个 job 码各一条动作；`submission_unknown` 的动作是 `wait`→**必须改为由信封决定**（`retryable:true` 才 `retry`，否则 `terminal`/`escalate` 的"停手交用户"）；`invalid_provider_response` **只在并集里出现一次**。同步改 12 处签名与穷举测试。
+> - **F4′b′（归因，改判据）** —— `capabilityOf` 的第一来源改为结果文本里的 `"capability":"<id>"`，第二来源才是 `pathFragment`；**不给 `HintSpec` 加 `pollPathFragment`**，**不改 `ledgerForFailure`**；全空则不注入。
+> - **F8′（retry 动作，带上限）** —— 新增 `'retry'`：注入"未发出、免费、可重试一次"，**不写 `mutedUntilTurn`**；同时新增 `retryPerTaskMax`（建议 2）与按 `tool_use_id` 去重，防同一 tail 重放。
+> - **F7′（guide 平台化）** —— `GuideInput.shell` + `?shell=posix|powershell`（非法值 400，与 `lang` 同风格）；PowerShell 下示例改教 `--data-binary '@body.json'`；`ERROR_LINES` 增 `upstream_unavailable`（讲 `retryable` 语义）、`too_many_jobs`/`too_many_inflight`（"按响应的 `Retry-After` 等待"）、job 码**一句带过**（只加在 `isAsync` 能力上）；验收必须是 24 组合的字节断言。
+>
+> **明确不做**：F3′b（自动重发，双计费红线）、F9（U+FFFD 守卫，假安全感 —— §11.9 给出了 `һֻ` = 两个合法双字节字符的实证）。
+>
+> **顺序不可颠倒**：先部署第一批（现网仍是第一批之前，`grep -c applyConnectWindow` = 0），再上第二批。单独上第二批没有意义：`retryable` 的产地（`not_sent` 判据）在第一批里。
+
+**为什么是"这五项 + 三处修正"而不是更多**
+
+1. **这五项覆盖了用户两个诉求的全部**：第一个诉求（Agent 生成不了视频）由第一批止血、由 F3′a′ + F8′ 让失败变成"可重试的一次尝试"；第二个诉求（监察者指导）由 F4′a + F4′b′ + F7′ 构成 —— 认得出码、归得到能力、说得出下一步、给得出能跑的命令。
+2. **每一项都是"一句话或一张表"**：F3′a′ 是三行、F8′ 是一句文案加一个分支、F7′ 是一个入参加几行常量；唯一带逻辑的是 §11.4 的解析期提取与 §11.5 的归因顺序，二者都有"读不到就不说话"的安全阀。
+3. **三处修正的共同点是"防止静默失效"**：它们都不新增功能，只是让新功能在有前缀、有第二个异步能力、有重放时仍然成立。这正是本轮审计发现的全部风险形态。
+4. **不扩大红线**：整批不触碰 `attempt.ts` 的重试骨架、不新增 `RetryKind`、不动 `MAY_BE_BILLED`、不在 `request_logs.error` 里塞长文本 —— 第一轮定的三条红线全部保留。
+
+### 四、验收（在 §10.7 之上补齐三组，缺一不可）
+
+§10.7 的 7 条继续有效，另加：
+
+8. **`egress_unavailable` 也带判定**：单元测试直接构造 `EgressError(requestSent:false)` 走 `respondToMediaError`，信封必须含 `"retryable":true`；`requestSent:true` 必须为 `false`（同一个错误类、两种结论）。
+9. **`retryable` 读得到（含前缀）**：夹具里放一条**带命令行前缀**的 502 结果（复刻用户日志 191-196 行的形态），`planCapabilityHints` 必须产生 `retry` 注入；把 `mediaRetryable` 去掉即红（证明它走的是解析期字段，不是 `preview`）。
+10. **归因与防重放**：`GET /media/jobs/<id>` 的失败结果（文本内 `"capability":"ai_video"` + `"code":"submission_unknown"`）必须归到 `ai_video`；把 `"capability"` 删掉且无提交路径时，**零注入**；同一 tail 连发 3 次，`retry` 注入 1 次。
+11. **guide 的 24 组合**：6 能力 × {en, zh-CN} × {posix, powershell}，逐个 `≤ 6144` 且 `Limits:` 一项不少。
+
+### 五、本节点边界
+
+**只修改了 `docs/diagnoses/agent-video-submission-unknown/analysis.md`**（新增 §11 与本结论）。未改任何业务代码（约束：修复是下一节点的活）、未 `git commit`、未触碰线上服务与生产库。上面全部代码引用均为当前工作区源码逐行核对的结果，行号以本文件写入时的工作区为准。
+
+## 评审节点的复核与改动（第二批 F3′a′ / F4′a / F4′b′ / F8′ / F7′ 收尾）
+
+> 本节由评审节点追加。结论：**第二批的五项都落在根因上，可以提交**；评审另发现 4 处（3 处实现不完整 + 1 处第一批遗留的 P0），已在源码中改正并补上护栏，不留 TODO。本节只记录复核与改动，不改上面任何诊断结论。
+
+### 一、逐项复核结论（对 §评审结论（迭代 2）· 三 的每一项）
+
+| 项 | 复核方式（当前工作区逐行核对） | 结论 |
+| --- | --- | --- |
+| **F3′a′ 信封判定（含 EgressError）** | `_shared.ts:51-66` 对 `CapabilityRequestError` 写 `retryable: error.failure === 'unreachable'`；`:109-118` 对 `EgressError` 单独一行写 `retryable: error.requestSent === false`。判据是「这一字节发出去了吗」，不是错误类型；两处都经 `extra` 追加，所以字段排在 `{ message, code }` 之后 | **对，且覆盖了 §11.3 的第二条出口**（机场链路）。`error-mapping.test.ts` 用四个 `CapabilityFailure`（unreachable / upstream_error / submission_unknown / aborted）证明同一码四种结论，再用 `EgressError` 的 `requestSent` 两种取值证明同一个类两种结论；`guards.test.ts:752-756` 把 `capability_unavailable` 的信封也钉到 `retryable:false`（同一条函数、另一种码） |
+| **F4′a 词表并集（33 码）** | `media/types.ts:414-423` 新增 `MediaFailureCode = MediaErrorCode \| JobErrorCode`；`failure.ts:58-99` 的表 33 键；`:102-105` 的 `MATCHABLE_CODES` 用 `new Set` 去重，`invalid_provider_response` 只出现一次（§11.9 担心的重复 alternation 不存在）。`retry` 的表值为空（由信封决定），`submission_unknown → terminal`、`asset_download_failed → wait`、三个「任务已结束」码 → `escalate` | **对**。§11.6(b) 说的 12 处签名全部改到（`types.ts:158`、`capability/types.ts:50`、`state.ts:20,28`、`failure.ts:25,58,138`、`plan.ts:54,592`、`card.ts:233,268,289,302`），没有用 `as` 绕过 tsc。`failure.test.ts` 的穷举断言被加强为「33 码各一次 + `Object.keys(FAILURE_ACTIONS)` 与码表排序相等」，比方案更难被悄悄放宽 |
+| **F4′b′ 归因（改判据）** | `failure.ts:193-196` 的 `capabilityOf` 第一来源是 `mediaCapabilityOf`（结果文本里的 `"capability":"<id>"`），第二来源才是 `pathFragment`；`catalog.ts` 与 `ledgerForFailure` 都没改（§11.5 / §11.6a 要求的正是「不加 `pollPathFragment`、不改 ledger」） | **对**。`mediaCapability` 与 `mediaRetryable` 都在两个协议解析器的 `sketchResult` 里解析期提取（`agent/types.ts:158-170`），因此带命令行前缀的真实结果也读得到；`failure.test.ts` 的 poll 夹具归到 `ai_video`，把 `"capability"` 删掉且无提交路径时零注入（「宁可不说」的安全阀仍在） |
+| **F8′ retry 动作（带上限）** | `plan.ts:703-733` 的 `retryFailure`：不写 `mutedUntilTurn`，双上限 = `retries >= retryPerTaskMax`（`limits.ts:167` = 2）+ `retriedResultIds` 按 `tool_use_id` 去重；`card.ts:289-294` 的一句文案明说「没到上游、没计费、现在免费、只做一次」。`TaskLedger` 的 14 个字段在 `copyOf`（`state.ts:63`）与 `carryLedger`（`plan.ts:219`）里都拷贝了 | **对**。§11.7 的两条防重放都实现了，且 `closure.test.ts` 用「同一 tail 连发 3 次只注入 1 次」把 `AC-CG-11` 钉住；`usage-trace.test.ts` 的夹具同步补齐，否则 `carryLedger` 会把重试计数清零 |
+| **F7′ guide 平台化** | `guide.ts:30-36` 的 `GUIDE_SHELLS`、`:92-99` 的 `BODY_NOTE`、`:113-124` 的 `exampleLine`（powershell 走 `curl.exe … --data-binary '@body.json'`）、`:65-88` 的 `ERROR_LINES` 三条新增 + `JOB_CODE_LINE`（`:128-130` 只给 `isAsync`）；`guide/route.ts:30-33,55` 的 `?shell` 非法值 400（与 `lang` 同形） | **对**。§11.8 要求的 24 组合由新文件 `tests/unit/agent/capability/guide.test.ts` 逐组断言「≤ `guideMaxBytes` 且 `Limits:` 一项不少」；集成用例另外证明 `?shell=powershell` 有 `--data-binary`、无 `-d '`，`?shell=cmd` 回 400 |
+| **契约与文档同步** | `DOCS_VERSION` 1.9.0、`capability-guide` 的 `shell` 字段（默认 posix）、`docs.field.shell` 中英、README §17.11.3、`.claude-index` 两处行数登记（2862） | **对**，`readme-contract` 与 `docs-contract` 都按同一口径复算并通过 |
+
+### 二、评审发现并改正的 4 处
+
+1. **P0（§缺陷 9 落地）：`next dev` 被 `node:net` 打坏。** 评审先复现再动手：`npx next dev` 的日志是 `Module build failed: UnhandledSchemeError: Reading from "node:net" is not handled by plugins`，`POST /api/admin/session` 回 **500**（`src/instrumentation.ts` 本批未改动，所以这不可能是第二批引入的）。修法完全按 §缺陷 9 的「下一轮最小修法」：`applyConnectWindow` 与 `FAMILY_ATTEMPT_TIMEOUT_MS` 挪到新文件 `src/lib/net-window.ts`（那个文件自己说明「只能从 nodejs 正分支动态加载」），`instrumentation.ts:12-16` 在 `NEXT_RUNTIME === 'nodejs'` 分支里 `await import('@/lib/net-window')` 后调用；`tests/unit/instrumentation.test.ts` 改从新模块导入，并新增一条护栏——**`src/instrumentation.ts` 的源码不得出现任何 `node:` 说明符**（这正是两次事故的共同形态，文字注释里的 `node:net` 不触发该断言）。生产行为逐字不变：仍是 nodejs 分支第一句、仍设 1500 ms；运维的 `grep -c applyConnectWindow src/instrumentation.ts` 仍为 2（解构 + 调用），§10.7 验收 7 不受影响。修后 dev 日志为 `Compiled /instrumentation in 1512ms`，同一个 `POST` 回 **400**。
+2. **`retry` 动作没有写 `lastError`。** `TaskLedger.lastError` 的注释语义是「本任务最近回答的码」，`wait`（`plan.ts:685`）与 `escalate`（`:658`）都写，`retry` 原先只写计数，会让账本停在上一次失败上。已在 `plan.ts:722-733` 补 `lastError: failure.code`，并把这句理由写进注释（只解释为什么）。
+3. **`capabilityOf` 重复实现了 `"capability":"…"` 的匹配。** 第二处实现既不看 2000 字符预算也不反转义，与解析期的三个提取器不一致。改为直接复用 `mediaCapabilityOf`（`failure.ts:193-196`），一条正则只留一处实现。
+4. **公开错误参考没写 `retryable`。** §10.8 把这件事列为「未验证」、§11.10 又要求 `?shell` 与 `retryable` 一起补；上一节点只补了 `?shell`，`retryable` 仅出现在 guide 的散文里。已在 `docs.error.upstream` / `docs.error.egress` 的中英各补一句判据，并在 `docs-contract.test.ts` 加断言：两个携带该字段的码在两种语言里都必须提到 `retryable: true`。顺带给 guide 的 `upstream_unavailable` 一行补了收尾一句「它只回答一个问题：原样重发这一次现在是否免费」，因为 `429 upstream_rate_limited` 上该字段是 `false`（见下）。补完之后 24 组合的最大一组从 2956 B 变为 **3058 B**（ai_video / zh-CN / powershell），余量 3086 B，README 的实测数字已同步。
+
+### 三、判定「不改」的两处（附理由）
+
+- **`429 upstream_rate_limited` / `upstream_timeout` 的信封带 `retryable:false`。** 字段的判据是「这一字节发出去了吗」，被限流的请求确实到了上游，所以 `false` 是正确的值；「按 `Retry-After` 再试一次」由码自己的句子承担。让两种读法不打架的办法是**把判据写清楚**（guide 与错误码参考各补一句），而不是让 `retryable` 随码分叉——那等于把它重新变回「码的属性」，正是本批要治的病。
+- **`wait` 的静默窗口仍会吞掉紧随其后的 `retry`。** `plan.ts:816-817` 的 mute 判定发生在分类之前，所以一次 `wait` 之后的两轮内，即使下一条结果是 `retryable:true` 也不会注入。§11.7 只要求「`retry` 自身不设 mute」，动这里会牵动 `AC-CG-11` 的「每请求最多一块」预算，而线上目前没有「连续两种失败」的证据，留待下一轮按数据决定。
+
+### 四、本节点门禁（全部实跑，日志在 `.dev-logs/`）
+
+| 门禁 | 命令 | 结果 |
+| --- | --- | --- |
+| 类型检查 | `npm run typecheck` | 通过（0 错误） |
+| 生产构建 | `npm run build` | 通过，全部路由编译成功 |
+| 单元 + 组件 | `npx vitest run tests/unit/agent tests/unit/media tests/unit/api-docs tests/unit/instrumentation.test.ts` | 168 文件 / 3974 通过 / 3 跳过 |
+| 集成（能力面） | `npx vitest run --config tests/integration/vitest.config.ts tests/integration/agent-capability.integration.test.ts` | 10 通过（含「上游指向关闭的高端口 45999 → 502 + retryable:true → action:retry」与 `?shell` 三个断言） |
+| UI / 文档契约 | `npx vitest run --config tests/ui/vitest.config.ts` | 168 文件 / 3139 通过 / 2 跳过（含 README 2862 行的复算） |
+| 开发服务器 | `npx next dev -p 3124` + `POST /api/admin/session` | `Compiled /instrumentation in 1512ms`；`POST` 由 500 变 400 |
+
+> 补充：上表的 UI 一行跑在评审最后两处字符串改动之前（README §17.11.3 的实测数字、guide 里 `retryable` 的判据说明），提交前又单独复跑了受影响的两个文件：`npx vitest run --config tests/ui/vitest.config.ts tests/users-admin-ui/readme-contract.test.ts tests/ui/pages.test.ts` → 2 文件 / 112 通过（README 2862 行的复算就在其中）。
+
+> 说明：`npm test` 的 include 只有 `tests/unit/**`，集成与 UI 两套各有自己的 `vitest.config.ts`，所以上表分开列命令；这也解释了为什么「改了源码、`npm test` 仍全绿」不能单独当证据。
+

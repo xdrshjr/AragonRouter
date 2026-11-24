@@ -1,4 +1,8 @@
-import { mediaCodeOf } from '@/lib/agent/capability/failure';
+import {
+  mediaCapabilityOf,
+  mediaCodeOf,
+  mediaRetryableOf,
+} from '@/lib/agent/capability/failure';
 import { CAPABILITY_HINTS } from '@/lib/agent/capability/catalog';
 import { AGENT_LIMITS, CAPABILITY_LIMITS } from '@/lib/agent/limits';
 import { stripClientEnvelopes } from '@/lib/agent/digest/envelopes';
@@ -60,11 +64,17 @@ function resultText(content: unknown): string {
 function sketchResult(block: Block): ToolResultSketch {
   const text = resultText(block.content);
   const mediaCode = mediaCodeOf(text);
+  // Read only when a code was found: the whole point of the three fields is that the 160-character
+  // preview cannot hold them, so they are extracted from the untruncated text or not at all.
+  const mediaRetryable = mediaCode === undefined ? undefined : mediaRetryableOf(text);
+  const mediaCapability = mediaCode === undefined ? undefined : mediaCapabilityOf(text);
   return {
     id: str(block.tool_use_id) || null,
     isError: block.is_error === true,
     preview: clip(singleLine(text), AGENT_LIMITS.toolResultPreviewChars),
     ...(mediaCode ? { mediaCode } : {}),
+    ...(mediaRetryable === undefined ? {} : { mediaRetryable }),
+    ...(mediaCapability ? { mediaCapability } : {}),
   };
 }
 

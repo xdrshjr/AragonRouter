@@ -26,6 +26,8 @@ export const AGENT_OPERATIONS: readonly DocOperation[] = [
       { name: 'id', type: 'path string', required: true, descriptionKey: 'docs.field.capabilityId' },
       { name: 'lang', type: 'string', required: false, descriptionKey: 'docs.field.lang',
         defaultValue: 'en' },
+      { name: 'shell', type: 'string', required: false, descriptionKey: 'docs.field.shell',
+        defaultValue: 'posix' },
     ],
     successStatuses: [200], responseType: 'text/markdown',
     sourcePath: 'src/app/api/v1/capabilities/[id]/guide/route.ts',

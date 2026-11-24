@@ -15,7 +15,7 @@ import { resetPolicyCachesForTests } from '@/lib/agent/policy-repo';
 import { resetPrefsCacheForTests } from '@/lib/agent/prefs';
 import { skipCounters, resetSkipCountersForTests } from '@/lib/agent/counters';
 import type { AgentPlan, NeutralConversation } from '@/lib/agent/types';
-import type { MediaErrorCode } from '@/lib/media/types';
+import type { MediaErrorCode, MediaFailureCode } from '@/lib/media/types';
 import { enableCapability, setupReadyMedia } from './helpers';
 
 const MODEL = 'claude-test';
@@ -49,7 +49,7 @@ function toolRound(preview: string, turn: number): RawMessage[] {
   ];
 }
 
-function errorBody(code: MediaErrorCode, message = 'nope'): string {
+function errorBody(code: MediaFailureCode, message = 'nope'): string {
   return JSON.stringify({ error: { message, code } });
 }
 
@@ -62,7 +62,7 @@ function convOf(messages: RawMessage[], tools: string[] = ['Bash']): NeutralConv
 }
 
 /** A task that went to the card and then failed `rounds` times, each in its own request. */
-function failing(code: MediaErrorCode, rounds = 1): NeutralConversation {
+function failing(code: MediaFailureCode, rounds = 1): NeutralConversation {
   const messages = [userText(HEADLINE)];
   for (let index = 1; index <= rounds; index += 1) messages.push(...toolRound(errorBody(code), index));
   return convOf(messages);
@@ -98,6 +98,8 @@ function ledger(patch: Partial<TaskLedger> = {}): TaskLedger {
     lastReminderTurn: 1,
     escalations: 0,
     waits: 0,
+    retries: 0,
+    retriedResultIds: [],
     terminal: false,
     lastError: null,
     mutedUntilTurn: 0,
@@ -246,6 +248,90 @@ describe('terminal: the task is over (AC-CG-09)', () => {
     const outcome = hints(failing('capability_unavailable'));
     expect(outcome.plan?.head).not.toContain('/console/media');
     expect(outcome.plan?.head).toContain('so retrying will not work');
+  });
+});
+
+describe('retry: a provably-not-sent call is free to repeat once (spec CG 4.7)', () => {
+  /** The envelope `mediaFail` writes: `{ message, code, ...extra }`, so `retryable` sits last. */
+  function unsent(code: MediaErrorCode = 'upstream_unavailable'): string {
+    return JSON.stringify({ error: { message: 'the provider could not be reached', code, retryable: true } });
+  }
+
+  function failingUnsent(rounds = 1, code: MediaErrorCode = 'upstream_unavailable'): NeutralConversation {
+    const messages = [userText(HEADLINE)];
+    for (let index = 1; index <= rounds; index += 1) {
+      messages.push(...toolRound(unsent(code), index));
+    }
+    return convOf(messages);
+  }
+
+  it('says the call never left, instead of telling the Agent not to retry', () => {
+    const outcome = hints(failingUnsent());
+    expect(outcome.plan?.mode).toBe('continue');
+    expect(outcome.plan?.head).toContain('never reached the upstream (code: upstream_unavailable)');
+    expect(outcome.plan?.head).toContain('nothing was billed');
+    expect(outcome.plan?.head).not.toContain('rate limited or busy');
+    expect(counted('capability_failure_retry')).toBe(1);
+    expect(counted('capability_failure_wait')).toBe(0);
+  });
+
+  it('does not mute the next turns, and stops after retryPerTaskMax', () => {
+    expect(hints(failingUnsent(1)).plan?.head).toContain('never reached the upstream');
+    const task = capabilityStates().get(CONV_KEY).task;
+    expect(task?.retries).toBe(1);
+    expect(task?.mutedUntilTurn).toBe(0);
+
+    for (let round = 2; round <= CAPABILITY_LIMITS.retryPerTaskMax; round += 1) {
+      expect(hints(failingUnsent(round)).plan?.head ?? '').toContain('never reached the upstream');
+    }
+    expect(capabilityStates().get(CONV_KEY).task?.retries).toBe(CAPABILITY_LIMITS.retryPerTaskMax);
+    const beyond = hints(failingUnsent(CAPABILITY_LIMITS.retryPerTaskMax + 1));
+    expect(beyond.plan?.head ?? '').not.toContain('never reached the upstream');
+    expect(counted('capability_failure_retry')).toBe(CAPABILITY_LIMITS.retryPerTaskMax);
+  });
+
+  it('answers the same replayed failure once, not once per replay (AC-CG-11)', () => {
+    const conv = failingUnsent();
+    expect(hints(conv).plan?.head).toContain('never reached the upstream');
+    for (let replay = 1; replay <= 2; replay += 1) {
+      expect(hints(conv).plan?.head ?? '').not.toContain('never reached the upstream');
+    }
+    expect(counted('capability_failure_retry')).toBe(1);
+    expect(capabilityStates().get(CONV_KEY).task?.retriedResultIds).toEqual(['t1']);
+  });
+
+  it('covers the egress code too, which reaches the client by another path', () => {
+    const outcome = hints(failingUnsent(1, 'egress_unavailable'));
+    expect(outcome.plan?.head).toContain('never reached the upstream (code: egress_unavailable)');
+    expect(counted('capability_failure_retry')).toBe(1);
+  });
+});
+
+describe('the task-level codes the job body carries (spec CG 4.7)', () => {
+  it('escalates a job the provider ended, so the body can change', () => {
+    const outcome = hints(failing('upstream_generation_failed'));
+    expect(outcome.plan?.mode).toBe('card');
+    expect(outcome.plan?.head).toContain('code: upstream_generation_failed');
+    expect(outcome.plan?.head).toContain('The request body takes:');
+    expect(capabilityStates().get(CONV_KEY).task?.escalations).toBe(1);
+  });
+
+  it('never invites a second generation for a file that only failed to download', () => {
+    const outcome = hints(failing('asset_download_failed'));
+    expect(outcome.plan?.mode).toBe('continue');
+    expect(outcome.plan?.head).toContain('could not be downloaded');
+    expect(outcome.plan?.head).toContain('do not submit a new generation');
+    expect(outcome.plan?.head).not.toContain('rate limited');
+  });
+
+  it('hands an uncertain submission to the user once, with the job list as the way out', () => {
+    const outcome = hints(failing('submission_unknown'));
+    expect(outcome.plan?.mode).toBe('pointer');
+    expect(outcome.plan?.head).toContain('may or may not have reached the upstream');
+    expect(outcome.plan?.head).toContain('GET /api/v1/media/jobs');
+    expect((outcome.plan?.head.length ?? 0)).toBeLessThanOrEqual(CAPABILITY_LIMITS.terminalMaxChars);
+    expect(hints(failing('submission_unknown')).plan).toBeNull();
+    expect(counted('capability_failure_terminal')).toBe(1);
   });
 });
 

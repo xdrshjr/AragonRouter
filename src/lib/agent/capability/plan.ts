@@ -13,6 +13,7 @@ import {
   fullCard,
   pointerBlock,
   reminderHead,
+  retryLine,
   terminalBlock,
   waitLine,
   type CardContext,
@@ -50,7 +51,7 @@ import {
 import type { TriageOutcome } from '@/lib/agent/turn-types';
 import type { AgentPlan, NeutralConversation, SkipReason } from '@/lib/agent/types';
 import { mintCapabilityPass } from '@/lib/media/pass';
-import type { CapabilityId, MediaErrorCode } from '@/lib/media/types';
+import type { CapabilityId, MediaFailureCode } from '@/lib/media/types';
 
 /** What the member sees in the preview instead of a real, signed pass (spec CA 5.8). */
 export const PREVIEW_PASS = 'arp1.preview';
@@ -214,6 +215,8 @@ function carryLedger(
     lastReminderTurn: prev.lastReminderTurn,
     escalations: prev.escalations,
     waits: prev.waits,
+    retries: prev.retries,
+    retriedResultIds: [...prev.retriedResultIds],
     terminal: prev.terminal,
     lastError: prev.lastError,
     mutedUntilTurn: prev.mutedUntilTurn,
@@ -247,6 +250,8 @@ function ledgerOf(
     lastReminderTurn: turn,
     escalations: 0,
     waits: 0,
+    retries: 0,
+    retriedResultIds: [],
     terminal: false,
     lastError: null,
     mutedUntilTurn: 0,
@@ -571,6 +576,8 @@ function ledgerForFailure(
     lastReminderTurn: turn,
     escalations: 0,
     waits: 0,
+    retries: 0,
+    retriedResultIds: [],
     terminal: false,
     lastError: failure.code,
     mutedUntilTurn: 0,
@@ -582,7 +589,7 @@ function ledgerForFailure(
 }
 
 /** Record what the task last answered, without spending any counter (the `silent` action). */
-function rememberError(input: PlanHintsInput, code: MediaErrorCode): void {
+function rememberError(input: PlanHintsInput, code: MediaFailureCode): void {
   const { convKey, preview } = input;
   if (!convKey || preview) return;
   const now = input.now ?? Date.now();
@@ -684,6 +691,51 @@ function waitFailure(
 }
 
 /**
+ * The call provably never left the machine (spec CG 4.7): one line saying that a retry is free, and
+ * the opposite advice to `wait`.
+ *
+ * It is deliberately not muted — the failure is not a busy signal, so silencing the next two
+ * requests would delete the very sentence that saves the call — but it is bounded twice: the
+ * `retryPerTaskMax` counter, and the `tool_use_id` of the failing result. Without the second bound a
+ * client that replays the same `tool_result` (a stream retry, a resent request) would get the same
+ * sentence again and again, and each copy would occupy the one block a request may carry (AC-CG-11).
+ */
+function retryFailure(
+  input: PlanHintsInput,
+  state: CapabilityState,
+  parts: { failure: MediaFailure; turn: number },
+): CapabilityOutcome | null {
+  const { failure } = parts;
+  const task = ledgerForFailure(input, state, parts);
+  if (task.retries >= CAPABILITY_LIMITS.retryPerTaskMax) return null;
+  const { resultId } = failure;
+  if (resultId !== null && task.retriedResultIds.includes(resultId)) return null;
+  const id = failure.id ?? task.ids[0];
+  if (!id) return null;
+  const plan = textPlan(
+    'continue',
+    [id],
+    ['sticky'],
+    retryLine(id, failure.code),
+    CAPABILITY_CARD_VERSION_DIRECTIVE,
+  );
+  if (!input.preview && input.convKey) {
+    const retriedResultIds =
+      resultId === null ? task.retriedResultIds : [...task.retriedResultIds, resultId];
+    const next = { ...task, retries: task.retries + 1, retriedResultIds };
+    // `lastError` means "the code this task last answered", so every answering action writes
+    // it: a retry that left it alone would leave the ledger describing the failure before it.
+    capabilityStates().update(
+      input.convKey,
+      { task: { ...next, lastError: failure.code } },
+      input.now ?? Date.now(),
+    );
+  }
+  count(input, 'capability_failure_retry');
+  return { plan, unmet: [] };
+}
+
+/**
  * The task is over (spec CG 4.5): this caller can never make the call, so the ledger is cleared
  * and the Agent is told once, with the Studio as the way out.
  */
@@ -739,6 +791,8 @@ function planFailureResponse(
       return escalateFailure(input, state, parts);
     case 'wait':
       return waitFailure(input, state, parts);
+    case 'retry':
+      return retryFailure(input, state, parts);
     case 'terminal':
       return terminalFailure(input, state, parts);
     default:

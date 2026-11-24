@@ -88,7 +88,7 @@ export const docs: Record<keyof typeof EnDocs, string> = {
   'docs.capabilityHints.menu':
     '当带 shell 或脚本工具的客户端把一个任务发到网关，而没有更具体的内容替这个任务说话时，网关会附上一块简短的确定性菜单（不超过 320 字符，每个任务至多一次），只列出这把 Key 当前能用的能力与各自的 HTTP 路径。它不需要快速模型、不产生等待，也不携带通行证：用的是这条 LLM 连接的同一把 API Key，形状见 GET /api/v1/capabilities。它只是背景知识，所以只说「需要时再调用」。部署可以关掉它，关掉后每个请求都与这块出现之前逐字节相同。',
   'docs.capabilityHints.closure':
-    '能力调用失败后，网关会对该任务的下一个请求补一块最有可能改变 Agent 下一步动作的内容，依据工具结果里的错误码选择：通行证过期就换一枚新的；请求体不对就补一次字段表（每个任务一次）；被限流或配额用尽就补一句「稍后再试」并安静若干轮；这把 Key 永远调不通就补一句终态并把 Studio 作为出口。响应头 x-aragon-agent 的形状不变；块按任务设上限，绝不重复自己。网关未验证真实客户端是否会把它读取的错误体回显出来。',
+    '能力调用失败后，网关会对该任务的下一个请求补一块最有可能改变 Agent 下一步动作的内容，依据工具结果里的错误码选择：通行证过期就换一枚新的；请求体不对就补一次字段表（每个任务一次）；被限流或配额用尽就补一句「稍后再试」并安静若干轮；错误信封里 retryable: true（请求根本没有发出去）就补一句「这一次没发出、没计费，现在可以免费重试一次」；这把 Key 永远调不通就补一句终态并把 Studio 作为出口。任务级失败（job.error.code，例如 submission_unknown）按同一套规则分类，归属的能力直接取响应体里的 capability 字段。响应头 x-aragon-agent 的形状不变；块按任务设上限，绝不重复自己。网关未验证真实客户端是否会把它读取的错误体回显出来。',
   'docs.capabilityHints.shell':
     '调用行跟随客户端暴露的 shell。只有 PowerShell 时它写作：使用 curl.exe（不是 curl 别名）或 Invoke-RestMethod，把 JSON 请求体写入文件，再用 --data-binary "@file.json" 发送。x-aragon-capabilities: off 仍会关闭这里描述的一切，包括分诊与提醒。',
   'docs.capabilityHints.guide':
@@ -280,6 +280,7 @@ export const docs: Record<keyof typeof EnDocs, string> = {
   'docs.field.id': '不透明资源 id，编码为单个 URL 路径段。',
   'docs.field.capabilityId': '能力 id：ai_image、ai_video、tts、image_search、video_search 或 audio_search。',
   'docs.field.lang': '标题语言，en 或 zh-CN。',
+  'docs.field.shell': '示例命令面向的 shell：posix 或 powershell。',
   'docs.field.sourceUrl': '允许的检索 CDN URL，trim 后最长 2048 字符。',
   'docs.field.attribution': '建议传真实署名：text≤200，http(s) url≤512。',
   'docs.field.downloadLocation': '原始 Unsplash downloadLocation，不自行构造。',
@@ -315,11 +316,14 @@ export const docs: Record<keyof typeof EnDocs, string> = {
   'docs.error.jobs': '等待已有视频终态，并保留其 id。',
   'docs.error.rate': '遵循 Retry-After，仅明确未提交的拒绝可重试生成。',
   'docs.error.probe': '仅管理员探针：等待 Retry-After。',
-  'docs.error.upstream': '读取可有限重试，提交不明的生成不重发。',
+  'docs.error.upstream':
+    '信封带 retryable: true 表示请求根本没有离开网关（未计费），false 表示上游已经处理过。'
+    + '读取可有限重试，提交不明的生成不重发。',
   'docs.error.invalidResponse': '保留请求/任务信息并联系管理员。',
   'docs.error.notConfigured': '联系管理员，非客户端参数错误。',
   'docs.error.unavailable': '刷新发现结果，避免高频重试。',
-  'docs.error.egress': '联系管理员处理网关出网。',
+  'docs.error.egress':
+    '信封带 retryable: true 表示请求没有交给隧道（一个字节都没发出）。联系管理员处理网关出网。',
   'docs.error.timeout': '可能已提交，查询保存的任务，不重提。',
   'docs.job.unknown': '保留 id，可能已提交并计费，停止轮询此失败任务。',
   'docs.job.failed': '报告生成失败，由用户决定是否再次创作。',

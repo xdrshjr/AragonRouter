@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { headerValue } from '@/lib/agent/pipeline';
 import { DOCS_VERSION, getApiDocSections } from '@/shared/api-docs/catalog';
+import { DOC_ERRORS } from '@/shared/api-docs/error-guide';
 import { renderReferenceMarkdown } from '@/shared/api-docs/markdown';
 import { docs as en } from '@/i18n/messages/en/docs';
 import { docs as zhCN } from '@/i18n/messages/zh-CN/docs';
@@ -21,7 +22,7 @@ describe('Agent documentation contract (AC-73)', () => {
   });
 
   it('has both locales for every new key and the docs version moved past 1.7.0', () => {
-    expect(DOCS_VERSION).toBe('1.8.0');
+    expect(DOCS_VERSION).toBe('1.9.0');
     for (const key of [...NEW_KEYS, 'docs.agentSectionLink']) {
       expect(en[key as keyof typeof en], key).toBeTruthy();
       expect(zhCN[key as keyof typeof zhCN], key).toBeTruthy();
@@ -44,7 +45,7 @@ describe('Agent documentation contract (AC-73)', () => {
 describe('rendered reference', () => {
   it('carries the new version and the new paragraphs', () => {
     const text = renderReferenceMarkdown('en');
-    expect(text).toContain('docsVersion: 1.8.0');
+    expect(text).toContain('docsVersion: 1.9.0');
     expect(text).toContain('wait=1840');
   });
 });
@@ -81,6 +82,38 @@ describe('capability hints round 2 (AC-CA2-26)', () => {
 
   it('renders the triage paragraph into the English reference', () => {
     expect(renderReferenceMarkdown('en')).toContain('triage=<outcome>');
+  });
+});
+
+describe('capability call closure round 4 (spec CG 4.7)', () => {
+  it('documents the shell query parameter on the guide operation', () => {
+    const operation = getApiDocSections().flatMap((section) => section.operations)
+      .find((entry) => entry.id === 'capability-guide');
+    const shell = operation?.fields.find((field) => field.name === 'shell');
+    expect(shell?.defaultValue).toBe('posix');
+    expect(en['docs.field.shell']).toContain('powershell');
+    expect(zhCN['docs.field.shell']).toContain('powershell');
+    expect(renderReferenceMarkdown('en')).toContain('posix or powershell');
+  });
+
+  it('names the retryable verdict in the public error reference as well', () => {
+    // The guide explains it in prose; the reference is what a client reads for the shape of
+    // an error body, and it is the one place both carriers of the field are listed.
+    for (const code of ['upstream_unavailable', 'egress_unavailable']) {
+      const row = DOC_ERRORS.find((entry) => entry.code === code);
+      expect(row, code).toBeDefined();
+      const key = row?.descriptionKey as keyof typeof en;
+      expect(en[key], code).toContain('retryable: true');
+      expect(zhCN[key], code).toContain('retryable: true');
+    }
+  });
+
+  it('names retryable and the task-level codes in the closure paragraph', () => {
+    for (const text of [en['docs.capabilityHints.closure'], zhCN['docs.capabilityHints.closure']]) {
+      expect(text).toContain('retryable: true');
+      expect(text).toContain('submission_unknown');
+    }
+    expect(en['docs.capabilityHints.closure']).toContain('it was free');
   });
 });
 

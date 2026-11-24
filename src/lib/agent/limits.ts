@@ -159,6 +159,12 @@ export const CAPABILITY_LIMITS = {
   escalatePerTaskMax: 1,
   waitPerTaskMax: 3,
   waitMuteTurns: 2,
+  /**
+   * `retry` lines per task (spec CG 4.7). A retry is not muted — the failure proved nothing was
+   * sent — but it is not unbounded either: one free retry, and a second only after another
+   * provably-not-sent failure.
+   */
+  retryPerTaskMax: 2,
   terminalMaxChars: 300,
 } as const;
 

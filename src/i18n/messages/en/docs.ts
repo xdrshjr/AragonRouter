@@ -99,7 +99,7 @@ export const docs = {
   'docs.capabilityHints.menu':
     'When a task reaches the router from a client with a shell or script tool, and nothing more specific speaks for that task, the router attaches one short deterministic menu (under 320 characters, at most once per task) naming the capabilities this key may use today, one HTTP path each. It needs no fast model, causes no wait and carries no capability pass: use the same API key as this LLM connection, or read GET /api/v1/capabilities for the shapes. It is background knowledge, so it says only "use one if the task needs it". A deployment can switch it off, and then every request is byte-for-byte what it was before this block existed.',
   'docs.capabilityHints.closure':
-    'When a capability call fails, the router answers the next request of that task with the smallest block that changes what the Agent does next, chosen from the error code in the tool result: a fresh pass when the old one expired, the request fields once per task when the body was malformed, one "wait or tell the user" line plus a few quiet requests when the call was rate limited or out of quota, or a final sentence with the Studio as the way out when this key can never make that call. The response header x-aragon-agent does not change shape; the block is bounded per task and never repeats itself. The router has not verified that real clients surface the error body it reads.',
+    'When a capability call fails, the router answers the next request of that task with the smallest block that changes what the Agent does next, chosen from the error code in the tool result: a fresh pass when the old one expired, the request fields once per task when the body was malformed, one "wait or tell the user" line plus a few quiet requests when the call was rate limited or out of quota, one "retry it now, it was free" line when the error body says retryable: true (the request never reached the upstream), or a final sentence with the Studio as the way out when this key can never make that call. The codes a failed job reports (job.error.code, for example submission_unknown) are classified the same way, and the capability they belong to is read from the job body itself. The response header x-aragon-agent does not change shape; the block is bounded per task and never repeats itself. The router has not verified that real clients surface the error body it reads.',
   'docs.capabilityHints.shell':
     'The call line follows the shell the client exposes. With only PowerShell available it reads: use curl.exe (not the curl alias) or Invoke-RestMethod, write the JSON body to a file and send it with --data-binary "@file.json". x-aragon-capabilities: off still switches off everything described here, triage and reminders included.',
   'docs.capabilityHints.guide':
@@ -373,6 +373,7 @@ export const docs = {
   'docs.field.id': 'Opaque resource id, encoded as one URL path segment.',
   'docs.field.capabilityId': 'Capability id: ai_image, ai_video, tts, image_search, video_search or audio_search.',
   'docs.field.lang': 'Language of the headings, en or zh-CN.',
+  'docs.field.shell': 'Shell the example command is written for: posix or powershell.',
   'docs.field.sourceUrl': 'Allowed search CDN URL, trimmed maximum 2048 characters.',
   'docs.field.attribution': 'Recommended real source attribution; text≤200, http(s) url≤512.',
   'docs.field.downloadLocation': 'Original Unsplash downloadLocation, never fabricated.',
@@ -414,11 +415,16 @@ export const docs = {
     'Honor Retry-After; generate again only after a confirmed pre-submission ' +
     'rejection.',
   'docs.error.probe': 'Administrator probe only: wait for Retry-After.',
-  'docs.error.upstream': 'Bounded read retries are allowed; never repeat uncertain generation.',
+  'docs.error.upstream':
+    'The body carries retryable: true when the request never left the gateway (nothing was '
+    + 'billed) and false when the provider already answered. Bounded read retries are '
+    + 'allowed; never repeat uncertain generation.',
   'docs.error.invalidResponse': 'Preserve request/job information and contact the administrator.',
   'docs.error.notConfigured': 'Contact the administrator; this is not a client parameter error.',
   'docs.error.unavailable': 'Refresh discovery and avoid frequent retries.',
-  'docs.error.egress': 'Contact the administrator about gateway egress.',
+  'docs.error.egress':
+    'The body carries retryable: true when no request was handed to the tunnel. Contact '
+    + 'the administrator about gateway egress.',
   'docs.error.timeout': 'Generation may be submitted; query the saved job, do not resubmit.',
   'docs.job.unknown':
     'Retain the job id; submission and billing may have occurred. Stop polling this ' +

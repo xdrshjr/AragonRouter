@@ -9,7 +9,7 @@ import type { CapabilityView } from '@/lib/agent/capability/availability';
 import type { ShellFlavor } from '@/lib/agent/capability/shell';
 import { CAPABILITY_LIMITS } from '@/lib/agent/limits';
 import { singleLine } from '@/lib/agent/text';
-import type { CapabilityId, MediaErrorCode } from '@/lib/media/types';
+import type { CapabilityId, MediaFailureCode } from '@/lib/media/types';
 
 /** Characters a dynamic value may carry into a card (spec CA-INV-4). Everything else is dropped. */
 const SAFE_VALUE = /[^A-Za-z0-9._:/ -]/g;
@@ -230,7 +230,7 @@ export function menuTextOf(ids: readonly CapabilityId[]): MenuText | null {
  */
 export function escalatedHead(
   id: CapabilityId,
-  parts: { code: MediaErrorCode; context: CardContext },
+  parts: { code: MediaFailureCode; context: CardContext },
 ): string {
   const { code, context } = parts;
   const spec = CAPABILITY_HINTS[id];
@@ -258,11 +258,21 @@ export function escalatedHead(
  * One line for a `wait` action (spec CG 4.5). The seconds are only printed when the client itself
  * happened to inline them: the real hint is the `Retry-After` header, which never reaches a tool
  * result (spec CG L-CG-8), so the sentence must not promise a number.
+ *
+ * The busy wording is only true for the busy codes: a job that finished but whose file could not be
+ * fetched is not "rate limited", and the one wrong move it would invite is a second generation —
+ * the same money spent twice for a video that already exists (spec CG 4.7).
  */
 export function waitLine(
   id: CapabilityId,
-  error: { code: MediaErrorCode; retryAfterS: number | null },
+  error: { code: MediaFailureCode; retryAfterS: number | null },
 ): string {
+  if (error.code === 'asset_download_failed') {
+    return (
+      `AragonRouter: ${id} finished, but its file could not be downloaded (code: ` +
+      `${error.code}). Fetch the asset url again; do not submit a new generation.`
+    );
+  }
   const seconds = error.retryAfterS === null ? null : Math.max(0, Math.trunc(error.retryAfterS));
   const tail = seconds === null ? '' : ` Retry after ${seconds}s.`;
   return (
@@ -272,14 +282,34 @@ export function waitLine(
 }
 
 /**
+ * One line for a `retry` action (spec CG 4.7): the gateway itself said this byte never reached the
+ * upstream, so the honest next move is the opposite of "wait" — repeat it now, for free. It is not
+ * muted (a provable non-send is not noise); the replay guard is the per-task retry counter.
+ */
+export function retryLine(id: CapabilityId, code: MediaFailureCode): string {
+  return (
+    `AragonRouter: the ${id} call never reached the upstream (code: ${code}), so nothing was ` +
+    'billed and retrying it now is free. Do it once, then read the result.'
+  );
+}
+
+/**
  * The final sentence of a task (spec CG appendix C): this caller can never make the call, so
  * retrying is pointless. With `studioPointer` the user is told where the work can be done instead.
  */
 export function terminalBlock(
   ids: readonly CapabilityId[],
-  parts: { code: MediaErrorCode; context: CardContext; studioPointer: boolean },
+  parts: { code: MediaFailureCode; context: CardContext; studioPointer: boolean },
 ): string {
   const subject = ids.length > 0 ? ids.join(', ') : 'this capability';
+  // An uncertain submission is the one "this is over" that is not a refusal: the call may have
+  // reached the provider, so the way out is to look before paying again — never to resubmit.
+  if (parts.code === 'submission_unknown') {
+    return (
+      `AragonRouter: the last ${subject} call may or may not have reached the upstream (code: ` +
+      `${parts.code}). Read GET /api/v1/media/jobs before submitting it again; do not resubmit blindly.`
+    );
+  }
   const head =
     `AragonRouter: ${subject} is not available for this API key (code: ${parts.code}), ` +
     'so retrying will not work.';

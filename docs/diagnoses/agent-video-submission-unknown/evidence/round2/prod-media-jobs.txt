@@ -1,0 +1,19 @@
+# 生产库只读导出（skillrouter.net / 47.82.166.177 / /opt/aragon-router/data/aragon.db）
+# 采集时间：2026-11-24（第二轮诊断节点）
+# 命令：ssh root@47.82.166.177 "/opt/node22/bin/node /tmp/prod-query.mjs"   （脚本见同目录 prod-query.mjs）
+# 句柄：new DatabaseSync(path, { readOnly: true }) —— 只读，不可能写入生产
+# 时间列均为 UTC（datetime(created_at/1000,'unixepoch')）
+
+JOB_ERRORS [{"error_code":"submission_unknown","c":7,"first_at":"2026-11-19 09:39:11","last_at":"2026-11-24 11:10:29"}]
+LOG_ERRORS [{"capability":"ai_image","error":"invalid_request","c":11,"last_at":"2026-11-19 09:36:02"},{"capability":"ai_image","error":"submission_unknown","c":6,"last_at":"2026-11-24 11:15:29"},{"capability":"ai_video","error":"not_entitled","c":1,"last_at":"2026-11-24 11:12:30"},{"capability":"ai_video","error":"submission_unknown","c":7,"last_at":"2026-11-24 11:10:29"},{"capability":"tts","error":"invalid_credentials","c":1,"last_at":"2026-11-18 09:41:26"},{"capability":"tts","error":"not_entitled","c":1,"last_at":"2026-11-20 06:04:01"}]
+VIDEO_BY_STATUS [{"status":"succeeded","c":12,"last_at":"2026-11-24 13:40:42"},{"status":"failed","c":7,"last_at":"2026-11-24 11:10:29"}]
+RECENT_VIDEO [{"id":"80347238-722f-451a-9e36-e08f39d3276c","status":"succeeded","error_code":null,"at":"2026-11-24 13:40:42"},{"id":"01d959ce-0bf9-4e00-8cab-503698092e2f","status":"succeeded","error_code":null,"at":"2026-11-24 13:40:35"},{"id":"a7a99cb7-6389-40f1-9bfa-fbc11e72312c","status":"succeeded","error_code":null,"at":"2026-11-24 13:30:46"},{"id":"bdaa9628-8e94-457c-bf47-49fe334ee0b0","status":"succeeded","error_code":null,"at":"2026-11-24 13:30:06"},{"id":"5c9387f3-b9b2-4093-bbd0-fe32abd63a9c","status":"succeeded","error_code":null,"at":"2026-11-24 13:29:57"},{"id":"a4ed7821-bc10-4609-9648-ce7051dd6fea","status":"succeeded","error_code":null,"at":"2026-11-24 11:13:13"},{"id":"f8fa173e-8dc2-4ccb-a792-1b63516b4b93","status":"failed","error_code":"submission_unknown","at":"2026-11-24 11:10:29"},{"id":"dbd12dee-74bf-4409-84ab-cd2a426f0f47","status":"failed","error_code":"submission_unknown","at":"2026-11-24 11:10:15"},{"id":"78e448ee-a1e0-42ea-a072-35f3d53db90b","status":"failed","error_code":"submission_unknown","at":"2026-11-24 11:09:51"},{"id":"e402a19c-e586-48c2-9300-06ffad7165d7","status":"succeeded","error_code":null,"at":"2026-11-24 11:06:47"}]
+
+# 读法（第二轮诊断用到的事实）：
+#   1) 生产上 ai_video 至今 19 次提交 = 12 succeeded + 7 failed，且 failed 全部是 submission_unknown
+#      → 36.8% 失败率，与第一轮在另一份库快照上统计的 38.9% 同量级；这不是历史残留，是仍然活着的行为。
+#   2) 三次失败集中在 11:09:51 / 11:10:15 / 11:10:29（40 秒内），随后 11:13 与 13:29-13:40 又连续成功
+#      → 与"解析到某个慢地址的那段时间"一致，是**时间窗**现象，不是账号/模型/提示词问题。
+#   3) ai_image 同样有 6 次 submission_unknown（最后 11:15:29）→ 同一根因的另一个出口（§4）。
+#   4) media_jobs.error_code 只有 submission_unknown 一种值：任务级错误码在生产的真实分布就这一个，
+#      而它恰好是注入层词表（MEDIA_ERROR_CODES）里没有的那个 —— 见 §3.5 与 §10.4。

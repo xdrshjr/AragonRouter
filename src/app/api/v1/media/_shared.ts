@@ -54,8 +54,14 @@ function respondToCapabilityFailure(error: CapabilityRequestError): Response {
     error.failure === 'rate_limited'
       ? Math.ceil((error.retryAfterMs ?? DEFAULT_UPSTREAM_RETRY_SECONDS * 1000) / 1000)
       : undefined;
+  // One question decides `retryable`, and it is not "which code is this": did any byte of the
+  // request leave the machine? `unreachable` is a connect-phase failure (nothing was sent, so a
+  // retry is free and nothing was billed); `upstream_error` means the provider already answered and
+  // may have billed, which must never be retried silently. Four situations share the code
+  // `upstream_unavailable`, so a client cannot derive this from the code (spec CG 4.7).
   return mediaFail(mapped.code, CLIENT_FAILURE_MESSAGES[error.failure], mapped.status, {
     retryAfterSeconds,
+    extra: { retryable: error.failure === 'unreachable' },
   });
 }
 
@@ -102,7 +108,13 @@ const ERROR_MAPPERS: readonly ErrorMapper[] = [
   ),
   mapper(
     (e): e is EgressError => e instanceof EgressError,
-    () => mediaFail('egress_unavailable', EGRESS_UNAVAILABLE_MESSAGE, 503),
+    // The same question, asked about the tunnel: `requestSent` is true only once the request had
+    // been handed to the socket, so a plan that never reached a node (empty pool, pinned node gone,
+    // engine down) is free to repeat and must not be sold as "already billed" (spec CG 4.7).
+    (error) =>
+      mediaFail('egress_unavailable', EGRESS_UNAVAILABLE_MESSAGE, 503, {
+        extra: { retryable: error.requestSent === false },
+      }),
   ),
   mapper(
     (e): e is AdapterContractError => e instanceof AdapterContractError,

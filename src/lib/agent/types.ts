@@ -1,4 +1,4 @@
-import type { CapabilityId, MediaErrorCode } from '@/lib/media/types';
+import type { CapabilityId, MediaFailureCode } from '@/lib/media/types';
 import type { Protocol, UserTier } from '@/lib/types';
 
 /** The three augmentations an administrator can switch on per public model. */
@@ -59,6 +59,7 @@ export type SkipReason =
   | 'capability_failure_recover'
   | 'capability_failure_escalate'
   | 'capability_failure_wait'
+  | 'capability_failure_retry'
   | 'capability_failure_terminal'
   | 'capability_failure_silent'
   | 'capability_usage_trace'
@@ -154,7 +155,19 @@ export interface ToolResultSketch {
    * `preview` keeps only the first 160 characters, and the code sits *after* `message` in
    * `{ error: { message, code } }`, so it would otherwise be invisible.
    */
-  mediaCode?: MediaErrorCode;
+  mediaCode?: MediaFailureCode;
+  /**
+   * The gateway's `retryable` verdict, read from the same untruncated text (spec CG 4.7). It sits
+   * *after* the code in `{ message, code, ...extra }`, so it is the field the 160-character preview
+   * loses first; reading it from the preview is what silently turns a free retry into a wait.
+   */
+  mediaRetryable?: boolean;
+  /**
+   * The capability a job body names about itself (`"capability":"ai_video"`), read from the same
+   * untruncated text: a polling result prints `/media/jobs/`, which every asynchronous capability
+   * shares, so the path alone cannot attribute it (spec CG 4.7).
+   */
+  mediaCapability?: CapabilityId;
 }
 
 export interface NeutralMessage {

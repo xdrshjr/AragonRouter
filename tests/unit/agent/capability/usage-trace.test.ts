@@ -96,6 +96,8 @@ function seedTask(patch: Partial<TaskLedger> = {}): void {
         lastReminderTurn: 1,
         escalations: 0,
         waits: 0,
+        retries: 0,
+        retriedResultIds: [],
         terminal: false,
         lastError: null,
         mutedUntilTurn: 0,

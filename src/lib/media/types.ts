@@ -410,3 +410,14 @@ export const MEDIA_ERROR_CODES = [
 ] as const;
 
 export type MediaErrorCode = (typeof MEDIA_ERROR_CODES)[number];
+
+/**
+ * Every code a failed media call can carry on the wire: the request-level code of the error
+ * envelope, or the task-level code of a job a polling read reports (`job.error.code`).
+ *
+ * They are one space for a client: a 502 `upstream_unavailable` and a failed job's
+ * `submission_unknown` both mean "this call did not produce a picture", and both arrive inside a
+ * tool result. Keeping them apart is how a task-level failure managed to be invisible to the
+ * Agent layer (no code, therefore no hint). `invalid_provider_response` is in both lists.
+ */
+export type MediaFailureCode = MediaErrorCode | JobErrorCode;
