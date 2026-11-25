@@ -769,7 +769,7 @@ Entry: `scripts/start-dev.ps1`
 > 说明：`/` 由 `src/app/page.tsx` 直接服务（200），`next.config.ts` **不再**把站点根重定向到 `/console`。
 > member 可进的页面 = `requiresAuth` 八项（`/console`、`/console/billing`、`/console/logs`、`/console/models`、`/console/media`、`/console/agent`、`/console/my-keys`、`/console/settings`）；admin 另加 `adminOnly` 八项 `/console/subscriptions`、`/console/keys`、`/console/providers`、`/console/airports`、`/console/routes`、`/console/capabilities`、`/console/intelligence`、`/console/users`（共 17 个导航项）。两处清单的唯一真相是 `src/components/console/nav.ts` 的 `NAV_ITEMS`。
 
-### src/components/console/（控制台逻辑与面板，40 个顶层文件 + 10 个子目录：`airports/` `api/` `capabilities/` `me/` `media/` `models/` `providers/` `routes/` `settings/` `users/`）
+### src/components/console/（控制台逻辑与面板，44 个顶层文件 + 10 个子目录：`airports/` `api/` `capabilities/` `me/` `media/` `models/` `providers/` `routes/` `settings/` `users/`）
 | File | Description |
 |------|-------------|
 | types.ts | 管理端 DTO 与 UI 常量的本地转写（不 import `src/lib`），含 `UserRole/UserStatus/UserTier`、`ModelPublic/ModelGrants`、`ModelRoutePublic/RouteTargetPublic/RoutingStrategy`、`RoutePreviewPayload`、`Create/UpdateModelRoutePayload`、`MyModelPublic`、`RequestLogProtocol` 与媒体日志列、`StatsByCapability`；机场与凭证池的类型拆在 `airport-types.ts` / `credential-types.ts` 并由它重导出 |
@@ -801,7 +801,7 @@ Entry: `scripts/start-dev.ps1`
 | ThemeToggle.tsx | 暗/亮主题切换（与 localStorage 同步） |
 | OverviewPanel.tsx | 概览：四张 KPI 卡片 + 用量折线 + 最近转发记录 |
 | StatCard.tsx | KPI 卡片与骨架屏 |
-| UsageChart.tsx | 用量折线图（消费 `chart.ts` 几何） |
+| UsageChart.tsx | 用量折线图：`h-56 w-full` 固定盒子 + `use-element-size.ts` 实测像素尺寸，把测量值喂给 `buildSeriesGeometry` 并令 `viewBox` 与盒子同尺寸（缩放恒 1:1，轴文字与数据点不变形），不再出现 `preserveAspectRatio` |
 | KeysPanel.tsx | Key 列表 / 创建（可指定归属）/ 吊销对话框 |
 | ProvidersPanel.tsx | 上游列表 / 新建 / 编辑 / 测试 / 删除（最大面板组件） |
 | LogsPanel.tsx | 日志列表：过滤、游标加载更多、详情 |
@@ -812,6 +812,9 @@ Entry: `scripts/start-dev.ps1`
 | MyKeysPanel.tsx | 自助 Key 面板：guest → `GuestMask`，只调 `/api/me/keys/**`，按 `auth.user.tier` 渲染等级徽标 |
 | nav.ts | `NAV_ITEMS`（每项恰好一个 `adminOnly` / `requiresAuth` / `public` 标记，共 19 项；`/console/agent`（`requiresAuth`）插在 Media 之后，`/console/skills`（`requiresAuth`）紧接 Agent 之后，`/console/intelligence`（`adminOnly`）插在 Capabilities 之后；`/console/airports` 插在 Providers 之后，`/console/media`（`requiresAuth`）插在 Models 之后，`/console/capabilities`（`adminOnly`）插在 Routes 之后）、`isNavItemVisible`、`visibleNavItems`、`isActivePath`、`findNavItem`、`resolveShellAccess`、`sanitizeNextPath` |
 | use-media-query.ts | `useMediaQuery`：窄屏分支用的 CSS 媒体查询订阅（纯订阅，不在渲染期读 `window`） |
+| use-element-size.ts | `useElementSize`：ResizeObserver 实测元素盒子并跟随后续尺寸变化；非正 / 非有限测量整块丢弃（保留上一次有效值），两个 number 原语分别 setState 以免观测自激。要求被测元素**两维都由 CSS 决定**，否则会形成 `viewBox → 固有尺寸 → 测量 → viewBox` 的自反馈环 |
+
+> 登记口径：上表逐条说明 44 个顶层文件中的 41 个。`NavCountBadge.tsx`、`ProductIntro.tsx`、`console-navigation-context.ts` 三个纯展示 / 上下文小模块是**本次修复之前就存在的登记缺口**，未在本次提交里补；本次只登记新增的 `use-element-size.ts`。
 
 ### src/components/console/api/（唯一 HTTP 客户端，39 个文件，C-TRIVIAL-EXPORTS）
 

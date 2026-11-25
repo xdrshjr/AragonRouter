@@ -155,4 +155,27 @@ describe('buildSeriesGeometry', () => {
     const ys = geometry.points.map((candidate) => candidate.y);
     expect(new Set(ys).size).toBe(1);
   });
+
+  it('fills the box it is given, so a measured layout spans the whole width', () => {
+    // The chart now feeds the rendered box in as the layout (see use-element-size.ts), so
+    // the first and last bucket must land on the padding edges at any real width.
+    for (const width of [324, 718, 1118, 1122]) {
+      const layout = { ...DEFAULT_CHART_LAYOUT, width };
+      const geometry = buildSeriesGeometry(SERIES, 'requests', layout);
+      const { paddingLeft, paddingRight, paddingTop, paddingBottom, height } = layout;
+      expect(geometry.points[0]?.x).toBeCloseTo(paddingLeft, 5);
+      expect(geometry.points[geometry.points.length - 1]?.x).toBeCloseTo(width - paddingRight, 5);
+      for (const candidate of geometry.points) {
+        expect(candidate.x).toBeGreaterThanOrEqual(paddingLeft);
+        expect(candidate.x).toBeLessThanOrEqual(width - paddingRight + 0.01);
+        expect(candidate.y).toBeGreaterThanOrEqual(paddingTop - 0.01);
+        expect(candidate.y).toBeLessThanOrEqual(height - paddingBottom + 0.01);
+      }
+      expect(geometry.linePath).not.toContain('NaN');
+      expect(geometry.labelIndexes[0]).toBe(0);
+      expect(geometry.labelIndexes[geometry.labelIndexes.length - 1]).toBe(
+        geometry.points.length - 1,
+      );
+    }
+  });
 });

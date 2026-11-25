@@ -1,0 +1,5 @@
+# 本目录里的这几样是"每次跑脚本都会重新生成"的产物，不随代码提交：
+#   db/          seed-db.mjs 复制出来的隔离复现库
+#   session.txt  该库里的临时 admin 会话（跑完即弃）
+db/
+session.txt

@@ -87,7 +87,7 @@
 | `tests/ui/member-panels.test.tsx` | 1786 | 未拆分，已登记 | 成员三块面板 + 成员日志面板的渲染与请求范围，集中在同一份 `fetch` 桩上；按面板再拆会重复桩代码 |
 | `tests/ui/me-client.test.ts` | 1696 | 未拆分，已登记 | `/api/me/**` 客户端契约（URL / 方法 / 信封 / 401 / 作用域参数），一个域一份断言块 |
 | `tests/unit/user-api/auth-routes.test.ts` | 1363 | 未拆分，已登记 | 六个 `/api/auth/**` 端点的守卫矩阵与限流/验证码分支 |
-| `tests/ui/pages.test.ts` | 1575 | 未拆分，已登记 | 路由文件清单、模块边界与每页预期间的交叉断言，强耦合于目录形状 |
+| `tests/ui/pages.test.ts` | 1600 | 未拆分，已登记 | 路由文件清单、模块边界与每页预期间的交叉断言，强耦合于目录形状 |
 
 补充：`scripts/lib/dev-common.ps1`（1416 行）与 `design/build-brand-assets.py`（1295 行）也超过 1000 行，但 PowerShell 与 Python 在本仓库的占比都 < 10%（见上一节 `Languages Applied`），`MAX_FILE_LINES` 只作用于 TypeScript，故这两者**不构成超阈值条目**，无需 override。`src/lib/upstream.ts`（952 行）在拆分后仍接近但未超过上限，属于"下次再动就要拆"的观察对象；`src/lib/proxy.ts` 经凭证池改造时抽出路由段（`route-relay.ts`）后降到 414 行。
 

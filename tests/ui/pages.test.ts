@@ -312,6 +312,31 @@ describe('/console overview', () => {
     expect(chart).not.toContain('<canvas');
     expect(chart).not.toContain('<img');
   });
+
+  it('never stretches an SVG that carries text, because that squashes the glyphs', () => {
+    // `preserveAspectRatio="none"` scales x and y by different factors, and SVG has no
+    // "non-scaling-text" to opt out - so an axis label inside such a viewBox is distorted
+    // by however far the box has moved away from the design ratio. `<textarea>` matches
+    // `<text` too, hence the word boundary.
+    const offenders = COMPONENT_FILES.filter((file) => {
+      const source = read(file);
+      return /<text[\s>]/.test(source) && source.includes('preserveAspectRatio="none"');
+    });
+    expect(offenders).toEqual([]);
+  });
+
+  it('measures the usage chart box so the viewBox matches the rendered pixels', () => {
+    // The measurement only stays stable while both box dimensions come from CSS, so this
+    // asserts the invariant instead of the current spelling: `w-full` follows the card and
+    // a fixed `h-<n>` pins the height. An `auto` or percentage height would feed the
+    // viewBox back into the measurement and oscillate.
+    expect(chart).toContain('useElementSize(');
+    const svgClassName = /<svg[\s\S]*?className="([^"]*)"/.exec(chart)?.[1] ?? '';
+    expect(svgClassName).toContain('w-full');
+    expect(svgClassName).toMatch(/\bh-\d+\b/);
+    expect(svgClassName).not.toMatch(/\bh-(?:auto|full|screen)\b/);
+    expect(chart).not.toContain('preserveAspectRatio');
+  });
 });
 
 describe('/console/keys', () => {

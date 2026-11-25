@@ -1,0 +1,70 @@
+{
+  "1122": {
+    "current": {
+      "viewBox": "0 0 720 240",
+      "preserveAspectRatio": "none",
+      "box": {
+        "w": 1362,
+        "h": 224
+      },
+      "text": "500",
+      "scaleX": 1.8917,
+      "scaleY": 0.9333,
+      "distortion": 2.027,
+      "renderedPx": {
+        "w": 33.59,
+        "h": 11.89
+      }
+    },
+    "fixed": {
+      "viewBox": "0 0 1362 224",
+      "preserveAspectRatio": null,
+      "box": {
+        "w": 1362,
+        "h": 224
+      },
+      "text": "500",
+      "scaleX": 1,
+      "scaleY": 1,
+      "distortion": 1,
+      "renderedPx": {
+        "w": 17.73,
+        "h": 13
+      }
+    }
+  },
+  "390": {
+    "current": {
+      "viewBox": "0 0 720 240",
+      "preserveAspectRatio": "none",
+      "box": {
+        "w": 312,
+        "h": 224
+      },
+      "text": "500",
+      "scaleX": 0.4333,
+      "scaleY": 0.9333,
+      "distortion": 0.464,
+      "renderedPx": {
+        "w": 8.06,
+        "h": 11.54
+      }
+    },
+    "fixed": {
+      "viewBox": "0 0 312 224",
+      "preserveAspectRatio": null,
+      "box": {
+        "w": 312,
+        "h": 224
+      },
+      "text": "500",
+      "scaleX": 1,
+      "scaleY": 1,
+      "distortion": 1,
+      "renderedPx": {
+        "w": 17.73,
+        "h": 13
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Tabs } from '@/components/ui/Tabs';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -9,8 +9,10 @@ import {
   DEFAULT_CHART_LAYOUT,
   buildSeriesGeometry,
   isHourlyRange,
+  type ChartLayout,
   type ChartMetric,
 } from '@/components/console/chart';
+import { useElementSize } from '@/components/console/use-element-size';
 import { formatBucketLabel, formatCompactNumber, formatNumber, formatPercent } from '@/components/console/format';
 import type { StatsPayload, StatsRange } from '@/components/console/types';
 
@@ -20,6 +22,15 @@ const METRIC_ITEMS: readonly { value: ChartMetric; label: string }[] = [
   { value: 'outputTokens', label: 'Output tokens' },
   { value: 'errors', label: 'Errors' },
 ];
+
+/**
+ * Smallest viewBox that still has a positive drawing area.
+ *
+ * `chart.ts` clamps the inner rect to `Math.max(1, ...)`, but a zero-width viewBox would
+ * collapse the whole drawing, so the measured size is clamped before it is used.
+ */
+const MIN_CHART_WIDTH = DEFAULT_CHART_LAYOUT.paddingLeft + DEFAULT_CHART_LAYOUT.paddingRight + 1;
+const MIN_CHART_HEIGHT = DEFAULT_CHART_LAYOUT.paddingTop + DEFAULT_CHART_LAYOUT.paddingBottom + 1;
 
 export interface UsageChartProps {
   stats: StatsPayload;
@@ -37,12 +48,27 @@ export function UsageChart({ stats, className }: UsageChartProps): ReactNode {
   const [metric, setMetric] = useState<ChartMetric>('requests');
   const range: StatsRange = stats.range;
 
-  const geometry = useMemo(
-    () => buildSeriesGeometry(stats.series, metric, DEFAULT_CHART_LAYOUT),
-    [stats.series, metric],
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  // The drawing box is measured instead of assumed. `h-56 w-full` pins both dimensions in
+  // CSS, so the viewBox can equal the rendered box and the scale stays 1:1 - otherwise the
+  // fixed 720x240 design box gets stretched non-uniformly and every glyph is squashed.
+  // `h-56` must stay a fixed height: an auto height would feed the viewBox back into the
+  // measurement. See use-element-size.ts for the rest of the invariant.
+  const measured = useElementSize(svgRef, DEFAULT_CHART_LAYOUT);
+  const layout = useMemo<ChartLayout>(
+    () => ({
+      ...DEFAULT_CHART_LAYOUT,
+      width: Math.max(MIN_CHART_WIDTH, measured.width),
+      height: Math.max(MIN_CHART_HEIGHT, measured.height),
+    }),
+    [measured.width, measured.height],
   );
 
-  const layout = DEFAULT_CHART_LAYOUT;
+  const geometry = useMemo(
+    () => buildSeriesGeometry(stats.series, metric, layout),
+    [stats.series, metric, layout],
+  );
+
   const metricLabel = METRIC_ITEMS.find((item) => item.value === metric)?.label ?? 'Requests';
   const bucketLabel = isHourlyRange(range) ? 'hourly' : 'daily';
   const isEmpty = geometry.points.length === 0 || geometry.peak === 0;
@@ -79,11 +105,11 @@ export function UsageChart({ stats, className }: UsageChartProps): ReactNode {
           {summary}
         </p>
         <svg
+          ref={svgRef}
           viewBox={`0 0 ${layout.width} ${layout.height}`}
           className="h-56 w-full"
           role="img"
           aria-labelledby={ariaId}
-          preserveAspectRatio="none"
         >
           <defs>
             <linearGradient id="usage-area" x1="0" y1="0" x2="0" y2="1">

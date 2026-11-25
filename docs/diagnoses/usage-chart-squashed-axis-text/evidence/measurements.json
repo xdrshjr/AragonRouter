@@ -1,0 +1,397 @@
+{
+  "baseUrl": "http://127.0.0.1:3131",
+  "viewports": {
+    "390x844": {
+      "stretched": {
+        "viewBox": "0 0 720 240",
+        "preserveAspectRatio": "none",
+        "cssClass": "h-56 w-full",
+        "screenRect": {
+          "w": 324,
+          "h": 224
+        },
+        "userUnitsPerCssPx": {
+          "x": 0.45,
+          "y": 0.9333333333333333
+        },
+        "yAxisTick": {
+          "content": "0",
+          "fontAttr": "10",
+          "userUnits": {
+            "w": 5.459482669830322,
+            "h": 13.648706436157227
+          },
+          "screenPx": {
+            "w": 2.456768035888672,
+            "h": 12.7388916015625
+          },
+          "scaleX": 0.4500001528469046,
+          "scaleY": 0.933340581479245
+        },
+        "xAxisLabel": {
+          "content": "11-18",
+          "fontAttr": "10",
+          "userUnits": {
+            "w": 25.611860275268555,
+            "h": 13.648706436157227
+          },
+          "screenPx": {
+            "w": 11.525333404541016,
+            "h": 12.73876953125
+          },
+          "scaleX": 0.44999985478095716,
+          "scaleY": 0.933331637751642
+        },
+        "dataDot": {
+          "screenDiameter": {
+            "w": 2.25,
+            "h": 4.667
+          },
+          "declaredRadius": "2.5"
+        }
+      },
+      "meet": {
+        "viewBox": "0 0 720 240",
+        "preserveAspectRatio": "xMidYMid meet",
+        "cssClass": "h-56 w-full",
+        "screenRect": {
+          "w": 324,
+          "h": 224
+        },
+        "userUnitsPerCssPx": {
+          "x": 0.45,
+          "y": 0.45
+        },
+        "yAxisTick": {
+          "content": "0",
+          "fontAttr": "10",
+          "userUnits": {
+            "w": 8.88888931274414,
+            "h": 13.333333969116211
+          },
+          "screenPx": {
+            "w": 4,
+            "h": 6
+          },
+          "scaleX": 0.4499999785423289,
+          "scaleY": 0.4499999785423289
+        },
+        "xAxisLabel": {
+          "content": "11-18",
+          "fontAttr": "10",
+          "userUnits": {
+            "w": 26.837566375732422,
+            "h": 13.333333969116211
+          },
+          "screenPx": {
+            "w": 12.076908111572266,
+            "h": 6
+          },
+          "scaleX": 0.4500001208191768,
+          "scaleY": 0.4499999785423289
+        },
+        "dataDot": {
+          "screenDiameter": {
+            "w": 2.25,
+            "h": 2.25
+          },
+          "declaredRadius": "2.5"
+        }
+      }
+    },
+    "1024x900": {
+      "stretched": {
+        "viewBox": "0 0 720 240",
+        "preserveAspectRatio": "none",
+        "cssClass": "h-56 w-full",
+        "screenRect": {
+          "w": 718,
+          "h": 224
+        },
+        "userUnitsPerCssPx": {
+          "x": 0.9972222222222222,
+          "y": 0.9333333333333333
+        },
+        "yAxisTick": {
+          "content": "0",
+          "fontAttr": "10",
+          "userUnits": {
+            "w": 6.212426662445068,
+            "h": 12.424853324890137
+          },
+          "screenPx": {
+            "w": 6.1951904296875,
+            "h": 11.5965576171875
+          },
+          "scaleX": 0.9972255233431143,
+          "scaleY": 0.9333355745903776
+        },
+        "xAxisLabel": {
+          "content": "11-18",
+          "fontAttr": "10",
+          "userUnits": {
+            "w": 26.366472244262695,
+            "h": 12.424853324890137
+          },
+          "screenPx": {
+            "w": 26.293243408203125,
+            "h": 11.59649658203125
+          },
+          "scaleX": 0.9972226532476105,
+          "scaleY": 0.9333306622461709
+        },
+        "dataDot": {
+          "screenDiameter": {
+            "w": 4.986,
+            "h": 4.667
+          },
+          "declaredRadius": "2.5"
+        }
+      },
+      "meet": {
+        "viewBox": "0 0 720 240",
+        "preserveAspectRatio": "xMidYMid meet",
+        "cssClass": "h-56 w-full",
+        "screenRect": {
+          "w": 718,
+          "h": 224
+        },
+        "userUnitsPerCssPx": {
+          "x": 0.9333333333333333,
+          "y": 0.9333333333333333
+        },
+        "yAxisTick": {
+          "content": "0",
+          "fontAttr": "10",
+          "userUnits": {
+            "w": 5.390625,
+            "h": 12.857142448425293
+          },
+          "screenPx": {
+            "w": 5.03125,
+            "h": 12
+          },
+          "scaleX": 0.9333333333333333,
+          "scaleY": 0.9333333630032019
+        },
+        "xAxisLabel": {
+          "content": "11-18",
+          "fontAttr": "10",
+          "userUnits": {
+            "w": 25.563615798950195,
+            "h": 12.857142448425293
+          },
+          "screenPx": {
+            "w": 23.859375,
+            "h": 12
+          },
+          "scaleX": 0.9333333432815798,
+          "scaleY": 0.9333333630032019
+        },
+        "dataDot": {
+          "screenDiameter": {
+            "w": 4.667,
+            "h": 4.667
+          },
+          "declaredRadius": "2.5"
+        }
+      }
+    },
+    "1440x900": {
+      "stretched": {
+        "viewBox": "0 0 720 240",
+        "preserveAspectRatio": "none",
+        "cssClass": "h-56 w-full",
+        "screenRect": {
+          "w": 1118,
+          "h": 224
+        },
+        "userUnitsPerCssPx": {
+          "x": 1.5527777777777778,
+          "y": 0.9333333333333333
+        },
+        "yAxisTick": {
+          "content": "0",
+          "fontAttr": "10",
+          "userUnits": {
+            "w": 5.464224815368652,
+            "h": 13.270259857177734
+          },
+          "screenPx": {
+            "w": 8.4847412109375,
+            "h": 12.38555908203125
+          },
+          "scaleX": 1.5527804030085581,
+          "scaleY": 0.9333320684999277
+        },
+        "xAxisLabel": {
+          "content": "11-18",
+          "fontAttr": "10",
+          "userUnits": {
+            "w": 25.63414764404297,
+            "h": 13.270259857177734
+          },
+          "screenPx": {
+            "w": 39.80413818359375,
+            "h": 12.38555908203125
+          },
+          "scaleX": 1.5527779092293594,
+          "scaleY": 0.9333320684999277
+        },
+        "dataDot": {
+          "screenDiameter": {
+            "w": 7.764,
+            "h": 4.667
+          },
+          "declaredRadius": "2.5"
+        }
+      },
+      "meet": {
+        "viewBox": "0 0 720 240",
+        "preserveAspectRatio": "xMidYMid meet",
+        "cssClass": "h-56 w-full",
+        "screenRect": {
+          "w": 1118,
+          "h": 224
+        },
+        "userUnitsPerCssPx": {
+          "x": 0.9333333333333333,
+          "y": 0.9333333333333333
+        },
+        "yAxisTick": {
+          "content": "0",
+          "fontAttr": "10",
+          "userUnits": {
+            "w": 5.390625,
+            "h": 12.857142448425293
+          },
+          "screenPx": {
+            "w": 5.03125,
+            "h": 12
+          },
+          "scaleX": 0.9333333333333333,
+          "scaleY": 0.9333333630032019
+        },
+        "xAxisLabel": {
+          "content": "11-18",
+          "fontAttr": "10",
+          "userUnits": {
+            "w": 25.563615798950195,
+            "h": 12.857142448425293
+          },
+          "screenPx": {
+            "w": 23.859375,
+            "h": 12
+          },
+          "scaleX": 0.9333333432815798,
+          "scaleY": 0.9333333630032019
+        },
+        "dataDot": {
+          "screenDiameter": {
+            "w": 4.667,
+            "h": 4.667
+          },
+          "declaredRadius": "2.5"
+        }
+      }
+    },
+    "1920x1000": {
+      "stretched": {
+        "viewBox": "0 0 720 240",
+        "preserveAspectRatio": "none",
+        "cssClass": "h-56 w-full",
+        "screenRect": {
+          "w": 1118,
+          "h": 224
+        },
+        "userUnitsPerCssPx": {
+          "x": 1.5527777777777778,
+          "y": 0.9333333333333333
+        },
+        "yAxisTick": {
+          "content": "0",
+          "fontAttr": "10",
+          "userUnits": {
+            "w": 5.464224815368652,
+            "h": 13.270259857177734
+          },
+          "screenPx": {
+            "w": 8.4847412109375,
+            "h": 12.38555908203125
+          },
+          "scaleX": 1.5527804030085581,
+          "scaleY": 0.9333320684999277
+        },
+        "xAxisLabel": {
+          "content": "11-18",
+          "fontAttr": "10",
+          "userUnits": {
+            "w": 25.63414764404297,
+            "h": 13.270259857177734
+          },
+          "screenPx": {
+            "w": 39.80413818359375,
+            "h": 12.38555908203125
+          },
+          "scaleX": 1.5527779092293594,
+          "scaleY": 0.9333320684999277
+        },
+        "dataDot": {
+          "screenDiameter": {
+            "w": 7.764,
+            "h": 4.667
+          },
+          "declaredRadius": "2.5"
+        }
+      },
+      "meet": {
+        "viewBox": "0 0 720 240",
+        "preserveAspectRatio": "xMidYMid meet",
+        "cssClass": "h-56 w-full",
+        "screenRect": {
+          "w": 1118,
+          "h": 224
+        },
+        "userUnitsPerCssPx": {
+          "x": 0.9333333333333333,
+          "y": 0.9333333333333333
+        },
+        "yAxisTick": {
+          "content": "0",
+          "fontAttr": "10",
+          "userUnits": {
+            "w": 5.390625,
+            "h": 12.857142448425293
+          },
+          "screenPx": {
+            "w": 5.03125,
+            "h": 12
+          },
+          "scaleX": 0.9333333333333333,
+          "scaleY": 0.9333333630032019
+        },
+        "xAxisLabel": {
+          "content": "11-18",
+          "fontAttr": "10",
+          "userUnits": {
+            "w": 25.563615798950195,
+            "h": 12.857142448425293
+          },
+          "screenPx": {
+            "w": 23.859375,
+            "h": 12
+          },
+          "scaleX": 0.9333333432815798,
+          "scaleY": 0.9333333630032019
+        },
+        "dataDot": {
+          "screenDiameter": {
+            "w": 4.667,
+            "h": 4.667
+          },
+          "declaredRadius": "2.5"
+        }
+      }
+    }
+  }
+}

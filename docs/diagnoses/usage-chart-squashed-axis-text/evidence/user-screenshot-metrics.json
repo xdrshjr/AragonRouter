@@ -1,0 +1,26 @@
+{
+  "screenshot": ".agentmesh/attachments/paste-1795510224237.png",
+  "reference": {
+    "note": "真实 DOM 里未拉伸时的量（measurements.json, 1440x900）",
+    "xAxisLabelWidthPx": 25.63,
+    "digitCapHeightPx": 7.1,
+    "domScaleX": 1.553,
+    "domScaleY": 0.933
+  },
+  "samples": {
+    "yAxis500": {
+      "w": 25,
+      "h": 7
+    },
+    "xAxis1117": {
+      "w": 39,
+      "h": 7
+    }
+  },
+  "measuredFromScreenshot": {
+    "horizontalStretch": 1.521,
+    "verticalStretch": 0.986,
+    "distortion": 1.543,
+    "impliedSvgCssWidth": 1095.4
+  }
+}
