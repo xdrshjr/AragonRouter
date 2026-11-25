@@ -162,6 +162,25 @@ const SKILL_FAILURE_KEYS: Readonly<Record<string, MessageKey>> = {
   SKILL_DISABLED: 'skill.failure.disabled',
 };
 
+/**
+ * The four in-process skip reasons the skill statistics page can attribute (R2 §4.4).
+ *
+ * They mirror `SKILL_SKIP_REASONS` on the server: the client only ever renders these, because
+ * the other reasons belong to other features' gates.
+ */
+export const SKILL_SKIP_REASON_KEYS: Readonly<Record<string, MessageKey>> = {
+  skill_master_off: 'skill.stats.bySkipMasterOff',
+  skill_user_off: 'skill.stats.bySkipUserOff',
+  skill_header_off: 'skill.stats.bySkipHeaderOff',
+  skill_error: 'skill.stats.bySkipError',
+};
+
+/** The sentence for one skip reason; an unknown code keeps its own name instead of a blank. */
+export function skipReasonLabel(t: Translate, reason: string, count: number): string {
+  const key = SKILL_SKIP_REASON_KEYS[reason];
+  return key ? t(key, { count }) : `${reason}: ${count}`;
+}
+
 /** The sentence for one reason code. */
 export function reasonLabel(t: Translate, code: string): string {
   const key = SKILL_REASON_KEYS[code];
@@ -194,4 +213,16 @@ export function describeSkillFailure(t: Translate, error: unknown): string {
   }
   if (error instanceof Error && error.message.trim().length > 0) return error.message;
   return t('skill.failure.generic');
+}
+
+/**
+ * Which field the server blamed, when it blamed one.
+ *
+ * `SkillError.details.field` has always been on the wire (`errors.ts:41-43`); without this the
+ * editor said "check the highlighted one" while highlighting nothing (R2 §4.1-6).
+ */
+export function skillFailureField(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.details === null) return null;
+  const field = error.details.field;
+  return typeof field === 'string' && field.length > 0 ? field : null;
 }

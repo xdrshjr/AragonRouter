@@ -41,10 +41,34 @@ export type SkillStatusFilter = (typeof SKILL_STATUS_FILTERS)[number];
 
 /**
  * Where a row came from, from the reader's point of view: `mine` and `platform` are the two
- * scopes, `offered` is anything shared for review (whatever its scope).
+ * scopes, `offered` is a row waiting for review. The full set is declared here; each panel
+ * narrows it to the choices that can actually return something (below).
  */
 export const SKILL_SOURCE_FILTERS = ['all', 'mine', 'platform', 'offered'] as const;
 export type SkillSourceFilter = (typeof SKILL_SOURCE_FILTERS)[number];
+
+/**
+ * The member workbench's source choices.
+ *
+ * A member's list is always `scope = 'user'` (`repository.ts:ownerClause`), so a `platform`
+ * option could never match a single row - it was a filter that always produced an empty list,
+ * which reads as a bug rather than as an answer (R2-10).
+ */
+export const MEMBER_SOURCE_FILTERS: readonly SkillSourceFilter[] = ['all', 'offered'];
+
+/**
+ * The administrator's source choices.
+ *
+ * `mine` is "rows owned by a member" on this surface, the complement of `platform`; `offered`
+ * is the review queue. Same vocabulary, opposite meaning for one word, so the two panels keep
+ * their own list instead of sharing a union that is only correct for one of them.
+ */
+export const ADMIN_SOURCE_FILTERS: readonly SkillSourceFilter[] = [
+  'all',
+  'platform',
+  'mine',
+  'offered',
+];
 
 /** The list views the workbench switches between. */
 export const SKILL_VIEWS = ['table', 'cards'] as const;
@@ -160,7 +184,9 @@ function matchesStatus(row: SkillRowLike, status: SkillStatusFilter): boolean {
 
 function matchesSource(row: SkillRowLike, source: SkillSourceFilter): boolean {
   if (source === 'all') return true;
-  if (source === 'offered') return row.shareState !== 'none';
+  // `offered` means "waiting for review", not "was ever shared": adopted and rejected rows
+  // have their own badges and would otherwise be listed under a filter that promises a queue.
+  if (source === 'offered') return row.shareState === 'offered';
   if (source === 'mine') return row.scope === 'user';
   return row.scope === 'platform';
 }

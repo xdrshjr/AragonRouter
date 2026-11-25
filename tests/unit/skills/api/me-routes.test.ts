@@ -291,6 +291,67 @@ describe('web import (AC-SK-23, AC-SK-24)', () => {
     expect(await readJson<Envelope<unknown[]>>(listed)).toMatchObject({ data: [] });
   });
 
+  /**
+   * AC-R2-18 (route half): `create` answers 201, `refresh` answers 200.
+   *
+   * The route used to answer 201 for both, which told the client that a refresh had created
+   * something new; and a second apply of the same task now conflicts on the *task*, not on the
+   * URL, so a fresh task for the same page can refresh the row the first one produced.
+   */
+  it('answers 201 for a create and 200 for a refresh', async () => {
+    const { setJobStatus, getImportJob } = await import('@/lib/agent/skills/import/jobs');
+    const draft = {
+      filename: 'how-we-write.md',
+      slug: 'how-we-write',
+      name: 'How we write',
+      description: 'House style',
+      whenToUse: 'the user asks how we write',
+      body: '## Steps\n1. first text',
+      frontmatter: {},
+      license: null,
+      tags: ['writing'],
+    };
+    const first = await importRoute(call('POST', '/imports', { url: 'https://example.test/how-we-write' }));
+    const firstId = (await readJson<Envelope<{ id: string }>>(first)).data.id;
+    setJobStatus(firstId, 'succeeded', { draft });
+    const created = await applyRoute(
+      call('POST', `/imports/${firstId}/apply`, {}),
+      routeContext({ id: firstId }),
+    );
+    expect(created.status).toBe(201);
+    const createdSkill = (await readJson<Envelope<{ id: string; body: string }>>(created)).data;
+    expect(getImportJob(member.id, firstId)?.appliedSkillId).toBe(createdSkill.id);
+
+    // A second apply of the same task is a conflict, whatever the mode.
+    const again = await applyRoute(
+      call('POST', `/imports/${firstId}/apply`, {}),
+      routeContext({ id: firstId }),
+    );
+    expect(again.status).toBe(409);
+    expect((await readJson<ErrorEnvelope>(again)).error.code).toBe('SKILL_CONFLICT');
+
+    // A fresh task for the same page refreshes the row instead of duplicating it.
+    const second = await importRoute(call('POST', '/imports', { url: 'https://example.test/how-we-write' }));
+    const secondId = (await readJson<Envelope<{ id: string }>>(second)).data.id;
+    setJobStatus(secondId, 'succeeded', { draft: { ...draft, body: '## Steps\n1. second text' } });
+    const refreshed = await applyRoute(
+      call('POST', `/imports/${secondId}/apply`, { mode: 'refresh' }),
+      routeContext({ id: secondId }),
+    );
+    expect(refreshed.status).toBe(200);
+    const refreshedSkill = (await readJson<Envelope<{ id: string; body: string; version: number }>>(refreshed)).data;
+    expect(refreshedSkill.id).toBe(createdSkill.id);
+    expect(refreshedSkill.body).toContain('second text');
+    expect(refreshedSkill.version).toBeGreaterThan(1);
+
+    const nonsense = await applyRoute(
+      call('POST', `/imports/${secondId}/apply`, { mode: 'sideways' }),
+      routeContext({ id: secondId }),
+    );
+    expect(nonsense.status).toBe(400);
+    expect((await readJson<ErrorEnvelope>(nonsense)).error.code).toBe('SKILL_VALIDATION');
+  });
+
   it('gives the day back when a queued import is cancelled before the model ran', async () => {
     saveAgentConfig({ ...DEFAULT_AGENT_CONFIG, quotas: { ...DEFAULT_AGENT_CONFIG.quotas, fastCallsPerUserPerDay: 5 } });
     invalidateAgentConfigCache();

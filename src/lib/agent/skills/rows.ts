@@ -199,4 +199,5 @@ export interface SkillImportJobRow {
   created_at: number;
   updated_at: number;
   finished_at: number | null;
+  applied_skill_id: string | null;
 }

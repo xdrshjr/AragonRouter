@@ -346,8 +346,18 @@ function capabilityDetail(placed: Placed): Record<string, unknown> | null {
   return { ids, sources, mode: capability.mode, units, ...reactsTo };
 }
 
-/** One aggregate increment per placed skill card (spec SK 5.3); buffered, never synchronous. */
-function recordSkillHints(placed: readonly { id: string; units: number }[]): void {
+/**
+ * One aggregate increment per placed card, and one per card the budget dropped (spec R2 §4.4).
+ *
+ * `unmet` used to be hardcoded to 0, so the console's headline "nothing went unmet" was
+ * arithmetically unable to move. Its new meaning is "the selector picked this card but the
+ * budget could not fit it", which is exactly what `allocateSkills` pushes into `plan.degraded`.
+ * A card lands in one of the two lists, never both, so nothing is counted twice.
+ */
+function recordSkillHints(
+  placed: readonly { id: string; units: number }[],
+  degraded: readonly { id: string; kind: string; reason: string }[],
+): void {
   for (const entry of placed) {
     bookkeeping().push({
       kind: 'skill',
@@ -357,6 +367,18 @@ function recordSkillHints(placed: readonly { id: string; units: number }[]): voi
       hints: 1,
       fetched: 0,
       unmet: 0,
+    });
+  }
+  for (const drop of degraded) {
+    if (drop.kind !== 'skill') continue;
+    bookkeeping().push({
+      kind: 'skill',
+      day: utcDay(),
+      skillId: drop.id,
+      source: 'budget',
+      hints: 0,
+      fetched: 0,
+      unmet: 1,
     });
   }
 }
@@ -386,7 +408,7 @@ function recordInjection(plan: AgentPlan, assembly: Assembly, placed: Placed): v
     skillIds: budget.skill.map((entry) => entry.id),
     at: Date.now(),
   });
-  recordSkillHints(budget.skill);
+  recordSkillHints(budget.skill, budget.degraded);
   const titles = new Map(assembly.guidance.map((entry) => [entry.id, entry.title]));
   bookkeeping().push({
     kind: 'run',

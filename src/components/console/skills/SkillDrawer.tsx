@@ -64,7 +64,8 @@ export interface SkillDrawerProps {
   onChanged: () => void;
   onShare: (skill: SkillRow) => void;
   onDelete: (skill: SkillRow) => void;
-  onEdit: (skill: SkillRow) => void;
+  /** The drawer already holds the full detail, so it hands that over - not a list row. */
+  onEdit: (skill: SkillDetail) => void;
 }
 
 function Fact({ label, value }: { label: string; value: ReactNode }): ReactNode {
@@ -79,13 +80,17 @@ function Fact({ label, value }: { label: string; value: ReactNode }): ReactNode 
 function OverviewTab({
   skill,
   canOffer,
+  canReoffer,
   busy,
   onOffer,
+  onReoffer,
 }: {
   skill: SkillDetail;
   canOffer: boolean;
+  canReoffer: boolean;
   busy: boolean;
   onOffer: () => void;
+  onReoffer: () => void;
 }): ReactNode {
   const { t } = useI18n();
   const reasons = applicableReasons(skill);
@@ -156,6 +161,35 @@ function OverviewTab({
             onClick={onOffer}
           >
             {t('skill.offer.action')}
+          </Button>
+        </div>
+      ) : null}
+
+      {/* The reason an administrator wrote was stored in `skill_events` and never read back:
+          the review queue promised "the member was told why" while the member saw nothing. */}
+      {canReoffer ? (
+        <div className="space-y-1 rounded-md border border-border bg-surface-2 px-3 py-2">
+          <p className="label-caps">
+            {t('skill.drawer.reviewNote', {
+              when:
+                skill.reviewedAt === null
+                  ? '-'
+                  : formatDateTimeShort(new Date(skill.reviewedAt).toISOString()),
+            })}
+          </p>
+          <p className="text-xs leading-5 text-text">
+            {skill.reviewNote !== null && skill.reviewNote.length > 0
+              ? skill.reviewNote
+              : t('skill.overview.whenEmpty')}
+          </p>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={busy}
+            aria-label={t('skill.offer.aria', { name: skill.name })}
+            onClick={onReoffer}
+          >
+            {t('skill.drawer.reoffer')}
           </Button>
         </div>
       ) : null}
@@ -358,6 +392,10 @@ export function SkillDrawer({
           busy={busy}
           canOffer={scope === 'me' && skill.status === 'published' && skill.shareState === 'none'}
           onOffer={() => {
+            void run(() => offerMySkill(skill.id), t('skill.toast.offered'));
+          }}
+          canReoffer={scope === 'me' && skill.status === 'published' && skill.shareState === 'rejected'}
+          onReoffer={() => {
             void run(() => offerMySkill(skill.id), t('skill.toast.offered'));
           }}
         />

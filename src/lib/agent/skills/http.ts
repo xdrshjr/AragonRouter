@@ -7,7 +7,7 @@
  */
 import { jsonResponse, parseJsonBody, withAdmin, withAuth, type AuthHandler } from '@/lib/api-helpers';
 import { getMaxRequestBodyBytes } from '@/lib/env';
-import { SkillError, skillTooLargeError } from '@/lib/agent/skills/errors';
+import { SkillError, skillTooLargeError, skillValidationError } from '@/lib/agent/skills/errors';
 
 /** `{ error: { message, code, details? } }`, the shape every other plane answers with. */
 export function skillFail(
@@ -78,6 +78,18 @@ export function decodeUtf8(bytes: Buffer): string {
   } catch {
     throw new SkillError('SKILL_VALIDATION', 'the uploaded file is not valid UTF-8', { field: 'content' });
   }
+}
+
+/**
+ * A required boolean field of a state body.
+ *
+ * Shared by the member and the administrator state routes: two copies of this one-liner would
+ * drift, and the `{ enabled }` / `{ pinned }` verbs must answer identically on both surfaces
+ * (spec R2 §4.1-7).
+ */
+export function readSkillBool(value: unknown, field: string): boolean {
+  if (typeof value !== 'boolean') throw skillValidationError(field, `${field} must be a boolean`);
+  return value;
 }
 
 /** The JSON object body of a write; 400 `SKILL_VALIDATION` on anything else. */

@@ -3041,3 +3041,80 @@ GET /api/v1/skills/report-weekly
   `tests/unit/media/api/admin-route-inventory.test.ts`、`tests/users-admin-ui/airports-readme-contract.test.ts`、
   以及四处 `NAV_ITEMS` 长度断言（19）。
 - 领域层文件清单见 `.claude-index/index.md` 的 `src/lib/agent/skills/` 一节。
+
+### 20.11 第二轮加固（`docs/plans/skill-library-integrity-pass/spec.md`）
+
+第一轮把技能库从零建成，骨架完整；这一轮不加功能，只把「说做了但没做」和「做了但做错」的接缝接上。
+**0 张新表 / 0 个新路由 / 0 个新依赖 / 1 个可空增量列**（`skill_import_jobs.applied_skill_id`）。
+
+**两个 100% 失败的按钮（本轮的主线）**
+
+| 症状 | 根因 | 现在 |
+| --- | --- | --- |
+| 行内「编辑」必报 `body is required` | 列表 DTO 刻意不带正文（100 行 × 20 000 字符会是 2 MB 响应），编辑器却从列表行取 `body`，`?? ''` 兜成空串后又原样 PATCH 回去 | 编辑器先取详情（`getMySkill` / `getAdminSkill`），`?? ''` 已删除，类型收紧到 `SkillDetail`：以后传列表行直接编译失败 |
+| 管理台「启用 / 停用」必报 `state must be one of draft, published, archived` | 客户端发 `{ enabled }` / `{ pinned }`，而 `POST /api/admin/skills/{id}/state` 只认 `{ state }` | 管理侧补齐 `{ enabled }` / `{ pinned }` 两个分支（与成员侧同一套「恰好一个键」语义），新增 `pinAdminSkill` |
+
+两处都是同一类错误：**两块各自合理的设计在接缝上互相矛盾**，而三方审计都在看「界面怎么调」，没有一条去校验
+「那个端点是否接受这个身体」。所以本轮把审计的覆盖面本身也纳入了验收。
+
+**写入语义与容量**
+
+- **发布不再产生版本**：`setMemberSkillState` 的 `published` 分支不再 `revision + 1` + 写快照。
+  版本只由 `snapshotContent()` 在 `fingerprint` 变化时推进；发布这件事的证据在 `skill_events`（`state:published`），
+  那里不会把 10 版内容历史挤干净。既有库里已经产生的重复快照不清理（删除历史不可逆），登记为已知限制。
+- **配额按「活行」计**：`countLiveSkills` = `draft + published`，归档不再占活配额；归档区有独立上限
+  （成员 30 / 平台 90），**只拦新归档**，既有超限库仍可读、可恢复、可删除。
+- **两个方向不对称**：`archived → draft`（恢复）不查归档预算（否则归档满了就永远恢复不出来），
+  但**必须**查活配额（否则活行会被推到 101）。
+- **置顶幂等**：对已置顶的技能再置顶是 200 + 无变化，不再回 `SKILL_CONFLICT`「最多 3 个」——
+  那句话说的是一个正好属于这三条之一的技能，读起来像 bug。
+
+**度量诚实**
+
+- `skill_usage_daily.unmet` 过去两个写入点都硬编码 0（`source='fetch'` 那个 0 是对的，拉了全文不等于落空，
+  只有 `source='card'` 是缺陷），所以管理台的头条指标在数学上永远等于 0。现在它的语义是
+  **「选择器选中了这张卡，但预算装不下它」**，写入点是 `plan.degraded`（`source='budget'`，每张被挤掉的卡 1 行），
+  同一张卡只落在 `placed` 或 `degraded` 其中一边，不会重复计数。DTO 与界面字段随之改名 `dropped`（列名不动，不迁库）。
+- 统计页新增 **24 小时跳过原因**（`bySkip`，四个 `skill_*` 原因）：**进程内计数，重启归零，多实例各记一份**，
+  它不覆盖「检索没命中」与「作用域过滤掉了」，不能反推「技能不够用」。
+
+**控制台完备性**
+
+分页（成员与管理员两个面板都有「加载更多」+「已加载 N 条」，状态芯片按**已加载行**计算，不假装知道总数）、
+导入轮询指数退避 + 到期显式提示 + 「重新查看」+「取消这次导入」（取消撞上「已完成」不报错，刷新为已完成）、
+列表行直接置顶（上限由服务端 409 原样呈现，不做自己算不准的本地禁用）、
+成员来源过滤器收窄为「全部 / 等待审核」（`offered` 只匹配 `shareState === 'offered'`）、
+错误通道分离（行级失败进页面告警条，保存失败进弹窗错误槽，字段级错误由 `details.field` 点亮）、
+批量启停改 `allSettled` 并逐条报结果、被拒技能在抽屉里显示审核意见与时间并可「再次提交审核」、
+设置页容量卡补「归档 N/M」「平台归档 N/M」「孤儿行 N」。
+
+**留存与卫生**
+
+`skill_events` 进维护拍（180 天，与 `skill_usage_daily` 同口径；该表刻意无外键，所以没有别的东西会删它）、
+`countOrphanRows()` 从死代码接进维护拍并出现在设置页、导入幂等键从 URL 改为**任务**
+（`skill_import_jobs.applied_skill_id`）：同一任务二次应用 409，同一网页再导入一次可 `mode='refresh'`
+把内容写进那条既有技能（旧文本成为一个可回退版本），目标已删除时退化为 `create`。
+`create` 回 201、`refresh` 回 200。
+
+**排障对照（本轮新增）**
+
+| 现象 | 先看什么 |
+| --- | --- |
+| 「一张卡都没进去」 | 统计页 24 小时跳过原因：总闸关闭 / 成员关闭 / 请求头关闭 / 选择异常，以及 `skill.enabled` 与 `AGENT_LAYER` |
+| 「卡片出现了但被挤掉」 | 统计页 `dropped`（被预算挤掉）：提高 `skill.budgetUnits`，或少置顶几条记忆 |
+| 「卡片出现了、模型不用」 | `fetched` 为 0 说明模型没去拉全文，当次卡片不够具体 |
+| 想再导同一个网页 | 导入弹窗顶部「已应用」→「刷新内容」走 `refresh`（产生一个版本）或「打开技能」 |
+| 归档报「归档区已满」 | 设置页「归档 N/M」：删一条归档再归档下一条；恢复不受此限，但恢复要过活配额 |
+| 管理台行内开关没反应 | 先确认本轮之后（`{ enabled }` 分支已补）；旧版本一律 400 `state must be one of …` |
+
+**已知限制（本轮如实登记，详见设计 §13）**
+
+- 老库里已产生的重复发布快照不清理，界面用「同一正文」合并显示，不删历史。
+- 归档预算改变可观察行为：已有归档数可能超过 30，他们仍能查看 / 恢复 / 删除，只是不能再新增归档。
+- `dropped` 只覆盖预算，不覆盖「检索没命中」。
+- 并发编辑仍是「后保存的赢」（乐观并发令牌 `expectedUpdatedAt` 判定超出本轮范围，落地清单在设计 §13 `L-R2-9`）。
+- 列表响应没有 `pinnedCap`，所以置顶按钮不做前置禁用。
+
+**闸门**：`npm run typecheck` / `npm test` / `npx vitest run --config tests/ui/vitest.config.ts`。
+本轮新增 `tests/unit/skills/{history,capacity,metrics,retention,import-refresh}.test.ts`，
+并扩写 `tests/unit/skills/api/{admin,me}-routes.test.ts` 与 `tests/ui/skills/{skills-view,skills-wire}.test.*`。

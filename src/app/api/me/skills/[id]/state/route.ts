@@ -1,6 +1,6 @@
 import { ok } from '@/lib/api-helpers';
 import { SkillError, skillValidationError } from '@/lib/agent/skills/errors';
-import { readSkillBody, withSkillMember } from '@/lib/agent/skills/http';
+import { readSkillBody, readSkillBool, withSkillMember } from '@/lib/agent/skills/http';
 import {
   offerMemberSkill,
   pinMemberSkill,
@@ -41,11 +41,6 @@ function readNote(value: unknown): string {
   return value;
 }
 
-function readBool(value: unknown, field: string): boolean {
-  if (typeof value !== 'boolean') throw skillValidationError(field, `${field} must be a boolean`);
-  return value;
-}
-
 /**
  * `{ state }`, `{ share: 'offered' }`, `{ enabled }` or `{ pinned }`.
  *
@@ -74,8 +69,8 @@ export async function POST(request: Request, { params }: Params): Promise<Respon
       return ok(offerMemberSkill(actor, id), 200, NO_STORE);
     }
     if (key === 'enabled') {
-      return ok(toggleMemberSkill(actor, id, readBool(body.enabled, 'enabled')), 200, NO_STORE);
+      return ok(toggleMemberSkill(actor, id, readSkillBool(body.enabled, 'enabled')), 200, NO_STORE);
     }
-    return ok(pinMemberSkill(actor, id, readBool(body.pinned, 'pinned')), 200, NO_STORE);
+    return ok(pinMemberSkill(actor, id, readSkillBool(body.pinned, 'pinned')), 200, NO_STORE);
   });
 }

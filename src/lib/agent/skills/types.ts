@@ -258,4 +258,6 @@ export interface SkillImportJob {
   createdAt: number;
   updatedAt: number;
   finishedAt: number | null;
+  /** The skill this job produced or refreshed (R2-16); `null` = not applied yet. */
+  appliedSkillId: string | null;
 }

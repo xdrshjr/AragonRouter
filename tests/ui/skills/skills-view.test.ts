@@ -24,7 +24,61 @@ import {
   sortSkills,
   splitTagInput,
   summarizeSkills,
+  ADMIN_SOURCE_FILTERS,
+  MEMBER_SOURCE_FILTERS,
+  SKILL_SOURCE_FILTERS,
 } from '@/components/console/skills/skills-view';
+
+/**
+ * The two panels keep separate source filters (R2-10, C-16).
+ *
+ * A member's list is always `scope='user'`, so the old `platform` option could not match a
+ * single row - a filter that always answers "nothing" reads as a bug, not as an answer.
+ */
+describe('source filters are per panel (AC-R2-12)', () => {
+  it('offers the member only "all" and "awaiting review"', () => {
+    expect(MEMBER_SOURCE_FILTERS).toEqual(['all', 'offered']);
+    expect(MEMBER_SOURCE_FILTERS).not.toContain('platform');
+    expect(MEMBER_SOURCE_FILTERS).not.toContain('mine');
+  });
+
+  it('keeps the administrator on the scope axis plus the review queue', () => {
+    expect(ADMIN_SOURCE_FILTERS).toEqual(['all', 'platform', 'mine', 'offered']);
+    // Every narrowed option is still a member of the full set the copy map covers.
+    for (const value of [...MEMBER_SOURCE_FILTERS, ...ADMIN_SOURCE_FILTERS]) {
+      expect(SKILL_SOURCE_FILTERS).toContain(value);
+    }
+  });
+
+  it('matches only the offered state for "awaiting review"', () => {
+    const offered = row({ shareState: 'offered' });
+    const adopted = row({ shareState: 'adopted' });
+    const rejected = row({ shareState: 'rejected' });
+    const none = row({ shareState: 'none' });
+    expect(filterSkills([offered], { source: 'offered' })).toHaveLength(1);
+    expect(filterSkills([adopted], { source: 'offered' })).toEqual([]);
+    expect(filterSkills([rejected], { source: 'offered' })).toEqual([]);
+    expect(filterSkills([none], { source: 'offered' })).toEqual([]);
+  });
+});
+
+/** AC-R2-24: the status chips count what the list loaded, not a page the server never sent. */
+describe('the summary counts the rows it is given (AC-R2-24)', () => {
+  it('counts two appended pages as one library', () => {
+    const first = Array.from({ length: 100 }, (_, index) =>
+      row({ id: `sk_${index}`, slug: `s-${index}`, status: index < 60 ? 'draft' : 'published' }),
+    );
+    const second = Array.from({ length: 50 }, (_, index) =>
+      row({ id: `sk_b${index}`, slug: `b-${index}`, status: index < 30 ? 'draft' : 'published' }),
+    );
+    const summary = summarizeSkills([...first, ...second]);
+    expect(summary.total).toBe(150);
+    expect(summary.draft).toBe(90);
+    expect(summary.published).toBe(60);
+    // The chip number and the list length can never disagree: both come from the same rows.
+    expect(summary.draft + summary.published + summary.archived).toBe(summary.total);
+  });
+});
 
 function row(patch: Record<string, unknown> = {}) {
   return {

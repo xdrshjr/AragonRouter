@@ -130,7 +130,8 @@ CREATE TABLE IF NOT EXISTS skill_import_jobs (
   error_message TEXT CHECK (error_message IS NULL OR length(error_message) <= 300),
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  finished_at INTEGER
+  finished_at INTEGER,
+  applied_skill_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_skill_import_jobs_user
   ON skill_import_jobs (user_id, created_at DESC);
@@ -154,6 +155,10 @@ interface AdditiveColumn {
   definition: string;
 }
 
-export const SKILL_ADDITIVE_COLUMNS: readonly AdditiveColumn[] = [];
+export const SKILL_ADDITIVE_COLUMNS: readonly AdditiveColumn[] = [
+  // `applied_skill_id` (R2-16): which skill this import job produced. Deliberately no foreign
+  // key: the job row outlives a deleted skill (30-day retention).
+  { table: 'skill_import_jobs', column: 'applied_skill_id', definition: 'applied_skill_id TEXT' },
+];
 
 export const SKILL_ADDITIVE_COLUMN_INDEXES: readonly { table: string; sql: string }[] = [];

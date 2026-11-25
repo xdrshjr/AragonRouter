@@ -19,9 +19,16 @@ import { validateSkillInput } from '@/lib/agent/skills/validate';
 import { parseJson, type SkillImportJobRow } from '@/lib/agent/skills/rows';
 import { toSkillImportDto, type SkillImportDto } from '@/lib/agent/skills/dto';
 import { insertSkill } from '@/lib/agent/skills/repository';
+import { refreshSkillFromImport, type SkillActor } from '@/lib/agent/skills/service';
 import { invalidateForSkill } from '@/lib/agent/skills/cache';
 import { writeRevision } from '@/lib/agent/skills/revisions';
-import type { SkillDraft, SkillImportErrorCode, SkillImportJob, SkillImportStatus } from '@/lib/agent/skills/types';
+import type {
+  Skill,
+  SkillDraft,
+  SkillImportErrorCode,
+  SkillImportJob,
+  SkillImportStatus,
+} from '@/lib/agent/skills/types';
 
 const STATUSES: readonly SkillImportStatus[] = [
   'queued',
@@ -54,6 +61,7 @@ function toJob(row: SkillImportJobRow): SkillImportJob {
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
     finishedAt: row.finished_at === null ? null : Number(row.finished_at),
+    appliedSkillId: row.applied_skill_id ?? null,
   };
 }
 
@@ -263,47 +271,113 @@ export function cancelImportJob(userId: string, id: string, now: number = Date.n
 }
 
 /**
- * The rows of a member that already hold this URL as an imported skill.
+ * The member's row that already holds this URL as an imported skill, if any.
  *
- * A SQL count rather than a page of `listSkills`: the member may own more rows than one page,
+ * A SQL lookup rather than a page of `listSkills`: the member may own more rows than one page,
  * and "already applied" must not depend on where the previous skill happens to sort.
  */
-function appliedSkillIdOf(userId: string, url: string): string | null {
-  const row = queryOne<{ id: string }>(
-    `SELECT id FROM platform_skills
+function importedSkillOf(userId: string, url: string): { id: string; slug: string } | null {
+  const row = queryOne<{ id: string; slug: string }>(
+    `SELECT id, slug FROM platform_skills
       WHERE owner_user_id = ? AND source = 'url' AND source_url = ?
       ORDER BY created_at ASC LIMIT 1`,
     [userId, url],
   );
-  return row?.id ?? null;
+  return row ? { id: row.id, slug: row.slug } : null;
+}
+
+/** Which skill this job produced; the per-task idempotence key (R2-16). */
+function markApplied(jobId: string, skillId: string, now: number): void {
+  execute('UPDATE skill_import_jobs SET applied_skill_id = ?, updated_at = ? WHERE id = ?', [
+    skillId,
+    now,
+    jobId,
+  ]);
+}
+
+/** `create` writes a new row; `refresh` rewrites the one an earlier import of the page made. */
+export type ImportApplyMode = 'create' | 'refresh';
+
+export interface ImportApplyResult {
+  skillId: string;
+  /** What actually happened: a `refresh` whose target is gone degrades to `create`. */
+  mode: ImportApplyMode;
+}
+
+export interface ImportApplyPatch {
+  slug?: string;
+  name?: string;
+  mode?: ImportApplyMode;
 }
 
 /**
- * Turn a finished job's draft into a real `draft` skill.
+ * Turn a finished job's draft into a real `draft` skill, or refresh the one it already made.
+ *
+ * The idempotence key is the *task*, not the URL (R2-16): a job that has been applied cannot be
+ * applied again in `create` mode, and the row remembers which skill it produced. `refresh` is
+ * what makes "import the same page again to pick up its new content" reachable at all - it
+ * rewrites the existing row through `refreshSkillFromImport`, so the old text becomes a
+ * revertible version instead of being overwritten in place.
  *
  * @throws SkillError `SKILL_NOT_FOUND` for a foreign job, `SKILL_CONFLICT` when the job is
- *   unfinished or was already applied
+ *   unfinished, already applied in `create` mode, or when another skill already owns this URL
  */
 export function applyImportJob(
   userId: string,
   id: string,
-  patch: { slug?: string; name?: string } = {},
+  patch: ImportApplyPatch = {},
   now: number = Date.now(),
-): { skillId: string } {
+): ImportApplyResult {
   const job = getImportJob(userId, id);
   if (!job) throw skillNotFoundError('import job');
   if (job.status !== 'succeeded' || !job.draft) throw skillConflictError('this import has no draft yet');
-  const already = appliedSkillIdOf(userId, job.url);
-  if (already !== null) throw skillConflictError('this import was already applied');
-  const created = withTransaction(() => {
-    const draft = job.draft;
-    if (!draft) throw skillConflictError('this import has no draft yet');
-    const skill = oneSkillFromDraft(userId, { url: job.url, draft, patch });
-    writeRevision(skill, 'import', `imported from ${job.urlHost}`, now);
-    return skill;
-  });
-  invalidateForSkill(created);
-  return { skillId: created.id };
+  const mode = patch.mode ?? 'create';
+  if (mode === 'create' && job.appliedSkillId !== null) {
+    throw skillConflictError('this import was already applied');
+  }
+  return withTransaction(() => applyInTransaction(userId, job, patch, mode, now));
+}
+
+function applyInTransaction(
+  userId: string,
+  job: SkillImportJob,
+  patch: ImportApplyPatch,
+  mode: ImportApplyMode,
+  now: number,
+): ImportApplyResult {
+  const draft = job.draft;
+  if (!draft) throw skillConflictError('this import has no draft yet');
+  const patchOf = { slug: patch.slug, name: patch.name };
+  const target = job.appliedSkillId ?? importedSkillOf(userId, job.url)?.id ?? null;
+  if (mode === 'refresh' && target !== null) {
+    const actor: SkillActor = { userId, isAdmin: false };
+    const refreshed = refreshSkillFromImport(
+      actor,
+      target,
+      draft,
+      patchOf,
+      `refreshed from ${job.urlHost}`,
+    );
+    // `null` means the skill was deleted: fall through to create, because the intent is
+    // "bring this page's content in", not "update a row that no longer exists".
+    if (refreshed) {
+      markApplied(job.id, refreshed.id, now);
+      return { skillId: refreshed.id, mode: 'refresh' };
+    }
+  }
+  const existing = importedSkillOf(userId, job.url);
+  if (existing !== null) {
+    throw skillConflictError(
+      `a skill imported from this page already exists (${existing.slug}); ` +
+        "re-apply with mode='refresh' to update it",
+      { slug: existing.slug, skillId: existing.id },
+    );
+  }
+  const skill = oneSkillFromDraft(userId, { url: job.url, draft, patch: patchOf });
+  writeRevision(skill, 'import', `imported from ${job.urlHost}`, now);
+  invalidateForSkill(skill);
+  markApplied(job.id, skill.id, now);
+  return { skillId: skill.id, mode: 'create' };
 }
 
 /** Restart safety: a job left running by a dead process is marked interrupted. */
@@ -340,7 +414,7 @@ export function pruneFinishedJobs(now: number = Date.now()): number {
 function oneSkillFromDraft(
   userId: string,
   input: { url: string; draft: SkillDraft; patch: { slug?: string; name?: string } },
-): ReturnType<typeof insertSkill> {
+): Skill {
   const { draft } = input;
   const clean = validateSkillInput(
     {

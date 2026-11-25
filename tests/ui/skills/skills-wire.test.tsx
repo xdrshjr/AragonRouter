@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   readAdminSkillList,
@@ -58,6 +60,140 @@ const PROTOCOL_FAULTS: readonly [string, () => unknown][] = [
   ['a dry run without picks', () => readDryRun({ excluded: [] })],
   ['an upload result without a name', () => readUploadResult({ draft: { slug: 'a' }, warnings: [] })],
 ];
+
+/**
+ * The five increments of the hardening round, read off the wire (R2 §6.2).
+ *
+ * The console has no renderer harness (no Testing Library, no jsdom), so what a component can
+ * rely on is proven where this repository always proves it: the readers that turn a payload
+ * into the shape a panel renders.
+ */
+describe('the hardening round adds fields without breaking old payloads (AC-R2-09/23/25)', () => {
+  const DETAIL = {
+    ...ROW,
+    body: '## Steps',
+    frontmatter: {},
+    sourceUrl: null,
+    filesIndex: [],
+    revisions: [],
+    shares: [],
+  };
+
+  it('reads the review note and its timestamp', () => {
+    const detail = readSkillDetail({ ...DETAIL, reviewNote: 'Too close to the internal runbook', reviewedAt: 1_700_000_000_000 });
+    expect(detail.reviewNote).toBe('Too close to the internal runbook');
+    expect(detail.reviewedAt).toBe(1_700_000_000_000);
+  });
+
+  it('degrades a detail without a review to nulls, not to undefined', () => {
+    const detail = readSkillDetail(DETAIL);
+    expect(detail.reviewNote).toBeNull();
+    expect(detail.reviewedAt).toBeNull();
+  });
+
+  it('reads the applied skill id of an import job', () => {
+    const job = readImportJob({ id: 'skimp_1', status: 'succeeded', appliedSkillId: 'sk_42' });
+    expect(job.appliedSkillId).toBe('sk_42');
+    expect(readImportJob({ id: 'skimp_2', status: 'queued' }).appliedSkillId).toBeNull();
+  });
+
+  it('reads the dropped series and the skip counters', () => {
+    const stats = readStats({
+      days: [{ day: '2026-01-01', skillId: 'sk_1', hints: 2, fetched: 1, dropped: 3 }],
+      totals: { hints: 2, fetched: 1, dropped: 3 },
+      top: [],
+      bySkip: [{ reason: 'skill_master_off', count: 4 }],
+    });
+    expect(stats.days[0]?.dropped).toBe(3);
+    expect(stats.totals.dropped).toBe(3);
+    expect(stats.bySkip).toEqual([{ reason: 'skill_master_off', count: 4 }]);
+  });
+
+  it('reads the archive budgets and the orphan count off the settings payload', () => {
+    const settings = readSettings({
+      caps: {
+        skills: 3,
+        skillsCap: 100,
+        platform: 5,
+        platformCap: 300,
+        archived: 2,
+        archivedCap: 30,
+        platformArchived: 4,
+        platformArchivedCap: 90,
+        pinned: 1,
+        pinnedCap: 3,
+        orphans: 0,
+        bytes: 4096,
+      },
+    });
+    expect(settings.caps).toMatchObject({
+      archived: 2,
+      archivedCap: 30,
+      platformArchived: 4,
+      platformArchivedCap: 90,
+      orphans: 0,
+    });
+  });
+
+  it('keeps an older payload readable: missing increments degrade to zero/null', () => {
+    const settings = readSettings({ caps: { skills: 1 } });
+    expect(settings.caps.archived).toBe(0);
+    expect(settings.caps.orphans).toBe(0);
+    const stats = readStats({ days: [], totals: {}, top: [] });
+    expect(stats.totals.dropped).toBe(0);
+    expect(stats.bySkip).toEqual([]);
+  });
+});
+
+/**
+ * AC-R2-01/02/03 - the composition rules, pinned where this repository can pin them.
+ *
+ * There is no renderer harness in this project (no Testing Library, no jsdom), so the proof is
+ * a source scan: it cannot prove the pixels, and it does prove exactly the two things that
+ * were broken - the empty-body fallback and the always-enabled archived edit button.
+ */
+describe('the editor and the row buttons (AC-R2-01/02/03)', () => {
+  const workbench = readFileSync(
+    join(process.cwd(), 'src/components/console/skills/SkillsWorkbench.tsx'),
+    'utf8',
+  );
+  const library = readFileSync(join(process.cwd(), 'src/components/console/skills/LibraryTab.tsx'), 'utf8');
+  const rowActions = readFileSync(
+    join(process.cwd(), 'src/components/console/skills/SkillRowActions.tsx'),
+    'utf8',
+  );
+  const dialog = readFileSync(
+    join(process.cwd(), 'src/components/console/skills/SkillEditorDialog.tsx'),
+    'utf8',
+  );
+
+  it('never feeds the editor an empty body again', () => {
+    // `body: skill.body ?? ''` was the hiding place of the dead edit button: the list DTO has no
+    // body, so the fallback was always taken and always PATCHed back.
+    expect(workbench).not.toContain("skill.body ?? ''");
+    expect(library).not.toContain("skill.body ?? ''");
+    expect(workbench).toContain('await getMySkill(');
+    expect(library).toContain('await getAdminSkill(');
+  });
+
+  it('disables the edit button of an archived row and says why', () => {
+    expect(rowActions).toContain("const archived = skill.status === 'archived';");
+    expect(rowActions).toContain("title={archived ? t('skill.action.editArchived') : t('skill.action.edit')}");
+    expect(rowActions).toContain('disabled={busy || archived}');
+  });
+
+  it('gates the save button on a non-empty body, as the server does', () => {
+    expect(dialog).toContain("form.body.trim().length > 0");
+  });
+
+  it('wires the pin button through the only mount point of the row actions', () => {
+    const list = readFileSync(join(process.cwd(), 'src/components/console/skills/SkillList.tsx'), 'utf8');
+    // Two mount sites (table + cards): both must forward `onPin`, or the button never renders.
+    expect(list.match(/onPin=\{actions\.onPin\}/g)).toHaveLength(2);
+    expect(workbench).toContain('setMySkillPinned(');
+    expect(library).toContain('setAdminSkillPinned(');
+  });
+});
 
 describe('the skill wire readers (AC-SK-29)', () => {
   it('reads a well-formed row and keeps every field', () => {

@@ -6,7 +6,7 @@
  * carries a share token, a share hash or another member's identity beyond a display name.
  */
 import type { AgentConfig } from '@/lib/agent/config';
-import type { AgentTier } from '@/lib/agent/types';
+import type { AgentTier, SkipReason } from '@/lib/agent/types';
 import { unitsOf } from '@/lib/agent/text';
 import { renderSkillCards } from '@/lib/agent/skills/render';
 import type {
@@ -106,6 +106,9 @@ export interface SkillDetailDto extends SkillListItemDto {
   filesIndex: SkillFileDto[];
   revisions: SkillRevisionDto[];
   shares: SkillShareDto[];
+  /** The newest rejection reason, so "the member was told why" is finally true (R2-15). */
+  reviewNote: string | null;
+  reviewedAt: number | null;
 }
 
 export interface SkillAdminDetailDto extends SkillDetailDto {
@@ -134,8 +137,15 @@ export interface SkillCapsDto {
   skillsCap: number;
   platform: number;
   platformCap: number;
+  /** The caller's own archive, which has its own ceiling (R2 §4.3). */
+  archived: number;
+  archivedCap: number;
+  platformArchived: number;
+  platformArchivedCap: number;
   pinned: number;
   pinnedCap: number;
+  /** Rows whose owning skill is gone; always zero while foreign keys are on (R2-14). */
+  orphans: number;
   bytes: number;
 }
 
@@ -175,13 +185,16 @@ export interface SkillStatsDayDto {
   slug: string | null;
   hints: number;
   fetched: number;
-  unmet: number;
+  /** Cards the selector picked but the budget could not fit (`unmet` in the column). */
+  dropped: number;
 }
 
 export interface SkillStatsDto {
   days: SkillStatsDayDto[];
-  totals: { hints: number; fetched: number; unmet: number };
+  totals: { hints: number; fetched: number; dropped: number };
   top: { skillId: string; slug: string | null; name: string | null; hints: number; fetched: number }[];
+  /** In-process, 24-hour, cleared on restart: the four `skill_*` reasons only (L-R2-4). */
+  bySkip: { reason: SkipReason; count: number }[];
 }
 
 export interface SkillImportDto {
@@ -201,6 +214,8 @@ export interface SkillImportDto {
   createdAt: number;
   updatedAt: number;
   finishedAt: number | null;
+  /** Exposed so the dialog can offer "refresh this skill" instead of a 409 (R2 C-05). */
+  appliedSkillId: string | null;
 }
 
 export interface SkillClientItemDto {
@@ -324,7 +339,13 @@ export function toSkillShareDto(share: SkillShare): SkillShareDto {
 export function toSkillDetail(
   skill: Skill,
   context: { isAdmin: boolean; tier: AgentTier; masterEnabled: boolean },
-  extra: { files: SkillFile[]; revisions: SkillRevision[]; shares: SkillShare[] },
+  extra: {
+    files: SkillFile[];
+    revisions: SkillRevision[];
+    shares: SkillShare[];
+    reviewNote: string | null;
+    reviewedAt: number | null;
+  },
 ): SkillDetailDto {
   return {
     ...toSkillListItem(skill, { ...context, files: extra.files.length }),
@@ -334,6 +355,8 @@ export function toSkillDetail(
     filesIndex: extra.files.map(toSkillFileDto),
     revisions: extra.revisions.map(toSkillRevisionDto),
     shares: extra.shares.map(toSkillShareDto),
+    reviewNote: extra.reviewNote,
+    reviewedAt: extra.reviewedAt,
   };
 }
 
@@ -345,6 +368,8 @@ export function toSkillAdminDetail(
     revisions: SkillRevision[];
     shares: SkillShare[];
     ownerName: string | null;
+    reviewNote: string | null;
+    reviewedAt: number | null;
   },
 ): SkillAdminDetailDto {
   return {
@@ -395,6 +420,7 @@ export function toSkillImportDto(job: SkillImportJob): SkillImportDto {
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
     finishedAt: job.finishedAt,
+    appliedSkillId: job.appliedSkillId,
   };
 }
 

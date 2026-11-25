@@ -88,7 +88,7 @@
 | `skill_files` | 附件（主键 `(skill_id, path)`）：只有文本，路径白名单 `references|scripts|assets/…`，8 个 / 单个 32 KiB / 合计 128 KiB，存 `sha256` 与字节数 |
 | `skill_events` | 技能审计流，**故意无外键**：创建 / 更新 / 发布 / 归档 / 采纳 / 拒绝 / 分享链接铸造与吊销 |
 | `skill_share_links` | 只读分享链接：`token_hash`(sha256，明文只出现一次) + `token_hint`、`expires_at`（≤30 天）、`max_uses`（≤1000）/ `uses`、`revoked_at` |
-| `skill_import_jobs` | 网页导入任务：`url` **只存 origin + pathname**（剥掉 query 里的预签名令牌）、`url_host`、`status`(queued / fetching / compiling / succeeded / failed / cancelled)、`draft_json`（**已校验的干净草稿**，模型原话不外落）、`model_label`、token 两列、`error_code` / `error_message`（≤300） |
+| `skill_import_jobs` | 网页导入任务：`url` **只存 origin + pathname**（剥掉 query 里的预签名令牌）、`url_host`、`status`(queued / fetching / compiling / succeeded / failed / cancelled)、`draft_json`（**已校验的干净草稿**，模型原话不外落）、`model_label`、token 两列、`error_code` / `error_message`（≤300）、`applied_skill_id`（本任务应用后产出的 / 刷新的技能 id，可空、**无外键**：技能删除后任务行仍按 30 天留存） |
 | `skill_usage_daily` | 全局聚合（**没有 user_id**）：主键 `(day, skill_id, source)`，`hints` / `fetched` / `unmet`；180 天保留 |
 
 
@@ -810,7 +810,7 @@ Entry: `scripts/start-dev.ps1`
 
 ### src/components/console/api/（唯一 HTTP 客户端，39 个文件，C-TRIVIAL-EXPORTS）
 
-每个文件的行数（换行符口径，与 `config.md` 同一口径，`tests/users-admin-ui/readme-contract.test.ts` 会复算）：`admin`(414) · `agent`(340) · `agent-feedback`(21) · `agent-shapes`(401) · `airports`(267) · `airports-shapes`(328) · `alerts`(77) · `auth`(128) · `barrel`(541) · `billing`(171) · `billing-admin`(318) · `billing-admin-shapes`(449) · `billing-readers`(54) · `billing-shapes`(395) · `capability`(288) · `capability-media`(121) · `capability-media-shapes`(192) · `capability-pool-shapes`(232) · `capability-query`(32) · `capability-shapes`(270) · `credential-ops`(261) · `credentials`(483) · `guidance`(211) · `intelligence`(242) · `intelligence-capability`(212) · `intelligence-effect`(97) · `intelligence-probe`(28) · `intelligence-shapes`(463) · `intelligence-user-shapes`(116) · `me`(324) · `media`(183) · `media-shapes`(342) · `media-types`(128) · `routes`(253) · `shapes`(40) · `skill-install`(78) · `skills`(518) · `skills-shapes`(664) · `transport`(441)。其中 `barrel` 即 `index.ts`。
+每个文件的行数（换行符口径，与 `config.md` 同一口径，`tests/users-admin-ui/readme-contract.test.ts` 会复算）：`admin`(414) · `agent`(340) · `agent-feedback`(21) · `agent-shapes`(401) · `airports`(267) · `airports-shapes`(328) · `alerts`(77) · `auth`(128) · `barrel`(541) · `billing`(171) · `billing-admin`(318) · `billing-admin-shapes`(449) · `billing-readers`(54) · `billing-shapes`(395) · `capability`(288) · `capability-media`(121) · `capability-media-shapes`(192) · `capability-pool-shapes`(232) · `capability-query`(32) · `capability-shapes`(270) · `credential-ops`(261) · `credentials`(483) · `guidance`(211) · `intelligence`(242) · `intelligence-capability`(212) · `intelligence-effect`(97) · `intelligence-probe`(28) · `intelligence-shapes`(463) · `intelligence-user-shapes`(116) · `me`(324) · `media`(183) · `media-shapes`(342) · `media-types`(128) · `routes`(253) · `shapes`(40) · `skill-install`(78) · `skills`(523) · `skills-shapes`(689) · `transport`(441)。其中 `barrel` 即 `index.ts`。
 
 | File | Description |
 |------|-------------|
@@ -1258,7 +1258,7 @@ Entry: `scripts/start-dev.ps1`
 | package.json | 脚本：`dev` / `build` / `start` / `typecheck` / `test`（= `vitest run`）/ `test:watch`；Node >= 22.5 |
 | design/README.md | 品牌资产流水线的完整说明：产物清单、三种生成通道的取舍、流水线原理与数值阈值 |
 | .env.example | 环境变量模板：`ADMIN_PASSWORD`、`SESSION_SECRET`（遗留）、`ENCRYPTION_KEY`、`DATABASE_PATH` + 可选 `MAX_REQUEST_BODY_BYTES` / `MAX_BUFFERED_RESPONSE_BYTES` / `COOKIE_SECURE` + C-EGRESS 的 18 条 `AIRPORT_*` / `EGRESS_*`（见 README §14）+ AI 媒体面的 17 条 `MEDIA_*`（均可缺省，越界值回落默认，见 README §16.7） |
-| README.md | 中文主文档（3043 行；章节号 1–20，与本文引用的 `§n` 一致）：架构、目录、环境变量、API 与 curl、**§7 用户系统**、**§8 用户档位与模型授权**、**§9 模型路由（虚拟模型 / 聚合模型）**、§10 故障排查、§11 安全说明、§12 品牌资源与图标流水线、§13 已知限制、**§14 机场节点池与出网 Egress**、**§15 界面语言与中英双语（i18n）**、**§16 AI 媒体能力（图片 / 视频 / 语音 / 检索）**、**§19 落地页（`/`）与 RSI进化 命名**、**§20 技能库** |
+| README.md | 中文主文档（3120 行；章节号 1–20，与本文引用的 `§n` 一致）：架构、目录、环境变量、API 与 curl、**§7 用户系统**、**§8 用户档位与模型授权**、**§9 模型路由（虚拟模型 / 聚合模型）**、§10 故障排查、§11 安全说明、§12 品牌资源与图标流水线、§13 已知限制、**§14 机场节点池与出网 Egress**、**§15 界面语言与中英双语（i18n）**、**§16 AI 媒体能力（图片 / 视频 / 语音 / 检索）**、**§19 落地页（`/`）与 RSI进化 命名**、**§20 技能库** |
 | .claude-index/config.md | 索引配置 + **超阈值文件处置登记**（两处源文件已拆分、测试文件补登）+ 全仓统一的行数口径 |
 
 ### 第三轮新增文件（Iteration 3/3；W3-1 … W3-7）

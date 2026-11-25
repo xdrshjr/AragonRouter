@@ -262,7 +262,20 @@ export function SkillsSettingsTab({ onSaved }: SkillsSettingsTabProps): ReactNod
               cap={caps.platformCap}
             />
             <CapacityRow label={t('skill.settings.capsPinned')} used={caps.pinned} cap={caps.pinnedCap} />
+            <CapacityRow
+              label={t('skill.settings.archivedCap')}
+              used={caps.archived}
+              cap={caps.archivedCap}
+            />
+            <CapacityRow
+              label={t('skill.settings.platformArchivedCap')}
+              used={caps.platformArchived}
+              cap={caps.platformArchivedCap}
+            />
           </ul>
+          <p className="text-[11px] leading-4 text-muted">
+            {t('skill.settings.orphans')}: <span className="tabular">{caps.orphans}</span>
+          </p>
           <p className="text-[11px] leading-4 text-muted">
             {t('skill.settings.capsBytes', { bytes: formatUnits(caps.bytes) })}
           </p>

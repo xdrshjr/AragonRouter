@@ -186,6 +186,7 @@ export function SkillList({
                   onOpen={actions.onOpen}
                   onEdit={actions.onEdit}
                   onState={actions.onState}
+                  onPin={actions.onPin}
                   onShare={actions.onShare}
                   onDelete={actions.onDelete}
                 />
@@ -276,6 +277,7 @@ export function SkillList({
                 onOpen={actions.onOpen}
                 onEdit={actions.onEdit}
                 onState={actions.onState}
+                onPin={actions.onPin}
                 onShare={actions.onShare}
                 onDelete={actions.onDelete}
               />

@@ -172,11 +172,18 @@ export function ShareDialog({ open, onClose, scope, skill }: ShareDialogProps): 
         </div>
       ) : null}
 
-      {rows.length === 0 ? (
+      {/* A failed read must not render as "no links yet": that reads as a fact, not an error. */}
+      {shares.error !== null ? (
+        <p role="alert" className="text-xs leading-5 text-danger">
+          {describeSkillFailure(t, shares.error)}
+        </p>
+      ) : null}
+      {shares.error === null && rows.length === 0 ? (
         <p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-muted">
           {t('skill.shareDialog.empty')}
         </p>
-      ) : (
+      ) : null}
+      {rows.length === 0 ? null : (
         <ul className="divide-y divide-border rounded-md border border-border">
           {rows.map((share) => (
             <li key={share.id} className="flex items-center justify-between gap-2 px-3 py-2">

@@ -68,8 +68,10 @@ export function SkillEditorDialog({
   }
 
   // The server owns the rule; this only keeps an obviously unusable draft from being sent.
+  // The body check is here because `validate.ts` refuses an empty one: without it the button
+  // was enabled and the save came back as `body is required` (R2-09).
   const canSave = (form: SkillFormValue): boolean =>
-    isValidSlug(form.slug) && form.name.trim().length > 0;
+    isValidSlug(form.slug) && form.name.trim().length > 0 && form.body.trim().length > 0;
 
   return (
     <Modal

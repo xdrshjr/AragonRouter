@@ -1,6 +1,11 @@
 /**
  * Version history (spec SK 7.7, AC-SK-17): the revision moves only when the visible text
  * changes, the newest ten are kept, and a rollback is itself a version (`actor='restore'`).
+ *
+ * Publishing is deliberately not a version (spec R2 §4.2): `setMemberSkillState` writes no
+ * snapshot, so twelve publish round-trips cannot push real content out of the ten kept rows.
+ * The evidence for a publish lives in `skill_events` (`state:published`). Nothing in this
+ * module changed for that rule - the writers are the callers - so it is written down here.
  */
 import { execute, queryAll, queryOne, withTransaction } from '@/lib/db';
 import { SKILL_LIMITS } from '@/lib/agent/skills/limits';

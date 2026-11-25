@@ -89,6 +89,73 @@ describe('administrator skill routes (AC-SK-20)', () => {
     expect((await readJson<ErrorEnvelope>(again)).error.code).toBe('SKILL_CONFLICT');
   });
 
+  /**
+   * AC-R2-22 (R2-17): the row switch and the pin button really land.
+   *
+   * The console has always POSTed `{ enabled }` and `{ pinned }` to this route; it only ever
+   * read `{ state }`, so both were a 400 `state must be one of ...` - a 100% broken control on
+   * a screen that shipped.
+   */
+  it('accepts the enabled and pinned verbs, and refuses two keys at once', async () => {
+    const created = await createPlatform();
+
+    const disabled = await stateRoute(
+      admin('POST', `/${created.id}/state`, { enabled: false }),
+      routeContext({ id: created.id }),
+    );
+    expect(disabled.status).toBe(200);
+    expect((await readJson<Envelope<SkillAdminDetailDto>>(disabled)).data.enabled).toBe(false);
+
+    const enabled = await stateRoute(
+      admin('POST', `/${created.id}/state`, { enabled: true }),
+      routeContext({ id: created.id }),
+    );
+    expect((await readJson<Envelope<SkillAdminDetailDto>>(enabled)).data.enabled).toBe(true);
+
+    const pinned = await stateRoute(
+      admin('POST', `/${created.id}/state`, { pinned: true }),
+      routeContext({ id: created.id }),
+    );
+    expect(pinned.status).toBe(200);
+    expect((await readJson<Envelope<SkillAdminDetailDto>>(pinned)).data.pinned).toBe(true);
+
+    const twice = await stateRoute(
+      admin('POST', `/${created.id}/state`, { state: 'published', pinned: true }),
+      routeContext({ id: created.id }),
+    );
+    expect(twice.status).toBe(400);
+    expect((await readJson<ErrorEnvelope>(twice)).error.code).toBe('SKILL_VALIDATION');
+
+    const notBoolean = await stateRoute(
+      admin('POST', `/${created.id}/state`, { pinned: 'yes' }),
+      routeContext({ id: created.id }),
+    );
+    expect(notBoolean.status).toBe(400);
+
+    // The verb that always worked keeps working.
+    const published = await stateRoute(
+      admin('POST', `/${created.id}/state`, { state: 'published' }),
+      routeContext({ id: created.id }),
+    );
+    expect(published.status).toBe(200);
+    expect((await readJson<Envelope<SkillAdminDetailDto>>(published)).data.status).toBe('published');
+  });
+
+  /** AC-R2-25: the capacity board finally has the numbers the errors talk about. */
+  it('reports the archive budgets and the orphan count on the settings route', async () => {
+    const response = await settingsRoute(admin('GET', '/settings'));
+    expect(response.status).toBe(200);
+    const settings = await readJson<Envelope<{ caps: Record<string, number> }>>(response);
+    expect(settings.data.caps).toMatchObject({
+      archived: expect.any(Number),
+      archivedCap: expect.any(Number),
+      platformArchived: expect.any(Number),
+      platformArchivedCap: expect.any(Number),
+      orphans: expect.any(Number),
+    });
+    expect(settings.data.caps.archivedCap).toBeLessThan(settings.data.caps.skillsCap ?? 0);
+  });
+
   it('refuses a member and a guest on the administrator surface', async () => {
     const member = createMemberUser('admin-surface-member');
     const asMember = await listRoute(jsonRequest(BASE, { method: 'GET', headers: memberHeaders(member) }));

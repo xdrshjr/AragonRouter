@@ -324,10 +324,15 @@ export async function getSkillImport(id: string, signal?: AbortSignal): Promise<
   return readImportJob(await getData(ME, `/imports/${enc(id)}`, signal));
 }
 
-/** Turn a finished job's draft into a `draft` skill (the job applies exactly once). */
+/**
+ * Apply a finished job's draft.
+ *
+ * `mode: 'refresh'` rewrites the skill an earlier import of the same page produced instead of
+ * writing a second row; the server answers 200 there and 201 for a create.
+ */
 export async function applySkillImport(
   id: string,
-  patch: { slug?: string; name?: string } = {},
+  patch: { slug?: string; name?: string; mode?: 'create' | 'refresh' } = {},
   signal?: AbortSignal,
 ): Promise<SkillDetail> {
   return readSkillDetail(

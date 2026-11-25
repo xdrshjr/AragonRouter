@@ -5,7 +5,7 @@
  */
 import { getAgentLayerMode } from '@/lib/env';
 import { getUserById } from '@/lib/users';
-import { queryAll } from '@/lib/db';
+import { queryAll, queryOne, withTransaction } from '@/lib/db';
 import {
   loadAgentConfig,
   mergeAgentConfig,
@@ -13,7 +13,8 @@ import {
   invalidateAgentConfigCache,
   type AgentConfig,
 } from '@/lib/agent/config';
-import type { AgentTier, NeutralConversation } from '@/lib/agent/types';
+import { SKILL_SKIP_REASONS, type AgentTier, type NeutralConversation } from '@/lib/agent/types';
+import { skipCounters } from '@/lib/agent/counters';
 import { SKILL_LIMITS } from '@/lib/agent/skills/limits';
 import {
   skillConflictError,
@@ -22,9 +23,14 @@ import {
 } from '@/lib/agent/skills/errors';
 import { validateSkillInput, isContentPatch } from '@/lib/agent/skills/validate';
 import {
+  assertArchivedBudget,
+  assertCapacity,
+  countArchivedSkills,
+  countLiveSkills,
+  countOrphanRows,
   countPinned,
-  countSkills,
   deleteSkillRow,
+  latestReviewEvent,
   getSkill,
   getSkillAnyScope,
   insertSkill,
@@ -62,7 +68,13 @@ import {
   type SkillShareDto,
   type SkillStatsDto,
 } from '@/lib/agent/skills/dto';
-import type { Skill, SkillInput, SkillStatus } from '@/lib/agent/skills/types';
+import type {
+  Skill,
+  SkillDraft,
+  SkillInput,
+  SkillRevisionActor,
+  SkillStatus,
+} from '@/lib/agent/skills/types';
 
 export interface SkillActor {
   userId: string;
@@ -107,11 +119,24 @@ function adminListItemOf(skill: Skill, context: DtoContext): SkillAdminListItemD
   });
 }
 
+/**
+ * The newest rejection reason, read once per detail.
+ *
+ * Both detail constructors must feed it: `SkillAdminDetailDto extends SkillDetailDto` and
+ * `toSkillAdminDetail` spreads `toSkillDetail`, so a missing value here is a type error or an
+ * `undefined` in the JSON (spec R2 C-06).
+ */
+function reviewOf(skillId: string): { reviewNote: string | null; reviewedAt: number | null } {
+  const review = latestReviewEvent(skillId);
+  return { reviewNote: review?.detail ?? null, reviewedAt: review?.at ?? null };
+}
+
 function detailOf(skill: Skill, context: DtoContext): SkillDetailDto {
   return toSkillDetail(skill, context, {
     files: listFiles(skill.id),
     revisions: listRevisions(skill.id),
     shares: listShares(skill.ownerUserId, skill.id),
+    ...reviewOf(skill.id),
   });
 }
 
@@ -121,6 +146,7 @@ function adminDetailOf(skill: Skill, context: DtoContext): SkillAdminDetailDto {
     revisions: listRevisions(skill.id),
     shares: listShares(skill.ownerUserId, skill.id),
     ownerName: displayNameOf(skill.ownerUserId),
+    ...reviewOf(skill.id),
   });
 }
 
@@ -137,12 +163,26 @@ function record(actor: SkillActor, skill: Skill | null, kind: string, detail = '
   });
 }
 
-/** The revision counter moves only when the visible text changed (AC-SK-17). */
-function snapshotContent(actor: SkillActor, before: Skill, after: Skill, note: string): Skill {
+/**
+ * The revision counter moves only when the visible text changed (AC-SK-17).
+ *
+ * Publishing is deliberately *not* a version (spec R2 §4.2): the evidence for a publish lives
+ * in `skill_events` (`state:published`), where it cannot push the ten kept content versions out
+ * of the history. `revisionActor` exists only for the import refresh, whose version is stamped
+ * `import` instead of `owner`.
+ */
+function snapshotContent(
+  actor: SkillActor,
+  before: Skill,
+  after: Skill,
+  note: string,
+  revisionActor?: SkillRevisionActor,
+): Skill {
   if (after.fingerprint === before.fingerprint) return after;
   const next = { ...after, revision: before.revision + 1 };
   setRevisionNumber(after.id, next.revision);
-  writeRevision(next, actor.isAdmin && after.scope === 'platform' ? 'admin' : 'owner', note);
+  const who = revisionActor ?? (actor.isAdmin && after.scope === 'platform' ? 'admin' : 'owner');
+  writeRevision(next, who, note);
   return next;
 }
 
@@ -151,6 +191,16 @@ function anyScope(id: string): Skill {
   const skill = getSkillAnyScope(id);
   if (!skill) throw skillNotFoundError();
   return skill;
+}
+
+/**
+ * Both directions of the archive, which are deliberately asymmetric (spec R2 §4.3-3):
+ * entering must fit the archive budget, leaving must fit the live quota. Without the second
+ * half a member could push the live library to 101 rows by restoring archived ones.
+ */
+function assertStateBudget(ownerUserId: string | null, from: SkillStatus, to: SkillStatus): void {
+  if (to === 'archived') assertArchivedBudget(ownerUserId);
+  if (from === 'archived') assertCapacity(ownerUserId);
 }
 
 function assertStateTransition(current: Skill, status: SkillStatus): void {
@@ -223,7 +273,9 @@ export function toggleMemberSkill(actor: SkillActor, id: string, enabled: boolea
 export function pinMemberSkill(actor: SkillActor, id: string, pinned: boolean): SkillDetailDto {
   const current = getSkill(actor.userId, id);
   if (!current) throw skillNotFoundError();
-  if (pinned && countPinned(actor.userId) >= SKILL_LIMITS.pinnedMax) {
+  // `!current.pinned` makes the switch idempotent (R2-07): pinning an already pinned skill is
+  // a no-op, not a 409 reading "at most 3 may be pinned" about a row that is one of the three.
+  if (pinned && !current.pinned && countPinned(actor.userId) >= SKILL_LIMITS.pinnedMax) {
     throw skillConflictError(`at most ${SKILL_LIMITS.pinnedMax} skills may be pinned`);
   }
   const updated = setSkillFlags(actor.userId, id, { pinned });
@@ -247,15 +299,10 @@ export function setMemberSkillState(
   const current = getSkill(actor.userId, id);
   if (!current) throw skillNotFoundError();
   assertStateTransition(current, status);
-  const updated = setSkillState(actor.userId, id, status, actor.userId);
-  if (status === 'published') {
-    const next = { ...updated, revision: current.revision + 1 };
-    setRevisionNumber(updated.id, next.revision);
-    writeRevision(next, 'owner', note || 'published');
-    invalidateForSkill(next);
-    record(actor, next, 'state:published', note);
-    return detailOf(next, dtoContext(actor));
-  }
+  const updated = withTransaction(() => {
+    assertStateBudget(current.ownerUserId, current.status, status);
+    return setSkillState(actor.userId, id, status, actor.userId);
+  });
   invalidateForSkill(updated);
   record(actor, updated, `state:${status}`, note);
   return detailOf(updated, dtoContext(actor));
@@ -282,6 +329,54 @@ export function offerMemberSkill(actor: SkillActor, id: string): SkillDetailDto 
   const updated = setShareState(actor.userId, id, 'offered');
   record(actor, updated, 'offer');
   return detailOf(updated, dtoContext(actor));
+}
+
+/**
+ * Write a new import draft over an existing skill (spec R2 §4.6-c "refresh").
+ *
+ * It lives here, not in `jobs.ts`, because the semantics that matter - "the revision moves only
+ * when the fingerprint moves" and "the version is stamped `import`" - are expressed by
+ * `snapshotContent`, which is module-private. The caller must not re-assemble `updateSkillRow`
+ * + `writeRevision` itself.
+ *
+ * @returns the refreshed skill, or `null` when the target row is gone - the caller then
+ *   degrades to `create`, because the member's intent was "bring this page's content in",
+ *   not "update a row that no longer exists"
+ * @throws SkillError `SKILL_CONFLICT` when the target is archived (`updateMemberSkill` has the
+ *   same rule) or when the draft's slug belongs to another row, plus the validation codes the
+ *   draft may raise (`SKILL_VALIDATION`, `SKILL_TAG_REJECTED`, `SKILL_SECRET_DETECTED`)
+ */
+export function refreshSkillFromImport(
+  actor: SkillActor,
+  skillId: string,
+  draft: SkillDraft,
+  patch: { slug?: string; name?: string },
+  note = '',
+): Skill | null {
+  const current = getSkill(actor.userId, skillId);
+  if (!current) return null;
+  if (current.status === 'archived') {
+    throw skillConflictError('restore the skill from the archive before refreshing it');
+  }
+  const clean = validateSkillInput(
+    {
+      slug: patch.slug ?? current.slug,
+      name: patch.name ?? draft.name,
+      description: draft.description,
+      whenToUse: draft.whenToUse,
+      body: draft.body,
+      license: draft.license,
+      tags: draft.tags,
+      sourceUrl: current.sourceUrl,
+      note,
+    },
+    current,
+  );
+  const updated = updateSkillRow(actor.userId, current.id, clean);
+  const next = snapshotContent(actor, current, updated, note, 'import');
+  invalidateForSkill(next);
+  record(actor, next, 'update', note || 'refreshed from an import');
+  return next;
 }
 
 /* ---- attachments and share links (member and administrator) ------------------------ */
@@ -410,7 +505,10 @@ export function setAdminSkillState(
 ): SkillAdminDetailDto {
   const current = anyScope(id);
   assertStateTransition(current, status);
-  const updated = setSkillState(current.ownerUserId, id, status, actor.userId);
+  const updated = withTransaction(() => {
+    assertStateBudget(current.ownerUserId, current.status, status);
+    return setSkillState(current.ownerUserId, id, status, actor.userId);
+  });
   invalidateForSkill(updated);
   record(actor, updated, `state:${status}`, note);
   return adminDetailOf(updated, dtoContext(actor));
@@ -421,6 +519,21 @@ export function toggleAdminSkill(actor: SkillActor, id: string, enabled: boolean
   const updated = setSkillFlags(current.ownerUserId, id, { enabled });
   invalidateForSkill(updated);
   record(actor, updated, enabled ? 'enable' : 'disable');
+  return adminDetailOf(updated, dtoContext(actor));
+}
+
+/**
+ * The administrator's pin switch. Without it the console's row pin button 400s on the admin
+ * route (spec R2 R2-17): the client sends `{ pinned }` and the route had no branch for it.
+ */
+export function pinAdminSkill(actor: SkillActor, id: string, pinned: boolean): SkillAdminDetailDto {
+  const current = anyScope(id);
+  if (pinned && !current.pinned && countPinned(current.ownerUserId) >= SKILL_LIMITS.pinnedMax) {
+    throw skillConflictError(`at most ${SKILL_LIMITS.pinnedMax} skills may be pinned`);
+  }
+  const updated = setSkillFlags(current.ownerUserId, id, { pinned });
+  invalidateForSkill(updated);
+  record(actor, updated, pinned ? 'pin' : 'unpin');
   return adminDetailOf(updated, dtoContext(actor));
 }
 
@@ -545,16 +658,28 @@ function offerOf(id: string): SkillOfferDto {
 
 /* ---- settings, dry run, stats ------------------------------------------------------ */
 
-function capsOf(perUser: number): SkillCapsDto {
-  const rows = queryAll<{ bytes: number }>('SELECT bytes FROM platform_skills');
+/**
+ * Every capacity the settings page has to explain, in one place (spec R2 C-08).
+ *
+ * It takes the acting user id, not a pre-computed count: the page must show *both* dimensions
+ * (the caller's own archive and the platform archive), so a single number could not feed it.
+ * `orphans` is the same assertion the maintenance beat runs, surfaced where a human can see it.
+ */
+function capsOf(actorId: string): SkillCapsDto {
+  const total = queryOne<{ n: number }>('SELECT COALESCE(SUM(bytes), 0) AS n FROM platform_skills');
   return {
-    skills: perUser,
+    skills: countLiveSkills(actorId),
     skillsCap: SKILL_LIMITS.perUserCap,
-    platform: countSkills(null),
+    platform: countLiveSkills(null),
     platformCap: SKILL_LIMITS.platformCap,
+    archived: countArchivedSkills(actorId),
+    archivedCap: SKILL_LIMITS.archivedCap,
+    platformArchived: countArchivedSkills(null),
+    platformArchivedCap: SKILL_LIMITS.platformArchivedCap,
     pinned: countPinned(null),
     pinnedCap: SKILL_LIMITS.pinnedMax,
-    bytes: rows.reduce((sum, row) => sum + Number(row.bytes), 0),
+    orphans: countOrphanRows(),
+    bytes: Number(total?.n ?? 0),
   };
 }
 
@@ -563,7 +688,7 @@ export function settingsView(actorId: string): SkillSettingsDto {
   return {
     config: config.skill,
     poolWarning: skillPoolWarningOf(config),
-    caps: capsOf(countSkills(actorId)),
+    caps: capsOf(actorId),
     fastModel: { label: config.fast.target ? JSON.stringify(config.fast.target) : null },
   };
 }
@@ -640,11 +765,11 @@ export function statsOf(days: 7 | 30 | 90): SkillStatsDto {
     skill_id: string;
     hints: number;
     fetched: number;
-    unmet: number;
+    dropped: number;
     slug: string | null;
     name: string | null;
   }>(
-    `SELECT u.day, u.skill_id, SUM(u.hints) AS hints, SUM(u.fetched) AS fetched, SUM(u.unmet) AS unmet,
+    `SELECT u.day, u.skill_id, SUM(u.hints) AS hints, SUM(u.fetched) AS fetched, SUM(u.unmet) AS dropped,
             s.slug AS slug, s.name AS name
        FROM skill_usage_daily u
        LEFT JOIN platform_skills s ON s.id = u.skill_id
@@ -657,9 +782,9 @@ export function statsOf(days: 7 | 30 | 90): SkillStatsDto {
     (sum, row) => ({
       hints: sum.hints + Number(row.hints),
       fetched: sum.fetched + Number(row.fetched),
-      unmet: sum.unmet + Number(row.unmet),
+      dropped: sum.dropped + Number(row.dropped),
     }),
-    { hints: 0, fetched: 0, unmet: 0 },
+    { hints: 0, fetched: 0, dropped: 0 },
   );
   const bySkill = new Map<string, { skillId: string; slug: string | null; name: string | null; hints: number; fetched: number }>();
   for (const row of rows) {
@@ -681,10 +806,16 @@ export function statsOf(days: 7 | 30 | 90): SkillStatsDto {
       slug: row.slug,
       hints: Number(row.hints),
       fetched: Number(row.fetched),
-      unmet: Number(row.unmet),
+      dropped: Number(row.dropped),
     })),
     totals,
     top: [...bySkill.values()].sort((a, b) => b.hints - a.hints).slice(0, 10),
+    // In-process, 24-hour window, cleared on restart (L-R2-4): the page says so out loud.
+    // Only the four `skill_*` reasons belong here; the rest are other features' gates.
+    bySkip: skipCounters()
+      .snapshot()
+      .filter((row) => SKILL_SKIP_REASONS.includes(row.reason))
+      .map((row) => ({ reason: row.reason, count: row.count })),
   };
 }
 

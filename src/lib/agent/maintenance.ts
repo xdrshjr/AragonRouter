@@ -18,6 +18,7 @@ import { SKILL_LIMITS } from '@/lib/agent/limits';
 import { pruneShareLinks } from '@/lib/agent/skills/shares';
 import { pruneAllRevisions } from '@/lib/agent/skills/revisions';
 import { pruneFinishedJobs, pruneInterruptedJobs } from '@/lib/agent/skills/import/jobs';
+import { countOrphanRows, pruneSkillEvents } from '@/lib/agent/skills/repository';
 
 const BEAT_MS = 10 * 60_000;
 
@@ -41,6 +42,8 @@ export interface BeatResult {
   skillImportsInterrupted: number;
   skillImportsPruned: number;
   skillUsagePruned: number;
+  skillEventsPruned: number;
+  skillOrphans: number;
 }
 
 /** One maintenance beat: retention, tombstones, gene upkeep, pending-review sweep, adoption. */
@@ -60,6 +63,8 @@ export function runMaintenanceBeat(now: number = Date.now()): BeatResult {
     skillImportsInterrupted: pruneInterruptedJobs(now),
     skillImportsPruned: pruneFinishedJobs(now),
     skillUsagePruned: pruneSkillUsage(now),
+    skillEventsPruned: pruneSkillEvents(SKILL_LIMITS.eventRetentionDays, now),
+    skillOrphans: countOrphanRows(),
     genes: runGeneMaintenance(now, {
       perUserCap: config.gene.perUserCap,
       staleDays: config.gene.staleDays,

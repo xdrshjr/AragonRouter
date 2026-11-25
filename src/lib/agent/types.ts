@@ -70,6 +70,20 @@ export type SkipReason =
   | 'skill_user_off'
   | 'skill_master_off';
 
+/**
+ * The four `skill_*` skip reasons, in the order the skill gates run (spec R2 §4.4).
+ *
+ * Mirrored into the skill statistics page so "why did no card ride along" has an answer.
+ * Declared here, next to `SkipReason`, and not in `skips.ts`: that module writes the
+ * activity rows, and pulling it into a read path would only add an edge.
+ */
+export const SKILL_SKIP_REASONS: readonly SkipReason[] = [
+  'skill_master_off',
+  'skill_user_off',
+  'skill_header_off',
+  'skill_error',
+] as const;
+
 /** Reasons that are written to the activity stream (everything else is only counted). */
 export const PERSISTED_SKIP_REASONS: readonly SkipReason[] = [
   'breaker_open',

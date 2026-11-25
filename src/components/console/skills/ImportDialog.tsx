@@ -11,8 +11,10 @@ import { Tabs } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/Toast';
 import {
   applySkillImport,
+  cancelSkillImport,
   createMySkill,
   createSkillImport,
+  getMySkill,
   getSkillImport,
   isAbortError,
   uploadSkillFile,
@@ -24,6 +26,7 @@ import {
   describeSkillFailure,
   importErrorLabel,
 } from '@/components/console/skills/skills-copy';
+import { ApiError } from '@/components/console/api';
 import {
   importStepOf,
   isImportSettled,
@@ -32,9 +35,30 @@ import {
 import { useI18n } from '@/i18n/LocaleProvider';
 import type { MessageKey } from '@/i18n/types';
 
-/** The polling rhythm the spec fixes: every 1.5 s, at most 40 times (one minute). */
+/**
+ * The polling rhythm: 1.5 s for the first ten tries, then 3 s and doubling, capped at 8 s.
+ *
+ * The budget is still 40 attempts, but a slow compile no longer takes two minutes to notice,
+ * while a fast one is still polled often enough to feel immediate.
+ */
 const POLL_INTERVAL_MS = 1500;
+const POLL_SLOW_INTERVAL_MS = 3000;
+const POLL_MAX_INTERVAL_MS = 8000;
+const POLL_FAST_TRIES = 10;
 const POLL_LIMIT = 40;
+
+/**
+ * How long to wait before attempt `attempt` (1-based): 1.5 s x 10, then 3 s, 6 s, 8 s, 8 s...
+ *
+ * The doubling is what makes the cap a bound instead of a constant: the earlier
+ * `Math.min(POLL_SLOW_INTERVAL_MS, POLL_MAX_INTERVAL_MS)` could never be anything but 3 s,
+ * so `POLL_MAX_INTERVAL_MS` was unreachable.
+ */
+function pollDelay(attempt: number): number {
+  if (attempt <= POLL_FAST_TRIES) return POLL_INTERVAL_MS;
+  const doublings = attempt - POLL_FAST_TRIES - 1;
+  return Math.min(POLL_SLOW_INTERVAL_MS * 2 ** doublings, POLL_MAX_INTERVAL_MS);
+}
 /** Largest accepted `SKILL.md` (`SKILL_LIMITS.uploadBytesMax`). */
 const UPLOAD_BYTES_MAX = 65536;
 
@@ -54,6 +78,8 @@ export interface ImportDialogProps {
   onImported: () => void;
   /** Which pane opens first: the empty state has one button per pane. */
   initialPane?: 'upload' | 'web';
+  /** Open the skill an applied job produced; the workbench then shows its drawer. */
+  onOpen?: (skillId: string) => void;
 }
 
 /** The parsed draft, as both panes preview it before anything is stored. */
@@ -140,7 +166,13 @@ function StepBar({ status }: { status: string }): ReactNode {
  * with the page: its text goes to the configured fast-model provider once, and the result is
  * a snapshot that never refreshes by itself.
  */
-export function ImportDialog({ open, onClose, onImported, initialPane = 'upload' }: ImportDialogProps): ReactNode {
+export function ImportDialog({
+  open,
+  onClose,
+  onImported,
+  initialPane = 'upload',
+  onOpen,
+}: ImportDialogProps): ReactNode {
   const { t } = useI18n();
   const toast = useToast();
   const [pane, setPane] = useState<Pane>(initialPane);
@@ -151,6 +183,12 @@ export function ImportDialog({ open, onClose, onImported, initialPane = 'upload'
   const [job, setJob] = useState<SkillImportView | null>(null);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  /** `true` once the poll budget is spent: the job still runs, this window just stopped. */
+  const [pollExpired, setPollExpired] = useState(false);
+  /** The page was imported before, so `create` conflicts: offer the refresh instead (C-05). */
+  const [conflicted, setConflicted] = useState(false);
+  /** The skill this job produced was deleted: `refresh` then degrades to a create server-side. */
+  const [appliedGone, setAppliedGone] = useState(false);
   const polls = useRef(0);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -160,6 +198,9 @@ export function ImportDialog({ open, onClose, onImported, initialPane = 'upload'
     setUrl('');
     setJob(null);
     setProblem(null);
+    setPollExpired(false);
+    setConflicted(false);
+    setAppliedGone(false);
     polls.current = 0;
     setIsDragging(false);
   }, []);
@@ -169,10 +210,36 @@ export function ImportDialog({ open, onClose, onImported, initialPane = 'upload'
     if (open) setPane(initialPane);
   }, [open, initialPane]);
 
+  /** The skill this job produced, when it has one: "refresh" is then the only verb. */
+  const appliedId = job === null ? null : job.appliedSkillId;
+
+  // "Applied" is only half the truth if the skill it points at is gone: one existing read
+  // (GET /api/me/skills/{id}) answers it, and a 404 turns the refresh into a recreate.
+  // Any other failure keeps the neutral state - this must never claim a skill was deleted.
+  useEffect(() => {
+    if (appliedId === null) {
+      setAppliedGone(false);
+      return;
+    }
+    let live = true;
+    setAppliedGone(false);
+    void getMySkill(appliedId).catch((error: unknown) => {
+      if (live && error instanceof ApiError && error.status === 404) setAppliedGone(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [appliedId]);
+
   // One job at a time: poll until it settles, the budget runs out, or the dialog closes.
+  // Running out used to `return` silently, which left the step bar frozen on "Compile" with
+  // no explanation and no way out (R2-06); it now says so and offers both ways forward.
   useEffect(() => {
     if (!open || job === null || isImportSettled(job.status)) return;
-    if (polls.current >= POLL_LIMIT) return;
+    if (polls.current >= POLL_LIMIT) {
+      setPollExpired(true);
+      return;
+    }
     const timer = setTimeout(() => {
       polls.current += 1;
       getSkillImport(job.id)
@@ -182,7 +249,7 @@ export function ImportDialog({ open, onClose, onImported, initialPane = 'upload'
         .catch((error: unknown) => {
           if (!isAbortError(error)) setProblem(describeSkillFailure(t, error));
         });
-    }, POLL_INTERVAL_MS);
+    }, pollDelay(polls.current + 1));
     return () => {
       clearTimeout(timer);
     };
@@ -229,6 +296,65 @@ export function ImportDialog({ open, onClose, onImported, initialPane = 'upload'
     }
   }
 
+  /** Ask the server again right now: the job may well have finished while we stopped looking. */
+  async function reloadJob(): Promise<void> {
+    if (job === null) return;
+    polls.current = 0;
+    setPollExpired(false);
+    setProblem(null);
+    try {
+      setJob(await getSkillImport(job.id));
+    } catch (error) {
+      if (!isAbortError(error)) setProblem(describeSkillFailure(t, error));
+    }
+  }
+
+  /**
+   * Cancel a job that is taking too long.
+   *
+   * The refund is conditional on the server side (`jobs.ts:refundIfReserved`), so the copy may
+   * not promise one. A `SKILL_CONFLICT` means the job finished while the button was pressed -
+   * that is not an error, it is the answer, and applying becomes possible.
+   */
+  async function cancelJob(): Promise<void> {
+    if (job === null) return;
+    setSaving(true);
+    setProblem(null);
+    try {
+      await cancelSkillImport(job.id);
+      setJob({ ...job, status: 'cancelled' });
+      setPollExpired(false);
+      toast.push({ title: t('skill.import.cancelled'), tone: 'success' });
+    } catch (error) {
+      if (isAbortError(error)) return;
+      const finished = error instanceof ApiError && error.status === 409;
+      if (!finished) {
+        setProblem(describeSkillFailure(t, error));
+        return;
+      }
+      toast.push({ title: t('skill.import.cancelTooLate'), tone: 'warning' });
+      await reloadJob();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function refreshApplied(): Promise<void> {
+    if (job === null) return;
+    setSaving(true);
+    setProblem(null);
+    try {
+      await applySkillImport(job.id, { mode: 'refresh' });
+      toast.push({ title: t('skill.import.saved'), tone: 'success' });
+      onImported();
+      setJob(await getSkillImport(job.id));
+    } catch (error) {
+      if (!isAbortError(error)) setProblem(describeSkillFailure(t, error));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function saveDraft(): Promise<void> {
     setSaving(true);
     setProblem(null);
@@ -255,15 +381,24 @@ export function ImportDialog({ open, onClose, onImported, initialPane = 'upload'
       reset();
       onClose();
     } catch (error) {
-      if (!isAbortError(error)) setProblem(describeSkillFailure(t, error));
+      if (isAbortError(error)) return;
+      // A conflict here means "this page already produced a skill": the way out is the refresh
+      // offered below, not a red sentence with no button next to it (R2-16 / C-05).
+      if (error instanceof ApiError && error.status === 409) setConflicted(true);
+      setProblem(describeSkillFailure(t, error));
     } finally {
       setSaving(false);
     }
   }
 
+  // A job that was already applied has nothing left to create; "refresh" is the only verb.
   const canSave =
     (pane === 'upload' && uploaded !== null) ||
-    (pane === 'web' && job !== null && job.status === 'succeeded' && job.draft !== null);
+    (pane === 'web' &&
+      appliedId === null &&
+      job !== null &&
+      job.status === 'succeeded' &&
+      job.draft !== null);
 
   const uploadBody = (
     <div className="space-y-3">
@@ -352,6 +487,84 @@ export function ImportDialog({ open, onClose, onImported, initialPane = 'upload'
         >
           {t('skill.import.retry')}
         </Button>
+      ) : null}
+      {pollExpired && job !== null && !isImportSettled(job.status) ? (
+        <div className="space-y-2 rounded-md border border-warning/40 bg-[color:var(--warning-soft)] px-3 py-2">
+          <p role="alert" className="text-xs leading-5 text-text">
+            {t('skill.import.pollExpired')}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={saving}
+              onClick={() => {
+                void reloadJob();
+              }}
+            >
+              {t('skill.import.reload')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={saving}
+              onClick={() => {
+                void cancelJob();
+              }}
+            >
+              {t('skill.import.cancel')}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {conflicted && appliedId === null ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-warning/40 bg-[color:var(--warning-soft)] px-3 py-2">
+          <p className="text-xs leading-5 text-text">{t('skill.import.alreadyImported')}</p>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={saving}
+            disabled={saving}
+            onClick={() => {
+              setConflicted(false);
+              void refreshApplied();
+            }}
+          >
+            {t('skill.import.refresh')}
+          </Button>
+        </div>
+      ) : null}
+      {appliedId !== null ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-brand/40 bg-[color:var(--brand-soft)] px-3 py-2">
+          <Badge tone={appliedGone ? 'warning' : 'success'}>
+            {t(appliedGone ? 'skill.import.appliedGone' : 'skill.import.appliedBadge')}
+          </Badge>
+          {/* One verb for both cases: `refresh` on a deleted target creates a new row,
+              so "create it again" is the same call with an honest label (R2 C-05). */}
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={saving}
+            disabled={saving}
+            onClick={() => {
+              void refreshApplied();
+            }}
+          >
+            {t(appliedGone ? 'skill.import.recreate' : 'skill.import.refresh')}
+          </Button>
+          {onOpen === undefined || appliedGone ? null : (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={saving}
+              onClick={() => {
+                onOpen(appliedId);
+              }}
+            >
+              {t('skill.import.openApplied')}
+            </Button>
+          )}
+        </div>
       ) : null}
       {job !== null && job.draft !== null ? (
         <DraftPreview draft={job.draft} warnings={[]} />

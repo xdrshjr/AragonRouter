@@ -1,7 +1,12 @@
 import { ok } from '@/lib/api-helpers';
 import { SkillError } from '@/lib/agent/skills/errors';
-import { readSkillBody, withSkillAdmin } from '@/lib/agent/skills/http';
-import { setAdminSkillState, type SkillActor } from '@/lib/agent/skills/service';
+import { readSkillBody, readSkillBool, withSkillAdmin } from '@/lib/agent/skills/http';
+import {
+  pinAdminSkill,
+  setAdminSkillState,
+  toggleAdminSkill,
+  type SkillActor,
+} from '@/lib/agent/skills/service';
 import { SKILL_STATUSES, type SkillStatus } from '@/lib/agent/skills/types';
 import type { AuthContext } from '@/lib/types';
 
@@ -35,12 +40,36 @@ function readNote(value: unknown): string {
   return value;
 }
 
-/** Publish, unpublish or archive one skill; an impossible transition is a 409 from the service. */
+/** The three verbs one POST can carry here; exactly one of them per request. */
+const KEYS = ['state', 'enabled', 'pinned'] as const;
+
+/**
+ * Publish, unpublish, archive, enable/disable or pin one skill.
+ *
+ * The client has always sent `{ enabled }` and `{ pinned }` to this route
+ * (`setAdminSkillEnabled` / `setAdminSkillPinned`); until this branch existed every one of those
+ * calls answered 400 `state must be one of draft, published, archived`, so the console's row
+ * switch and its bulk enable/disable were 100% broken (spec R2 R2-17). The semantics are copied
+ * from the member route: send exactly one key, and an impossible transition stays a 409.
+ */
 export async function POST(request: Request, { params }: Params): Promise<Response> {
   const { id } = await params;
   return withSkillAdmin(request, async (incoming, auth) => {
     const body = await readSkillBody(incoming);
-    const state = readState(body.state);
-    return ok(setAdminSkillState(actorOf(auth), id, state, readNote(body.note)));
+    const present = KEYS.filter((key) => body[key] !== undefined);
+    if (present.length !== 1) {
+      throw new SkillError('SKILL_VALIDATION', 'send exactly one of state, enabled or pinned', {
+        field: 'state',
+      });
+    }
+    const actor = actorOf(auth);
+    const key = present[0];
+    if (key === 'state') {
+      return ok(setAdminSkillState(actor, id, readState(body.state), readNote(body.note)));
+    }
+    if (key === 'enabled') {
+      return ok(toggleAdminSkill(actor, id, readSkillBool(body.enabled, 'enabled')));
+    }
+    return ok(pinAdminSkill(actor, id, readSkillBool(body.pinned, 'pinned')));
   });
 }

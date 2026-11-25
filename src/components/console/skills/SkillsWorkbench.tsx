@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { LayoutGrid, List, Plus, Search, Upload, Wand2 } from 'lucide-react';
+import { LayoutGrid, List, Loader2, Plus, Search, Upload, Wand2 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { EmptyState, ErrorState } from '@/components/ui/EmptyState';
@@ -13,11 +13,14 @@ import { useToast } from '@/components/ui/Toast';
 import {
   createMySkill,
   deleteMySkill,
+  getMySkill,
   isAbortError,
   listMySkills,
   setMySkillEnabled,
+  setMySkillPinned,
   setMySkillState,
   updateMySkill,
+  type SkillDetail,
   type SkillRow,
 } from '@/components/console/api';
 import { useSkillQuery } from '@/components/console/skills/use-skill-query';
@@ -34,14 +37,15 @@ import {
   SKILL_SORT_KEYS,
   SKILL_SOURCE_FILTER_KEYS,
   SKILL_STATUS_FILTER_KEYS,
+  skillFailureField,
 } from '@/components/console/skills/skills-copy';
 import {
   filterSkills,
   isLayerOff,
   sortSkills,
   summarizeSkills,
+  MEMBER_SOURCE_FILTERS,
   SKILL_SORT_VALUES,
-  SKILL_SOURCE_FILTERS,
   SKILL_STATUS_FILTERS,
   type SkillSortValue,
   type SkillSourceFilter,
@@ -63,13 +67,18 @@ const EMPTY_FORM: SkillFormValue = {
   tags: '',
 };
 
-function formOf(skill: SkillRow & { body?: string }): SkillFormValue {
+/**
+ * The editor's starting form. It takes a *detail*, never a list row: the list DTO has no
+ * `body`, and the old `?? ''` fallback fed that empty string straight back to the server,
+ * which refuses an empty body (R2-01). The type now makes that impossible.
+ */
+function formOf(skill: SkillDetail): SkillFormValue {
   return {
     slug: skill.slug,
     name: skill.name,
     description: skill.description,
     whenToUse: skill.when,
-    body: skill.body ?? '',
+    body: skill.body,
     tags: skill.tags.join(', '),
   };
 }
@@ -134,7 +143,7 @@ function WorkbenchToolbar({
         <Select
           aria-label={t('skill.toolbar.sourceAria')}
           value={source}
-          options={SKILL_SOURCE_FILTERS.map((value) => ({
+          options={MEMBER_SOURCE_FILTERS.map((value) => ({
             value,
             label: t(SKILL_SOURCE_FILTER_KEYS[value]),
           }))}
@@ -193,7 +202,20 @@ export function SkillsWorkbench(): ReactNode {
   const [importPane, setImportPane] = useState<'upload' | 'web'>('upload');
   const [shareSkill, setShareSkill] = useState<SkillRow | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SkillRow | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  // Two error channels, not one (R2-11): a row action fails behind the page, a save fails
+  // inside the dialog. Sharing one state meant a failed pin looked like a failed edit.
+  const [pageProblem, setPageProblem] = useState<string | null>(null);
+  const [editorProblem, setEditorProblem] = useState<string | null>(null);
+  const [editorField, setEditorField] = useState<string | null>(null);
+  // `fetched` separates "no page appended yet" from "the last page said there is no more":
+  // without it an exhausted list falls back to the first page cursor and re-requests page two.
+  const [extra, setExtra] = useState<{ rows: SkillRow[]; cursor: string | null; fetched: boolean }>({
+    rows: [],
+    cursor: null,
+    fetched: false,
+  });
+  const [loadingMore, setLoadingMore] = useState(false);
+  const editRequest = useRef(0);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
   // The box updates instantly; the request waits for the typing to stop (siblings do the same).
@@ -207,12 +229,29 @@ export function SkillsWorkbench(): ReactNode {
     [status, debouncedQuery, nonce],
   );
 
-  const rows = useMemo(() => {
-    const filtered = filterSkills(list.data?.data ?? [], { status, source, q: query });
-    return sortSkills(filtered, sort);
-  }, [list.data, status, source, query, sort]);
+  // Page one comes from the query, later pages from `extra` (R2-05): the route has always
+  // returned a cursor, the panel simply never asked for the page after it.
+  const loadedRows = useMemo(
+    () => [...(list.data?.data ?? []), ...extra.rows],
+    [list.data, extra.rows],
+  );
+  // Once a page has been appended, its cursor is the only truth: `null` there means the end.
+  const nextCursor = extra.fetched ? extra.cursor : list.data?.nextCursor ?? null;
 
-  const summary = useMemo(() => summarizeSkills(list.data?.data ?? []), [list.data]);
+  // Any change of filter, search or reload invalidates the appended pages: otherwise the
+  // second page of the *old* filter would be mixed into the new list.
+  useEffect(() => {
+    setExtra({ rows: [], cursor: null, fetched: false });
+  }, [status, source, debouncedQuery, nonce]);
+
+  const rows = useMemo(() => {
+    const filtered = filterSkills(loadedRows, { status, source, q: query });
+    return sortSkills(filtered, sort);
+  }, [loadedRows, status, source, query, sort]);
+
+  // Counted over the rows loaded so far and labelled as such: the server sends no total, so a
+  // chip claiming one would contradict the list as soon as a second page arrives (R2 C-11).
+  const summary = useMemo(() => summarizeSkills(loadedRows), [loadedRows]);
   const layerOn = list.data === null || list.data.data.length === 0 ? null : !isLayerOff(list.data.data);
 
   // `/` focuses the search box - never while a field already has the focus.
@@ -239,13 +278,13 @@ export function SkillsWorkbench(): ReactNode {
 
   async function withRow(skill: SkillRow, action: () => Promise<unknown>, done: string): Promise<void> {
     setBusyIds((current) => new Set(current).add(skill.id));
-    setProblem(null);
+    setPageProblem(null);
     try {
       await action();
       reload();
       toast.push({ title: done, tone: 'success' });
     } catch (error) {
-      if (!isAbortError(error)) setProblem(describeSkillFailure(t, error));
+      if (!isAbortError(error)) setPageProblem(describeSkillFailure(t, error));
     } finally {
       setBusyIds((current) => {
         const next = new Set(current);
@@ -255,14 +294,62 @@ export function SkillsWorkbench(): ReactNode {
     }
   }
 
-  const openEditor = (mode: 'create' | 'edit', id: string | null): void => {
-    if (mode === 'create' || id === null) {
-      setEditing({ mode: 'create', id: null, form: EMPTY_FORM });
-      return;
+  /** Ask for the page after the one on screen; the response appends, it does not replace. */
+  async function loadMore(): Promise<void> {
+    if (nextCursor === null || loadingMore) return;
+    setLoadingMore(true);
+    setPageProblem(null);
+    try {
+      const page = await listMySkills({
+        status: status === 'all' ? undefined : status,
+        q: query,
+        limit: PAGE_LIMIT,
+        cursor: nextCursor,
+      });
+      setExtra((current) => ({
+        rows: [...current.rows, ...page.data],
+        cursor: page.nextCursor,
+        fetched: true,
+      }));
+    } catch (error) {
+      if (!isAbortError(error)) setPageProblem(describeSkillFailure(t, error));
+    } finally {
+      setLoadingMore(false);
     }
-    const row = (list.data?.data ?? []).find((entry) => entry.id === id);
-    setEditing({ mode: 'edit', id, form: row ? formOf(row) : EMPTY_FORM });
+  }
+
+  /** Open a blank editor; editing an existing row always goes through the detail fetch. */
+  const startCreate = (): void => {
+    setEditing({ mode: 'create', id: null, form: EMPTY_FORM });
   };
+
+  /**
+   * Open the editor on a row's *detail*.
+   *
+   * The ticket makes the last click win when two rows are clicked quickly: the earlier
+   * response is dropped instead of opening the wrong skill. `busyIds` already disables the
+   * row's buttons, so "fetching the detail" has its own spinner for free.
+   */
+  async function openEditorFromDetail(id: string): Promise<void> {
+    const ticket = ++editRequest.current;
+    setBusyIds((current) => new Set(current).add(id));
+    setPageProblem(null);
+    try {
+      const detail = await getMySkill(id);
+      if (ticket !== editRequest.current) return;
+      setEditing({ mode: 'edit', id, form: formOf(detail) });
+    } catch (error) {
+      if (!isAbortError(error) && ticket === editRequest.current) {
+        setPageProblem(describeSkillFailure(t, error));
+      }
+    } finally {
+      setBusyIds((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+    }
+  }
 
   async function saveForm(form: SkillFormValue, tags: string[]): Promise<boolean> {
     const input = {
@@ -273,7 +360,8 @@ export function SkillsWorkbench(): ReactNode {
       body: form.body,
       tags,
     };
-    setProblem(null);
+    setEditorProblem(null);
+    setEditorField(null);
     try {
       if (editing !== null && editing.mode === 'edit' && editing.id !== null) {
         await updateMySkill(editing.id, input);
@@ -285,7 +373,10 @@ export function SkillsWorkbench(): ReactNode {
       reload();
       return true;
     } catch (error) {
-      if (!isAbortError(error)) setProblem(describeSkillFailure(t, error));
+      if (!isAbortError(error)) {
+        setEditorProblem(describeSkillFailure(t, error));
+        setEditorField(skillFailureField(error));
+      }
       return false;
     }
   }
@@ -322,7 +413,7 @@ export function SkillsWorkbench(): ReactNode {
             size="sm"
             variant="secondary"
             onClick={() => {
-              openEditor('create', null);
+              startCreate();
             }}
           >
             <Plus size={13} aria-hidden="true" />
@@ -357,7 +448,7 @@ export function SkillsWorkbench(): ReactNode {
             size="sm"
             variant="primary"
             onClick={() => {
-              openEditor('create', null);
+              startCreate();
             }}
           >
             <Plus size={13} aria-hidden="true" />
@@ -372,9 +463,9 @@ export function SkillsWorkbench(): ReactNode {
         isEmpty={(list.data?.data ?? []).length === 0}
       />
 
-      {problem !== null ? (
+      {pageProblem !== null ? (
         <p role="alert" className="text-xs leading-5 text-danger">
-          {problem}
+          {pageProblem}
         </p>
       ) : null}
 
@@ -415,6 +506,8 @@ export function SkillsWorkbench(): ReactNode {
             <span>{t('skill.workbench.summary', { published: summary.published, draft: summary.draft })}</span>
             <span aria-hidden="true">·</span>
             <span>{t('skill.workbench.capacity', { used: summary.total })}</span>
+            <span aria-hidden="true">·</span>
+            <span>{t('skill.list.shownCount', { count: loadedRows.length })}</span>
           </div>
           <SkillList
             rows={rows}
@@ -433,10 +526,13 @@ export function SkillsWorkbench(): ReactNode {
               setOpenId(skill.id);
             }}
             onEdit={(skill) => {
-              openEditor('edit', skill.id);
+              void openEditorFromDetail(skill.id);
             }}
             onState={(skill, next) => {
               void withRow(skill, () => setMySkillState(skill.id, next), t('skill.toast.stateChanged'));
+            }}
+            onPin={(skill, pinned) => {
+              void withRow(skill, () => setMySkillPinned(skill.id, pinned), t('skill.toast.saved'));
             }}
             onShare={(skill) => {
               setShareSkill(skill);
@@ -445,6 +541,28 @@ export function SkillsWorkbench(): ReactNode {
               setDeleteTarget(skill);
             }}
           />
+          <div className="flex flex-col items-center gap-1">
+            {nextCursor === null ? null : (
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-busy={loadingMore}
+                disabled={loadingMore}
+                onClick={() => {
+                  void loadMore();
+                }}
+              >
+                {loadingMore ? (
+                  <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                ) : null}
+                {t('skill.list.loadMore')}
+              </Button>
+            )}
+            {/* Nothing to page through on an empty list: the hint would be the only thing shown. */}
+            {loadedRows.length === 0 ? null : (
+              <p className="text-[11px] leading-4 text-muted">{t('skill.list.shownHint')}</p>
+            )}
+          </div>
         </>
       ) : null}
 
@@ -464,7 +582,7 @@ export function SkillsWorkbench(): ReactNode {
           setDeleteTarget(skill);
         }}
         onEdit={(skill) => {
-          openEditor('edit', skill.id);
+          setEditing({ mode: 'edit', id: skill.id, form: formOf(skill) });
         }}
       />
 
@@ -474,8 +592,11 @@ export function SkillsWorkbench(): ReactNode {
         initial={editing?.form ?? EMPTY_FORM}
         onClose={() => {
           setEditing(null);
+          setEditorProblem(null);
+          setEditorField(null);
         }}
-        error={problem}
+        error={editorProblem}
+        invalidField={editorField}
         onSubmit={saveForm}
       />
 
@@ -486,6 +607,10 @@ export function SkillsWorkbench(): ReactNode {
           setImportOpen(false);
         }}
         onImported={reload}
+        onOpen={(id) => {
+          setImportOpen(false);
+          setOpenId(id);
+        }}
       />
 
       <ShareDialog

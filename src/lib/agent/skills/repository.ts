@@ -62,9 +62,42 @@ export function parseCursor(raw: string | null | undefined): { updatedAt: number
   return { updatedAt, id };
 }
 
+/**
+ * Every row of this owner, archived included: the total, never the quota.
+ *
+ * The capacity gates read {@link countLiveSkills} instead (spec R2 §4.3); this one stays
+ * because "how many rows does this library hold" is still a different question from
+ * "how many of them occupy a slot", and the archive makes the two diverge.
+ */
 export function countSkills(ownerUserId: string | null): number {
   const owner = ownerClause(ownerUserId);
   const row = queryOne<{ n: number }>(`SELECT COUNT(*) AS n FROM platform_skills WHERE ${owner.sql}`, owner.params);
+  return Number(row?.n ?? 0);
+}
+
+/**
+ * Rows that occupy the live quota: `draft` + `published` (spec R2 §4.3).
+ *
+ * Archiving a skill stops it from being injected, so it must also stop it from occupying
+ * the quota; otherwise the only way to free a slot is a hard delete, which takes the
+ * revision history and the attachments with it.
+ */
+export function countLiveSkills(ownerUserId: string | null): number {
+  const owner = ownerClause(ownerUserId);
+  const row = queryOne<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM platform_skills WHERE ${owner.sql} AND status != 'archived'`,
+    owner.params,
+  );
+  return Number(row?.n ?? 0);
+}
+
+/** The archive is bounded on its own (spec R2 §4.3): it must never become a landfill. */
+export function countArchivedSkills(ownerUserId: string | null): number {
+  const owner = ownerClause(ownerUserId);
+  const row = queryOne<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM platform_skills WHERE ${owner.sql} AND status = 'archived'`,
+    owner.params,
+  );
   return Number(row?.n ?? 0);
 }
 
@@ -153,11 +186,36 @@ function assertSlugFree(ownerUserId: string | null, slug: string, exceptId: stri
   }
 }
 
-/** Personal 100 / platform 300 (spec SK 7.7). */
+/**
+ * Personal 100 / platform 300 live rows (spec SK 7.7, narrowed by R2 §4.3).
+ *
+ * `details.kind` distinguishes the two capacity errors the console must explain
+ * ("live" here, "archived" in {@link assertArchivedBudget}); `skillLimitError` already
+ * carries details, so the error catalogue stays at eleven codes.
+ */
 export function assertCapacity(ownerUserId: string | null): void {
   const cap = ownerUserId === null ? SKILL_LIMITS.platformCap : SKILL_LIMITS.perUserCap;
-  if (countSkills(ownerUserId) >= cap) {
-    throw skillLimitError(`this library is limited to ${cap} skills`);
+  if (countLiveSkills(ownerUserId) >= cap) {
+    throw skillLimitError(`this library is limited to ${cap} live skills; archive or delete one`, {
+      kind: 'live',
+      cap,
+    });
+  }
+}
+
+/**
+ * The archive has its own ceiling (spec R2 §4.3).
+ *
+ * Only a *new* archive is refused: an existing library that already holds more archived rows
+ * than the cap keeps working, so an upgrade never invalidates data the member can still see.
+ */
+export function assertArchivedBudget(ownerUserId: string | null): void {
+  const cap = ownerUserId === null ? SKILL_LIMITS.platformArchivedCap : SKILL_LIMITS.archivedCap;
+  if (countArchivedSkills(ownerUserId) >= cap) {
+    throw skillLimitError(`the archive is limited to ${cap} skills; delete one to archive another`, {
+      kind: 'archived',
+      cap,
+    });
   }
 }
 
@@ -187,6 +245,19 @@ export function insertSkill(
 ): Skill {
   // Capacity is asserted here, not by the callers: the bundle import and the web-import apply
   // both write through this function, so a caller-side check would miss them (spec SK 7.7).
+  //
+  // The transaction is not about concurrency - `node:sqlite` is synchronous and this function
+  // never awaits, so no window can interleave. It is about crash atomicity and future shape:
+  // the assertions and the INSERT must read and write the same state (spec R2 §4.3-4).
+  return withTransaction(() => insertSkillRow(ownerUserId, actorId, clean, now));
+}
+
+function insertSkillRow(
+  ownerUserId: string | null,
+  actorId: string,
+  clean: CleanSkill,
+  now: number,
+): Skill {
   assertCapacity(ownerUserId);
   assertSlugFree(ownerUserId, clean.slug, null);
   assertPinnedBudget(ownerUserId, clean.pinned, null);
@@ -346,13 +417,6 @@ export function deleteSkillRow(ownerUserId: string | null, id: string): Skill {
   return current;
 }
 
-/** `served_count` for the cards that were actually placed (buffered by the caller). */
-export function bumpServed(ids: readonly string[]): void {
-  for (const id of ids) {
-    execute('UPDATE platform_skills SET served_count = served_count + 1 WHERE id = ?', [id]);
-  }
-}
-
 export function bumpFetched(id: string): void {
   execute('UPDATE platform_skills SET fetched_count = fetched_count + 1 WHERE id = ?', [id]);
 }
@@ -387,6 +451,28 @@ export interface SkillEventRow {
   actor_user_id: string | null;
   actor_role: string | null;
   detail: string;
+}
+
+/** The newest rejection reason of one skill, for the member's drawer (spec R2 §4.5-g). */
+export function latestReviewEvent(skillId: string): { detail: string; at: number } | null {
+  const row = queryOne<{ detail: string; at: number }>(
+    `SELECT detail, at FROM skill_events
+      WHERE skill_id = ? AND kind = 'reject'
+      ORDER BY at DESC LIMIT 1`,
+    [skillId],
+  );
+  return row ? { detail: row.detail, at: Number(row.at) } : null;
+}
+
+/**
+ * Drop audit events older than the retention window (spec R2 §4.6-a).
+ *
+ * `skill_events` has no foreign key on purpose - an audit trail outlives the row it
+ * describes - so nothing else will ever delete these; without this the table grows without
+ * bound on a library that is merely edited.
+ */
+export function pruneSkillEvents(days: number, now: number = Date.now()): number {
+  return execute('DELETE FROM skill_events WHERE at < ?', [now - days * 86_400_000]).changes;
 }
 
 export function listSkillEvents(skillId: string, limit = 20): SkillEventRow[] {

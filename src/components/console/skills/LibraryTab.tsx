@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { Download, Plus, Search, Upload } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Download, Loader2, Plus, Search, Upload } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ErrorState } from '@/components/ui/EmptyState';
@@ -15,12 +15,15 @@ import {
   deleteAdminSkill,
   exportAdminSkills,
   importAdminSkills,
+  getAdminSkill,
   isAbortError,
   listAdminSkills,
   setAdminSkillEnabled,
+  setAdminSkillPinned,
   setAdminSkillState,
   updateAdminSkill,
   type SkillAdminRow,
+  type SkillDetail,
   type SkillRow,
 } from '@/components/console/api';
 import { saveBlob } from '@/components/console/providers/use-csv-export';
@@ -34,6 +37,7 @@ import { SkillList } from '@/components/console/skills/SkillList';
 import {
   describeSkillFailure,
   SKILL_STATUS_FILTER_KEYS,
+  skillFailureField,
 } from '@/components/console/skills/skills-copy';
 import {
   filterSkills,
@@ -57,13 +61,14 @@ const EMPTY_FORM: SkillFormValue = {
 
 const SCOPE_CHOICES = ['platform', 'user', 'all'] as const;
 
-function formOf(skill: SkillRow & { body?: string }): SkillFormValue {
+/** The editor's starting form: a detail, never a list row (the list DTO has no body, R2-01). */
+function formOf(skill: SkillDetail): SkillFormValue {
   return {
     slug: skill.slug,
     name: skill.name,
     description: skill.description,
     whenToUse: skill.when,
-    body: skill.body ?? '',
+    body: skill.body,
     tags: skill.tags.join(', '),
   };
 }
@@ -92,7 +97,20 @@ export function LibraryTab({ topK }: LibraryTabProps): ReactNode {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [rowBusy, setRowBusy] = useState<ReadonlySet<string>>(new Set());
-  const [problem, setProblem] = useState<string | null>(null);
+  // Two error channels (R2-11): a row or bulk action fails behind the page, a save fails
+  // inside the editor dialog.
+  const [pageProblem, setPageProblem] = useState<string | null>(null);
+  const [editorProblem, setEditorProblem] = useState<string | null>(null);
+  const [editorField, setEditorField] = useState<string | null>(null);
+  const editRequest = useRef(0);
+  // Pagination (R2-05): this library holds up to 300 platform rows plus every member row,
+  // and it used to render page one only - rows past 100 did not exist to an administrator.
+  const [extra, setExtra] = useState<{ rows: SkillAdminRow[]; cursor: string | null; fetched: boolean }>({
+    rows: [],
+    cursor: null,
+    fetched: false,
+  });
+  const [loadingMore, setLoadingMore] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ mode: 'create' | 'edit'; id: string | null; form: SkillFormValue } | null>(null);
   const [shareSkill, setShareSkill] = useState<SkillRow | null>(null);
@@ -116,10 +134,23 @@ export function LibraryTab({ topK }: LibraryTabProps): ReactNode {
     [scope, owner, status, debouncedQ, nonce],
   );
 
+  const loadedRows = useMemo(
+    () => [...(list.data?.data ?? []), ...extra.rows],
+    [list.data, extra.rows],
+  );
+  // Once a page has been appended, its cursor is the only truth: `null` there means the end.
+  const nextCursor = extra.fetched ? extra.cursor : list.data?.nextCursor ?? null;
+
+  // A new filter, search or reload invalidates the appended pages; otherwise page two of the
+  // previous filter would be mixed into the new list.
+  useEffect(() => {
+    setExtra({ rows: [], cursor: null, fetched: false });
+  }, [scope, owner, status, debouncedQ, nonce]);
+
   const rows = useMemo(() => {
-    const filtered = filterSkills(list.data?.data ?? [], { status: 'all', source: 'all', q });
+    const filtered = filterSkills(loadedRows, { status: 'all', source: 'all', q });
     return sortSkills(filtered, 'updated');
-  }, [list.data, q]);
+  }, [loadedRows, q]);
 
   const reload = (): void => {
     setNonce((value) => value + 1);
@@ -132,12 +163,12 @@ export function LibraryTab({ topK }: LibraryTabProps): ReactNode {
   async function withRow(skill: SkillRow, action: () => Promise<unknown>, done: string): Promise<void> {
     if (rowBusy.has(skill.id)) return;
     setRowBusy((current) => new Set(current).add(skill.id));
-    setProblem(null);
+    setPageProblem(null);
     try {
       await action();
       toast.push({ title: done, tone: 'success' });
     } catch (error) {
-      if (!isAbortError(error)) setProblem(describeSkillFailure(t, error));
+      if (!isAbortError(error)) setPageProblem(describeSkillFailure(t, error));
     } finally {
       setRowBusy((current) => {
         const next = new Set(current);
@@ -145,6 +176,32 @@ export function LibraryTab({ topK }: LibraryTabProps): ReactNode {
         return next;
       });
       reload();
+    }
+  }
+
+  /** Append the page after the one on screen; the response appends, it never replaces. */
+  async function loadMore(): Promise<void> {
+    if (nextCursor === null || loadingMore) return;
+    setLoadingMore(true);
+    setPageProblem(null);
+    try {
+      const page = await listAdminSkills({
+        scope: scope === 'all' ? undefined : scope,
+        owner: scope === 'user' && owner.trim().length > 0 ? owner.trim() : undefined,
+        status: status === 'all' ? undefined : status,
+        q,
+        limit: PAGE_LIMIT,
+        cursor: nextCursor,
+      });
+      setExtra((current) => ({
+        rows: [...current.rows, ...page.data],
+        cursor: page.nextCursor,
+        fetched: true,
+      }));
+    } catch (error) {
+      if (!isAbortError(error)) setPageProblem(describeSkillFailure(t, error));
+    } finally {
+      setLoadingMore(false);
     }
   }
 
@@ -157,32 +214,75 @@ export function LibraryTab({ topK }: LibraryTabProps): ReactNode {
     });
   }
 
+  /**
+   * Bulk enable/disable, reported honestly.
+   *
+   * The old loop awaited one call after another and stopped at the first failure, while the
+   * toast still claimed every row was updated (R2-12). `allSettled` keeps going, the toast
+   * splits the result, and the rows that failed stay selected so they can be retried.
+   */
   async function bulk(enable: boolean): Promise<void> {
     const ids = [...selected];
     if (ids.length === 0) return;
     setBusy(true);
-    setProblem(null);
+    setPageProblem(null);
     try {
-      for (const id of ids) await setAdminSkillEnabled(id, enable);
-      setSelected(new Set());
+      const results = await Promise.allSettled(ids.map((id) => setAdminSkillEnabled(id, enable)));
+      const failed = ids.filter((_, index) => results[index]?.status === 'rejected');
+      const ok = ids.length - failed.length;
+      // Only the rows that failed stay selected, so a retry means one click, not a re-tick.
+      setSelected(new Set(failed));
       reload();
-      toast.push({ title: t('skill.toast.bulkDone', { count: ids.length }), tone: 'success' });
-    } catch (error) {
-      if (!isAbortError(error)) setProblem(describeSkillFailure(t, error));
+      if (failed.length === 0) {
+        toast.push({ title: t('skill.toast.bulkDone', { count: ok }), tone: 'success' });
+        return;
+      }
+      toast.push({
+        title: t('skill.toast.bulkPartial', { ok, failed: failed.length }),
+        tone: 'warning',
+      });
+      const first = results.find((result) => result.status === 'rejected');
+      setPageProblem(
+        first !== undefined && first.status === 'rejected'
+          ? describeSkillFailure(t, first.reason)
+          : null,
+      );
     } finally {
       setBusy(false);
     }
   }
 
+  /** Ask for the row's detail, then open the editor with a complete body (R2-01). */
+  async function openEditorFromDetail(id: string): Promise<void> {
+    const ticket = ++editRequest.current;
+    setRowBusy((current) => new Set(current).add(id));
+    setPageProblem(null);
+    try {
+      const detail = await getAdminSkill(id);
+      if (ticket !== editRequest.current) return;
+      setEditing({ mode: 'edit', id, form: formOf(detail) });
+    } catch (error) {
+      if (!isAbortError(error) && ticket === editRequest.current) {
+        setPageProblem(describeSkillFailure(t, error));
+      }
+    } finally {
+      setRowBusy((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+    }
+  }
+
   async function exportPack(): Promise<void> {
     setBusy(true);
-    setProblem(null);
+    setPageProblem(null);
     try {
       const { blob, filename } = await exportAdminSkills([...selected]);
       saveBlob(blob, filename ?? 'aragon-skills.json');
       toast.push({ title: t('skill.toast.exported'), tone: 'success' });
     } catch (error) {
-      if (!isAbortError(error)) setProblem(describeSkillFailure(t, error));
+      if (!isAbortError(error)) setPageProblem(describeSkillFailure(t, error));
     } finally {
       setBusy(false);
     }
@@ -191,7 +291,7 @@ export function LibraryTab({ topK }: LibraryTabProps): ReactNode {
   async function importPack(file: File | undefined): Promise<void> {
     if (!file) return;
     setBusy(true);
-    setProblem(null);
+    setPageProblem(null);
     try {
       const pack: unknown = JSON.parse(await file.text());
       const outcome = await importAdminSkills(pack);
@@ -201,7 +301,7 @@ export function LibraryTab({ topK }: LibraryTabProps): ReactNode {
         tone: outcome.skipped.length > 0 ? 'warning' : 'success',
       });
     } catch (error) {
-      setProblem(error instanceof SyntaxError ? t('skill.admin.library.badPack') : describeSkillFailure(t, error));
+      setPageProblem(error instanceof SyntaxError ? t('skill.admin.library.badPack') : describeSkillFailure(t, error));
     } finally {
       setBusy(false);
     }
@@ -216,7 +316,8 @@ export function LibraryTab({ topK }: LibraryTabProps): ReactNode {
       body: form.body,
       tags,
     };
-    setProblem(null);
+    setEditorProblem(null);
+    setEditorField(null);
     try {
       if (editing !== null && editing.mode === 'edit' && editing.id !== null) {
         await updateAdminSkill(editing.id, input);
@@ -228,7 +329,10 @@ export function LibraryTab({ topK }: LibraryTabProps): ReactNode {
       reload();
       return true;
     } catch (error) {
-      if (!isAbortError(error)) setProblem(describeSkillFailure(t, error));
+      if (!isAbortError(error)) {
+        setEditorProblem(describeSkillFailure(t, error));
+        setEditorField(skillFailureField(error));
+      }
       return false;
     }
   }
@@ -303,6 +407,9 @@ export function LibraryTab({ topK }: LibraryTabProps): ReactNode {
 
       <div className="flex flex-wrap items-center gap-2">
         <Badge>{t('skill.admin.library.count', { count: rows.length })}</Badge>
+        <span className="text-[11px] leading-4 text-muted">
+          {t('skill.list.shownCount', { count: loadedRows.length })}
+        </span>
         <Badge mono>{t('skill.admin.library.selected', { count: selected.size })}</Badge>
         <Button
           size="sm"
@@ -370,9 +477,9 @@ export function LibraryTab({ topK }: LibraryTabProps): ReactNode {
         </div>
       </div>
 
-      {problem !== null ? (
+      {pageProblem !== null ? (
         <p role="alert" className="text-xs leading-5 text-danger">
-          {problem}
+          {pageProblem}
         </p>
       ) : null}
 
@@ -422,10 +529,13 @@ export function LibraryTab({ topK }: LibraryTabProps): ReactNode {
             setOpenId(skill.id);
           }}
           onEdit={(skill) => {
-            setEditing({ mode: 'edit', id: skill.id, form: formOf(skill) });
+            void openEditorFromDetail(skill.id);
           }}
           onState={(skill, next) => {
             void withRow(skill, () => setAdminSkillState(skill.id, next), t('skill.toast.stateChanged'));
+          }}
+          onPin={(skill, pinned) => {
+            void withRow(skill, () => setAdminSkillPinned(skill.id, pinned), t('skill.toast.saved'));
           }}
           onShare={(skill) => {
             setShareSkill(skill);
@@ -434,6 +544,28 @@ export function LibraryTab({ topK }: LibraryTabProps): ReactNode {
             setDeleteTarget(skill);
           }}
         />
+      ) : null}
+
+      {list.data !== null && loadedRows.length > 0 ? (
+        <div className="flex flex-col items-center gap-1">
+          {nextCursor === null ? null : (
+            <Button
+              size="sm"
+              variant="secondary"
+              aria-busy={loadingMore}
+              disabled={loadingMore}
+              onClick={() => {
+                void loadMore();
+              }}
+            >
+              {loadingMore ? (
+                <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+              ) : null}
+              {t('skill.list.loadMore')}
+            </Button>
+          )}
+          <p className="text-[11px] leading-4 text-muted">{t('skill.list.shownHint')}</p>
+        </div>
       ) : null}
 
       <SkillDrawer
@@ -462,8 +594,11 @@ export function LibraryTab({ topK }: LibraryTabProps): ReactNode {
         initial={editing?.form ?? EMPTY_FORM}
         onClose={() => {
           setEditing(null);
+          setEditorProblem(null);
+          setEditorField(null);
         }}
-        error={problem}
+        error={editorProblem}
+        invalidField={editorField}
         onSubmit={saveForm}
       />
 

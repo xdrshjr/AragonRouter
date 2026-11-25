@@ -193,8 +193,7 @@ export function SkillEditor({
       </Field>
       <Field
         label={t('skill.editor.when')}
-        required
-        hint={t('skill.editor.whenHint')}
+        hint={`${t('skill.editor.whenHint')} ${t('skill.editor.whenOptional')}`}
         error={invalidField === 'whenToUse' ? t('skill.editor.whenError') : null}
       >
         <Input

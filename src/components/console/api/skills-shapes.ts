@@ -126,6 +126,9 @@ export interface SkillDetail extends SkillRow {
   filesIndex: SkillFileView[];
   revisions: SkillRevisionView[];
   shares: SkillShareView[];
+  /** The newest rejection reason and when it was written (`null` = never rejected). */
+  reviewNote: string | null;
+  reviewedAt: number | null;
 }
 
 export interface SkillAdminDetail extends SkillDetail {
@@ -163,8 +166,13 @@ export interface SkillCapsView {
   skillsCap: number;
   platform: number;
   platformCap: number;
+  archived: number;
+  archivedCap: number;
+  platformArchived: number;
+  platformArchivedCap: number;
   pinned: number;
   pinnedCap: number;
+  orphans: number;
   bytes: number;
 }
 
@@ -205,13 +213,16 @@ export interface SkillStatsDayView {
   slug: string | null;
   hints: number;
   fetched: number;
-  unmet: number;
+  /** Picked by the selector, dropped by the budget (`unmet` on the wire). */
+  dropped: number;
 }
 
 export interface SkillStatsView {
   days: SkillStatsDayView[];
-  totals: { hints: number; fetched: number; unmet: number };
+  totals: { hints: number; fetched: number; dropped: number };
   top: { skillId: string; slug: string | null; name: string | null; hints: number; fetched: number }[];
+  /** In-process skip counters, 24 hours, cleared on restart. */
+  bySkip: { reason: string; count: number }[];
 }
 
 /** The parsed `SKILL.md` a member uploaded or the fast model compiled. */
@@ -244,6 +255,8 @@ export interface SkillImportView {
   createdAt: number;
   updatedAt: number;
   finishedAt: number | null;
+  /** Which skill this job produced or refreshed; `null` = not applied yet. */
+  appliedSkillId: string | null;
 }
 
 /** `POST /skills/upload` - a parsed draft, never stored by the server. */
@@ -477,6 +490,8 @@ export function readSkillDetail(value: unknown): SkillDetail {
     filesIndex: readFileList(raw.filesIndex),
     revisions: readRevisionList(raw.revisions),
     shares: readShareList(raw.shares),
+    reviewNote: readOptionalText(raw.reviewNote),
+    reviewedAt: readOptionalCount(raw.reviewedAt),
   };
 }
 
@@ -529,8 +544,13 @@ export function readSettings(value: unknown): SkillSettingsView {
       skillsCap: num(caps.skillsCap),
       platform: num(caps.platform),
       platformCap: num(caps.platformCap),
+      archived: num(caps.archived),
+      archivedCap: num(caps.archivedCap),
+      platformArchived: num(caps.platformArchived),
+      platformArchivedCap: num(caps.platformArchivedCap),
       pinned: num(caps.pinned),
       pinnedCap: num(caps.pinnedCap),
+      orphans: num(caps.orphans),
       bytes: num(caps.bytes),
     },
     fastModel: { label: readOptionalText(rec(raw.fastModel).label) },
@@ -575,13 +595,17 @@ export function readStats(value: unknown): SkillStatsView {
       slug: readOptionalText(entry.slug),
       hints: num(entry.hints),
       fetched: num(entry.fetched),
-      unmet: num(entry.unmet),
+      dropped: num(entry.dropped),
     })),
     totals: {
       hints: num(totals.hints),
       fetched: num(totals.fetched),
-      unmet: num(totals.unmet),
+      dropped: num(totals.dropped),
     },
+    bySkip: records(raw.bySkip).map((entry) => ({
+      reason: text(entry.reason, 'unknown'),
+      count: num(entry.count),
+    })),
     top: records(raw.top).map((entry) => ({
       skillId: text(entry.skillId),
       slug: readOptionalText(entry.slug),
@@ -629,6 +653,7 @@ export function readImportJob(value: unknown): SkillImportView {
     createdAt: num(raw.createdAt),
     updatedAt: num(raw.updatedAt),
     finishedAt: readOptionalCount(raw.finishedAt),
+    appliedSkillId: readOptionalText(raw.appliedSkillId),
   };
 }
 

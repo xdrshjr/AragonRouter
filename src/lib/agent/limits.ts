@@ -288,8 +288,12 @@ export const SKILL_LIMITS = {
   filesBytesTotalMax: 131072,
   perUserCap: 100,
   platformCap: 300,
+  archivedCap: 30,
+  platformArchivedCap: 90,
   pinnedMax: 3,
   revisionKeep: 10,
+  /** `skill_events` retention: the same 180 days `skill_usage_daily` uses. */
+  eventRetentionDays: 180,
   /** Import: fetched body cap, and how much of it the fast model sees. */
   importFetchBytesMax: 262144,
   importSourceCharsMax: 24000,

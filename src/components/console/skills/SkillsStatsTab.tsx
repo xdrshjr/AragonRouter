@@ -9,7 +9,7 @@ import { LoadingBlock } from '@/components/ui/Spinner';
 import { Tabs } from '@/components/ui/Tabs';
 import { getSkillStats, type SkillStatsDays, type SkillStatsView } from '@/components/console/api';
 import { useSkillQuery } from '@/components/console/skills/use-skill-query';
-import { describeSkillFailure } from '@/components/console/skills/skills-copy';
+import { describeSkillFailure, skipReasonLabel } from '@/components/console/skills/skills-copy';
 import { useI18n } from '@/i18n/LocaleProvider';
 
 const RANGES: readonly SkillStatsDays[] = [7, 30, 90];
@@ -23,17 +23,18 @@ interface DayPoint {
   day: string;
   hints: number;
   fetched: number;
-  unmet: number;
+  /** Picked by the selector but dropped by the budget (`unmet` on the wire). */
+  dropped: number;
 }
 
 /** Sum the per-skill rows into one point per day, oldest first. */
 function byDay(view: SkillStatsView): DayPoint[] {
   const days = new Map<string, DayPoint>();
   for (const row of view.days) {
-    const entry = days.get(row.day) ?? { day: row.day, hints: 0, fetched: 0, unmet: 0 };
+    const entry = days.get(row.day) ?? { day: row.day, hints: 0, fetched: 0, dropped: 0 };
     entry.hints += row.hints;
     entry.fetched += row.fetched;
-    entry.unmet += row.unmet;
+    entry.dropped += row.dropped;
     days.set(row.day, entry);
   }
   return [...days.values()].sort((a, b) => a.day.localeCompare(b.day));
@@ -45,7 +46,9 @@ function Bars({ points }: { points: readonly DayPoint[] }): ReactNode {
   if (points.length === 0) {
     return <p className="text-xs text-muted">{t('skill.stats.empty')}</p>;
   }
-  const max = Math.max(...points.map((point) => point.hints), 1);
+  // Two series, one scale: a delivered card and a card the budget dropped are the same kind
+  // of event ("the selector wanted this skill"), so they must share the axis.
+  const max = Math.max(...points.map((point) => Math.max(point.hints, point.dropped)), 1);
   const width = Math.max(points.length * 10, 120);
   const barWidth = width / points.length;
   return (
@@ -57,19 +60,31 @@ function Bars({ points }: { points: readonly DayPoint[] }): ReactNode {
       preserveAspectRatio="none"
     >
       {points.map((point, index) => {
-        const height = Math.max((point.hints / max) * BAR_HEIGHT, point.hints > 0 ? 2 : 0);
+        const delivered = Math.max((point.hints / max) * BAR_HEIGHT, point.hints > 0 ? 2 : 0);
+        const dropped = Math.max((point.dropped / max) * BAR_HEIGHT, point.dropped > 0 ? 2 : 0);
         return (
-          <rect
-            key={point.day}
-            x={index * barWidth + barWidth * 0.15}
-            y={BAR_HEIGHT - height}
-            width={barWidth * 0.7}
-            height={height}
-            className="fill-brand"
-            rx="1"
-          >
-            <title>{`${point.day}: ${point.hints}`}</title>
-          </rect>
+          <g key={point.day}>
+            <rect
+              x={index * barWidth + barWidth * 0.15}
+              y={BAR_HEIGHT - delivered}
+              width={barWidth * 0.7}
+              height={delivered}
+              className="fill-brand"
+              rx="1"
+            >
+              <title>{`${point.day}: ${point.hints}`}</title>
+            </rect>
+            <rect
+              x={index * barWidth + barWidth * 0.15}
+              y={BAR_HEIGHT - delivered - dropped}
+              width={barWidth * 0.7}
+              height={dropped}
+              className="fill-muted"
+              rx="1"
+            >
+              <title>{`${point.day}: ${point.dropped}`}</title>
+            </rect>
+          </g>
         );
       })}
     </svg>
@@ -136,8 +151,9 @@ export function SkillsStatsTab(): ReactNode {
           <div className="flex flex-wrap items-center gap-3 text-[11px] leading-4 text-muted">
             <span>{t('skill.stats.totalHints', { count: view.totals.hints })}</span>
             <span>{t('skill.stats.totalFetched', { count: view.totals.fetched })}</span>
-            <span>{t('skill.stats.totalUnmet', { count: view.totals.unmet })}</span>
+            <span>{t('skill.stats.totalDropped', { count: view.totals.dropped })}</span>
           </div>
+          <p className="text-[11px] leading-4 text-muted">{t('skill.stats.droppedSeries')}</p>
         </Card>
 
         <Card className="space-y-2">
@@ -169,6 +185,25 @@ export function SkillsStatsTab(): ReactNode {
           )}
         </Card>
       </div>
+
+      {/* "Why did no card ride along at all" has no skill to attribute, so it cannot live in
+          the table above; the four skip counters are already recorded per process. */}
+      <Card className="space-y-2">
+        <CardHeader>
+          <CardTitle description={t('skill.stats.bySkipRestart')}>{t('skill.stats.bySkipTitle')}</CardTitle>
+        </CardHeader>
+        {view.bySkip.length === 0 ? (
+          <p className="text-xs text-muted">{t('skill.stats.empty')}</p>
+        ) : (
+          <ul className="flex flex-wrap gap-1.5">
+            {view.bySkip.map((entry) => (
+              <li key={entry.reason}>
+                <Badge mono>{skipReasonLabel(t, entry.reason, entry.count)}</Badge>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
     </div>
   );
 }
