@@ -445,6 +445,8 @@ export const agent: Record<keyof typeof EnAgent, string> = {
   'agent.settings.useGeneHint': '把相关经验加入你的请求。',
   'agent.settings.useMemory': '使用我的记忆',
   'agent.settings.useMemoryHint': '把置顶与相关的记忆加入你的请求。',
+  'agent.settings.useSkill': '使用我的技能',
+  'agent.settings.useSkillHint': '已发布的技能在命中请求时会随请求送达。',
   'agent.settings.learningTitle': '学习',
   'agent.settings.learningGene': '新基因',
   'agent.settings.learningMemory': '新记忆',

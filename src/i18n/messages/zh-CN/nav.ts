@@ -22,6 +22,8 @@ export const nav: Record<keyof typeof EnNav, string> = {
   'nav.media.hint': '生成图片、视频与语音，或检索素材',
   'nav.agent.label': 'RSI进化',
   'nav.agent.hint': '你的基因、记忆，以及路由为你学到的内容',
+  'nav.skills.label': '技能库',
+  'nav.skills.hint': '随调用一起送达的简短说明',
   'nav.intelligence.label': '智能能力',
   'nav.intelligence.hint': '按模型配置反思、基因与记忆，以及快速模型',
   'nav.logs.label': '日志',

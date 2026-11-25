@@ -91,8 +91,8 @@ describe('public API reference contract', () => {
   it('covers every real client operation exactly once', () => {
     const operations = getDocOperations();
     const actual = operations.map((operation) => `${operation.method} ${operation.path}`);
-    expect(actual).toHaveLength(18);
-    expect(new Set(actual).size).toBe(18);
+    expect(actual).toHaveLength(20);
+    expect(new Set(actual).size).toBe(20);
     expect(actual.sort()).toEqual(readOperations('src/app/api/v1').sort());
     for (const operation of operations) {
       expect(existsSync(resolve(operation.sourcePath)), operation.sourcePath).toBe(true);

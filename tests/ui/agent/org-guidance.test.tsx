@@ -126,6 +126,7 @@ describe('the preview envelope (AC-104)', () => {
         genes: [],
         memories: [],
         capability: null,
+        skills: [],
         units: 80,
         budgetUnits: 3200,
       },

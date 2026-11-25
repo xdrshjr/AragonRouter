@@ -18,9 +18,10 @@ const API_ROOT = path.join(process.cwd(), 'src/app/api');
 // Capability awareness adds two administrator routes (settings snapshot, dry run) to the agent
 // layer and one client route (the capability guide) to the media plane.
 // Subscription & billing adds 21 more (spec 6.2) and its second iteration 2 CSV exports, which
-// are not part of the media plane.
-const BASELINE_ROUTES = 132;
-const TOTAL_ROUTES = 174;
+// are not part of the media plane. The platform skill library adds 28 more (spec SK 8.5),
+// which are not part of it either.
+const BASELINE_ROUTES = 160;
+const TOTAL_ROUTES = 202;
 const DOC_ROUTES = ['docs/reference/route.ts', 'docs/skill/route.ts', 'docs/manifest/route.ts',
   'docs/runtime/route.ts','me/skill-installs/route.ts','me/skill-installs/[id]/route.ts',
   'skill/install/redeem/route.ts','skill/install/complete/route.ts'];
@@ -94,7 +95,7 @@ describe('AC-18: the media plane adds exactly the 34 routes of spec 6.3 / 15.2',
     expect(routes.filter((route) => route.startsWith('me/'))).toHaveLength(2);
   });
 
-  it('has_all_of_them_on_disk_and_the_repository_total_is_103', () => {
+  it('has_all_of_them_on_disk_and_the_repository_total_is_202', () => {
     const found = discoverRoutes();
 
     expect(found).toHaveLength(TOTAL_ROUTES);

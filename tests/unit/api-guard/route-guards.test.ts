@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 /**
  * L-20 / AC-41: the cross-site write guard lives in the wrappers, so the proof that no route
  * escapes it is structural. Every route file under `/api/admin` and `/api/me` that exports a
- * state-changing handler must run it through one of the four wrappers. A new route that
+ * state-changing handler must run it through one of the registered wrappers. A new route that
  * forgets the wrapper turns this test red; there is no allow-list to grow.
  */
 
@@ -13,7 +13,8 @@ const API_ROOT = path.resolve(__dirname, '../../../src/app/api');
 const GUARDED_SEGMENTS = ['admin', 'me'];
 const UNSAFE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
 const WRAPPER_CALLS = ['withAdmin(', 'withAuth(', 'withMediaAdmin(', 'withMediaMember(',
-  'withInstallAuth(', 'withAgentAdmin(', 'withAgentMember('];
+  'withInstallAuth(', 'withAgentAdmin(', 'withAgentMember(', 'withSkillAdmin(',
+  'withSkillMember('];
 
 function collectRouteFiles(directory: string): string[] {
   const found: string[] = [];

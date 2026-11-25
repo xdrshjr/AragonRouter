@@ -109,6 +109,7 @@ const MEMBER_HREFS = [
   `${CONSOLE_BASE_PATH}/models`,
   `${CONSOLE_BASE_PATH}/media`,
   `${CONSOLE_BASE_PATH}/agent`,
+  `${CONSOLE_BASE_PATH}/skills`,
   `${CONSOLE_BASE_PATH}/logs`,
   `${CONSOLE_BASE_PATH}/my-keys`,
   `${CONSOLE_BASE_PATH}/billing`,

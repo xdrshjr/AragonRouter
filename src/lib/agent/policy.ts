@@ -28,6 +28,8 @@ export interface PlanInput {
   headerOff: boolean;
   /** `x-aragon-capabilities: off`: switches only capability awareness off for this request. */
   capabilityHeaderOff?: boolean;
+  /** `x-aragon-skills: off`: switches only skill cards off for this request. */
+  skillHeaderOff?: boolean;
 }
 
 export type PlanResult = { ok: true; plan: AgentPlan } | { ok: false; reason: SkipReason };
@@ -145,6 +147,24 @@ function decideCapability(input: PlanInput, context: CapabilityVerdictInput): bo
   return prefs.capabilityHints;
 }
 
+/**
+ * Skills need neither the fast model nor reflection (spec SK 5.3): the master switch, the
+ * request header and the member's own switch, in that order. Nothing here can throw.
+ */
+function decideSkill(input: PlanInput, context: { config: AgentConfig; prefs: AgentUserPrefs }): boolean {
+  const { config, prefs } = context;
+  if (!config.skill.enabled) return false;
+  if (input.skillHeaderOff) {
+    skipCounters().record('skill_header_off');
+    return false;
+  }
+  if (!prefs.skillUse) {
+    skipCounters().record('skill_user_off');
+    return false;
+  }
+  return config.skill.retrieveTopK > 0;
+}
+
 function limitLearning(mode: LearningMode, allowed: boolean): LearningMode {
   return allowed ? mode : 'off';
 }
@@ -171,6 +191,7 @@ export function resolveAgentPlan(input: PlanInput, config: AgentConfig = loadAge
   // Capability awareness only needs the reflection *feature* to be allowed; the fast model is
   // optional for it (the lexicon works without one), so the verdict is taken before the gate.
   const capability = decideCapability(input, { config, prefs, reflectionAllowed: features.reflection });
+  const skill = decideSkill(input, { config, prefs });
   const gate = backgroundGate(policy, config);
   if (features.reflection && gate.reflection) {
     skipped.reflection = gate.reflection;
@@ -189,11 +210,16 @@ export function resolveAgentPlan(input: PlanInput, config: AgentConfig = loadAge
     features.gene ||
     features.memory ||
     capability ||
+    skill ||
     learning.gene !== 'off' ||
     learning.memory !== 'off';
   if (!active) {
     return { ok: false, reason: skipped.gene ?? skipped.memory ?? skipped.reflection ?? 'model_not_enabled' };
   }
+  // The master switch stays silent while the whole plan is rejected (exactly like
+  // `capability.enabled`); once a request *is* augmented, "skills were off for it" is the
+  // signal an administrator needs to see.
+  if (!skill && !config.skill.enabled) skipCounters().record('skill_master_off');
   return {
     ok: true,
     plan: {
@@ -205,6 +231,7 @@ export function resolveAgentPlan(input: PlanInput, config: AgentConfig = loadAge
       guidance: config.guidance.enabled,
       features,
       capability,
+      skill,
       learning,
       fast: gate.fast,
       reflection: reflectionSettings(config, policy),

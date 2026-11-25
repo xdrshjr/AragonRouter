@@ -15,13 +15,15 @@ const GENES = [
 ];
 
 /**
- * The plan as iteration 2 produced it: the new, empty `guidance` and `capability` lists are
- * checked separately (an input without those blocks must leave both empty).
+ * The plan as iteration 2 produced it: the new, empty `guidance`, `capability` and `skill` lists
+ * are checked separately (an input without those blocks must leave all three empty). The envelope
+ * text snapshots above still assert the bytes, which is the invariant that matters.
  */
 function legacyPlan(out: ReturnType<typeof composeInjection>) {
-  const { guidance, capability, ...rest } = out.plan;
+  const { guidance, capability, skill, ...rest } = out.plan;
   expect(guidance).toEqual([]);
   expect(capability).toEqual([]);
+  expect(skill).toEqual([]);
   return rest;
 }
 

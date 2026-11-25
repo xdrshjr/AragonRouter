@@ -435,4 +435,29 @@ export const docs = {
     'The gateway stopped waiting at its deadline; preserve the task information.',
   'docs.job.download': 'The generated result could not be stored; never fabricate an asset URL.',
   'docs.job.invalid': 'The upstream task result was unreadable; retain the error and id.',
+
+  'docs.skills.title': 'Platform skills',
+  'docs.skills.summary':
+    'Short instructions the router delivers with your own requests, with nothing installed.',
+  'docs.skills.body':
+    'GET /api/v1/skills lists the skills a key may receive: the platform library plus the ' +
+    "key owner's own published skills, filtered by plan, by model and by enabled. Each entry " +
+    'carries slug, name, description, when, tags, version, scope and units, where units is ' +
+    'the cost of the full card so a client can decide whether to expand it. GET ' +
+    '/api/v1/skills/{slug} returns one skill as text/markdown, with an ETag and a private ' +
+    'one-minute cache; sending If-None-Match answers 304. Neither call spends quota, and a ' +
+    'slug that belongs to someone else answers exactly like one that does not exist.',
+  'docs.skills.headers':
+    'Two request headers tune the delivery of one call. x-aragon-skills: off skips skills for ' +
+    'that request only - it lowers, it never raises. x-aragon-skills: slug-a,slug-b promotes ' +
+    'up to three skills for that request; promotion changes order only, so every gate ' +
+    '(enabled, status, scope, plan, model, the card ceiling and the budget) still applies, ' +
+    'and an unknown slug is ignored silently.',
+  'docs.skills.segment':
+    'When skills rode along, the response header x-aragon-agent gains a skill=<n> segment ' +
+    'with the number of cards placed; the segments that were already there keep their ' +
+    'meaning and their order. The request log stores the same placement in agent_applied as ' +
+    'an s<n> run. GET /api/v1/agent reports what would apply to this key before you send ' +
+    'anything.',
+
 } as const;

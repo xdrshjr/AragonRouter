@@ -22,6 +22,7 @@ import type { BudgetPlan } from '@/lib/agent/inject/budget';
 import type { ReviewLine } from '@/lib/agent/inject/blocks';
 import { injectEnvelope } from '@/lib/agent/inject/tail';
 import { AGENT_CAPABILITY_HEADER, AGENT_HEADER, AGENT_LIMITS } from '@/lib/agent/limits';
+import { readSkillHeader } from '@/lib/agent/skills/select';
 import { detectMemoryCommand, saveMemoryCommand } from '@/lib/agent/memory/commands';
 import { finishAgentTurn } from '@/lib/agent/pipeline-finish';
 import { planPreflightTicket, type PreflightDeps } from '@/lib/agent/pipeline-preflight';
@@ -175,16 +176,20 @@ export interface AppliedCounts {
   guidance: number;
   /** Capability cards, reminders or pointers placed (absent reads as 0). */
   capabilities?: number;
+  /** Skill cards placed (absent reads as 0, spec SK 5.3). */
+  skills?: number;
 }
 
 /** `r1o2c1g3m1`: reflection, guidance, capability, gene and memory counts, zero segments omitted. */
 export function appliedCode(counts: AppliedCounts): string | null {
   const { review, genes, memories, guidance } = counts;
   const capabilities = counts.capabilities ?? 0;
+  const skills = counts.skills ?? 0;
   const code = [
     review ? 'r1' : '',
     guidance > 0 ? `o${guidance}` : '',
     capabilities > 0 ? `c${capabilities}` : '',
+    skills > 0 ? `s${skills}` : '',
     genes > 0 ? `g${genes}` : '',
     memories > 0 ? `m${memories}` : '',
   ].join('');
@@ -209,6 +214,7 @@ export function headerValue(
     counts.review ? 'reflection' : '',
     counts.guidance > 0 ? `guidance=${counts.guidance}` : '',
     capabilities > 0 ? `capability=${capabilities}` : '',
+    (counts.skills ?? 0) > 0 ? `skill=${counts.skills}` : '',
     triage === null ? '' : `triage=${triage}`,
     counts.genes > 0 ? `gene=${counts.genes}` : '',
     counts.memories > 0 ? `memory=${counts.memories}` : '',
@@ -275,6 +281,7 @@ function inject(parts: TurnParts, parked: Parked, extra: TurnExtra): InjectionOu
     config,
     review: review ? reviewLineOf(review) : null,
     capability: outcome.plan,
+    skillPromoted: parts.skillPromoted,
     notice,
   });
   const { text, plan: budget } = assembly.composition;
@@ -296,6 +303,7 @@ function inject(parts: TurnParts, parked: Parked, extra: TurnExtra): InjectionOu
     memories: budget.memories.length,
     guidance: budget.guidance.length,
     capabilities: budget.capability.length > 0 ? 1 : 0,
+    skills: budget.skill.length,
   };
   recordInjection(plan, assembly, { budget, capability: outcome.plan });
   return {
@@ -338,6 +346,21 @@ function capabilityDetail(placed: Placed): Record<string, unknown> | null {
   return { ids, sources, mode: capability.mode, units, ...reactsTo };
 }
 
+/** One aggregate increment per placed skill card (spec SK 5.3); buffered, never synchronous. */
+function recordSkillHints(placed: readonly { id: string; units: number }[]): void {
+  for (const entry of placed) {
+    bookkeeping().push({
+      kind: 'skill',
+      day: utcDay(),
+      skillId: entry.id,
+      source: 'card',
+      hints: 1,
+      fetched: 0,
+      unmet: 0,
+    });
+  }
+}
+
 /** One aggregate increment per placed capability (spec CA 5.12); buffered, never a sync write. */
 function recordHints(detail: Record<string, unknown> | null): void {
   if (!detail) return;
@@ -360,8 +383,10 @@ function recordInjection(plan: AgentPlan, assembly: Assembly, placed: Placed): v
     geneIds: budget.genes.map((gene) => gene.id),
     memoryIds: budget.memories.map((memory) => memory.id),
     guidanceIds: budget.guidance.map((entry) => entry.id),
+    skillIds: budget.skill.map((entry) => entry.id),
     at: Date.now(),
   });
+  recordSkillHints(budget.skill);
   const titles = new Map(assembly.guidance.map((entry) => [entry.id, entry.title]));
   bookkeeping().push({
     kind: 'run',
@@ -385,8 +410,17 @@ function recordInjection(plan: AgentPlan, assembly: Assembly, placed: Placed): v
               })),
             }
           : {}),
-        ...(capability ? { capability } : {}),
-        degraded: budget.degraded,
+          ...(capability ? { capability } : {}),
+          ...(budget.skill.length > 0
+            ? {
+                skills: {
+                  ids: budget.skill.map((entry) => entry.id),
+                  units: budget.skill.reduce((sum, entry) => sum + entry.units, 0),
+                  forms: budget.skill.map((entry) => entry.form),
+                },
+              }
+            : {}),
+          degraded: budget.degraded,
         units: budget.units,
         partial: assembly.partial,
       },
@@ -437,6 +471,8 @@ interface TurnParts {
   convKey: string | null;
   /** Needs this request consumed from the store (preflight adds its own through `compose`). */
   needs: TakenNeeds | null;
+  /** `x-aragon-skills: a,b`: ordering only, never a gate exemption (spec SK 7.6). */
+  skillPromoted: readonly string[];
 }
 
 const NO_EXTRA: TurnExtra = {};
@@ -512,8 +548,18 @@ export function beginAgentTurn(input: BeginInput): AgentTurn {
     const headerOff = input.request.headers.get(AGENT_HEADER)?.trim().toLowerCase() === 'off';
     const capabilityHeaderOff =
       input.request.headers.get(AGENT_CAPABILITY_HEADER)?.trim().toLowerCase() === 'off';
+    // One parse for both meanings of `x-aragon-skills`: `off` and the promotion slugs. Reading
+    // it twice is how the two rules drift apart (spec SK P2-4: `off` is judged first).
+    const skillHeader = readSkillHeader(input.request);
     const planned = resolveAgentPlan(
-      { keyId: input.apiKeyId, ownerUserId: input.ownerUserId, modelKey, headerOff, capabilityHeaderOff },
+      {
+        keyId: input.apiKeyId,
+        ownerUserId: input.ownerUserId,
+        modelKey,
+        headerOff,
+        capabilityHeaderOff,
+        skillHeaderOff: skillHeader.off,
+      },
       config,
     );
     if (!planned.ok) {
@@ -532,7 +578,15 @@ export function beginAgentTurn(input: BeginInput): AgentTurn {
     // The arrival is written before the parked needs are taken: a need triaged for the previous
     // task must be judged stale against this one.
     const arrival = noteTaskArrival({ plan, conv, convKey, config });
-    const parts: TurnParts = { input, plan, conv, config, convKey, needs: takeNeeds(plan, convKey, conv) };
+    const parts: TurnParts = {
+      input,
+      plan,
+      conv,
+      config,
+      convKey,
+      needs: takeNeeds(plan, convKey, conv),
+      skillPromoted: plan.skill ? skillHeader.slugs : [],
+    };
     // Preflight reviews in the request itself; a review parked by an earlier mode is left to
     // expire rather than consumed and overwritten.
     const isPreflight = plan.reflection.mode === 'preflight';

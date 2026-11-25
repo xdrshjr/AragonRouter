@@ -1,4 +1,4 @@
-import type { DocExample, SnippetLanguage } from './types';
+import { pathBindingOf, type DocExample, type SnippetLanguage } from './types';
 import { renderPowerShellSnippet } from './powershell-snippets';
 import { renderStreamingSnippet } from './streaming-snippets';
 import { renderWorkflowSnippet } from './workflow-snippets';
@@ -16,6 +16,8 @@ const PATHS = new Set([
   '/api/v1/media/search/images', '/api/v1/media/search/videos',
   '/api/v1/media/search/sounds', '/api/v1/media/jobs/{id}',
   '/api/v1/media/jobs/{id}/cancel', '/api/v1/media/assets/{id}', '/api/v1/media/ingest',
+  // Platform skill library (README §20): the discovery index and one full document.
+  '/api/v1/skills', '/api/v1/skills/{slug}',
 ]);
 const HEADERS = new Set(['anthropic-version', 'Accept', 'Content-Type', 'Range', 'If-None-Match']);
 
@@ -37,7 +39,8 @@ function validateExample(example: DocExample): void {
     throw new Error('Path parameters do not match the documented path');
   }
   for (const binding of Object.values(example.pathParameters ?? {})) {
-    if (!['ARAGON_JOB_ID', 'ARAGON_ASSET_ID', 'ARAGON_CAPABILITY_ID'].includes(binding)) {
+    if (!['ARAGON_JOB_ID', 'ARAGON_ASSET_ID', 'ARAGON_CAPABILITY_ID',
+      'ARAGON_SKILL_SLUG'].includes(binding)) {
       throw new Error('Invalid path environment binding');
     }
   }
@@ -72,12 +75,13 @@ function renderNodePrelude(example: DocExample, origin: string | null): string[]
     'const key = process.env.ARAGON_API_KEY;',
     'if (!key) throw new Error("Set ARAGON_API_KEY");',
   ];
-  const binding = example.pathParameters?.id;
+  const param = pathBindingOf(example);
+  const binding = param?.binding;
   if (binding) rows.push(`const resourceId = process.env.${binding};`,
     `if (!resourceId || resourceId === "." || resourceId === "..")`,
     `  throw new Error("Set ${binding} to the resource id");`);
   rows.push(`const path = ${JSON.stringify(example.path)}` +
-    (binding ? '.replace("{id}", encodeURIComponent(resourceId));' : ';'),
+    (param ? `.replace("{${param.name}}", encodeURIComponent(resourceId));` : ';'),
   'const url = new URL(path, origin);',
   `const headers = ${JSON.stringify(example.headers ?? {})};`,
   'headers.Authorization = "Bearer " + key;');
@@ -143,7 +147,8 @@ function renderNodeBinary(example: DocExample): string[] {
 }
 
 function renderPythonSnippet(example: DocExample, origin: string | null): string {
-  const binding = example.pathParameters?.id;
+  const param = pathBindingOf(example);
+  const binding = param?.binding;
   const rows = [
     '# Python 3; install requests separately. No automatic generation retries.',
     'import json, os, tempfile', 'from pathlib import Path',
@@ -161,7 +166,7 @@ function renderPythonSnippet(example: DocExample, origin: string | null): string
       'if not resource_id or resource_id in (".", ".."): ' +
         'raise RuntimeError("Set resource id")'] : []),
     `path = ${JSON.stringify(example.path)}` +
-      (binding ? '.replace("{id}", quote(resource_id, safe=""))' : ''),
+      (param ? `.replace("{${param.name}}", quote(resource_id, safe=""))` : ''),
     `headers = json.loads(${JSON.stringify(JSON.stringify(example.headers ?? {}))})`,
     'headers["Authorization"] = "Bearer " + key',
     ...(example.body ? [
@@ -202,7 +207,8 @@ function renderPythonBinary(example: DocExample): string[] {
 function shellQuote(value: string): string { return "'" + value.replace(/'/g, "'\\''") + "'"; }
 
 function renderCurlSnippet(example: DocExample, origin: string | null): string {
-  const binding = example.pathParameters?.id;
+  const param = pathBindingOf(example);
+  const binding = param?.binding;
   const rows = [
     '# POSIX shell; curl. Resource-id requests additionally require jq >=1.6.',
     '(', 'set -eu',
@@ -215,8 +221,8 @@ function renderCurlSnippet(example: DocExample, origin: string | null): string {
       `: "\${${binding}:?Set ${binding}}"`,
       `case "$${binding}" in .|..) exit 2 ;; esac`,
       `resource_id=$(printf "%s" "$${binding}" | jq -sRr @uri)`,
-      `path=${shellQuote(example.path.replace('{id}', ''))}`,
-      `url="$ORIGIN${example.path.replace('{id}', '$resource_id')}"`] :
+      `path=${shellQuote(example.path.replace(`{${param?.name ?? 'id'}}`, ''))}`,
+      `url="$ORIGIN${example.path.replace(`{${param?.name ?? 'id'}}`, '$resource_id')}"`] :
       [`url="$ORIGIN${example.path}"`]),
     example.responseKind === 'binary'
       ? 'work=$(mktemp -d "./.aragon-download.XXXXXXXX")' : 'work=$(mktemp -d)',

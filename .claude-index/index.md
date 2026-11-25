@@ -30,7 +30,7 @@
 - **核心定位:** 把 Anthropic 与 OpenAI 两种协议的请求收敛到同一个自托管网关；上游凭证 AES-256-GCM 加密入库、客户端只见 `ar-` Key、用量与转发日志落 SQLite。内置**账号体系**（游客 / member / admin 三角色）、**数据库行会话**、**用户档位 → 模型授权矩阵**，以及 **模型路由（虚拟模型 / 聚合模型）**：客户端发一个对外模型名，网关按策略从目标池里挑「provider + 上游真实模型名」。另有与 LLM **平行**的 **AI 媒体能力面**（C-MEDIA，`src/lib/media/`）：图片 / 视频 / 语音生成与图片 / 视频 / 音效检索，自带上游实例、凭证池、日配额、异步任务与资产库，**复用**账号、档位、`ar-` Key、机场出网、`request_logs` 与加密；LLM 一侧的转发路径没有被改写。
 - **明确不做:** 多租户、多实例共享同一份数据、跨协议互转（协议转换）、操作人审计。**模型名映射已不再是「不做」项** —— 它由 C-ROUTE-CORE 提供（对外模型名 → 上游真实模型名）。详见 `README.md` §13（与 §9 的模型路由章节）。媒体面的不做项（视频合成 / 剪辑、`custom-http` 上游、价格表、ASR 与声音复刻）见 `README.md` §16.10。
 
-## Data Model（`src/lib/db.ts` 的 50 张表：22 张网关 / 账号 / 路由 / 机场表 + 10 张 AI 媒体表 + 1 张 Skill 安装票据表 + 12 张 Agent 层表（含四期的 `agent_capability_daily`）+ 5 张订阅与计费表（见文末「订阅与计费」）；DDL 纯模块由 db.ts 幂等初始化）
+## Data Model（`src/lib/db.ts` 的 57 张表：22 张网关 / 账号 / 路由 / 机场表 + 10 张 AI 媒体表 + 1 张 Skill 安装票据表 + 12 张 Agent 层表（含四期的 `agent_capability_daily`）+ 5 张订阅与计费表 + 7 张平台技能库表（`platform_skills` / `skill_revisions` / `skill_files` / `skill_events` / `skill_share_links` / `skill_import_jobs` / `skill_usage_daily`，见「平台技能库」）；DDL 纯模块由 db.ts 幂等初始化）
 
 | 表 | 作用 |
 |----|------|
@@ -83,8 +83,16 @@
 | `capability_events` | 能力面的审计 / 排障时间线：`capability_id` / `provider_id` / `credential_id` / `label`、`kind`、`from_health` / `to_health`、`status`、`detail`、`actor`；无外键，删上游后历史仍作为证据保留 |
 | `media_assets` | 资产库（内容寻址）：`kind`(image / video / audio)、`mime`、`bytes`、`sha256`、`storage_path`、`width` / `height` / `duration_ms`、`origin`(generated / ingest / admin_test)、`capability_id` / `provider_id` / `job_id`、归属 `user_id` / `owner_api_key_id`、`attribution_json`、`expires_at`、`deleted_at`（软删，宽限期后才物理删除） |
 | `media_jobs` | 异步（视频）任务：`status`(queued / running / succeeded / failed / expired / cancelled)、`phase`、`upstream_task_id`、`credential_id`、`params_json`、`attempts` / `poll_count` / `next_poll_at`、`deadline_at`、`asset_id`→`media_assets`(删除后置 NULL)、`error_code` / `error_message`、`origin`(api / admin_test)；每次状态变更都是带 `WHERE status IN ('queued','running')` 的条件 `UPDATE`，靠 `changes` 判输赢 |
+| `platform_skills` | 平台技能库（spec SK §6）：`scope`(user / platform)、`owner_user_id`（平台行为 NULL，`CHECK ((scope='platform')=(owner_user_id IS NULL))`）、`slug`（同归属内 `COLLATE NOCASE` 唯一）、`name` / `description` / `when_to_use` / `body`（≤20000 字符）/ `frontmatter_json` / `license`、`status`(draft / published / archived)、`enabled` / `pinned`、`share_state`(none / offered / adopted / rejected)、`tags_json` / `models_json` / `tiers_json` 作用域、`source`(manual / upload / url / bundle / seed / adopted) + `source_url`、`revision`、`fingerprint`、`vec`（可重建哈希向量）、`bytes`、`served_count` / `fetched_count`、`created_by` / `published_by` / `published_at` / `archived_at` |
+| `skill_revisions` | 技能版本（最近 10 版，主键 `(skill_id, revision)`）：内容快照 + 作用域快照 + `actor`(owner / admin / import / agent / restore) 与 `note`；文本变了才 +1，回退本身也写一版 |
+| `skill_files` | 附件（主键 `(skill_id, path)`）：只有文本，路径白名单 `references|scripts|assets/…`，8 个 / 单个 32 KiB / 合计 128 KiB，存 `sha256` 与字节数 |
+| `skill_events` | 技能审计流，**故意无外键**：创建 / 更新 / 发布 / 归档 / 采纳 / 拒绝 / 分享链接铸造与吊销 |
+| `skill_share_links` | 只读分享链接：`token_hash`(sha256，明文只出现一次) + `token_hint`、`expires_at`（≤30 天）、`max_uses`（≤1000）/ `uses`、`revoked_at` |
+| `skill_import_jobs` | 网页导入任务：`url` **只存 origin + pathname**（剥掉 query 里的预签名令牌）、`url_host`、`status`(queued / fetching / compiling / succeeded / failed / cancelled)、`draft_json`（**已校验的干净草稿**，模型原话不外落）、`model_label`、token 两列、`error_code` / `error_message`（≤300） |
+| `skill_usage_daily` | 全局聚合（**没有 user_id**）：主键 `(day, skill_id, source)`，`hints` / `fetched` / `unmet`；180 天保留 |
 
-> DDL 内联幂等（`CREATE TABLE IF NOT EXISTS`）+ `ADDITIVE_COLUMNS` 增量补列迁移（`users.tier`、`api_keys.owner_user_id`、`request_logs` 十五列（C-RELAY-LOG 四列 + 凭证池两列 + C-EGRESS 四列 + 媒体五列，后者来自 `src/lib/media/schema.ts` 的 `MEDIA_ADDITIVE_COLUMNS`）、`providers` 的 `key_strategy` / `key_max_attempts` / `key_cursor` 与巡检 / 告警列、`provider_credentials` 的 `note` / `expires_at` / `rpm_limit` / `patrol_invalid_streak`），旧库启动自动升级且不丢行；引用补列的索引（`idx_users_tier`、`idx_request_logs_route_id`、`idx_request_logs_egress_airport`、媒体的 `idx_request_logs_capability` / `idx_request_logs_user` 等）在 `ADDITIVE_COLUMN_INDEXES` 里、等 `ALTER` 之后再建（旧库上 DDL 先于 `ALTER` 执行，索引放进 DDL 会报 no such column）。
+
+> DDL 内联幂等（`CREATE TABLE IF NOT EXISTS`）+ `ADDITIVE_COLUMNS` 增量补列迁移（`users.tier`、`api_keys.owner_user_id`、`request_logs` 十五列（C-RELAY-LOG 四列 + 凭证池两列 + C-EGRESS 四列 + 媒体五列，后者来自 `src/lib/media/schema.ts` 的 `MEDIA_ADDITIVE_COLUMNS`）、`providers` 的 `key_strategy` / `key_max_attempts` / `key_cursor` 与巡检 / 告警列、`provider_credentials` 的 `note` / `expires_at` / `rpm_limit` / `patrol_invalid_streak`、`agent_user_prefs.skill_use`（DDL 建表体与 `AGENT_ADDITIVE_COLUMNS` 双写）），旧库启动自动升级且不丢行；引用补列的索引（`idx_users_tier`、`idx_request_logs_route_id`、`idx_request_logs_egress_airport`、媒体的 `idx_request_logs_capability` / `idx_request_logs_user` 等）在 `ADDITIVE_COLUMN_INDEXES` 里、等 `ALTER` 之后再建（旧库上 DDL 先于 `ALTER` 执行，索引放进 DDL 会报 no such column）。
 > PRAGMA：WAL / `synchronous=NORMAL` / `busy_timeout=5000` / `foreign_keys=ON`。
 
 ## 账号、角色与会话模型
@@ -318,6 +326,49 @@ Entry: `src/app/console/media/page.tsx`（挂 `MediaStudio`）· `src/app/consol
 - `/console/capabilities` 是管理员页（`adminOnly`）：`CapabilitiesPanel` 下六个页签（`TAB_IDS`：`overview` 能力矩阵 / `providers` 上游 / `jobs` 任务 / `quotas` 配额 / `assets` 资产 / `activity` 活动时间线；窄屏折成下拉），首次进入有 `OnboardingCard` 与 `SetupChecklist`；上游用 `ProviderCard` / `ProviderDrawer`（按预设渲染表单，不手填端点）、凭证池用 `CredentialPool` 系列、三层测试用 `ProbeDialog` / `LiveTestDialog` / `TestResultCard`。纯决策层 `capability-state.ts`（就绪度与下一步）、`capability-copy.ts`、`capability-flow.ts`、`provider-form.ts` / `credential-form.ts`。
 - 数据都经 `@/components/console/api` 的两套新 scope：管理员 scope（`api/capability.ts` + `capability-media.ts`，基址 `/api/admin`）与成员媒体 scope（`api/media.ts`，基址 `/api/v1`，经 `transport` 的第四种 `RequestScope` `capability`）；形状读取器分在 `capability-shapes.ts` / `capability-pool-shapes.ts` / `capability-media-shapes.ts` / `media-shapes.ts`，类型在 `src/components/console/capability-types.ts` 与 `api/media-types.ts`；浏览器端依旧只有 `transport.ts` 一处 `fetch`。
 
+### 平台技能库（C-SKILL，`src/lib/agent/skills/`，设计见 `docs/plans/platform-skill-library/spec.md`，运维见 README §20）
+Entry: `src/app/api/v1/skills/route.ts`（客户端发现）· `src/app/api/me/skills/route.ts`（成员库）· `src/app/api/admin/skills/route.ts`（平台库）
+- **三条使用路径**：L1 卡片（被动，尾部信封 `<aragon_skills v="sk-v1">`，默认子池 900 单位、单卡 ≤1400、放不下先降紧凑卡再整条跳过）/ L2 摊开（`GET /api/v1/skills/{slug}` 返回 `text/markdown` + `ETag`，`If-None-Match` 命中 304 且同样计一次 `fetched`）/ L3 人读（`/console/skills`）。
+- **默认全关**：`AGENT_LAYER=off`、总开关关、`agent_config.skill.enabled=false` 三者任一成立，请求体 / 响应头 / 日志行与升级前逐字节相同，且不写任何技能表；`x-aragon-skills: off` 单次关闭，`x-aragon-skills: slug-a,slug-b` 只提升排序（不豁免任何闸门，最多 3 个）。
+- **选择**：候选 = 平台已发布 ∪ 本人已发布；`pinned` 只是排序优先，`retrieveTopK` 才是硬闸（置顶 3 条而 topK=2 时第 3 条不进场）；其余按 256 维哈希向量 + 词法打分，`score<=0` 不进。缓存**两段式**（平台单槽 + 按 `ownerUserId` 分段），任何进程级槽只装 `scope='platform'`。
+- **计数与可观测**：`x-aragon-agent` 追加 `skill=<n>`，`request_logs.agent_applied` 追加 `s<n>`（如 `r1c1s2g1m1`），活动流注入行 `detail.skills = {ids, units, forms}`（**不存正文**），`skill_usage_daily` 记 hints / fetched / unmet。
+- **上传与网页导入**：上传走 JSON 文本 `{filename, content}`（≤64 KiB，`readCappedBytes` + `TextDecoder{fatal:true}` 判非 UTF-8）；网页导入由平台 Agent（快速模型 `skill-compile-v1-2026-11`）编译成草稿，用户确认后才落库，**导入是快照、永不重抓**，出网走 `SKILL_DIRECT_PLAN`（服务器直连，不接机场，L-SK-8）。
+- **错误码**：`SKILL_VALIDATION`(400) / `SKILL_TAG_REJECTED`(400) / `SKILL_SECRET_DETECTED`(422) / `SKILL_NOT_FOUND`(404) / `SKILL_CONFLICT`(409) / `SKILL_LIMIT_REACHED`(409) / `SKILL_PAYLOAD_TOO_LARGE`(413) / `SKILL_URL_REJECTED`(400) / `SKILL_IMPORT_UNAVAILABLE`(503) / `SKILL_IMPORT_FAILED`(502) / `SKILL_DISABLED`(403)，由 `skills/errors.ts` 的 `SKILL_ERROR_STATUS` 承载（与 `AGENT_ERROR_STATUS` 刻意不同表）。
+
+**新增的 28 个路由处理器（174 → 202）**
+
+| 路由处理器 | 访问面 |
+|---|---|
+| `admin/skills/route.ts` | 管理员（`withSkillAdmin`） |
+| `admin/skills/[id]/route.ts` | 管理员（`withSkillAdmin`） |
+| `admin/skills/[id]/state/route.ts` | 管理员（`withSkillAdmin`） |
+| `admin/skills/[id]/revisions/route.ts` | 管理员（`withSkillAdmin`） |
+| `admin/skills/[id]/files/route.ts` | 管理员（`withSkillAdmin`） |
+| `admin/skills/[id]/shares/route.ts` | 管理员（`withSkillAdmin`） |
+| `admin/skills/offers/route.ts` | 管理员（`withSkillAdmin`） |
+| `admin/skills/offers/[id]/route.ts` | 管理员（`withSkillAdmin`） |
+| `admin/skills/settings/route.ts` | 管理员（`withSkillAdmin`） |
+| `admin/skills/dry-run/route.ts` | 管理员（`withSkillAdmin`） |
+| `admin/skills/stats/route.ts` | 管理员（`withSkillAdmin`） |
+| `admin/skills/export/route.ts` | 管理员（`withSkillAdmin`） |
+| `admin/skills/import/route.ts` | 管理员（`withSkillAdmin`） |
+| `me/skills/route.ts` | 成员（`withSkillMember`，本人作用域） |
+| `me/skills/[id]/route.ts` | 成员（`withSkillMember`，本人作用域） |
+| `me/skills/[id]/state/route.ts` | 成员（`withSkillMember`，本人作用域） |
+| `me/skills/[id]/revisions/route.ts` | 成员（`withSkillMember`，本人作用域） |
+| `me/skills/[id]/files/route.ts` | 成员（`withSkillMember`，本人作用域） |
+| `me/skills/[id]/shares/route.ts` | 成员（`withSkillMember`，本人作用域） |
+| `me/skills/upload/route.ts` | 成员（`withSkillMember`，本人作用域） |
+| `me/skills/imports/route.ts` | 成员（`withSkillMember`，本人作用域） |
+| `me/skills/imports/[id]/route.ts` | 成员（`withSkillMember`，本人作用域） |
+| `me/skills/imports/[id]/apply/route.ts` | 成员（`withSkillMember`，本人作用域） |
+| `me/skills/export/route.ts` | 成员（`withSkillMember`，本人作用域） |
+| `me/skills/import/route.ts` | 成员（`withSkillMember`，本人作用域） |
+| `v1/skills/route.ts` | 客户端 `ar-` Key / 公开分享链接 |
+| `v1/skills/[slug]/route.ts` | 客户端 `ar-` Key / 公开分享链接 |
+| `skills/share/[token]/route.ts` | 客户端 `ar-` Key / 公开分享链接 |
+
+
 ### 界面语言（`src/i18n/`，README §15）
 Entry: `src/i18n/index.ts`（客户端安全的 barrel；`server.ts` 因 import `next/headers` 刻意不在其中）
 - 英文词典是真相：`src/i18n/messages/en/` 一个命名空间一个文件，合并成一张扁平键表，`MessageKey` 由它推导；`zh-CN/` 必须定义**完全相同**的键集。`src/components/**` 与 `src/app/**` 里不允许出现中文字符，键名匹配 `^[a-z]+(\.[A-Za-z0-9]+)+$`。
@@ -327,7 +378,7 @@ Entry: `src/i18n/index.ts`（客户端安全的 barrel；`server.ts` 因 import 
 Entry: `src/components/console/AuthGuard.tsx`
 - **访客优先（guest-first）**：`src/app/console/layout.tsx` 不做服务端鉴权，只套 `ToastProvider` → `AuthProvider` → `AuthGuard`；`/console/docs` 在所有会话状态下挂载正文，其余 console 页在未登录时由 `GuestMask` 遮罩且**不挂载 children**（面板不发任何管理请求）。
 - `AuthProvider` 全壳只做一次 `GET /api/auth/session` 探测，同时拿到 `user` 与 `registration.enabled`。
-- `resolveShellAccess(pathname, {isAdmin, isAuthenticated})` 决定 `open` / `admin-required`；member 打开 admin 页得到 `AdminRequiredMask` 而非重定向。`NAV_ITEMS` 共 18 项、每项带**恰好一个**标记（C-SHELL）：`requiresAuth`（8 项）= `/console`、`/console/billing`、`/console/logs`、`/console/models`、`/console/media`（插在 Models 之后，AI 媒体工作室）、`/console/agent`（插在 Media 之后，`BrainCircuit` 图标，我的 Agent）、`/console/settings`、`/console/my-keys`；`adminOnly`（8 项）= `/console/subscriptions`（订阅与订单管理）、`/console/keys`、`/console/providers`、`/console/airports`（插在 Providers 之后，`Globe2` 图标）、`/console/routes`、`/console/capabilities`（插在 Routes 之后，AI 媒体能力控制台）、`/console/intelligence`（插在 Capabilities 之后，`Sparkles` 图标，Agent 智能能力控制台）、`/console/users`。
+- `resolveShellAccess(pathname, {isAdmin, isAuthenticated})` 决定 `open` / `admin-required`；member 打开 admin 页得到 `AdminRequiredMask` 而非重定向。`NAV_ITEMS` 共 19 项、每项带**恰好一个**标记（C-SHELL）：`requiresAuth`（9 项）= `/console`、`/console/billing`、`/console/logs`、`/console/models`、`/console/media`（插在 Models 之后，AI 媒体工作室）、`/console/agent`（插在 Media 之后，`BrainCircuit` 图标，我的 Agent）、`/console/skills`（插在 Agent 之后、Routes 之前，`Wand2` 图标，平台技能库）、`/console/settings`、`/console/my-keys`；`adminOnly`（8 项）= `/console/subscriptions`（订阅与订单管理）、`/console/keys`、`/console/providers`、`/console/airports`（插在 Providers 之后，`Globe2` 图标）、`/console/routes`、`/console/capabilities`（插在 Routes 之后，AI 媒体能力控制台）、`/console/intelligence`（插在 Capabilities 之后，`Sparkles` 图标，Agent 智能能力控制台）、`/console/users`。
 - 任一路 `/api/admin/**` 401 → `session-expiry` 全局信号 → `AuthGuard` 回到访客视图并打开登录弹窗（不导航）。
 - **Key exports:** `requireSession` 已退役；`session-gate.ts` 现仅剩纯函数 `hasSessionCookieShape()` / `buildLoginHref()` / `LOGIN_ROUTE` / `SESSION_COOKIE`（无 `next/headers`）。
 - 面板：`OverviewPanel` / `KeysPanel` / `LogsPanel` / `ProvidersPanel` / `SettingsPanel` / `UsersPanel` / `ModelsPanel` / `MyKeysPanel` / `RoutesPanel`（C-ADMIN-ROUTE-API）/ `AirportsPanel`（C-EGRESS，见 `src/components/console/airports/`）/ `CapabilitiesPanel`（C-MEDIA，管理员，见 `src/components/console/capabilities/`）/ `MediaStudio`（C-MEDIA，成员工作室，见 `src/components/console/media/`），外加成员自助三件套 `MeUsagePanel` / `MeModelsPanel` / `MeAccountPanel`（`src/components/console/me/`）。
@@ -511,7 +562,7 @@ Entry: `scripts/start-dev.ps1`
 | providers/repository.ts | 上游实例读取与两个小写入（最近探针 / 实测结果）；行保持 snake_case，响应由 `view.ts` 生成 |
 | providers/validation.ts | 管理员输入的边界校验（名称、`base_url` SSRF、超时、轮换策略、位置），失败一律 `ProviderValidationError` |
 
-### src/app/api/（174 个路由处理器）
+### src/app/api/（202 个路由处理器）
 | File | Description |
 |------|-------------|
 | v1/messages/route.ts | Anthropic 协议转发入口（客户端 Key 鉴权 → 档位准入 → `relay`，命中路由时走目标池） |
@@ -754,12 +805,12 @@ Entry: `scripts/start-dev.ps1`
 | UsersPanel.tsx | 账号管理面板：`auth.isAdmin` 守卫 → `UsersAccessNotice`，否则列表区 + 三个对话框 |
 | ModelsPanel.tsx | 模型目录面板：非 admin 分两支 —— 已登录 → `MeModelsPanel`（自己的可用模型，只读），游客 → `ModelsAccessNotice`；admin 查 `listModels` + `getModelGrants`，单元格失败回滚 |
 | MyKeysPanel.tsx | 自助 Key 面板：guest → `GuestMask`，只调 `/api/me/keys/**`，按 `auth.user.tier` 渲染等级徽标 |
-| nav.ts | `NAV_ITEMS`（每项恰好一个 `adminOnly` / `requiresAuth` / `public` 标记，共 18 项；`/console/agent`（`requiresAuth`）插在 Media 之后，`/console/intelligence`（`adminOnly`）插在 Capabilities 之后；`/console/airports` 插在 Providers 之后，`/console/media`（`requiresAuth`）插在 Models 之后，`/console/capabilities`（`adminOnly`）插在 Routes 之后）、`isNavItemVisible`、`visibleNavItems`、`isActivePath`、`findNavItem`、`resolveShellAccess`、`sanitizeNextPath` |
+| nav.ts | `NAV_ITEMS`（每项恰好一个 `adminOnly` / `requiresAuth` / `public` 标记，共 19 项；`/console/agent`（`requiresAuth`）插在 Media 之后，`/console/skills`（`requiresAuth`）紧接 Agent 之后，`/console/intelligence`（`adminOnly`）插在 Capabilities 之后；`/console/airports` 插在 Providers 之后，`/console/media`（`requiresAuth`）插在 Models 之后，`/console/capabilities`（`adminOnly`）插在 Routes 之后）、`isNavItemVisible`、`visibleNavItems`、`isActivePath`、`findNavItem`、`resolveShellAccess`、`sanitizeNextPath` |
 | use-media-query.ts | `useMediaQuery`：窄屏分支用的 CSS 媒体查询订阅（纯订阅，不在渲染期读 `window`） |
 
-### src/components/console/api/（唯一 HTTP 客户端，35 个文件，C-TRIVIAL-EXPORTS）
+### src/components/console/api/（唯一 HTTP 客户端，39 个文件，C-TRIVIAL-EXPORTS）
 
-每个文件的行数（换行符口径，与 `config.md` 同一口径，`tests/users-admin-ui/readme-contract.test.ts` 会复算）：`barrel`(447) · `admin`(414) · `agent`(340) · `agent-feedback`(21) · `agent-shapes`(391) · `airports`(267) · `airports-shapes`(328) · `alerts`(77) · `auth`(128) · `billing`(171) · `billing-admin`(318) · `billing-admin-shapes`(449) · `billing-readers`(54) · `billing-shapes`(395) · `capability`(288) · `capability-media`(121) · `capability-media-shapes`(192) · `capability-pool-shapes`(232) · `capability-query`(32) · `capability-shapes`(270) · `credential-ops`(261) · `credentials`(483) · `guidance`(211) · `intelligence`(242) · `intelligence-capability`(212) · `intelligence-effect`(97) · `intelligence-probe`(28) · `intelligence-shapes`(463) · `intelligence-user-shapes`(116) · `me`(324) · `media`(183) · `media-shapes`(342) · `media-types`(128) · `routes`(253) · `shapes`(40) · `skill-install`(78) · `transport`(441)。其中 `barrel` 即 `index.ts`。
+每个文件的行数（换行符口径，与 `config.md` 同一口径，`tests/users-admin-ui/readme-contract.test.ts` 会复算）：`admin`(414) · `agent`(340) · `agent-feedback`(21) · `agent-shapes`(401) · `airports`(267) · `airports-shapes`(328) · `alerts`(77) · `auth`(128) · `barrel`(541) · `billing`(171) · `billing-admin`(318) · `billing-admin-shapes`(449) · `billing-readers`(54) · `billing-shapes`(395) · `capability`(288) · `capability-media`(121) · `capability-media-shapes`(192) · `capability-pool-shapes`(232) · `capability-query`(32) · `capability-shapes`(270) · `credential-ops`(261) · `credentials`(483) · `guidance`(211) · `intelligence`(242) · `intelligence-capability`(212) · `intelligence-effect`(97) · `intelligence-probe`(28) · `intelligence-shapes`(463) · `intelligence-user-shapes`(116) · `me`(324) · `media`(183) · `media-shapes`(342) · `media-types`(128) · `routes`(253) · `shapes`(40) · `skill-install`(78) · `skills`(518) · `skills-shapes`(664) · `transport`(441)。其中 `barrel` 即 `index.ts`。
 
 | File | Description |
 |------|-------------|
@@ -850,6 +901,16 @@ Entry: `scripts/start-dev.ps1`
 | AirportsPageSections.tsx | 机场页的页头与机场列表卡片（`AirportsHeader` / `AirportsListCard`），文案常量来自 `airport-copy.ts` |
 | AirportsNodesSections.tsx | 机场页的节点区：`NodesBody` / `NodesCard` 与删除确认 `DeleteDialogs` |
 | airport-workbench.ts | 机场页的写操作 hook：`useAirportWrites` / `useNodeWrites` / `useSyncFlow` / `useNodeTests` / `usePendingSet`（与「启用」覆盖的乐观更新） |
+
+### src/components/console/skills/（技能库工作台，挂在 `/console/skills`，C-SKILL）
+| File | Description |
+|------|-------------|
+| SkillsPanel.tsx | 角色分流（成员 `SkillsWorkbench` / 管理员 `SkillsAdminPanel`），`LoadingBlock` 承接加载态 |
+| SkillsWorkbench.tsx · SkillList.tsx · SkillRowActions.tsx · ActivationBanner.tsx | 成员库：工具栏（`/` 聚焦搜索、状态/来源筛选、排序、视图切换）+ 列表 + 空状态三个入口 + 行内动作 + 「技能已关闭/已开启」横幅 |
+| SkillDrawer.tsx · SkillEditor.tsx · SkillScopeForm.tsx · SkillFilesPanel.tsx · SkillRevisionsPanel.tsx | 六页签抽屉（概览/内容/附件/版本/作用域/统计）+ Markdown 编辑器（自绘预览，不引依赖）+ 作用域表单 + 附件与版本面板 |
+| SkillsAdminPanel.tsx · LibraryTab.tsx · OffersTab.tsx · SkillsSettingsTab.tsx · SkillsDryRunCard.tsx · SkillsStatsTab.tsx | 管理员五个页签：平台库（批量启停、导出导入）/ 共享队列（并排 diff，采纳或带理由拒绝）/ 设置（总闸、子池、张数、单卡上限、快速模型状态、容量看板、`poolWarning`）/ 试算（与真实请求共用 `explainSkills`）/ 统计（7/30/90 天，内联 SVG 柱状图） |
+| ImportDialog.tsx · ShareDialog.tsx · DeleteSkillDialog.tsx | 导入（上传 + 网页导入步骤条与 1.5 s 轮询，明写「正文会发给你配置的快速模型供应商」与「导入是快照」）/ 分享链接（明文只出现一次 + 复制降级 + 吊销）/ 输入 slug 才能删 |
+| skills-copy.ts · skills-view.ts · use-skill-query.ts · api/skills.ts · api/skills-shapes.ts | 词典键与标签映射 / 纯函数（筛选排序、`formatUnits`、`applicableReasons`、`isDirty`，可单测）/ `useAdminQuery` + 401 会话过期交接（与 `useAgentQuery` 同形）/ 资源客户端 / 逐字段形状校验 |
 
 ### src/components/console/me/（成员自助面板，4 个文件，C-ME-API）
 | File | Description |
@@ -1197,7 +1258,7 @@ Entry: `scripts/start-dev.ps1`
 | package.json | 脚本：`dev` / `build` / `start` / `typecheck` / `test`（= `vitest run`）/ `test:watch`；Node >= 22.5 |
 | design/README.md | 品牌资产流水线的完整说明：产物清单、三种生成通道的取舍、流水线原理与数值阈值 |
 | .env.example | 环境变量模板：`ADMIN_PASSWORD`、`SESSION_SECRET`（遗留）、`ENCRYPTION_KEY`、`DATABASE_PATH` + 可选 `MAX_REQUEST_BODY_BYTES` / `MAX_BUFFERED_RESPONSE_BYTES` / `COOKIE_SECURE` + C-EGRESS 的 18 条 `AIRPORT_*` / `EGRESS_*`（见 README §14）+ AI 媒体面的 17 条 `MEDIA_*`（均可缺省，越界值回落默认，见 README §16.7） |
-| README.md | 中文主文档（2862 行；章节号 1–19，与本文引用的 `§n` 一致）：架构、目录、环境变量、API 与 curl、**§7 用户系统**、**§8 用户档位与模型授权**、**§9 模型路由（虚拟模型 / 聚合模型）**、§10 故障排查、§11 安全说明、§12 品牌资源与图标流水线、§13 已知限制、**§14 机场节点池与出网 Egress**、**§15 界面语言与中英双语（i18n）**、**§16 AI 媒体能力（图片 / 视频 / 语音 / 检索）**、**§19 落地页（`/`）与 RSI进化 命名** |
+| README.md | 中文主文档（3043 行；章节号 1–20，与本文引用的 `§n` 一致）：架构、目录、环境变量、API 与 curl、**§7 用户系统**、**§8 用户档位与模型授权**、**§9 模型路由（虚拟模型 / 聚合模型）**、§10 故障排查、§11 安全说明、§12 品牌资源与图标流水线、§13 已知限制、**§14 机场节点池与出网 Egress**、**§15 界面语言与中英双语（i18n）**、**§16 AI 媒体能力（图片 / 视频 / 语音 / 检索）**、**§19 落地页（`/`）与 RSI进化 命名**、**§20 技能库** |
 | .claude-index/config.md | 索引配置 + **超阈值文件处置登记**（两处源文件已拆分、测试文件补登）+ 全仓统一的行数口径 |
 
 ### 第三轮新增文件（Iteration 3/3；W3-1 … W3-7）
@@ -1329,6 +1390,17 @@ npm run typecheck                                     # tsc --noEmit
 | fast/ · reflection/ | 快速模型目标解析与调用（复用凭证池与出网，不 import `proxy` / `route-relay`）/ 熔断器 / 评审决策与待注入存储 |
 | http.ts · view.ts · member-service.ts · admin-service.ts · dto.ts | 路由层共享：错误信封与守卫包装、DTO 映射、成员 / 管理服务、线上形状 |
 
+### src/lib/agent/skills/（平台技能库，设计见 `docs/plans/platform-skill-library/spec.md`，运维见 README §20）
+| File | Description |
+|------|-------------|
+| schema.ts · types.ts · limits.ts · errors.ts | 七张表 DDL（`SKILL_SCHEMA_DDL`，两个增量数组本轮为空）/ 共享类型 / `SKILL_LIMITS` 与 `SKILL_CARD_VERSION`、`SKILL_DIRECT_PLAN`、slug 与附件路径白名单 / `SKILL_ERROR_STATUS`（11 个稳定码的唯一事实来源） |
+| http.ts | `withSkillMember` / `withSkillAdmin`（只 catch `SkillError`，其余保持 500）、`readCappedBytes`（返回 `Buffer`，供严格 UTF-8 解码）、`decodeUtf8`、`readSkillBody` |
+| frontmatter.ts · validate.ts · rows.ts | 无依赖 YAML 子集与 `SKILL.md` 导出 / `validateSkillInput`（体量、slug、档位、信封标签拒收、密钥筛查）、`validateSkillFile`、`fingerprintOf` / 行类型解码 |
+| repository.ts · revisions.ts · files.ts · shares.ts | 唯一写入闸门（每个函数首参 `ownerUserId`，SQL 恒带属主）/ 版本（文本变了才 +1，保留 10 版，回退写 `restore`）/ 附件（8 个、128 KiB、路径白名单）/ 分享链接（`arsk_<32hex>`，库里只存 sha256） |
+| cache.ts · select.ts · render.ts | **两段式索引缓存**（平台单槽 + 按 `ownerUserId` 分段，P0-1）/ `selectSkillCandidates`、`explainSkills`、`parseSkillHeader`、`upsertSkillDaily`、`recordSkillFetched` / 确定性卡片渲染（`{full, compact}`，从不截断半条） |
+| dto.ts · service.ts · transfer.ts | 成员 / 管理员 / 客户端三套 DTO 与 `applicabilityOf` / 路由层唯一入口（`listMemberSkills`、`createAdminSkill`、`adoptOffer`、`dryRun`、`statsOf`…）/ 导出包 `format:'aragon-skill'` 与逐条校验导入（一律 draft） |
+| ids.ts · import/{source,compile,jobs,runner}.ts | `sk_` / `sksh_` / `skimp_` 前缀 id 与 `arsk_` 硬币 / 抓取（`fetchWithGuard` + `SKILL_DIRECT_PLAN`，SSRF 守卫、≤2 跳、20 s 正文超时）/ 编译（`skill-compile-v1-2026-11`，一次 `callFastModelUnguarded`，`resolveFastTarget` 取自 `fast/target.ts`）/ job 状态机与中断恢复 / 进程内串行队列（并发 2、每用户 1 个、连续 3 次失败冷却 10 分钟） |
+
 ### src/lib/agent/capability/（四期：能力感知，设计见 `docs/plans/agent-capability-awareness/spec.md`，运维见 README §17.11）
 | File | Description |
 |------|-------------|
@@ -1339,6 +1411,6 @@ npm run typecheck                                     # tsc --noEmit
 | menu.ts · failure.ts · usage-trace.ts | 第三轮（能力调用闭环）：`planCapabilityMenu` 的 9 道门与确定性菜单（≤320 字符、每任务一次、**不铸通行证**，`menuContext` 只解析 ORIGIN）；`classifyMediaFailure` 把 `MEDIA_ERROR_CODES` 的 28 个码穷举成 recover / escalate / wait / terminal / silent，`mediaCodeOf` 从未截断的工具结果里抽取错误码；`calledSince` 用 `request_logs` 的一条只读索引查询复核「真的调过」，数据库异常 fail-open |
 | need-line.ts · needs.ts · duty.ts · gap.ts | 快速模型第二职责：`NEED:` 末行解析、独立于评审槽位的 `NeedStore`、反思目录、缺口检测（无需快速模型） |
 | shell.ts · chain.ts | 第二轮：`shellFlavorOf`（posix / powershell 风味，只换卡里的 `Call from` 一行）；`explainCapabilityChain`（15 步闸门链路，全部列出而非只列首个否决，纯读） |
-| intake/{arrival,plan,prompt,parse,run,ticket,memory,guard}.ts | 第二轮入口分诊（README §17.11.1）：到达判定与哈希、12 道闸门与 `wait / detached / reuse / join` 四种模式、分诊提示（`intake-v1-2026-11`）、`parseIntakeReply` 与 `sanitizeUseNote`（白名单 + 领域词绑定）、`runIntake` 与晚到寄存、等待票据与后台入队、会话内任务去重、冷却器；零 DDL、零路由（路由仍 174、表仍 50） |
+| intake/{arrival,plan,prompt,parse,run,ticket,memory,guard}.ts | 第二轮入口分诊（README §17.11.1）：到达判定与哈希、12 道闸门与 `wait / detached / reuse / join` 四种模式、分诊提示（`intake-v1-2026-11`）、`parseIntakeReply` 与 `sanitizeUseNote`（白名单 + 领域词绑定）、`runIntake` 与晚到寄存、等待票据与后台入队、会话内任务去重、冷却器；零 DDL、零路由（本轮技能库把路由推到 202、表推到 57，见「平台技能库」） |
 | guide.ts · dry-run.ts · admin.ts · stats.ts · adoption.ts | L2 指南渲染、管理员演练与快照、`agent_capability_daily` 读写、采纳率重算（纯聚合 SQL，无 user_id） |
 | `src/lib/media/pass.ts` | `arp1.` 能力通行证（HMAC 无状态、域隔离密钥）：铸造与纯函数校验，**不** import `lib/agent/**`；接入点是 `authorizeMediaCaller(request, {allowPass})`（默认拒绝，路由显式开启）、`ownsRecord`（通行证分支在管理员短路之前）、`authorizeCapabilityAccess`（作用域） |

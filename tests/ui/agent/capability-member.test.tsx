@@ -172,6 +172,7 @@ describe('the preview result', () => {
       genes: [],
       memories: [],
       capability: { ids: ['ai_image', 'tts'], mode: 'card', units: 412 },
+      skills: [],
       units: 412,
       budgetUnits: 3200,
     },

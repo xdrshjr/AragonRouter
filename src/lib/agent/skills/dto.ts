@@ -1,0 +1,414 @@
+/**
+ * Wire shapes of the skill library (spec SK §7.2 - §7.4).
+ *
+ * Three audiences, three DTOs: a member sees their own rows, an administrator sees the same
+ * rows plus ownership, and a client sees the compact discovery index. None of them ever
+ * carries a share token, a share hash or another member's identity beyond a display name.
+ */
+import type { AgentConfig } from '@/lib/agent/config';
+import type { AgentTier } from '@/lib/agent/types';
+import { unitsOf } from '@/lib/agent/text';
+import { renderSkillCards } from '@/lib/agent/skills/render';
+import type {
+  Skill,
+  SkillFile,
+  SkillImportJob,
+  SkillRevision,
+  SkillShare,
+  SkillStatus,
+} from '@/lib/agent/skills/types';
+
+/** The sub-pools against the envelope budget (spec SK 5.6). */
+export interface PoolWarning {
+  sum: number;
+  total: number;
+}
+
+export interface SkillReasonDto {
+  code: string;
+  label: string;
+}
+
+/** "Would this skill ride along right now" - only the reasons that do not depend on a request. */
+export interface SkillApplicabilityDto {
+  applies: boolean;
+  reasons: SkillReasonDto[];
+  models: string[] | null;
+  tiers: string[] | null;
+}
+
+export interface SkillListItemDto {
+  id: string;
+  scope: 'user' | 'platform';
+  ownerUserId: string | null;
+  slug: string;
+  name: string;
+  description: string;
+  when: string;
+  status: SkillStatus;
+  enabled: boolean;
+  pinned: boolean;
+  shareState: Skill['shareState'];
+  source: Skill['source'];
+  license: string | null;
+  tags: string[];
+  models: string[] | null;
+  tiers: string[] | null;
+  version: number;
+  bytes: number;
+  units: { full: number; compact: number };
+  files: number;
+  servedCount: number;
+  fetchedCount: number;
+  createdAt: number;
+  updatedAt: number;
+  publishedAt: number | null;
+  archivedAt: number | null;
+  applicable: SkillApplicabilityDto;
+}
+
+export interface SkillAdminListItemDto extends SkillListItemDto {
+  createdBy: string;
+  publishedBy: string | null;
+  ownerName: string | null;
+}
+
+export interface SkillFileDto {
+  path: string;
+  bytes: number;
+  sha256: string;
+}
+
+export interface SkillRevisionDto {
+  revision: number;
+  name: string;
+  actor: SkillRevision['actor'];
+  note: string;
+  bytes: number;
+  createdAt: number;
+}
+
+export interface SkillShareDto {
+  id: string;
+  hint: string;
+  expiresAt: number;
+  maxUses: number | null;
+  uses: number;
+  revokedAt: number | null;
+  lastUsedAt: number | null;
+  createdAt: number;
+}
+
+export interface SkillDetailDto extends SkillListItemDto {
+  body: string;
+  frontmatter: Record<string, unknown>;
+  sourceUrl: string | null;
+  filesIndex: SkillFileDto[];
+  revisions: SkillRevisionDto[];
+  shares: SkillShareDto[];
+}
+
+export interface SkillAdminDetailDto extends SkillDetailDto {
+  createdBy: string;
+  publishedBy: string | null;
+  ownerName: string | null;
+}
+
+export interface SkillOfferDto {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  when: string;
+  ownerUserId: string | null;
+  ownerName: string | null;
+  shareState: Skill['shareState'];
+  status: SkillStatus;
+  version: number;
+  updatedAt: number;
+  bodyPreview: string;
+}
+
+export interface SkillCapsDto {
+  skills: number;
+  skillsCap: number;
+  platform: number;
+  platformCap: number;
+  pinned: number;
+  pinnedCap: number;
+  bytes: number;
+}
+
+export interface SkillFastModelDto {
+  label: string | null;
+}
+
+export interface SkillSettingsDto {
+  config: AgentConfig['skill'];
+  poolWarning: PoolWarning | null;
+  caps: SkillCapsDto;
+  fastModel: SkillFastModelDto;
+}
+
+export interface SkillDryRunPickDto {
+  id: string;
+  slug: string;
+  name: string;
+  when: string;
+  score: number;
+  pinned: boolean;
+  units: { full: number; compact: number };
+}
+
+export interface SkillDryRunDto {
+  picks: SkillDryRunPickDto[];
+  excluded: { id: string; slug: string; name: string; reason: string }[];
+  units: number;
+  wouldInject: boolean;
+  topK: number;
+  budgetUnits: number;
+}
+
+export interface SkillStatsDayDto {
+  day: string;
+  skillId: string;
+  slug: string | null;
+  hints: number;
+  fetched: number;
+  unmet: number;
+}
+
+export interface SkillStatsDto {
+  days: SkillStatsDayDto[];
+  totals: { hints: number; fetched: number; unmet: number };
+  top: { skillId: string; slug: string | null; name: string | null; hints: number; fetched: number }[];
+}
+
+export interface SkillImportDto {
+  id: string;
+  url: string;
+  urlHost: string;
+  status: SkillImportJob['status'];
+  sourceChars: number;
+  fetchedBytes: number;
+  contentType: string | null;
+  draft: SkillImportJob['draft'];
+  modelLabel: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  createdAt: number;
+  updatedAt: number;
+  finishedAt: number | null;
+}
+
+export interface SkillClientItemDto {
+  slug: string;
+  name: string;
+  description: string;
+  when: string;
+  tags: string[];
+  version: number;
+  scope: 'user' | 'platform';
+  units: number;
+}
+
+/** The reasons a member sees in "why is this not used", in the order the gates run. */
+export function applicabilityOf(
+  skill: Skill,
+  context: { isAdmin: boolean; tier: AgentTier; masterEnabled: boolean },
+): SkillApplicabilityDto {
+  const reasons: SkillReasonDto[] = [];
+  if (!context.masterEnabled) reasons.push({ code: 'master_off', label: 'the skill layer is switched off' });
+  if (skill.status !== 'published') reasons.push({ code: 'status', label: `status is ${skill.status}` });
+  if (!skill.enabled) reasons.push({ code: 'disabled', label: 'this skill is switched off' });
+  if (skill.models !== null && skill.models.length > 0) {
+    reasons.push({ code: 'model_scope', label: `only for ${skill.models.length} model(s)` });
+  }
+  if (!context.isAdmin && skill.tiers !== null && !skill.tiers.includes(context.tier)) {
+    reasons.push({ code: 'tier', label: `not for the ${context.tier} plan` });
+  }
+  return {
+    applies: reasons.every((reason) => reason.code === 'model_scope'),
+    reasons,
+    models: skill.models,
+    tiers: skill.tiers,
+  };
+}
+
+export function toSkillListItem(
+  skill: Skill,
+  context: { isAdmin: boolean; tier: AgentTier; masterEnabled: boolean; files: number },
+): SkillListItemDto {
+  const cards = renderSkillCards({
+    slug: skill.slug,
+    name: skill.name,
+    version: skill.revision,
+    whenToUse: skill.whenToUse,
+    description: skill.description,
+    body: skill.body,
+    more: null,
+  });
+  return {
+    id: skill.id,
+    scope: skill.scope,
+    ownerUserId: skill.ownerUserId,
+    slug: skill.slug,
+    name: skill.name,
+    description: skill.description,
+    when: skill.whenToUse,
+    status: skill.status,
+    enabled: skill.enabled,
+    pinned: skill.pinned,
+    shareState: skill.shareState,
+    source: skill.source,
+    license: skill.license,
+    tags: skill.tags,
+    models: skill.models,
+    tiers: skill.tiers,
+    version: skill.revision,
+    bytes: skill.bytes,
+    units: { full: unitsOf(cards.full), compact: unitsOf(cards.compact) },
+    files: context.files,
+    servedCount: skill.servedCount,
+    fetchedCount: skill.fetchedCount,
+    createdAt: skill.createdAt,
+    updatedAt: skill.updatedAt,
+    publishedAt: skill.publishedAt,
+    archivedAt: skill.archivedAt,
+    applicable: applicabilityOf(skill, context),
+  };
+}
+
+export function toSkillAdminListItem(
+  skill: Skill,
+  context: { isAdmin: boolean; tier: AgentTier; masterEnabled: boolean; files: number; ownerName: string | null },
+): SkillAdminListItemDto {
+  return {
+    ...toSkillListItem(skill, context),
+    createdBy: skill.createdBy,
+    publishedBy: skill.publishedBy,
+    ownerName: context.ownerName,
+  };
+}
+
+export function toSkillFileDto(file: Pick<SkillFile, 'path' | 'bytes' | 'sha256'>): SkillFileDto {
+  return { path: file.path, bytes: file.bytes, sha256: file.sha256 };
+}
+
+export function toSkillRevisionDto(revision: SkillRevision): SkillRevisionDto {
+  return {
+    revision: revision.revision,
+    name: revision.name,
+    actor: revision.actor,
+    note: revision.note,
+    bytes: Buffer.byteLength(revision.body, 'utf8'),
+    createdAt: revision.createdAt,
+  };
+}
+
+export function toSkillShareDto(share: SkillShare): SkillShareDto {
+  return {
+    id: share.id,
+    hint: share.tokenHint,
+    expiresAt: share.expiresAt,
+    maxUses: share.maxUses,
+    uses: share.uses,
+    revokedAt: share.revokedAt,
+    lastUsedAt: share.lastUsedAt,
+    createdAt: share.createdAt,
+  };
+}
+
+export function toSkillDetail(
+  skill: Skill,
+  context: { isAdmin: boolean; tier: AgentTier; masterEnabled: boolean },
+  extra: { files: SkillFile[]; revisions: SkillRevision[]; shares: SkillShare[] },
+): SkillDetailDto {
+  return {
+    ...toSkillListItem(skill, { ...context, files: extra.files.length }),
+    body: skill.body,
+    frontmatter: skill.frontmatter,
+    sourceUrl: skill.sourceUrl,
+    filesIndex: extra.files.map(toSkillFileDto),
+    revisions: extra.revisions.map(toSkillRevisionDto),
+    shares: extra.shares.map(toSkillShareDto),
+  };
+}
+
+export function toSkillAdminDetail(
+  skill: Skill,
+  context: { isAdmin: boolean; tier: AgentTier; masterEnabled: boolean },
+  extra: {
+    files: SkillFile[];
+    revisions: SkillRevision[];
+    shares: SkillShare[];
+    ownerName: string | null;
+  },
+): SkillAdminDetailDto {
+  return {
+    ...toSkillDetail(skill, context, extra),
+    createdBy: skill.createdBy,
+    publishedBy: skill.publishedBy,
+    ownerName: extra.ownerName,
+  };
+}
+
+export function toSkillClientItem(skill: Skill): SkillClientItemDto {
+  const cards = renderSkillCards({
+    slug: skill.slug,
+    name: skill.name,
+    version: skill.revision,
+    whenToUse: skill.whenToUse,
+    description: skill.description,
+    body: skill.body,
+    more: null,
+  });
+  return {
+    slug: skill.slug,
+    name: skill.name,
+    description: skill.description,
+    when: skill.whenToUse,
+    tags: skill.tags,
+    version: skill.revision,
+    scope: skill.scope,
+    units: unitsOf(cards.full),
+  };
+}
+
+export function toSkillImportDto(job: SkillImportJob): SkillImportDto {
+  return {
+    id: job.id,
+    url: job.url,
+    urlHost: job.urlHost,
+    status: job.status,
+    sourceChars: job.sourceChars,
+    fetchedBytes: job.fetchedBytes,
+    contentType: job.contentType,
+    draft: job.draft,
+    modelLabel: job.modelLabel,
+    inputTokens: job.inputTokens,
+    outputTokens: job.outputTokens,
+    errorCode: job.errorCode,
+    errorMessage: job.errorMessage,
+    createdAt: job.createdAt,
+    updatedAt: job.updatedAt,
+    finishedAt: job.finishedAt,
+  };
+}
+
+/**
+ * Sub-pools that exceed the envelope budget: the settings page shows one line and one
+ * suggested correction, and never saves it by itself (spec SK 5.6).
+ */
+export function skillPoolWarningOf(config: AgentConfig): PoolWarning | null {
+  const sum =
+    config.memory.contextBudgetUnits +
+    config.gene.contextBudgetUnits +
+    config.guidance.budgetUnits +
+    config.capability.budgetUnits +
+    config.skill.budgetUnits;
+  const total = config.inject.totalBudgetUnits;
+  return sum > total ? { sum, total } : null;
+}

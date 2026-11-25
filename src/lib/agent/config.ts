@@ -13,6 +13,18 @@ import {
 export const AGENT_CONFIG_KEY = 'agent_config';
 const CACHE_MS = 2000;
 
+/**
+ * Platform skill library (spec SK 5.6): off by default, so an upgrade changes nothing.
+ * `budgetUnits` is the card sub-pool, `retrieveTopK` the hard card ceiling, `bodyMaxUnits`
+ * the size above which a card is demoted from `full` to `compact`.
+ */
+export interface SkillConfig {
+  enabled: boolean;
+  budgetUnits: number;
+  retrieveTopK: number;
+  bodyMaxUnits: number;
+}
+
 /** Capability awareness (spec CA 7.5): off by default, so an upgrade changes nothing. */
 export interface CapabilityConfig {
   enabled: boolean;
@@ -93,6 +105,7 @@ export interface AgentConfig {
   /** Organization guidance (spec P3-5.3): off by default, so upgrading changes nothing. */
   guidance: { enabled: boolean; budgetUnits: number; retrieveTopK: number };
   capability: CapabilityConfig;
+  skill: SkillConfig;
   breaker: { maxConsecutiveFailures: number; cooldownSec: number };
   quotas: { fastCallsPerUserPerDay: number; learnPerUserPerDay: number };
   retention: { runsDays: number };
@@ -141,6 +154,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     menu: { enabled: true, maxIds: 3, minCjkChars: 3, minChars: 8 },
     failureRecovery: { enabled: true, muteTurns: CAPABILITY_LIMITS.waitMuteTurns, escalate: true },
   },
+  skill: { enabled: false, budgetUnits: 900, retrieveTopK: 2, bodyMaxUnits: 1400 },
   breaker: { maxConsecutiveFailures: 5, cooldownSec: 300 },
   quotas: { fastCallsPerUserPerDay: 300, learnPerUserPerDay: 20 },
   retention: { runsDays: 30 },
@@ -221,6 +235,15 @@ function clampGuidance(raw: Rec, d: AgentConfig['guidance']): AgentConfig['guida
     enabled: bool(raw.enabled, d.enabled),
     budgetUnits: int(raw.budgetUnits, d.budgetUnits, 0, 2000),
     retrieveTopK: int(raw.retrieveTopK, d.retrieveTopK, 0, 5),
+  };
+}
+
+function clampSkill(raw: Rec, d: SkillConfig): SkillConfig {
+  return {
+    enabled: bool(raw.enabled, d.enabled),
+    budgetUnits: int(raw.budgetUnits, d.budgetUnits, 0, 2000),
+    retrieveTopK: int(raw.retrieveTopK, d.retrieveTopK, 0, 5),
+    bodyMaxUnits: int(raw.bodyMaxUnits, d.bodyMaxUnits, 200, 2000),
   };
 }
 
@@ -346,6 +369,7 @@ function clampAgentConfigFields(input: unknown, base: AgentConfig): AgentConfig 
     },
     guidance: clampGuidance(rec(raw.guidance), base.guidance),
     capability: clampCapability(rec(raw.capability), base.capability),
+  skill: clampSkill(rec(raw.skill), base.skill),
     breaker: {
       maxConsecutiveFailures: int(breaker.maxConsecutiveFailures, base.breaker.maxConsecutiveFailures, 2, 20),
       cooldownSec: int(breaker.cooldownSec, base.breaker.cooldownSec, 30, 3600),

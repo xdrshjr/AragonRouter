@@ -44,6 +44,35 @@ function makeLlmExample(protocol: 'openai' | 'anthropic', stream: boolean): DocE
 
 export const LLM_OPERATIONS: readonly DocOperation[] = [
   {
+    /**
+     * The platform skill library's discovery surface: the gateway hands the Agent the procedures
+     * it would otherwise have to install locally (README §20). Two operations, both keyed.
+     */
+    id: 'skills-index', method: 'GET', path: '/api/v1/skills', auth: 'key', fields: [],
+    successStatuses: [200], responseType: 'application/json',
+    sourcePath: 'src/app/api/v1/skills/route.ts',
+    examples: [{ id: 'skills-list', titleKey: 'docs.example.json', method: 'GET',
+      path: '/api/v1/skills', responseKind: 'json', workflowKind: 'request',
+      successStatuses: [200], responseContentTypes: ['application/json'],
+      responseExample: { object: 'list', has_more: false, data: [{ slug: 'report-weekly',
+        name: 'Weekly report', description: 'Writes the weekly report from the template',
+        when: 'the user asks for the weekly report', tags: ['writing'], version: 3,
+        scope: 'platform', units: 412 }] },
+      noteKeys: ['docs.skills.body', 'docs.skills.headers'] }],
+  },
+  {
+    id: 'skill-full', method: 'GET', path: '/api/v1/skills/{slug}', auth: 'key', fields: [],
+    successStatuses: [200, 304], responseType: 'text/markdown',
+    sourcePath: 'src/app/api/v1/skills/[slug]/route.ts',
+    examples: [{ id: 'skill-markdown', titleKey: 'docs.example.binary', method: 'GET',
+      path: '/api/v1/skills/{slug}', pathParameters: { slug: 'ARAGON_SKILL_SLUG' },
+      responseKind: 'binary', workflowKind: 'request',
+      successStatuses: [200], responseContentTypes: ['text/markdown'],
+      headers: { 'If-None-Match': '"0123456789abcdef"' },
+      noteKeys: ['docs.skills.body', 'docs.skills.segment'] }],
+  },
+
+  {
     id: 'models', method: 'GET', path: '/api/v1/models', auth: 'key', fields: [],
     successStatuses: [200], responseType: 'application/json',
     sourcePath: 'src/app/api/v1/models/route.ts',

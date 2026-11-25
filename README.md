@@ -165,7 +165,10 @@ Skill 的 `.local/credentials.json`；无需另设环境变量。调用工具
 | [14. 机场节点池与出网 Egress](#14-机场节点池与出网-egress) | 订阅导入、机场/节点树、健康体检、出网引擎与同步报告 |
 | [15. 界面语言与中英双语](#15-界面语言与中英双语i18n) | 中文优先的语序、语言 Cookie、Header 三个动作按钮的几何规格、词典结构、如何加一门语言与已知限制 |
 | [16. AI 媒体能力](#16-ai-媒体能力图片--视频--语音--检索) | 六个能力、三级模型与就绪度、三层测试、客户侧 API 速查、28 个错误码、安全模型、17 个环境变量、加一家上游的配方、主备部署 |
+| [17. RSI进化](#17-rsi进化反思--基因--记忆) | 反思 / 基因 / 记忆、信封与预算、能力感知、私有数据的边界 |
 | [18. 订阅与支付](#18-订阅与支付四档套餐--模拟支付--zpay) | 四档套餐、默认模拟支付（上线前先切真实支付）、ZPay 接入与自检清单、套餐如何限制 API 调用、回填与回滚 |
+| [19. 落地页与 RSI进化 命名](#19-落地页与-rsi进化-命名) | 站点根路径的页面、视觉资产流水线与命名迁移 |
+| [20. 技能库](#20-技能库) | 平台侧技能（SKILL）：尾部卡片、客户端发现面、上传与网页导入、共享与分享链接、设置与排障 |
 
 ---
 
@@ -1162,7 +1165,7 @@ IPv4 映射 IPv6 都被拒绝，且只要解析结果里有一个被拒地址就
 | 角色 | 怎么来的 | 能做什么 | 不能做什么 |
 | --- | --- | --- | --- |
 | 游客（无会话） | 默认状态，没有登录 | 可直接阅读 `/console/docs`；其余 `/console/**` 显示外壳与「登录后查看」遮罩，受保护操作弹出登录框 | 读不到账号或管理面板数据；所有 `/api/admin/**` 一律 `401` |
-| `member` | 自助注册（`POST /api/auth/register`）或被管理员创建 | 登录、看控制台外壳、改自己的口令（`POST /api/auth/password`）、在 `/console/my-keys` 管理**自己**的客户端 key；六个页面里五个读的是 `/api/me/**`（作用域恒为本人）：`/console`（自己的用量）、`/console/logs`（自己的请求）、`/console/models`（**我能用的模型**，含 `Route / aggregate` 徽标）、`/console/my-keys`、`/console/settings`（只读）；第六个 `/console/media`（创作室，§16）调用 `/api/v1/capabilities` 与 `/api/v1/media/**`（会话 Cookie 认证）并读 `/api/me/media/**`，同样只见本人的产物与任务；第七个 `/console/agent`（RSI进化，§17）读 `/api/me/agent/**`，只管本人的基因、记忆与活动；第八个 `/console/billing`（订阅与账单，§18）读 `/api/me/subscription` 与 `/api/me/orders`，只管本人的套餐、用量与订单；默认 `basic` 档，能调的模型与对外模型名都由档位决定 | 调不动 `/api/admin/**`（`403`）；侧边栏看不到 API keys、Providers、Routes 与 Users 入口，直接访问 `/console/keys`、`/console/providers`、`/console/routes`、`/console/capabilities`、`/console/airports`、`/console/users`、`/console/intelligence`、`/console/subscriptions` 会显示「需要管理员权限」遮罩 |
+| `member` | 自助注册（`POST /api/auth/register`）或被管理员创建 | 登录、看控制台外壳、改自己的口令（`POST /api/auth/password`）、在 `/console/my-keys` 管理**自己**的客户端 key；六个页面里五个读的是 `/api/me/**`（作用域恒为本人）：`/console`（自己的用量）、`/console/logs`（自己的请求）、`/console/models`（**我能用的模型**，含 `Route / aggregate` 徽标）、`/console/my-keys`、`/console/settings`（只读）；第六个 `/console/media`（创作室，§16）调用 `/api/v1/capabilities` 与 `/api/v1/media/**`（会话 Cookie 认证）并读 `/api/me/media/**`，同样只见本人的产物与任务；第七个 `/console/agent`（RSI进化，§17）读 `/api/me/agent/**`，只管本人的基因、记忆与活动；第八个 `/console/billing`（订阅与账单，§18）读 `/api/me/subscription` 与 `/api/me/orders`，只管本人的套餐、用量与订单；第九个 `/console/skills`（技能库，§20）读 `/api/me/skills/**`，维护本人技能库并把已发布的提交给管理员审核；默认 `basic` 档，能调的模型与对外模型名都由档位决定 | 调不动 `/api/admin/**`（`403`）；侧边栏看不到 API keys、Providers、Routes 与 Users 入口，直接访问 `/console/keys`、`/console/providers`、`/console/routes`、`/console/capabilities`、`/console/airports`、`/console/users`、`/console/intelligence`、`/console/subscriptions` 会显示「需要管理员权限」遮罩 |
 | `admin` | 首次启动用 `ADMIN_PASSWORD` 建出的 `admin` 账号，或被另一个管理员提权 | 全部管理动作：账号与注册开关、模型目录与档位矩阵、**模型路由（虚拟模型）与目标池**、上游与 Key；不受档位限制 | 不能停用/降级/删除自己；不能让实例失去最后一个可用管理员（服务端一律 `400`） |
 
 字段规则（服务端是唯一权威，前端只是提前拦一遍）：
@@ -2838,7 +2841,7 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 
 ### 19.4 不做什么（以及为什么）
 
-- **不加 `NAV_ITEMS` 条目**：条目数被四处测试钉死为 18，落地页也不需要进侧栏。
+- **不加 `NAV_ITEMS` 条目**：条目数被四处测试钉死（本轮起为 19，技能库 §20 占用第 19 项），落地页也不需要进侧栏。
 - **不做 CMS / 后台可编辑文案**：文案是 i18n 字典的一部分，编译期校验；给营销页开一张表是过度设计。
 - **不做 A/B、埋点、第三方分析脚本**：本项目的定位是「数据留在自己机器上」，页面也不发起任何第三方请求。
 - **不加 REST / WebSocket / CLI 接口**：落地页唯一的服务端入口是页脚语言的 Server Action（`src/i18n/locale-action.ts`，HTTP 上就是「向当前路由 POST 一个 action id」），没有新增路由。将来要加邮件订阅，那是另一轮 + 一张表 + 一个端点。
@@ -2860,3 +2863,181 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
   本轮没有迁移、没有新环境变量、没有新表。
 
 ---
+
+---
+
+## 20. 技能库
+
+**解决的问题**：客户端的 Agent（Claude Code / Codex / Cline / Cursor）各自装一遍 `SKILL.md`，每台机器再装一遍，
+团队里谁都不共享。而网关看得见每一次 LLM 调用，却无法把「这件事该怎么做」送到那一次调用里。
+本轮把技能变成**平台侧一等公民**：转发时以紧凑卡片追加在尾部信封里，拿不到卡片的客户端仍可用 `ar-` Key
+主动拉取完整技能——**用户侧不需要安装任何 Skill**。
+
+设计契约：`docs/plans/platform-skill-library/spec.md`（v2）；领域层：`src/lib/agent/skills/`；页面：`/console/skills`。
+
+### 20.1 三条使用路径
+
+| 层级 | 触发 | 载体 | 体量 | 客户端需要什么 |
+| --- | --- | --- | --- | --- |
+| **L1 卡片（被动）** | 每次请求，相关度命中 | 尾部信封 `<aragon_skills v="sk-v1">` | 单卡 ≤ 1400 单位；默认子池 900 单位 | 无（不需要 shell，也不需要快速模型） |
+| **L2 摊开（主动）** | Agent 自己判断需要完整步骤 | `GET /api/v1/skills/{slug}` → `text/markdown` | ≤ 64 KiB（正文 ≤ 20000 字符 + 附件索引） | 能发 HTTP 且持 `ar-` Key（客户端本来就有） |
+| **L3 人读（控制台）** | 成员 / 管理员维护与审核 | `/console/skills` 抽屉与编辑器 | 全文 + 附件 | 浏览器会话 |
+
+L1 之所以必须「自己够用」：多数客户端读不到自己的 Key，只能看到信封里的文字，所以紧凑卡里放的是
+`when`（触发条件）+ 3~5 个步骤动词短语 + 一行 `more:`（完整文本入口，能解析出对外 Origin 时给绝对地址，
+否则给相对路径）。卡片里的全部动态值都过 `singleLine()` + `escapeFence()`，slug 另过
+`^[a-z0-9][a-z0-9-]{1,63}$` 白名单。
+
+### 20.2 注入：默认全关，全关即现状
+
+- **三层总闸**：`AGENT_LAYER=off`（最高级）、`agent_config.enabled`、「技能」总开关 `agent_config.skill.enabled`
+  （默认 **false**）。三者任一成立，发给上游的请求体、返回给客户端的响应头与日志行与引入本功能之前**逐字节相同**，
+  且不写任何技能表。
+- **每次请求的开关**：`x-aragon-skills: off` 只关本次技能；`x-aragon-skills: slug-a,slug-b` **只提升排序**
+  （最多 3 个，仍受 `enabled` / 状态 / 作用域 / `tiers_json` / `models_json` / `retrieveTopK` / 预算约束，
+  不存在或别人的 slug 静默忽略，不做存在性预言机）。`x-aragon-agent: off` 是整层总闸，命中时连该头都不读。
+- **成员自己的开关**：`/console/agent` 的「技能」一行（`PATCH /api/me/agent/prefs {"skillUse":false}`）；
+  它与其它偏好写在同一条 `INSERT ... ON CONFLICT` 里，所以**再改别的偏好不会把它重置**。
+- **信封**：技能段插在 `<aragon_capabilities>` 之后、`<agent_notice>` 之前，既有段落的相对顺序与字节不变；
+  版本标签按固定顺序追加 `+org` → `+cap` → `+sk`（因此 `skill=false` 的四种组合与上一版逐字相同）。
+- **预算**：`review → capability → skill → guidance → 置顶记忆 → 基因正文 → 相关记忆 → 基因一行`。
+  技能子池排在能力卡之后、指引之前，并且**先为置顶记忆预留**；一条技能先试完整卡，超 `bodyMaxUnits`
+  或放不下就降紧凑卡，**仍放不下则整条跳过**并记 `degraded{kind:'skill'}`——从不截断半条。
+- **失败不打扰**：选择、渲染、缓存、统计任一失败 → 照常转发、照常 2xx，只记 `skill_error` 与一行 `console.error`。
+
+### 20.3 发现面（给客户端）
+
+```
+GET /api/v1/skills
+  x-api-key: ar-…            （或 Authorization: Bearer ar-…）
+  ?q=周报&limit=20
+→ 200 { "object": "list",
+        "data": [{ "slug":"report-weekly", "name":"周报（公司模板）",
+                   "description":"按公司模板写周报", "when":"用户要求写周报",
+                   "tags":["写作"], "version":3, "scope":"platform", "units":412 }],
+        "has_more": false }
+```
+
+`units` 是该技能**完整卡**的单位数，让客户端自己判断要不要摊开。过滤规则：`enabled=1` 且 `status='published'`，
+`tiers_json`（非管理员）与 `models_json` 匹配；系统级 Key（`owner_user_id IS NULL`）只看到平台库。
+
+```
+GET /api/v1/skills/report-weekly
+→ 200 text/markdown; charset=utf-8
+  ETag: "<sha256 前 16 位>"   Cache-Control: private, max-age=60
+→ 404 {"error":{"message":"skill not found","code":"SKILL_NOT_FOUND"}}
+```
+
+**别人的私有技能与不存在的 slug 返回完全相同的 404**。`If-None-Match` 命中回 `304`，200 与 304 各计一次 `fetched`
+（都是真实的「要看」）。正文含 frontmatter 与 body，**不含** owner、内部 id 与统计。
+
+### 20.4 控制台 `/console/skills`
+
+- **成员工作台**：工具栏（`/` 聚焦搜索、状态 / 来源筛选、排序、视图切换）+ 列表 + 空状态三个入口
+  （从网页导入 / 上传 `SKILL.md` / 手写一个）。抽屉六个页签：概览 · 内容 · 附件 · 版本 · 作用域 · 统计；
+  `Esc` 关抽屉、`Cmd/Ctrl+Enter` 保存、每个开关带 `aria-label`（含技能名）。
+- **管理员面板**五个页签：
+  - **平台库**：平台技能（全员可用，按模型与档位收窄）、所有者筛选、批量启停、导出 / 导入；
+  - **共享队列**：成员「提交到平台」的已发布技能，并排 diff 预览，采纳或**带理由**拒绝；
+  - **设置**：总闸、子池单位、每次张数、单卡上限、快速模型状态、容量看板（条数与字节）、`poolWarning`
+    （当记忆 + 基因 + 指引 + 能力 + 技能子池之和超过总预算时给一句提示与一键建议，只填表单不自动保存）；
+  - **试算**：「模型 + 档位 + 一句话」→ 哪些技能会生效、其余为什么没生效。它调用的是**与真实请求同一个**
+    `explainSkills`，所以试算与线上不会给出两种答案；
+  - **统计**：7 / 30 / 90 天的 `hints` / `fetched` / `unmet`（内联 SVG 柱状图，不引图表库），样本 < 30 显示「样本不足」。
+- **置顶是优先级，不是豁免**：一次最多 `retrieveTopK` 张卡（默认 2），而置顶上限是 3，所以默认情况下第 3 条置顶不会进场。
+  设置页与技能详情都写着这句话。
+- 文案原则：不承诺未验证的结果（不写「提升 30% 准确率」），只写机制——何时送达、送达什么、怎么关掉。
+
+### 20.5 上传、网页导入与共享
+
+- **上传**：`POST /api/me/skills/upload {filename, content}`，**JSON 文本**而不是 multipart（仓库没有 multipart 先例，
+  也不为它新写解析与上限）。服务端用 `readCappedBytes` 读原始字节（≤ 64 KiB），再 `TextDecoder{fatal:true}` 严格解码，
+  **非 UTF-8 即 400**（不能用 `readCappedText`：它已经用有损 `toString('utf8')` 把非法字节换成 U+FFFD，之后再判永远不报错）。
+  解析 `---` frontmatter（`name` / `description` / `version` / `license` / `metadata.*` / `allowed-tools`）与正文，
+  返回 `{draft, warnings}`——**不落库**，用户在编辑器里确认后才保存。
+- **网页导入**（平台 Agent 参与）：`POST /api/me/skills/imports {url}` → 202 + job id，然后**在响应之后**跑
+  「抓取 → 抽正文 → 快速模型编译 → 校验」。抓取用 `fetchWithGuard`（`allowPrivate:false`、重定向 ≤ 2 且逐跳复检、
+  响应头 12 s + 正文 20 s 超时、≤ 256 KiB），出网走 `SKILL_DIRECT_PLAN`（**服务器直连，不接机场**）；
+  编译用 `callFastModelUnguarded`（一次导入失败不该暂停全站反思），提示词版本 `skill-compile-v1-2026-11`。
+  失败分类：`url_rejected` / `fetch_failed` / `fetch_too_large` / `unsupported_content_type` / `no_fast_model` /
+  `model_failed` / `model_invalid_output` / `secret_detected` / `tag_rejected` / `timeout` / `interrupted`。
+  **导入是快照，之后永不重新抓取**；结果一律是 **draft**，不自动发布。
+  设置页未配快速模型时 `POST` 直接 `503 SKILL_IMPORT_UNAVAILABLE`，消息里写去处（`/console/intelligence` 的快速模型页）；
+  当天的快速模型额度已用尽时 `POST` 直接 `409 SKILL_LIMIT_REACHED`（**不排队**——一单注定编译不了的任务，排队只会让人等一个可预知的失败），
+  取消一单尚未调用模型的导入会把那一天的那次额度退回。
+- **提交与采纳**：成员对**已发布**的技能点「提交到平台」（`share_state: none → offered`）；管理员采纳会**复制**成
+  `scope='platform'` 的新行（文案如实说明「此后属主编辑原技能不会影响平台副本」，附件不复制），拒绝必须写理由（≤ 200 字符）。
+- **分享链接**：`arsk_<32hex>`，明文**只在铸造响应里出现一次**，库里只有 `sha256` 与末四位提示；
+  TTL ≤ 30 天、可限次（≤ 1000）、可吊销；读取路由 `GET /api/skills/share/{token}` 是公开的，只回已发布技能的 Markdown
+  （`no-store`、`no-referrer`、`noindex`、**不含附件**）；过期 / 吊销 / 次数用尽 / 已归档 / 不存在一律**同一个 404**。
+
+### 20.6 排障对照表
+
+| 现象 | 先看什么 |
+| --- | --- |
+| 响应头没有 `skill=n` | 总闸（`skill.enabled`）、`AGENT_LAYER`、技能状态是否 `published`、`enabled` 是否为 1、`tiers_json` / `models_json` 是否把它挡住了、`x-aragon-skills` 是不是 `off`、预算是否太小 |
+| 有卡片但 Agent 不照着做 | `fetched` 是否为 0（说明它没去拉全文），以及卡片 `steps` 是否够具体（20 步流程只能靠 L2） |
+| 成员说自己关了技能但还在注入 | `agent_user_prefs.skill_use` 是否为 0（本轮修过一个「只读不写」的坑：偏好链 6 处 + 白名单 + `prefsDto` + 控制台开关，缺一处就存不下来） |
+| 导入一直失败 | 快速模型是否配置（`/console/intelligence`）、目标 URL 是否被 SSRF 规则拒、站点是否被墙（导入不接机场） |
+| 「我置顶了却没生效」 | `retrieveTopK` 是硬闸，置顶只是排序优先；默认 2 张卡，第 3 条置顶不会进场 |
+| 技能保存报 `SKILL_SECRET_DETECTED` | 正文里有像密钥的串（含「40 位以上不透明串」规则），示例请用 `sk-xxxx` 占位符 |
+
+### 20.7 权限、上限与错误码
+
+| 面 | 游客 | 成员 | 管理员 |
+| --- | --- | --- | --- |
+| `/console/skills` | 遮罩 | 自己的库 | 平台库 + 共享队列 + 设置 + 试算 + 统计 |
+| `/api/me/skills/**` | 401 | 本人作用域 | 本人作用域（管他人走 admin 面） |
+| `/api/admin/skills/**` | 401 | 403 | 全部 |
+| `GET /api/v1/skills{,/{slug}}` | 需 `ar-` Key | 按档位 / 模型过滤 | 不过滤 |
+| `GET /api/skills/share/{token}` | 有效 token 即可 | 同左 | 同左 |
+
+上限：上传正文 64 KiB · 单技能正文 20000 字符 · 附件 8 个 / 单个 32 KiB / 合计 128 KiB · 个人 100 条 · 平台 300 条 ·
+置顶 3 条 · 版本保留 10 版 · 导入每人每日 20 次、并发 2、连续 3 次失败冷却 10 分钟 · 分享链接 ≤ 30 天且 ≤ 1000 次 ·
+聚合保留 180 天 · 索引缓存 60 s。
+
+错误码（`skills/errors.ts` 的 `SKILL_ERROR_STATUS` 是唯一事实来源，**与 `AGENT_ERROR_STATUS` 刻意不同表**）：
+`SKILL_VALIDATION` 400 · `SKILL_TAG_REJECTED` 400 · `SKILL_SECRET_DETECTED` 422 · `SKILL_NOT_FOUND` 404 ·
+`SKILL_CONFLICT` 409 · `SKILL_LIMIT_REACHED` 409 · `SKILL_PAYLOAD_TOO_LARGE` 413 · `SKILL_URL_REJECTED` 400 ·
+`SKILL_IMPORT_UNAVAILABLE` 503 · `SKILL_IMPORT_FAILED` 502 · `SKILL_DISABLED` 403。
+成员的越权一律 **404**，不返回 403。
+
+### 20.8 数据与回滚
+
+七张新表：`platform_skills` / `skill_revisions` / `skill_files` / `skill_events` / `skill_share_links` /
+`skill_import_jobs` / `skill_usage_daily`（表数 50 → **57**），外加一列增量列 `agent_user_prefs.skill_use`。
+路由处理器 174 → **202**，侧栏 18 → **19** 项。
+
+**回滚三步，任一即可**：① 关 `skill.enabled`（请求体、响应头、注入行立刻回到升级前，数据全部留着）；
+② `git revert` 代码（表与列都是增量的，旧代码不读它们，**无需删表**）；③ `AGENT_LAYER=off`（最高级总闸，下一个请求即生效）。
+已吊销的分享链接与已删除的技能在回滚后不会复活。
+
+### 20.9 已知限制（如实登记，不宣称已验证）
+
+- **L-SK-1 卡片容量**：紧凑卡只能给 3~5 条短语级步骤，20 步流程必须靠 L2；而部分客户端读不到自己的 Key，
+  做不到带 Key 的 HTTP 请求。
+- **L-SK-2 没有技能专用通行证**：本轮不复制媒体面的 `arp1.` HMAC 凭证，避免第二套凭证与第二套吊销语义。
+- **L-SK-3 检索是哈希近似**：256 维哈希向量 + 词法（中文二元组），没有嵌入模型；命中质量以「试算」页为准，不保证召回。
+- **L-SK-4 密钥筛查会误伤**：正文里贴真实的长哈希 / 长 ID 会被拒，示例请用占位符。
+- **L-SK-5 导入是快照**：网页更新后需重新导入；不做定时重抓。**正文会发给你配置的快速模型供应商**——这条也写在导入弹窗里。
+- **L-SK-6 单实例假设**：索引缓存、导入队列、冷却器都在进程内；多实例最坏是短时不一致，但**不会**跨用户串数据（隔离在 SQL 层）。
+- **L-SK-8 导入不接机场**：走服务器直连，被墙的文档站抓不到（报 `fetch_failed`）；好处是成员贴的 URL 不会用掉管理员的出口信誉。
+- **L-SK-7（未验证清单）**：① 真实客户端会不会照卡片去拉 `GET /api/v1/skills/{slug}`；② 真实上游是否接受新增的
+  `<aragon_skills>` 段落（仓库内只用桩响应验证过）；③ 真实快速模型对 `skill-compile-v1-2026-11` 的 JSON 遵守率；
+  ④ 真实网页的抽正文质量（本仓库只用离线 HTML 夹具）；⑤ 真实部署上 `Host` / `X-Forwarded-Proto` 能否正确推出 `more` 行的 Origin。
+  这五条**在本仓库内无法验证**，不得写成「已验证」。
+
+### 20.10 闸门与文件
+
+- 单测：`tests/unit/skills/**`（`frontmatter` / `validate` / `repository` / `select` / `render` / `budget-skill` /
+  `shares` / `import-source` / `import-compile` / `api/*`），全部用 `:memory:` 的真实 SQLite，不 mock 迁移与鉴权。
+- 热路径基准：`AGENT_BENCH=1 npx vitest run tests/unit/skills/skill-bench.test.ts` 打印三条路径的 p50/p95/p99；
+  常开断言只有一条——`skill.enabled=false` 时计划阶段即短路，不写卡片、不写 `s<n>`。技能开启后的增量**只打印、不做门禁**
+  （前两轮把目标定在 0.05 ms 未达成，不在同一噪声带里立新规矩）。
+  **本仓库实测（400 次，单位 ms，p50/p95/p99）**：全关 `0.072 / 0.271 / 0.412`；命中且索引缓存冷启动（含打分、卡片渲染与信封写入）
+  `0.617 / 1.132 / 4.103`，p95 比全关多 **+0.86 ms**；同一句再次命中（缓存热）`0.192 / 0.530 / 2.077`，p95 多 **+0.26 ms**。
+  这组数字只能说明「没有可观察的回归」，**不能**说明它在真实流量下的延迟，真实客户端与真实上游仍未验证（见 20.9 的 L-SK-7）。
+- 控制台：`tests/ui/skills/**`；计数契约：`tests/unit/toolchain.test.ts`（202）、`tests/unit/airport-api/inventory.test.ts`、
+  `tests/unit/media/api/admin-route-inventory.test.ts`、`tests/users-admin-ui/airports-readme-contract.test.ts`、
+  以及四处 `NAV_ITEMS` 长度断言（19）。
+- 领域层文件清单见 `.claude-index/index.md` 的 `src/lib/agent/skills/` 一节。

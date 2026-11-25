@@ -331,4 +331,21 @@ export const docs: Record<keyof typeof EnDocs, string> = {
   'docs.job.deadline': '网关达到截止时间，保留任务信息。',
   'docs.job.download': '产物未能落库，不伪造资产 URL。',
   'docs.job.invalid': '上游任务结果无法解析，保留错误及 id。',
+
+  'docs.skills.title': '平台技能',
+  'docs.skills.summary': '网关随你自己的请求送达的简短说明，客户端无需安装任何东西。',
+  'docs.skills.body':
+    'GET /api/v1/skills 列出这个 Key 可能收到的技能：平台技能库加上 Key 属主自己已发布的技能，' +
+    '再按档位、模型与 enabled 过滤。每条包含 slug、name、description、when、tags、version、scope 与 ' +
+    'units，其中 units 是完整卡的单位成本，客户端据此决定要不要展开。GET /api/v1/skills/{slug} 以 ' +
+    'text/markdown 返回一条技能，带 ETag 与一分钟私有缓存；请求带 If-None-Match 命中时回 304。' +
+    '两个调用都不消耗额度，别人的 slug 与不存在的 slug 返回完全相同的响应。',
+  'docs.skills.headers':
+    '两个请求头用来调整单次调用的送达。x-aragon-skills: off 只对这一次请求关闭技能——它只能降级，' +
+    '不能升级。x-aragon-skills: slug-a,slug-b 最多提升三条技能的排序；提升只改顺序，' +
+    'enabled、状态、作用域、档位、模型、张数上限与预算这些闸门照旧生效，未知 slug 会被静默忽略。',
+  'docs.skills.segment':
+    '技能确实随请求送达时，响应头 x-aragon-agent 会增加 skill=<n> 段，n 为放置的张数；' +
+    '原有各段的含义与顺序不变。请求日志把同样的放置记在 agent_applied 的 s<n> 段里。' +
+    '发送之前可以先用 GET /api/v1/agent 看这个 Key 会得到什么。',
 };

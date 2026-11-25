@@ -13,6 +13,11 @@ import { purgeMemoryTombstones } from '@/lib/agent/memory/repository';
 import { pendingReviews } from '@/lib/agent/reflection/pending';
 import { pruneRuns } from '@/lib/agent/runs';
 import { pruneUsage } from '@/lib/agent/usage';
+import { execute } from '@/lib/db';
+import { SKILL_LIMITS } from '@/lib/agent/limits';
+import { pruneShareLinks } from '@/lib/agent/skills/shares';
+import { pruneAllRevisions } from '@/lib/agent/skills/revisions';
+import { pruneFinishedJobs, pruneInterruptedJobs } from '@/lib/agent/skills/import/jobs';
 
 const BEAT_MS = 10 * 60_000;
 
@@ -31,6 +36,11 @@ export interface BeatResult {
   memoryTombstones: number;
   pendingSwept: number;
   genes: ReturnType<typeof runGeneMaintenance>;
+  skillRevisionsTrimmed: number;
+  skillSharesPruned: number;
+  skillImportsInterrupted: number;
+  skillImportsPruned: number;
+  skillUsagePruned: number;
 }
 
 /** One maintenance beat: retention, tombstones, gene upkeep, pending-review sweep, adoption. */
@@ -45,11 +55,27 @@ export function runMaintenanceBeat(now: number = Date.now()): BeatResult {
     adoptionRows: rollupAdoption(now),
     memoryTombstones: purgeMemoryTombstones(now),
     pendingSwept: pendingReviews().sweep(now),
+    skillRevisionsTrimmed: pruneSkillRevisions(),
+    skillSharesPruned: pruneShareLinks(now),
+    skillImportsInterrupted: pruneInterruptedJobs(now),
+    skillImportsPruned: pruneFinishedJobs(now),
+    skillUsagePruned: pruneSkillUsage(now),
     genes: runGeneMaintenance(now, {
       perUserCap: config.gene.perUserCap,
       staleDays: config.gene.staleDays,
     }),
   };
+}
+
+/** Keep the newest ten versions of every skill (spec SK 12.3). */
+function pruneSkillRevisions(): number {
+  return pruneAllRevisions(SKILL_LIMITS.revisionKeep);
+}
+
+/** Aggregates live 180 days: long enough for a quarter, short enough to stay small. */
+function pruneSkillUsage(now: number): number {
+  const cutoff = new Date(now - SKILL_LIMITS.usageRetentionDays * 86_400_000).toISOString().slice(0, 10);
+  return execute('DELETE FROM skill_usage_daily WHERE day < ?', [cutoff]).changes;
 }
 
 let beatTimer: ReturnType<typeof setInterval> | null = null;

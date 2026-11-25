@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS agent_user_prefs (
   disabled_reason TEXT,
   onboarded_at INTEGER,
   updated_at INTEGER NOT NULL,
-  capability_hints INTEGER NOT NULL DEFAULT 1 CHECK (capability_hints IN (0, 1))
+  capability_hints INTEGER NOT NULL DEFAULT 1 CHECK (capability_hints IN (0, 1)),
+  skill_use INTEGER NOT NULL DEFAULT 1 CHECK (skill_use IN (0, 1))
 );
 
 CREATE TABLE IF NOT EXISTS agent_genes (
@@ -226,6 +227,13 @@ export const AGENT_ADDITIVE_COLUMNS: readonly AgentAdditiveColumn[] = [
     table: 'agent_user_prefs',
     column: 'capability_hints',
     definition: 'capability_hints INTEGER NOT NULL DEFAULT 1 CHECK (capability_hints IN (0, 1))',
+  },
+  {
+    // Same shape as `capability_hints`: the DDL above serves a new database, this row the
+    // databases that already exist (spec SK P1-5 - both places, never only one).
+    table: 'agent_user_prefs',
+    column: 'skill_use',
+    definition: 'skill_use INTEGER NOT NULL DEFAULT 1 CHECK (skill_use IN (0, 1))',
   },
 ];
 

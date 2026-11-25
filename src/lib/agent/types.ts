@@ -63,7 +63,12 @@ export type SkipReason =
   | 'capability_failure_terminal'
   | 'capability_failure_silent'
   | 'capability_usage_trace'
-  | 'capability_usage_trace_error';
+  | 'capability_usage_trace_error'
+  /* ---- platform skill library (spec SK 7.6) ---- */
+  | 'skill_header_off'
+  | 'skill_error'
+  | 'skill_user_off'
+  | 'skill_master_off';
 
 /** Reasons that are written to the activity stream (everything else is only counted). */
 export const PERSISTED_SKIP_REASONS: readonly SkipReason[] = [
@@ -125,6 +130,12 @@ export interface AgentPlan {
    * member and model and `config.capability.enabled` is on. It does not need the fast model.
    */
   capability: boolean;
+  /**
+   * Skill cards ride along (spec SK 5.3): `skill.enabled` is on, the request did not send
+   * `x-aragon-skills: off`, and the member did not switch their own skills off. It never
+   * needs the fast model, reflection or the breaker.
+   */
+  skill: boolean;
   learning: { gene: LearningMode; memory: LearningMode };
   fast: ResolvedFastTarget | null;
   reflection: ReflectionSettings;

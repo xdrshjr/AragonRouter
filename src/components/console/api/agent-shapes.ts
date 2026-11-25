@@ -255,6 +255,7 @@ export function normalizePrefs(value: unknown): AgentPrefs {
     reflection: bool(raw.reflection, true),
     geneUse: bool(raw.geneUse, true),
     memoryUse: bool(raw.memoryUse, true),
+    skillUse: bool(raw.skillUse, true),
     geneLearning: learningOrNull(raw.geneLearning),
     memoryLearning: learningOrNull(raw.memoryLearning),
     explicitCommands: bool(raw.explicitCommands, true),
@@ -364,6 +365,15 @@ export function normalizePreview(value: unknown): PreviewResult {
         };
       }),
       capability: previewCapability(manifest.capability),
+      skills: (Array.isArray(manifest.skills) ? manifest.skills : []).map((entry) => {
+        const item = rec(entry);
+        return {
+          id: text(item.id),
+          slug: text(item.slug, text(item.id)),
+          form: item.form === 'full' ? ('full' as const) : ('compact' as const),
+          units: num(item.units),
+        };
+      }),
       units: num(manifest.units),
       budgetUnits: num(manifest.budgetUnits),
     },

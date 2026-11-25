@@ -456,6 +456,8 @@ export const agent = {
   'agent.settings.useGeneHint': 'Relevant experience is added to your requests.',
   'agent.settings.useMemory': 'Use my memories',
   'agent.settings.useMemoryHint': 'Pinned and relevant memories are added to your requests.',
+  'agent.settings.useSkill': 'Use my skills',
+  'agent.settings.useSkillHint': 'Published skills ride along when they match a request.',
   'agent.settings.learningTitle': 'Learning',
   'agent.settings.learningGene': 'New genes',
   'agent.settings.learningMemory': 'New memories',

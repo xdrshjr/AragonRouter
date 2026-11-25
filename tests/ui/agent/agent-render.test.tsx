@@ -150,7 +150,7 @@ describe('the preview result', () => {
       <PreviewResult
         result={previewFixture({
           block: null,
-          manifest: { guidance: [], genes: [], memories: [], capability: null, units: 0, budgetUnits: 3200 },
+          manifest: { guidance: [], genes: [], memories: [], capability: null, skills: [], units: 0, budgetUnits: 3200 },
           degraded: [],
           plan: { features: { reflection: false, gene: false, memory: false }, skipped: { gene: 'model_not_enabled' } },
         })}

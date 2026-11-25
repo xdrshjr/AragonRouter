@@ -1,3 +1,5 @@
+import type { EgressPlan } from '@/lib/egress';
+
 /**
  * Structural constants of the agent layer (spec 6.2). Policy that an administrator may tune
  * lives in `agent_config`; anything here is a fixed property of the design.
@@ -12,6 +14,15 @@ export const AGENT_BLOCK_VERSION_ORG = 'v1-2026-11+org';
 /** Used only when the envelope carries a capability block, so other envelopes keep their bytes. */
 export const AGENT_BLOCK_VERSION_CAP = 'v1-2026-11+cap';
 export const AGENT_BLOCK_VERSION_ORG_CAP = 'v1-2026-11+org+cap';
+
+/** Used only when the envelope carries skill cards (spec SK 5.4.2), appended after +org and +cap. */
+export const AGENT_BLOCK_VERSION_SKILL = 'v1-2026-11+sk';
+export const AGENT_BLOCK_VERSION_ORG_SKILL = 'v1-2026-11+org+sk';
+export const AGENT_BLOCK_VERSION_CAP_SKILL = 'v1-2026-11+cap+sk';
+export const AGENT_BLOCK_VERSION_ORG_CAP_SKILL = 'v1-2026-11+org+cap+sk';
+
+/** Printed in the skill block: bump it with any wording change of the cards. */
+export const SKILL_CARD_VERSION = 'sk-v1';
 
 /** Printed in the capability block: bump it with any wording change of the cards. */
 export const CAPABILITY_CARD_VERSION = 'cap-v1';
@@ -252,3 +263,64 @@ export const CLIENT_UNWRAP_TAGS: readonly string[] = [
   'feedback',
   'user_message',
 ] as const;
+
+/**
+ * Platform skill library (spec SK 7.7): fixed properties, never tunable at runtime.
+ * The `skill` prefix is deliberate - `importMaxBytes`, `geneImport*` and `guidanceImport*`
+ * already belong to other features and are never reused (spec P2-15).
+ */
+export const SKILL_LIMITS = {
+  /** Largest accepted `SKILL.md` upload (bytes). */
+  uploadBytesMax: 65536,
+  /** Body ceiling of one skill, also enforced by a table CHECK. */
+  bodyMaxChars: 20000,
+  descriptionMax: 300,
+  whenMax: 300,
+  nameMax: 80,
+  slugMin: 2,
+  slugMax: 64,
+  licenseMax: 80,
+  tagsMax: 8,
+  tagMax: 24,
+  modelsMax: 50,
+  filesMax: 8,
+  fileBytesMax: 32768,
+  filesBytesTotalMax: 131072,
+  perUserCap: 100,
+  platformCap: 300,
+  pinnedMax: 3,
+  revisionKeep: 10,
+  /** Import: fetched body cap, and how much of it the fast model sees. */
+  importFetchBytesMax: 262144,
+  importSourceCharsMax: 24000,
+  importPerUserPerDay: 20,
+  importInFlightPerUser: 2,
+  importCooldownMs: 600000,
+  importFailStreak: 3,
+  importBodyTimeoutMs: 20000,
+  importHeaderTimeoutMs: 12000,
+  importMaxRedirects: 2,
+  importCompileTokens: 1200,
+  importCompileTimeoutMs: 20000,
+  importErrorMax: 300,
+  importPackBytesMax: 524288,
+  importPackItemsMax: 50,
+  shareTtlDaysMax: 30,
+  shareMaxUsesMax: 1000,
+  usageRetentionDays: 180,
+  /** The compact card ceiling; over it the card is dropped, never cut (SK-INV-6). */
+  compactCardUnits: 320,
+  dryRunSentencesMax: 4000,
+} as const;
+
+/**
+ * The egress plan the web importer uses (spec SK 5.9.1). It is the same shape as the
+ * `direct` branch of `resolveEgressPlan()`, because a URL a member pasted has no upstream
+ * owner to resolve a pool for: imports leave from the server's own address (L-SK-8).
+ */
+export const SKILL_DIRECT_PLAN: EgressPlan = {
+  mode: 'direct',
+  allowDirectFallback: true,
+  summary: { nodes: 0, excluded: {} },
+  attemptAt: () => ({ kind: 'direct' }),
+};

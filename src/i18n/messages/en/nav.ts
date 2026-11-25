@@ -20,6 +20,8 @@ export const nav = {
   'nav.media.hint': 'Generate images, video and speech, or search stock media',
   'nav.agent.label': 'RSI Evolution',
   'nav.agent.hint': 'Your genes, memories and what the router learned for you',
+  'nav.skills.label': 'Skills',
+  'nav.skills.hint': 'Short instructions delivered with your calls',
   'nav.intelligence.label': 'Intelligence',
   'nav.intelligence.hint': 'Reflection, genes and memory per model, and the fast model',
   'nav.logs.label': 'Logs',

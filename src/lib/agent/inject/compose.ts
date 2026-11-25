@@ -6,6 +6,7 @@ import {
   type BudgetPlan,
   type GeneCandidate,
   type MemoryCandidate,
+  type SkillCardCandidate,
 } from '@/lib/agent/inject/budget';
 import type { ReviewLine } from '@/lib/agent/inject/blocks';
 
@@ -16,6 +17,8 @@ export interface ComposeInput {
   pinned: readonly MemoryCandidate[];
   related: readonly MemoryCandidate[];
   genes: readonly GeneCandidate[];
+  /** Skill cards, already ordered by the selector (spec SK 5.5). */
+  skills?: readonly SkillCardCandidate[];
   notice: string | null;
   limits: BudgetInput['limits'];
 }
@@ -39,6 +42,7 @@ export function composeInjection(input: ComposeInput): Composition {
     genes: allocation.genes,
     review: allocation.review,
     capability: allocation.capability,
+    skills: allocation.skills,
     guidance: allocation.guidance,
     notice: input.notice,
   });

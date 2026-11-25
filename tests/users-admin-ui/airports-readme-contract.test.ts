@@ -130,7 +130,7 @@ describe('the §14 endpoint table matches the handlers on disk', () => {
     // 16 member, 11 administrator), plus the 23 of subscription & billing, plus the 3 of
     // capability awareness (the capability guide and
     // two administrator routes) on top of the later agent iterations' routes.
-    expect(routes).toHaveLength(174);
+    expect(routes).toHaveLength(202);
   });
 });
 

@@ -23,6 +23,7 @@ import { media } from '@/i18n/messages/zh-CN/media';
 import { meta } from '@/i18n/messages/zh-CN/meta';
 import { nav } from '@/i18n/messages/zh-CN/nav';
 import { overview } from '@/i18n/messages/zh-CN/overview';
+import { skill } from '@/i18n/messages/zh-CN/skill';
 import { shell } from '@/i18n/messages/zh-CN/shell';
 
 export const zhCN: Record<MessageKey, string> = {
@@ -44,4 +45,5 @@ export const zhCN: Record<MessageKey, string> = {
   ...intelligenceCapability,
   ...billing,
   ...landing,
+  ...skill,
 };

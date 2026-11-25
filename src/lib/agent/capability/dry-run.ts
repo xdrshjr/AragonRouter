@@ -130,6 +130,7 @@ function dryRunPlan(request: CapabilityDryRunRequest, config: AgentConfig): Agen
     guidance: false,
     features: { reflection: false, gene: false, memory: false },
     capability: true,
+    skill: false,
     learning: { gene: 'off', memory: 'off' },
     fast: null,
     reflection: { ...config.reflection },

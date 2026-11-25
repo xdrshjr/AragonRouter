@@ -1,5 +1,5 @@
 import type { CapabilityBlock, CapabilityPlan } from '@/lib/agent/capability/types';
-import type { GeneLine, GuidanceLine, MemoryLine, ReviewLine } from '@/lib/agent/inject/blocks';
+import type { GeneLine, GuidanceLine, MemoryLine, ReviewLine, SkillLine } from '@/lib/agent/inject/blocks';
 import type { CapabilityId } from '@/lib/media/types';
 import { clip, clipUnits, unitsOf } from '@/lib/agent/text';
 
@@ -19,6 +19,10 @@ export interface BudgetLimits {
   guidanceUnits?: number;
   /** Sub-pool of capability cards; absent means 0 (no card is ever placed without one). */
   capabilityUnits?: number;
+  /** Sub-pool of skill cards; absent means 0 (spec SK 5.5, iteration-3 behaviour). */
+  skillUnits?: number;
+  /** Ceiling of one `full` skill card; over it the card is demoted to `compact`. */
+  skillBodyUnits?: number;
 }
 
 export interface GeneCandidate {
@@ -45,6 +49,16 @@ export interface GuidanceCandidate {
   score: number;
 }
 
+/** One skill candidate: both card forms, already rendered and escaped. */
+export interface SkillCardCandidate {
+  id: string;
+  slug: string;
+  full: string;
+  compact: string;
+  score: number;
+  pinned: boolean;
+}
+
 export interface BudgetInput {
   review: ReviewLine | null;
   /** What capability awareness wants to say; the allocator decides which form fits. */
@@ -54,6 +68,8 @@ export interface BudgetInput {
   pinned: readonly MemoryCandidate[];
   related: readonly MemoryCandidate[];
   genes: readonly GeneCandidate[];
+  /** Already ordered by the selector: promoted, then pinned, then by score. */
+  skills?: readonly SkillCardCandidate[];
   limits: BudgetLimits;
 }
 
@@ -64,13 +80,20 @@ export interface BudgetPlan {
   guidance: { id: string; units: number; always: boolean }[];
   /** One row per placed card (`form`), or one `text` row per capability of a reminder. */
   capability: { id: CapabilityId; units: number; form: 'full' | 'compact' | 'text' }[];
-  degraded: { id: string; kind: 'gene' | 'memory' | 'guidance' | 'capability'; reason: 'budget' }[];
+  /** One row per placed card, with the form that fit (spec SK 5.5). */
+  skill: { id: string; units: number; form: 'full' | 'compact'; score: number }[];
+  degraded: {
+    id: string;
+    kind: 'gene' | 'memory' | 'guidance' | 'capability' | 'skill';
+    reason: 'budget';
+  }[];
   units: number;
 }
 
 export interface Allocation {
   review: ReviewLine | null;
   capability: CapabilityBlock | null;
+  skills: SkillLine[];
   guidance: GuidanceLine[];
   memories: MemoryLine[];
   genes: GeneLine[];
@@ -116,8 +139,12 @@ function degradeCapability(cap: CapabilityPlan, plan: BudgetPlan): null {
 
 type CardForm = 'full' | 'compact';
 
-function pickForm(sizes: { full: number; compact: number }, room: number): CardForm | null {
-  if (sizes.full <= room) return 'full';
+function pickForm(
+  sizes: { full: number; compact: number },
+  room: number,
+  fullCeiling: number = Number.MAX_SAFE_INTEGER,
+): CardForm | null {
+  if (sizes.full <= room && sizes.full <= fullCeiling) return 'full';
   return sizes.compact <= room ? 'compact' : null;
 }
 
@@ -168,6 +195,37 @@ function allocateCapability(
   if (first) first.units += headUnits;
   ledger.spend(spent);
   return { mode: cap.mode, text: [cap.head, ...texts].join('\n'), version: cap.version };
+}
+
+/**
+ * Skill cards have their own sub-pool between the capability cards and organization guidance
+ * (spec SK 5.5). A card is placed in full, else in its compact form, else skipped whole and
+ * recorded: half a procedure is worse than none (SK-INV-6). Pinned memories keep their
+ * reserve, exactly as for capability and guidance.
+ */
+function allocateSkills(input: BudgetInput, ledger: Ledger, plan: BudgetPlan): SkillLine[] {
+  const candidates = input.skills ?? [];
+  if (candidates.length === 0) return [];
+  const room = Math.max(0, ledger.left - pinnedReserve(input));
+  const pool = Math.min(input.limits.skillUnits ?? 0, room);
+  const out: SkillLine[] = [];
+  let spent = 0;
+  for (const card of candidates) {
+    const sizes = {
+      full: unitsOf(card.full),
+      compact: unitsOf(card.compact),
+    };
+    const form = pickForm(sizes, pool - spent, input.limits.skillBodyUnits ?? sizes.full);
+    if (!form) {
+      plan.degraded.push({ id: card.id, kind: 'skill', reason: 'budget' });
+      continue;
+    }
+    spent += sizes[form];
+    out.push({ id: card.id, slug: card.slug, text: form === 'full' ? card.full : card.compact });
+    plan.skill.push({ id: card.id, units: sizes[form], form, score: card.score });
+  }
+  ledger.spend(spent);
+  return out;
 }
 
 /**
@@ -286,6 +344,7 @@ export function allocateBudget(input: BudgetInput): Allocation {
     review: false,
     guidance: [],
     capability: [],
+    skill: [],
     memories: [],
     genes: [],
     degraded: [],
@@ -293,6 +352,7 @@ export function allocateBudget(input: BudgetInput): Allocation {
   };
   const review = allocateReview(input, ledger, plan);
   const capability = allocateCapability(input, ledger, plan);
+  const skills = allocateSkills(input, ledger, plan);
   const guidance = allocateGuidance(input, ledger, plan);
   const pinned = allocatePinned(input, ledger, plan);
   const pinnedUsed = plan.memories.reduce((sum, entry) => sum + entry.units, 0);
@@ -303,6 +363,7 @@ export function allocateBudget(input: BudgetInput): Allocation {
   return {
     review,
     capability,
+    skills,
     guidance,
     memories: [...pinned, ...related],
     genes: [...bodies, ...previews],

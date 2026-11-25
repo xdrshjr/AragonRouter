@@ -5,11 +5,19 @@ import { resolve } from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { buildDocManifest } from '@/lib/api-docs/artifacts';
 import { renderSkillMarkdown } from '@/shared/api-docs/skill';
 import { renderReferenceMarkdown } from '@/shared/api-docs/markdown';
 import { renderSkillRuntimeSource } from '@/shared/api-docs/runtime-source';
+
+/**
+ * These cases spawn `public/api-docs/install.mjs` with a real `node` child, and every child
+ * downloads the runtime, the skill and the reference from the loopback server. The default
+ * 15 s budget is machine-speed dependent once the whole 360-file suite runs in parallel; the
+ * assertions below are unchanged, only the budget is honest about the work.
+ */
+vi.setConfig({ testTimeout: 60_000 });
 
 const exec = promisify(execFile);
 const installerPath = resolve('public/api-docs/install.mjs');

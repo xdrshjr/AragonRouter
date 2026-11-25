@@ -18,6 +18,7 @@ import {
   Settings2,
   Sparkles,
   Users,
+  Wand2,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -135,6 +136,20 @@ export const NAV_ITEMS: readonly NavItem[] = [
     labelKey: 'nav.agent.label',
     hintKey: 'nav.agent.hint',
     icon: BrainCircuit,
+    exact: false,
+    requiresAuth: true,
+  },
+  {
+    /**
+     * The platform skill library: a member edits their own skills; an administrator also
+     * sees the platform library, the review queue, the settings, the dry run and the
+     * statistics. `requiresAuth` because the member surface reads `/api/me/skills/**`; the
+     * panel splits by role before any request is issued.
+     */
+    href: `${CONSOLE_BASE_PATH}/skills`,
+    labelKey: 'nav.skills.label',
+    hintKey: 'nav.skills.hint',
+    icon: Wand2,
     exact: false,
     requiresAuth: true,
   },

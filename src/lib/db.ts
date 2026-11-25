@@ -19,6 +19,11 @@ import {
   MEDIA_ADDITIVE_COLUMN_INDEXES,
   MEDIA_SCHEMA_DDL,
 } from '@/lib/media/schema';
+import {
+  SKILL_ADDITIVE_COLUMNS,
+  SKILL_ADDITIVE_COLUMN_INDEXES,
+  SKILL_SCHEMA_DDL,
+} from '@/lib/agent/skills/schema';
 
 /**
  * Minimal structural types for `node:sqlite`.
@@ -500,7 +505,10 @@ CREATE INDEX IF NOT EXISTS idx_provider_egress_airports_airport
   '\n\n' +
   BILLING_SCHEMA_DDL +
   '\n\n' +
-  BILLING_SEED_SQL;
+  BILLING_SEED_SQL +
+  // Platform skill library: seven tables in their own module (spec SK §6).
+  '\n\n' +
+  SKILL_SCHEMA_DDL;
 
 /** One column that must exist on an already-deployed table. */
 export interface AdditiveColumn {
@@ -627,6 +635,8 @@ export const ADDITIVE_COLUMNS: readonly AdditiveColumn[] = [
   // Agent layer: which augmentations a request carried (`r1g2m3`); NULL = none.
   ...AGENT_ADDITIVE_COLUMNS,
   ...BILLING_ADDITIVE_COLUMNS,
+  // Empty today: the skill library adds no column of its own (spec SK P1-5).
+  ...SKILL_ADDITIVE_COLUMNS,
 ];
 
 /**
@@ -671,6 +681,7 @@ const ADDITIVE_COLUMN_INDEXES: readonly { table: string; sql: string }[] = [
   ...MEDIA_ADDITIVE_COLUMN_INDEXES,
   ...AGENT_ADDITIVE_COLUMN_INDEXES,
   ...BILLING_ADDITIVE_COLUMN_INDEXES,
+  ...SKILL_ADDITIVE_COLUMN_INDEXES,
 ];
 
 /**

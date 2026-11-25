@@ -155,6 +155,8 @@ export interface PrefsDto {
   explicitCommands: boolean;
   /** Remind the member's Agent about gateway capabilities (image, video, speech, stock media). */
   capabilityHints: boolean;
+  /** The member's own skill switch (spec SK 5.3). */
+  skillUse: boolean;
   onboarded: boolean;
   disabledByAdmin: boolean;
   disabledReason: string | null;
@@ -200,10 +202,16 @@ export interface PreviewDto {
     memories: { id: string; title: string; score: number; pinned: boolean }[];
     /** Capability awareness: what was placed (ids and form only; the pass is a placeholder). */
     capability: { ids: string[]; mode: 'card' | 'continue' | 'pointer' | 'reminder' | 'menu'; units: number } | null;
+    /** Skill cards placed, with the form that fit - the text stays in `block` only. */
+    skills: { id: string; slug: string; form: 'full' | 'compact'; units: number }[];
     units: number;
     budgetUnits: number;
   };
-  degraded: { id: string; kind: 'gene' | 'memory' | 'guidance' | 'capability'; reason: string }[];
+  degraded: {
+    id: string;
+    kind: 'gene' | 'memory' | 'guidance' | 'capability' | 'skill';
+    reason: string;
+  }[];
 }
 
 export interface ImportResultDto {

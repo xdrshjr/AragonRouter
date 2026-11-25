@@ -33,6 +33,7 @@ function planOf(patch: Partial<AgentPlan> = {}): AgentPlan {
     guidance: false,
     features: { reflection: true, gene: false, memory: false },
     capability: false,
+    skill: false,
     learning: { gene: 'off', memory: 'off' },
     fast: { target: { kind: 'route', publicModelId: 'f' }, label: 'fast', protocol: 'anthropic' },
     reflection: SETTINGS,

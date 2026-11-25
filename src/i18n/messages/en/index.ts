@@ -22,6 +22,7 @@ import { media } from '@/i18n/messages/en/media';
 import { meta } from '@/i18n/messages/en/meta';
 import { nav } from '@/i18n/messages/en/nav';
 import { overview } from '@/i18n/messages/en/overview';
+import { skill } from '@/i18n/messages/en/skill';
 import { shell } from '@/i18n/messages/en/shell';
 
 export const en = {
@@ -43,6 +44,7 @@ export const en = {
   ...intelligenceCapability,
   ...billing,
   ...landing,
+  ...skill,
 };
 
 /** Every key the console can translate. Chinese must define exactly the same set. */

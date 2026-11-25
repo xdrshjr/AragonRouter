@@ -1,5 +1,6 @@
 import { execute, withTransaction } from '@/lib/db';
 import { upsertCapabilityDaily } from '@/lib/agent/capability/stats';
+import { upsertSkillDaily } from '@/lib/agent/skills/select';
 import { sumEffectDeltas, upsertEffect, type EffectDelta } from '@/lib/agent/effect/repository';
 import { AGENT_LIMITS } from '@/lib/agent/limits';
 import { insertRun, type AgentRunInput } from '@/lib/agent/runs';
@@ -12,6 +13,8 @@ export type BookkeepingItem =
       memoryIds: readonly string[];
       /** Organization guidance is global (no owner), so its counter has no user scope. */
       guidanceIds?: readonly string[];
+      /** Platform skills have no owner either (spec SK 5.3). */
+      skillIds?: readonly string[];
       at: number;
     }
   | { kind: 'delivered'; userId: string; runId: string }
@@ -23,6 +26,15 @@ export type BookkeepingItem =
       capability: string;
       source: string;
       hints: number;
+      unmet: number;
+    }
+  | {
+      kind: 'skill';
+      day: string;
+      skillId: string;
+      source: string;
+      hints: number;
+      fetched: number;
       unmet: number;
     };
 
@@ -59,6 +71,10 @@ function writeBatch(items: readonly BookkeepingItem[]): void {
         upsertCapabilityDaily(item);
         continue;
       }
+      if (item.kind === 'skill') {
+        upsertSkillDaily(item);
+        continue;
+      }
       if (item.kind === 'delivered') {
         execute(DELIVERED_SQL, [item.runId, item.userId]);
         continue;
@@ -77,6 +93,9 @@ function writeBatch(items: readonly BookkeepingItem[]): void {
       }
       for (const id of item.guidanceIds ?? []) {
         execute('UPDATE agent_org_guidance SET served_count = served_count + 1 WHERE id = ?', [id]);
+      }
+      for (const id of item.skillIds ?? []) {
+        execute('UPDATE platform_skills SET served_count = served_count + 1 WHERE id = ?', [id]);
       }
     }
     for (const delta of sumEffectDeltas(effects)) upsertEffect(delta);

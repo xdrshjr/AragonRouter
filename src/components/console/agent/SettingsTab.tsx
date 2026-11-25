@@ -14,7 +14,7 @@ import { useI18n } from '@/i18n/LocaleProvider';
 import type { MessageKey } from '@/i18n/types';
 
 interface SwitchRow {
-  field: 'reflection' | 'geneUse' | 'memoryUse';
+  field: 'reflection' | 'geneUse' | 'memoryUse' | 'skillUse';
   label: MessageKey;
   hint: MessageKey;
 }
@@ -23,6 +23,7 @@ const USE_ROWS: readonly SwitchRow[] = [
   { field: 'reflection', label: 'agent.settings.useReflection', hint: 'agent.settings.useReflectionHint' },
   { field: 'geneUse', label: 'agent.settings.useGene', hint: 'agent.settings.useGeneHint' },
   { field: 'memoryUse', label: 'agent.settings.useMemory', hint: 'agent.settings.useMemoryHint' },
+  { field: 'skillUse', label: 'agent.settings.useSkill', hint: 'agent.settings.useSkillHint' },
 ];
 
 interface LearningRowProps {

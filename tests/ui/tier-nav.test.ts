@@ -72,14 +72,16 @@ const SETTINGS_HREF = `${CONSOLE_BASE_PATH}/settings`;
 const AGENT_HREF = `${CONSOLE_BASE_PATH}/agent`;
 const INTELLIGENCE_HREF = `${CONSOLE_BASE_PATH}/intelligence`;
 const BILLING_HREF = `${CONSOLE_BASE_PATH}/billing`;
+const SKILLS_HREF = `${CONSOLE_BASE_PATH}/skills`;
 const SUBSCRIPTIONS_HREF = `${CONSOLE_BASE_PATH}/subscriptions`;
 
-/** C-SHELL: the eight `requiresAuth` pages any signed-in account may enter (Studio, Billing). */
+/** C-SHELL: the nine `requiresAuth` pages any signed-in account may enter (Studio, Billing, Skills). */
 const MEMBER_HREFS = [
   CONSOLE_BASE_PATH,
   MODELS_HREF,
   MEDIA_HREF,
   AGENT_HREF,
+  SKILLS_HREF,
   LOGS_HREF,
   MY_KEYS_HREF,
   BILLING_HREF,
@@ -143,7 +145,7 @@ describe('C-SHELL: the marking table decides who may see and enter a page', () =
   });
 
   it('gives every entry exactly one access marker', () => {
-    expect(NAV_ITEMS).toHaveLength(18);
+    expect(NAV_ITEMS).toHaveLength(19);
     for (const item of NAV_ITEMS) {
       const markers = [item.adminOnly === true, item.requiresAuth === true, item.public === true];
       expect(markers.filter(Boolean), item.href).toHaveLength(1);
@@ -159,8 +161,9 @@ describe('C-SHELL: the marking table decides who may see and enter a page', () =
     const admin = visibleNavItems(ADMIN).map((item) => item.href);
 
     expect(admin).toEqual(NAV_ITEMS.map((item) => item.href));
-    // A member sees the eight requiresAuth pages and the public reference ...
+    // A member sees the nine requiresAuth pages and the public reference ...
     expect(member).toEqual([...MEMBER_HREFS.slice(0, -1), '/console/install', '/console/docs', SETTINGS_HREF]);
+    expect(member).toContain(SKILLS_HREF);
     expect(member).toContain(MEDIA_HREF);
     expect(member).toContain(CONSOLE_BASE_PATH);
     expect(member).toContain(LOGS_HREF);

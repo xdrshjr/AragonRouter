@@ -71,6 +71,11 @@ export const ACCOUNT_REFERENCES: readonly AccountReference[] = [
   { table: 'plan_usage', column: 'user_id', disposition: 'reclaimed' },
   { table: 'payment_orders', column: 'user_id', disposition: 'kept_for_audit' },
   { table: 'subscription_events', column: 'user_id', disposition: 'kept_for_audit' },
+  // Platform skill library: a member's own skills and their import jobs go with the account
+  // (`ON DELETE CASCADE`); the platform library has no owner at all, and the global usage
+  // aggregates carry no account id, so nothing of another member is affected.
+  { table: 'platform_skills', column: 'owner_user_id', disposition: 'cascade' },
+  { table: 'skill_import_jobs', column: 'user_id', disposition: 'cascade' },
 ];
 
 /**

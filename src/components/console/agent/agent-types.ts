@@ -163,6 +163,8 @@ export interface AgentPrefs {
   reflection: boolean;
   geneUse: boolean;
   memoryUse: boolean;
+  /** Deliver this member's published skills with their requests (`agent_user_prefs.skill_use`). */
+  skillUse: boolean;
   geneLearning: LearningMode | null;
   memoryLearning: LearningMode | null;
   explicitCommands: boolean;
@@ -184,6 +186,7 @@ export interface PrefsPatch {
   reflection?: boolean;
   geneUse?: boolean;
   memoryUse?: boolean;
+  skillUse?: boolean;
   geneLearning?: LearningMode | null;
   memoryLearning?: LearningMode | null;
   explicitCommands?: boolean;
@@ -220,6 +223,8 @@ export interface PreviewResult {
     memories: { id: string; title: string; score: number; pinned: boolean }[];
     /** What capability awareness placed (ids and form only); `null` when nothing was. */
     capability: PreviewCapability | null;
+    /** Skill cards placed: id, slug, the form that fit and its units. Never the text. */
+    skills: { id: string; slug: string; form: 'full' | 'compact'; units: number }[];
     units: number;
     budgetUnits: number;
   };

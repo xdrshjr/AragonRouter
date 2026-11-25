@@ -5,6 +5,8 @@ import { composeInjection, type Composition } from '@/lib/agent/inject/compose';
 import type { ReviewLine } from '@/lib/agent/inject/blocks';
 import { selectGuidance, scopeOfPlan, type GuidancePick } from '@/lib/agent/guidance/select';
 import { searchMemories } from '@/lib/agent/memory/search';
+import { selectSkillCandidates } from '@/lib/agent/skills/select';
+import type { SkillCandidate } from '@/lib/agent/skills/types';
 import { skipCounters } from '@/lib/agent/counters';
 import type { AgentPlan, Gene, MemoryNote, NeutralConversation } from '@/lib/agent/types';
 
@@ -15,23 +17,52 @@ export interface AssembleInput {
   review: ReviewLine | null;
   /** What capability awareness decided for this request (already planned by the caller). */
   capability?: CapabilityPlan | null;
+  /** `x-aragon-skills: a,b` slugs: they sort first and are never exempted (spec SK 7.6). */
+  skillPromoted?: readonly string[];
   notice: string | null;
 }
 
 export interface Assembly {
   composition: Composition;
   guidance: GuidancePick[];
+  /** Cards the selector handed to the budget (spec SK 5.7); empty when the layer is off. */
+  skills: SkillCandidate[];
   genes: { gene: Gene; score: number }[];
   pinned: MemoryNote[];
   related: { memory: MemoryNote; score: number }[];
   partial: boolean;
 }
 
+function skillScopeOf(plan: AgentPlan) {
+  return {
+    ownerUserId: plan.userId,
+    modelKey: plan.modelKey,
+    tier: plan.tier,
+    isAdmin: plan.isAdmin,
+    keyId: plan.keyId,
+  };
+}
+
 /**
- * Retrieval plus composition, shared by the live request path and the preview endpoint so the
- * two cannot drift: what the member sees in "Preview" is produced by this exact function.
- * Pure reads (retrieval never writes; served counters are bookkeeping done by the caller).
+ * Skill cards for this request. A failure costs the cards, never the request: the throw is
+ * caught here and counted as `skill_error`, exactly like guidance (spec SK 4.3-2).
  */
+function pickSkills(input: AssembleInput): SkillCandidate[] {
+  const { plan, conv, config } = input;
+  if (!plan.skill) return [];
+  try {
+    const origin = config.capability.publicOrigin;
+    return selectSkillCandidates(skillScopeOf(plan), conv, config, {
+      promoted: input.skillPromoted ?? [],
+      origin: origin.length > 0 ? origin : null,
+    });
+  } catch (error) {
+    skipCounters().record('skill_error');
+    console.error('[agent] skill selection failed:', error instanceof Error ? error.message : error);
+    return [];
+  }
+}
+
 function pickGuidance(plan: AgentPlan, conv: NeutralConversation, config: AgentConfig): GuidancePick[] {
   if (!plan.guidance) return [];
   try {
@@ -44,9 +75,15 @@ function pickGuidance(plan: AgentPlan, conv: NeutralConversation, config: AgentC
   }
 }
 
+/**
+ * Retrieval plus composition, shared by the live request path and the preview endpoint so the
+ * two cannot drift: what the member sees in "Preview" is produced by this exact function.
+ * Pure reads (retrieval never writes; served counters are bookkeeping done by the caller).
+ */
 export function assembleInjection(input: AssembleInput): Assembly {
   const { plan, conv, config } = input;
   const guidance = pickGuidance(plan, conv, config);
+  const skills = pickSkills(input);
   const genes = plan.features.gene
     ? searchGenes(plan.userId, conv, { keyId: plan.keyId, topK: config.gene.retrieveTopK })
     : { hits: [], partial: false };
@@ -57,6 +94,7 @@ export function assembleInjection(input: AssembleInput): Assembly {
     review: input.review,
     capability: input.capability ?? null,
     guidance,
+    skills,
     pinned: memories.pinned.map((memory) => ({
       id: memory.id,
       title: memory.title,
@@ -86,11 +124,14 @@ export function assembleInjection(input: AssembleInput): Assembly {
       bodyTopK: config.gene.bodyTopK,
       guidanceUnits: config.guidance.budgetUnits,
       capabilityUnits: config.capability.budgetUnits,
+      skillUnits: config.skill.budgetUnits,
+      skillBodyUnits: config.skill.bodyMaxUnits,
     },
   });
   return {
     composition,
     guidance,
+    skills,
     genes: genes.hits,
     pinned: memories.pinned,
     related: memories.hits,

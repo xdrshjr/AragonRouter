@@ -1,4 +1,4 @@
-import type { DocExample } from './types';
+import { pathBindingOf, type DocExample } from './types';
 
 function quotePowerShell(value: string): string { return "'" + value.replace(/'/g, "''") + "'"; }
 
@@ -15,11 +15,12 @@ export function renderPowerShellPrelude(example: DocExample, origin: string | nu
     '    $parsedOrigin.UserInfo) { throw "Expected a pure http(s) origin" }',
     'if (-not $env:ARAGON_API_KEY) { throw "Set ARAGON_API_KEY" }',
   ];
-  const binding = example.pathParameters?.id;
+  const param = pathBindingOf(example);
+  const binding = param?.binding;
   if (binding) rows.push(`$resourceId = $env:${binding}`,
     'if (-not $resourceId -or $resourceId -in @(".", "..")) { throw "Set resource id" }');
   rows.push(`$path = ${quotePowerShell(example.path)}` +
-    (binding ? '.Replace("{id}", [Uri]::EscapeDataString($resourceId))' : ''),
+    (param ? `.Replace("{${param.name}}", [Uri]::EscapeDataString($resourceId))` : ''),
   '$url = $origin + $path', '$headers = @{ Authorization = "Bearer " + $env:ARAGON_API_KEY }');
   for (const [name, value] of Object.entries(example.headers ?? {})) {
     rows.push(`$headers[${quotePowerShell(name)}] = ${quotePowerShell(value)}`);
