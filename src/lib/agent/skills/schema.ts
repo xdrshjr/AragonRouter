@@ -1,10 +1,16 @@
 /**
- * DDL of the platform skill library (spec SK §6): seven tables, nothing else.
+ * DDL of the platform skill library (spec SK §6): eight tables.
  *
  * Concatenated into `SCHEMA_DDL` right after `AGENT_SCHEMA_DDL` (the same shape the media and
- * billing planes use), so a fresh database gets them on boot. Both additive arrays are empty
- * on purpose: the only new column of this round, `agent_user_prefs.skill_use`, belongs to the
- * agent schema and is declared there (spec SK P1-5).
+ * billing planes use), so a fresh database gets them on boot. `skill_fetch_events` is the one
+ * table of the efficacy round (spec E §7.1): it exists only to attribute a later full-text pull
+ * to the injection that preceded it, and the maintenance beat deletes it again after 3 days.
+ *
+ * The library round's one new column, `agent_user_prefs.skill_use`, belongs to the agent schema
+ * and is declared there (spec SK P1-5). Every column of the efficacy round appears BOTH in the
+ * CREATE TABLE body below and in `SKILL_ADDITIVE_COLUMNS`, because a column that lives in only
+ * one of the two is a database that differs between a fresh boot and an upgrade.
+ * `SKILL_ADDITIVE_COLUMN_INDEXES` stays empty: none of these columns is indexed.
  *
  * Kept apart from `db.ts` on purpose and it must never import it: `db.ts` splices these
  * strings into its own boot sequence, so an import the other way would be a cycle.
@@ -39,6 +45,11 @@ CREATE TABLE IF NOT EXISTS platform_skills (
   bytes INTEGER NOT NULL DEFAULT 0 CHECK (bytes >= 0),
   served_count INTEGER NOT NULL DEFAULT 0,
   fetched_count INTEGER NOT NULL DEFAULT 0,
+  -- Efficacy round (spec E §4.2): the two human counters and the review flag. The flag has
+  -- exactly two exits (a content update, and the reviewCleared verb), never a third.
+  helped_count INTEGER NOT NULL DEFAULT 0,
+  misleading_count INTEGER NOT NULL DEFAULT 0,
+  needs_review INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1)),
   created_by TEXT NOT NULL,
   published_by TEXT,
   published_at INTEGER,
@@ -143,9 +154,32 @@ CREATE TABLE IF NOT EXISTS skill_usage_daily (
   hints INTEGER NOT NULL DEFAULT 0,
   fetched INTEGER NOT NULL DEFAULT 0,
   unmet INTEGER NOT NULL DEFAULT 0,
+  -- Only source = 'outcome' rows carry these two: written by the idempotent rollup in
+  -- outcomes.ts, never incremented by the hot path (spec E §4.1.3).
+  escalated INTEGER NOT NULL DEFAULT 0,
+  continued INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, skill_id, source)
 );
 CREATE INDEX IF NOT EXISTS idx_skill_usage_daily_day ON skill_usage_daily (day);
+
+-- Attribution trace of one full-text pull (spec E §4.1.1). Deliberately no foreign key and no
+-- user id: an event outlives the skill it describes, and attribution needs a key, not a person.
+-- Three-day TTL, because api_key_id is the only identifying column in this table.
+CREATE TABLE IF NOT EXISTS skill_fetch_events (
+  id TEXT PRIMARY KEY,
+  at INTEGER NOT NULL,
+  skill_id TEXT NOT NULL,
+  api_key_id TEXT,
+  etag_hit INTEGER NOT NULL DEFAULT 0 CHECK (etag_hit IN (0, 1))
+);
+CREATE INDEX IF NOT EXISTS idx_skill_fetch_events_at ON skill_fetch_events (at DESC);
+CREATE INDEX IF NOT EXISTS idx_skill_fetch_events_lookup
+  ON skill_fetch_events (skill_id, api_key_id, at DESC);
+
+-- The rollup reads injections by kind and time window, then expands their JSON. Safe in this
+-- string: kind and created_at are base columns of agent_runs on every database, unlike
+-- the promoted-gene index, which lives in AGENT_ADDITIVE_COLUMN_INDEXES (spec E R-02).
+CREATE INDEX IF NOT EXISTS idx_agent_runs_kind_created ON agent_runs (kind, created_at DESC);
 `.trim();
 
 /** Mirror of `AdditiveColumn` in `db.ts`, declared locally to keep this file import-free. */
@@ -159,6 +193,21 @@ export const SKILL_ADDITIVE_COLUMNS: readonly AdditiveColumn[] = [
   // `applied_skill_id` (R2-16): which skill this import job produced. Deliberately no foreign
   // key: the job row outlives a deleted skill (30-day retention).
   { table: 'skill_import_jobs', column: 'applied_skill_id', definition: 'applied_skill_id TEXT' },
+  // Efficacy round (spec E §7.2), same two-place discipline as `agent_user_prefs.skill_use`:
+  // the CREATE TABLE above serves a new database, these rows serve the ones that already exist.
+  { table: 'skill_usage_daily', column: 'escalated', definition: 'escalated INTEGER NOT NULL DEFAULT 0' },
+  { table: 'skill_usage_daily', column: 'continued', definition: 'continued INTEGER NOT NULL DEFAULT 0' },
+  { table: 'platform_skills', column: 'helped_count', definition: 'helped_count INTEGER NOT NULL DEFAULT 0' },
+  {
+    table: 'platform_skills',
+    column: 'misleading_count',
+    definition: 'misleading_count INTEGER NOT NULL DEFAULT 0',
+  },
+  {
+    table: 'platform_skills',
+    column: 'needs_review',
+    definition: 'needs_review INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1))',
+  },
 ];
 
 export const SKILL_ADDITIVE_COLUMN_INDEXES: readonly { table: string; sql: string }[] = [];

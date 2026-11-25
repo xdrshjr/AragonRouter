@@ -8,6 +8,11 @@
 import { jsonResponse, parseJsonBody, withAdmin, withAuth, type AuthHandler } from '@/lib/api-helpers';
 import { getMaxRequestBodyBytes } from '@/lib/env';
 import { SkillError, skillTooLargeError, skillValidationError } from '@/lib/agent/skills/errors';
+import {
+  SKILL_FEEDBACK_KINDS,
+  isSkillFeedbackKind,
+  type SkillFeedbackKind,
+} from '@/lib/agent/skills/types';
 
 /** `{ error: { message, code, details? } }`, the shape every other plane answers with. */
 export function skillFail(
@@ -90,6 +95,24 @@ export function decodeUtf8(bytes: Buffer): string {
 export function readSkillBool(value: unknown, field: string): boolean {
   if (typeof value !== 'boolean') throw skillValidationError(field, `${field} must be a boolean`);
   return value;
+}
+
+/**
+ * A verdict of the four the skill surface accepts (spec E §4.2.4).
+ *
+ * One reader for all three feedback routes: three copies of the whitelist is exactly how the
+ * three surfaces would drift into three vocabularies.
+ */
+export function readSkillVerdict(value: unknown): SkillFeedbackKind {
+  if (isSkillFeedbackKind(value)) return value;
+  throw skillValidationError('verdict', `verdict must be one of ${SKILL_FEEDBACK_KINDS.join(', ')}`);
+}
+
+/** The optional `note` of a verdict: absent, or text of at most 200 characters. */
+export function readSkillNote(value: unknown): string {
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'string') throw skillValidationError('note', 'note must be text');
+  return value.trim().slice(0, 200);
 }
 
 /** The JSON object body of a write; 400 `SKILL_VALIDATION` on anything else. */

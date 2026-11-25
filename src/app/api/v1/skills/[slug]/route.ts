@@ -7,9 +7,11 @@
  * oracle (AC-SK-06).
  */
 import { authorizeClientRequest, jsonResponse } from '@/lib/api-helpers';
+import { bookkeeping } from '@/lib/agent/bookkeeping';
 import { loadDocsFor, loadPlatformDocs } from '@/lib/agent/skills/cache';
 import { buildSkillMarkdown } from '@/lib/agent/skills/frontmatter';
 import { recordSkillFetched } from '@/lib/agent/skills/select';
+import { isVisible } from '@/lib/agent/skills/visibility';
 import type { Skill } from '@/lib/agent/skills/types';
 import { sha256Hex } from '@/lib/agent/text';
 import { resolveKeyAccess, type KeyAccess } from '@/lib/model-catalog';
@@ -31,22 +33,8 @@ function notFound(): Response {
   return jsonResponse({ error: { message: 'skill not found', code: 'SKILL_NOT_FOUND' } }, 404);
 }
 
-/**
- * The tier gate, duplicated from the index on purpose: both files must agree on what "visible"
- * means, and a shared helper would have to live outside a route module that Next owns.
- */
-function isTierVisible(skill: Skill, access: KeyAccess): boolean {
-  if (!access.restricted) return true;
-  if (skill.tiers === null) return true;
-  return access.tier !== null && skill.tiers.includes(access.tier);
-}
-
-function isVisible(skill: Skill, ownerUserId: string | null, access: KeyAccess): boolean {
-  if (!skill.enabled) return false;
-  if (skill.status !== 'published') return false;
-  if (skill.scope === 'user' && skill.ownerUserId !== ownerUserId) return false;
-  return isTierVisible(skill, access);
-}
+/* The visibility rule moved to `skills/visibility.ts` when the feedback route needed the same
+   answer (spec E R-07). It is imported, not copied: this route and that one cannot disagree. */
 
 /** The wire body: frontmatter plus body, never an owner id, a counter or an attachment. */
 function markdownOf(skill: Skill): string {
@@ -70,12 +58,31 @@ function matchesEntityTag(header: string | null, entityTag: string): boolean {
     .some((candidate) => candidate === '*' || candidate === entityTag);
 }
 
-/** Bookkeeping never fails a read: a counter write must not withhold the skill body. */
-function countFetched(skillId: string): void {
+/**
+ * Bookkeeping never fails a read: a counter write must not withhold the skill body.
+ *
+ * Two things are counted. The day aggregate and `fetched_count` stay exactly as they were (a
+ * 304 counts too - a revalidation is a real "I want to look at this"). On top of that, one
+ * buffered `skill_fetch_events` row carries the key and the timestamp, which is what lets the
+ * maintenance rollup attribute this pull to the injection that preceded it (spec E §4.1.2).
+ * `etagHit` is decided by the caller because the entity-tag comparison happens there.
+ */
+function countFetched(skillId: string, apiKeyId: string | null, etagHit: boolean): void {
   try {
     recordSkillFetched(skillId);
   } catch (error) {
     console.warn('[skills] unable to count a skill fetch:', error);
+  }
+  try {
+    bookkeeping().push({
+      kind: 'skill_fetch',
+      at: Date.now(),
+      skillId,
+      apiKeyId,
+      etagHit,
+    });
+  } catch (error) {
+    console.warn('[skills] unable to record a skill fetch trace:', error);
   }
 }
 
@@ -113,9 +120,12 @@ export async function GET(request: Request, context: SkillRouteContext): Promise
 
   const markdown = markdownOf(skill);
   const etag = `"${sha256Hex(markdown).slice(0, 16)}"`;
-  countFetched(skill.id);
+  // Decided before the counter runs: `matchesEntityTag` used to be evaluated afterwards, so an
+  // `etag_hit` flag taken there would have been unreachable (spec E §4.1.2).
+  const etagHit = matchesEntityTag(request.headers.get('if-none-match'), etag);
+  countFetched(skill.id, auth.apiKey.id, etagHit);
 
-  if (matchesEntityTag(request.headers.get('if-none-match'), etag)) {
+  if (etagHit) {
     return new Response(null, {
       status: 304,
       headers: { 'content-type': CONTENT_TYPE, etag, 'cache-control': CACHE_CONTROL },

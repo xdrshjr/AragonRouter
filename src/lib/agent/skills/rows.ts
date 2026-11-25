@@ -37,6 +37,9 @@ export interface SkillRow {
   bytes: number;
   served_count: number;
   fetched_count: number;
+  helped_count: number;
+  misleading_count: number;
+  needs_review: number;
   created_by: string;
   published_by: string | null;
   published_at: number | null;
@@ -99,6 +102,9 @@ export function toSkill(row: SkillRow): Skill {
     bytes: Number(row.bytes),
     servedCount: Number(row.served_count),
     fetchedCount: Number(row.fetched_count),
+    helpedCount: Number(row.helped_count ?? 0),
+    misleadingCount: Number(row.misleading_count ?? 0),
+    needsReview: Number(row.needs_review ?? 0) === 1,
     createdBy: row.created_by,
     publishedBy: row.published_by,
     publishedAt: row.published_at === null ? null : Number(row.published_at),

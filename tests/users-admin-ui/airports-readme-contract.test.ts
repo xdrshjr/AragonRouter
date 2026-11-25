@@ -129,8 +129,9 @@ describe('the §14 endpoint table matches the handlers on disk', () => {
     // routes of the AI media capability plane, plus the 28 routes of the Agent layer (1 client,
     // 16 member, 11 administrator), plus the 23 of subscription & billing, plus the 3 of
     // capability awareness (the capability guide and
-    // two administrator routes) on top of the later agent iterations' routes.
-    expect(routes).toHaveLength(202);
+    // two administrator routes) on top of the later agent iterations' routes, plus the 4 of the
+    // skill efficacy round (three feedback routes and `me/skills/from-gene`).
+    expect(routes).toHaveLength(206);
   });
 });
 

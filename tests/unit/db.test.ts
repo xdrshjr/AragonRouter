@@ -72,6 +72,71 @@ describe('db: schema migration', () => {
     expect(indexes.some((name) => name.includes('created_at'))).toBe(true);
   });
 
+  /**
+   * AC-E-25: the index that references an additive column must be declared in
+   * `AGENT_ADDITIVE_COLUMN_INDEXES`, never in the DDL body. On a database created before the
+   * column existed, `SCHEMA_DDL` runs first and `CREATE INDEX ... (promoted_skill_id)` would
+   * abort the boot with "no such column" - a failure a fresh database can never show.
+   */
+  it('upgrades a legacy database that predates agent_genes.promoted_skill_id', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aragon-legacy-'));
+    tempDirs.push(dir);
+    const file = path.join(dir, 'legacy.db');
+    prepareTestEnv();
+    // A database from before the efficacy round: the table exists, the column does not.
+    // Written with a raw handle on purpose - `getDb()` would migrate it on the way in.
+    const { DatabaseSync } = loadSqliteModule();
+    const legacy = new DatabaseSync(file);
+    // The columns the pre-existing indexes need are there; only the new one is missing.
+    legacy.exec(`CREATE TABLE agent_genes (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      scope_kind TEXT NOT NULL DEFAULT 'user',
+      scope_key TEXT,
+      status TEXT NOT NULL DEFAULT 'published',
+      fingerprint TEXT NOT NULL DEFAULT '',
+      name TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    )`);
+    legacy
+      .prepare(
+        'INSERT INTO agent_genes (id, user_id, name, fingerprint, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run('gen_legacy', 'user-1', 'Old row', 'fp-1', 1, 1);
+    legacy.close();
+
+    // Booting the current schema must add the column and only then build the index.
+    expect(() => getDb(file)).not.toThrow();
+    const columns = queryAll<{ name: string }>('PRAGMA table_info(agent_genes)').map((row) => String(row.name));
+    expect(columns).toContain('promoted_skill_id');
+    const indexes = queryAll<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_agent_genes_promoted'",
+    );
+    expect(indexes).toHaveLength(1);
+    // The row survived, with the new column defaulted to NULL.
+    const kept = queryOne<{ promoted_skill_id: string | null }>(
+      'SELECT promoted_skill_id FROM agent_genes WHERE id = ?',
+      ['gen_legacy'],
+    );
+    expect(kept?.promoted_skill_id ?? null).toBeNull();
+  });
+
+  it('creates the attribution table and the two rollup indexes', () => {
+    getDb();
+    expect(tableNames()).toContain('skill_fetch_events');
+    const indexes = queryAll<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name",
+    ).map((row) => String(row.name));
+    expect(indexes).toEqual(
+      expect.arrayContaining([
+        'idx_skill_fetch_events_at',
+        'idx_skill_fetch_events_lookup',
+        'idx_agent_runs_kind_created',
+      ]),
+    );
+  });
+
   it('is idempotent (re-running the DDL keeps the data)', () => {
     const db = getDb();
     db.exec(SCHEMA_DDL);

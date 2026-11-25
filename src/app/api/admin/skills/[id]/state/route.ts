@@ -1,6 +1,7 @@
 import { ok } from '@/lib/api-helpers';
 import { SkillError } from '@/lib/agent/skills/errors';
 import { readSkillBody, readSkillBool, withSkillAdmin } from '@/lib/agent/skills/http';
+import { clearAdminSkillFlag } from '@/lib/agent/skills/lifecycle';
 import {
   pinAdminSkill,
   setAdminSkillState,
@@ -40,8 +41,13 @@ function readNote(value: unknown): string {
   return value;
 }
 
-/** The three verbs one POST can carry here; exactly one of them per request. */
-const KEYS = ['state', 'enabled', 'pinned'] as const;
+/**
+ * The four verbs one POST can carry here; exactly one of them per request.
+ *
+ * `reviewCleared` is the manual exit of the review flag (spec E R-03), the same verb the member
+ * route accepts - without it a flagged skill could never be pinned again.
+ */
+const KEYS = ['state', 'enabled', 'pinned', 'reviewCleared'] as const;
 
 /**
  * Publish, unpublish, archive, enable/disable or pin one skill.
@@ -58,9 +64,11 @@ export async function POST(request: Request, { params }: Params): Promise<Respon
     const body = await readSkillBody(incoming);
     const present = KEYS.filter((key) => body[key] !== undefined);
     if (present.length !== 1) {
-      throw new SkillError('SKILL_VALIDATION', 'send exactly one of state, enabled or pinned', {
-        field: 'state',
-      });
+      throw new SkillError(
+        'SKILL_VALIDATION',
+        'send exactly one of state, enabled, pinned or reviewCleared',
+        { field: 'state' },
+      );
     }
     const actor = actorOf(auth);
     const key = present[0];
@@ -69,6 +77,10 @@ export async function POST(request: Request, { params }: Params): Promise<Respon
     }
     if (key === 'enabled') {
       return ok(toggleAdminSkill(actor, id, readSkillBool(body.enabled, 'enabled')));
+    }
+    if (key === 'reviewCleared') {
+      readSkillBool(body.reviewCleared, 'reviewCleared');
+      return ok(clearAdminSkillFlag(actor, id));
     }
     return ok(pinAdminSkill(actor, id, readSkillBool(body.pinned, 'pinned')));
   });

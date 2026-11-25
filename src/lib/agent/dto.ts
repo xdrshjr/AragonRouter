@@ -56,6 +56,11 @@ export interface GeneListItemDto {
   stats: GeneStatsDto;
   scope: GeneScopeDto;
   needsReview: boolean;
+  /**
+   * The skill this gene was promoted into, or `null` (spec E §4.5). It is what lets the console
+   * say "already a skill" instead of offering the same button twice.
+   */
+  promotedSkillId: string | null;
   updatedAt: number;
 }
 

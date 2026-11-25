@@ -459,5 +459,18 @@ export const docs = {
     'meaning and their order. The request log stores the same placement in agent_applied as ' +
     'an s<n> run. GET /api/v1/agent reports what would apply to this key before you send ' +
     'anything.',
+  'docs.skills.feedback':
+    'POST /api/v1/skills/{slug}/feedback records one verdict about a card that was delivered: ' +
+    'helped, misleading, not_applicable or outdated, with an optional note of up to 200 ' +
+    'characters. It answers counts only - helped, misleading, flagged, pinCleared - never the ' +
+    'skill itself. Three verdicts per skill per key per day; the fourth answers 409 ' +
+    'SKILL_LIMIT_REACHED. A verdict never switches a skill off: at most it flags it for review, ' +
+    'which costs its pin slot and nothing else. A slug that belongs to somebody else answers the ' +
+    'same 404 as one that does not exist.',
+  'docs.field.skillSlug': 'The slug of a skill this key can read.',
+  'docs.field.verdict':
+    'One of helped, misleading, not_applicable or outdated. not_applicable means the card was ' +
+    'irrelevant to the task (a retrieval problem), not that the content is wrong.',
+  'docs.field.verdictNote': 'An optional short note, at most 200 characters.',
 
 } as const;

@@ -69,6 +69,8 @@ export interface GeneListItem {
   stats: GeneStatsDto;
   scope: ScopeDto;
   needsReview: boolean;
+  /** The skill this gene became, or `null` (spec E §4.5): the console shows "already a skill". */
+  promotedSkillId: string | null;
   updatedAt: number;
 }
 

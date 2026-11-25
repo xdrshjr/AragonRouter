@@ -82,6 +82,7 @@ export function geneFixture(patch: Partial<GeneListItem> = {}): GeneListItem {
     stats: { served: 12, helped: 3, misleading: 1, reinforced: 0, lastServedAt: null },
     scope: { kind: 'user', keyId: null, keyName: null },
     needsReview: false,
+    promotedSkillId: null,
     updatedAt: Date.UTC(2026, 10, 19),
     ...patch,
   };

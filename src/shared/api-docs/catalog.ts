@@ -4,7 +4,7 @@ import { LLM_OPERATIONS } from './llm-operations';
 import { MEDIA_OPERATIONS } from './media-operations';
 import { RESOURCE_OPERATIONS } from './resource-operations';
 
-export const DOCS_VERSION = '1.9.0';
+export const DOCS_VERSION = '1.10.0';
 
 const OPERATIONS: readonly DocOperation[] = [
   ...LLM_OPERATIONS, ...AGENT_OPERATIONS, ...MEDIA_OPERATIONS, ...RESOURCE_OPERATIONS,
@@ -52,7 +52,7 @@ const SECTIONS = [
   { id: 'skills', groupKey: 'docs.group.llm', titleKey: 'docs.skills.title',
     summaryKey: 'docs.skills.summary',
     paragraphKeys: ['docs.skills.body', 'docs.skills.headers', 'docs.skills.segment'],
-    operations: findOperations('skills-index', 'skill-full'),
+    operations: findOperations('skills-index', 'skill-full', 'skill-feedback'),
     relatedOperationIds: ['agent-status'] },
   { id: 'ai-image', groupKey: 'docs.group.generate', titleKey: 'docs.image.title',
     summaryKey: 'docs.image.summary', paragraphKeys: ['docs.image.body', 'docs.image.billing'],

@@ -200,6 +200,23 @@ export function listGeneRevisions(userId: string, id: string): GeneRevision[] {
   return listRevisions(userId, id);
 }
 
+/**
+ * Remember which skill a gene became (spec E §4.5.2-8).
+ *
+ * Owner-scoped like every other write here: a foreign gene id matches no row and changes
+ * nothing, so a caller cannot mark somebody else's gene as promoted.
+ *
+ * @returns the number of rows changed (0 when the gene is not this user's)
+ */
+export function setGenePromotedSkill(userId: string, id: string, skillId: string): number {
+  return execute('UPDATE agent_genes SET promoted_skill_id = ?, updated_at = ? WHERE id = ? AND user_id = ?', [
+    skillId,
+    Date.now(),
+    id,
+    userId,
+  ]).changes;
+}
+
 export function deleteGene(userId: string, id: string): void {
   const changes = execute('DELETE FROM agent_genes WHERE id = ? AND user_id = ?', [id, userId]).changes;
   if (changes === 0) throw notFoundError('gene');

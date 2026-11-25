@@ -315,6 +315,27 @@ export const SKILL_LIMITS = {
   /** The compact card ceiling; over it the card is dropped, never cut (SK-INV-6). */
   compactCardUnits: 320,
   dryRunSentencesMax: 4000,
+  /* ---- efficacy round (spec E §4) ------------------------------------------------ */
+  /**
+   * How long after a card was delivered a later action still counts as a consequence of it.
+   * Deliberately its own constant, not `CAPABILITY_LIMITS.adoptionWindowMs`: the two features
+   * may tune their thresholds independently even though both are 30 minutes today.
+   */
+  outcomeWindowMs: 1_800_000,
+  /** Retention of one attribution trace: 144x the window, so a missed beat is recoverable. */
+  fetchTraceDays: 3,
+  /** Verdicts one actor may leave on one skill per UTC day; the 4th answers 409. */
+  feedbackPerDayPerActor: 3,
+  /**
+   * `misleading` verdicts before the automatic flag may fire. Much higher than the gene-side
+   * `MISLEADING_ARCHIVE_THRESHOLD` (2) on purpose: a gene is one person's private note on
+   * probation, a skill is shared with everybody and the flag sticks (spec E §4.2.3).
+   */
+  misleadingFlagAt: 5,
+  /** …and `misleading_count` must also exceed `helped_count * this`. */
+  misleadingFlagRatio: 2,
+  /** Rows of the per-skill efficacy table: what one page can read, not what a library holds. */
+  efficacySkillRowsMax: 200,
 } as const;
 
 /**

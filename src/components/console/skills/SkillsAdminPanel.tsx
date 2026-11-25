@@ -19,9 +19,21 @@ import { OffersTab } from '@/components/console/skills/OffersTab';
 import { SkillsDryRunCard } from '@/components/console/skills/SkillsDryRunCard';
 import { SkillsSettingsTab } from '@/components/console/skills/SkillsSettingsTab';
 import { SkillsStatsTab } from '@/components/console/skills/SkillsStatsTab';
+import { SkillsEfficacyTab } from '@/components/console/skills/SkillsEfficacyTab';
 import { SKILL_ADMIN_TABS, describeSkillFailure } from '@/components/console/skills/skills-copy';
-import type { SkillAdminTabId } from '@/components/console/skills/skills-view';
+import type { SkillAdminTabId, SkillTabId } from '@/components/console/skills/skills-view';
 import { useI18n } from '@/i18n/LocaleProvider';
+
+/**
+ * "Open this skill's drawer from another tab": the efficacy table cannot own a drawer of its
+ * own, so it asks the library (which already owns one) and names the section it wants (§8.2).
+ */
+export interface SkillOpenRequest {
+  skillId: string;
+  tab: SkillTabId;
+  /** Changes on every request, so opening the same skill twice still re-focuses the drawer. */
+  nonce: number;
+}
 
 /**
  * `/console/skills` for an administrator: five tabs over the same domain the member workbench
@@ -38,6 +50,7 @@ export function SkillsAdminPanel(): ReactNode {
   const [enabling, setEnabling] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [view, setView] = useState<SkillSettingsView | null>(null);
+  const [openRequest, setOpenRequest] = useState<SkillOpenRequest | null>(null);
 
   const settings = useSkillQuery((signal) => getSkillSettings(signal), [nonce]);
   useEffect(() => {
@@ -126,7 +139,15 @@ export function SkillsAdminPanel(): ReactNode {
       </div>
 
       <div role="tabpanel" data-tab={tab}>
-        {tab === 'library' ? <LibraryTab topK={topK} /> : null}
+        {tab === 'library' ? (
+          <LibraryTab
+            topK={topK}
+            openRequest={openRequest}
+            onRequestHandled={() => {
+              setOpenRequest(null);
+            }}
+          />
+        ) : null}
         {tab === 'offers' ? <OffersTab /> : null}
         {tab === 'settings' ? (
           <SkillsSettingsTab
@@ -138,6 +159,16 @@ export function SkillsAdminPanel(): ReactNode {
         ) : null}
         {tab === 'dryRun' ? <SkillsDryRunCard /> : null}
         {tab === 'stats' ? <SkillsStatsTab /> : null}
+        {tab === 'efficacy' ? (
+          <SkillsEfficacyTab
+            onOpenSkill={(skillId) => {
+              // The drawer lives in the library tab, so the request travels there with the
+              // section it should land on (spec E §8.2: a row click opens the efficacy page).
+              setOpenRequest({ skillId, tab: 'efficacy', nonce: Date.now() });
+              setTab('library');
+            }}
+          />
+        ) : null}
       </div>
     </div>
   );

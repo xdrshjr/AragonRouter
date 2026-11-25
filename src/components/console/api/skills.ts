@@ -2,6 +2,7 @@ import {
   readAdminSkillDetail,
   readAdminSkillList,
   readDryRun,
+  readFeedbackOutcome,
   readFileList,
   readImportJob,
   readImportList,
@@ -22,6 +23,8 @@ import {
   type SkillAdminRow,
   type SkillDetail,
   type SkillDryRunView,
+  type SkillFeedbackOutcome,
+  type SkillFeedbackVerdict,
   type SkillFileView,
   type SkillImportView,
   type SkillOfferView,
@@ -55,6 +58,9 @@ import {
 
 /** The statuses a `POST /state` may set. */
 export type SkillStateValue = 'draft' | 'published' | 'archived';
+
+/** Re-exported so a caller that only needs "what may I send" imports one module. */
+export type { SkillFeedbackVerdict } from './skills-shapes';
 
 /** The review action an administrator takes on an offer. */
 export type SkillOfferAction = 'adopt' | 'reject';
@@ -256,6 +262,66 @@ export async function setMySkillPinned(
 /** `share_state: none -> offered`: publish first, the route refuses a draft. */
 export async function offerMySkill(id: string, signal?: AbortSignal): Promise<SkillDetail> {
   return readSkillDetail(await setState(ME, id, { share: 'offered' }));
+}
+
+/* ---- human verdicts and the review flag (spec E §4.2) ------------------------------ */
+
+/**
+ * Record one verdict on a skill.
+ *
+ * Two surfaces, one body: `me` rates the caller's own row (or a platform skill they can see),
+ * `admin` rates any row. The client surface (`/api/v1/skills/{slug}/feedback`) is not here on
+ * purpose - the console is never a client.
+ */
+async function sendFeedback(
+  client: ScopeClient,
+  id: string,
+  verdict: SkillFeedbackVerdict,
+  note?: string,
+): Promise<SkillFeedbackOutcome> {
+  const body = note && note.trim().length > 0 ? { verdict, note: note.trim() } : { verdict };
+  return readFeedbackOutcome(await sendData(client, `/${enc(id)}/feedback`, 'POST', body));
+}
+
+export async function rateMySkill(
+  id: string,
+  verdict: SkillFeedbackVerdict,
+  note?: string,
+): Promise<SkillFeedbackOutcome> {
+  return sendFeedback(ME, id, verdict, note);
+}
+
+export async function rateAdminSkill(
+  id: string,
+  verdict: SkillFeedbackVerdict,
+  note?: string,
+): Promise<SkillFeedbackOutcome> {
+  return sendFeedback(ADMIN, id, verdict, note);
+}
+
+/**
+ * Dismiss the review flag (`{ reviewCleared: true }` on the existing state route).
+ *
+ * It is a verb of the state route rather than a route of its own: the flag has to have an exit,
+ * but a dedicated endpoint for one boolean would be a fifth route to authenticate and document
+ * (spec E R-03).
+ */
+export async function clearMySkillFlag(id: string, signal?: AbortSignal): Promise<SkillDetail> {
+  return readSkillDetail(await setState(ME, id, { reviewCleared: true }));
+}
+
+export async function clearAdminSkillFlag(id: string, signal?: AbortSignal): Promise<SkillAdminDetail> {
+  return readAdminSkillDetail(await setState(ADMIN, id, { reviewCleared: true }));
+}
+
+/**
+ * Turn one of the caller's own skill genes into a draft (spec E §4.5.3).
+ *
+ * `201` for a new draft and `200` for the idempotent repeat; the reader cannot tell the two
+ * apart, and the caller only needs the skill.
+ */
+export async function promoteGeneToSkill(geneId: string, signal?: AbortSignal): Promise<SkillDetail> {
+  return readSkillDetail(await sendData(ME, '/from-gene', 'POST', { geneId }, signal));
 }
 
 export async function listMySkillRevisions(

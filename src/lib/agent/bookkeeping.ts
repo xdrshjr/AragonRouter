@@ -1,6 +1,7 @@
 import { execute, withTransaction } from '@/lib/db';
 import { upsertCapabilityDaily } from '@/lib/agent/capability/stats';
 import { upsertSkillDaily } from '@/lib/agent/skills/select';
+import { insertSkillFetchEvent } from '@/lib/agent/skills/repository';
 import { sumEffectDeltas, upsertEffect, type EffectDelta } from '@/lib/agent/effect/repository';
 import { AGENT_LIMITS } from '@/lib/agent/limits';
 import { insertRun, type AgentRunInput } from '@/lib/agent/runs';
@@ -36,6 +37,18 @@ export type BookkeepingItem =
       hints: number;
       fetched: number;
       unmet: number;
+    }
+  | {
+      /**
+       * One L2 pull, buffered so a read endpoint does not pay a third synchronous write
+       * (spec E §4.1.2). It inherits the buffer's `capacity` bound, so a flood of fetches can
+       * never grow memory - or the table - without limit.
+       */
+      kind: 'skill_fetch';
+      at: number;
+      skillId: string;
+      apiKeyId: string | null;
+      etagHit: boolean;
     };
 
 export interface BookkeepingOptions {
@@ -73,6 +86,10 @@ function writeBatch(items: readonly BookkeepingItem[]): void {
       }
       if (item.kind === 'skill') {
         upsertSkillDaily(item);
+        continue;
+      }
+      if (item.kind === 'skill_fetch') {
+        insertSkillFetchEvent(item);
         continue;
       }
       if (item.kind === 'delivered') {

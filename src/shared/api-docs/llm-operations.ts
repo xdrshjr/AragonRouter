@@ -73,6 +73,28 @@ export const LLM_OPERATIONS: readonly DocOperation[] = [
   },
 
   {
+    id: 'skill-feedback', method: 'POST', path: '/api/v1/skills/{slug}/feedback',
+    auth: 'key',
+    fields: [
+      { name: 'slug', type: 'path string', required: true,
+        descriptionKey: 'docs.field.skillSlug' },
+      { name: 'verdict', type: 'string', required: true,
+        descriptionKey: 'docs.field.verdict' },
+      { name: 'note', type: 'string', required: false,
+        descriptionKey: 'docs.field.verdictNote' },
+    ],
+    successStatuses: [200], responseType: 'application/json',
+    sourcePath: 'src/app/api/v1/skills/[slug]/feedback/route.ts',
+    examples: [{ id: 'skill-feedback-json', titleKey: 'docs.example.json', method: 'POST',
+      path: '/api/v1/skills/{slug}/feedback',
+      pathParameters: { slug: 'ARAGON_SKILL_SLUG' },
+      body: { verdict: 'helped', note: 'the template saved a rewrite' },
+      responseKind: 'json', workflowKind: 'request',
+      successStatuses: [200], responseContentTypes: ['application/json'],
+      responseExample: { data: { helped: 4, misleading: 0, flagged: false, pinCleared: false } },
+      noteKeys: ['docs.skills.feedback'] }],
+  },
+  {
     id: 'models', method: 'GET', path: '/api/v1/models', auth: 'key', fields: [],
     successStatuses: [200], responseType: 'application/json',
     sourcePath: 'src/app/api/v1/models/route.ts',

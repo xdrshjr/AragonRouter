@@ -45,6 +45,7 @@ export function toGeneListItem(gene: Gene, keys: ReadonlyMap<string, string>): G
     stats: { ...gene.stats },
     scope: scopeOf(gene, keys),
     needsReview: gene.needsReview,
+    promotedSkillId: gene.promotedSkillId,
     updatedAt: gene.updatedAt,
   };
 }

@@ -348,4 +348,15 @@ export const docs: Record<keyof typeof EnDocs, string> = {
     '技能确实随请求送达时，响应头 x-aragon-agent 会增加 skill=<n> 段，n 为放置的张数；' +
     '原有各段的含义与顺序不变。请求日志把同样的放置记在 agent_applied 的 s<n> 段里。' +
     '发送之前可以先用 GET /api/v1/agent 看这个 Key 会得到什么。',
+  'docs.skills.feedback':
+    'POST /api/v1/skills/{slug}/feedback 记录针对已送达卡片的一次判定：helped、misleading、' +
+    'not_applicable 或 outdated，可带最多 200 字的备注。响应只回计数——helped、misleading、' +
+    'flagged、pinCleared——不回技能本体。同一把 Key 对同一技能每天三次，第四次回 409 ' +
+    'SKILL_LIMIT_REACHED。判定永远不会关闭技能：最多只会打上待复核标记，代价仅是失去置顶位。' +
+    '别人的 slug 与不存在的 slug 返回完全相同的 404。',
+  'docs.field.skillSlug': '这把 Key 能读到的技能 slug。',
+  'docs.field.verdict':
+    'helped、misleading、not_applicable、outdated 之一。not_applicable 指卡片与本次任务无关' +
+    '（检索问题），而不是内容写错了。',
+  'docs.field.verdictNote': '可选的一句备注，最多 200 字。',
 };

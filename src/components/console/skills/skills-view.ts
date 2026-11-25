@@ -74,7 +74,7 @@ export const ADMIN_SOURCE_FILTERS: readonly SkillSourceFilter[] = [
 export const SKILL_VIEWS = ['table', 'cards'] as const;
 export type SkillView = (typeof SKILL_VIEWS)[number];
 
-/** The drawer's six sections. */
+/** The drawer's seven sections. */
 export const SKILL_TAB_IDS = [
   'overview',
   'content',
@@ -82,11 +82,19 @@ export const SKILL_TAB_IDS = [
   'versions',
   'scope',
   'stats',
+  'efficacy',
 ] as const;
 export type SkillTabId = (typeof SKILL_TAB_IDS)[number];
 
-/** The administrator surface's five sections. */
-export const SKILL_ADMIN_TAB_IDS = ['library', 'offers', 'settings', 'dryRun', 'stats'] as const;
+/** The administrator surface's six sections. */
+export const SKILL_ADMIN_TAB_IDS = [
+  'library',
+  'offers',
+  'settings',
+  'dryRun',
+  'stats',
+  'efficacy',
+] as const;
 export type SkillAdminTabId = (typeof SKILL_ADMIN_TAB_IDS)[number];
 
 /** One `applicable.reasons[]` entry as the server sends it. */

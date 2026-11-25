@@ -5,6 +5,7 @@ import { allocateBudget, type SkillCardCandidate } from '@/lib/agent/inject/budg
 import { bookkeeping, resetBookkeepingForTests } from '@/lib/agent/bookkeeping';
 import { skipCounters, resetSkipCountersForTests } from '@/lib/agent/counters';
 import { statsOf } from '@/lib/agent/skills/service';
+import { SKILL_LIMITS } from '@/lib/agent/skills/limits';
 import { resetSkillCacheForTests } from '@/lib/agent/skills/cache';
 import { createMemberSkill } from '@/lib/agent/skills/service';
 import { queryAll } from '@/lib/db';
@@ -122,6 +123,47 @@ describe('the budget drop is recorded as unmet (AC-R2-08)', () => {
   });
 });
 
+/** AC-E-20: the per-skill table is capped at 200 rows and says so. */
+describe('the efficacy table is bounded and honest about it (AC-E-20)', () => {
+  function seedSkills(count: number): void {
+    const day = new Date().toISOString().slice(0, 10);
+    for (let index = 0; index < count; index += 1) {
+      bookkeeping().push({
+        kind: 'skill',
+        day,
+        skillId: `sk_${String(index).padStart(4, '0')}`,
+        source: 'card',
+        hints: index + 1,
+        fetched: 0,
+        unmet: 0,
+      });
+    }
+    bookkeeping().flush();
+  }
+
+  it('returns exactly 200 rows and truncated=false at the boundary', () => {
+    seedSkills(SKILL_LIMITS.efficacySkillRowsMax);
+    const stats = statsOf(7);
+    expect(stats.bySkill).toHaveLength(SKILL_LIMITS.efficacySkillRowsMax);
+    expect(stats.truncated).toBe(false);
+  });
+
+  it('returns 200 rows and truncated=true one row past it', () => {
+    seedSkills(SKILL_LIMITS.efficacySkillRowsMax + 1);
+    const stats = statsOf(7);
+    expect(stats.bySkill).toHaveLength(SKILL_LIMITS.efficacySkillRowsMax);
+    expect(stats.truncated).toBe(true);
+    // Most delivered first: the row that fell off is the least delivered one.
+    expect(stats.bySkill[0]?.hints).toBe(SKILL_LIMITS.efficacySkillRowsMax + 1);
+    expect(stats.bySkill.at(-1)?.hints).toBe(2);
+  });
+
+  it('keeps `top` at ten rows for the older card', () => {
+    seedSkills(12);
+    expect(statsOf(7).top).toHaveLength(10);
+  });
+});
+
 /** AC-R2-09: only the four `skill_*` skip reasons reach the skill statistics page. */
 describe('the statistics page sees only skill reasons (AC-R2-09)', () => {
   it('filters the in-process counters down to the skill gates', () => {
@@ -148,6 +190,13 @@ describe('the statistics page sees only skill reasons (AC-R2-09)', () => {
     const stats = statsOf(7);
     // Usage rows come from the injection pipeline, not from an edit: existing is not served.
     expect(stats.days).toEqual([]);
-    expect(stats.totals).toEqual({ hints: 0, fetched: 0, dropped: 0 });
+    // The efficacy round added the two outcome totals; a library nobody served has none either.
+    expect(stats.totals).toEqual({
+      hints: 0,
+      fetched: 0,
+      dropped: 0,
+      escalated: 0,
+      continued: 0,
+    });
   });
 });

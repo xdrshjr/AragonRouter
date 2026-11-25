@@ -485,4 +485,89 @@ export const skill = {
   'skill.toast.imported': '{created} imported, {skipped} skipped',
   'skill.toast.adopted': 'Adopted into the platform library',
   'skill.toast.rejected': 'Rejected',
+
+  /* ---- efficacy: what happened after delivery (spec E) --------------------------- */
+  'skill.tab.efficacy': 'Efficacy',
+  'skill.admin.tab.efficacy': 'Efficacy',
+  'skill.efficacy.rangeAria': 'Efficacy window',
+  'skill.efficacy.hints': 'Delivered',
+  'skill.efficacy.hintsHint': 'Times this skill rode along with a request.',
+  'skill.efficacy.escalated': 'Pulled apart',
+  'skill.efficacy.escalatedHint':
+    'The same key fetched the full text within 30 minutes - the card was not enough.',
+  'skill.efficacy.continued': 'Continued',
+  'skill.efficacy.continuedHint':
+    'Another successful call within 30 minutes, without a fetch - the card was enough.',
+  'skill.efficacy.selfSufficiency': 'Self-sufficient (upper bound)',
+  'skill.efficacy.selfSufficiencyHint':
+    'Continued ÷ delivered. An upper bound: any later call of that key counts, and only closed windows are counted, so a fresh delivery reads low at first.',
+  'skill.efficacy.tableTitle': 'Every skill in this window',
+  'skill.efficacy.tableHint': 'Most delivered first. Click a row in the library to see one skill.',
+  'skill.efficacy.colSkill': 'Skill',
+  'skill.efficacy.colHints': 'Delivered',
+  'skill.efficacy.colEscalated': 'Pulled',
+  'skill.efficacy.colContinued': 'Continued',
+  'skill.efficacy.colSelf': 'Self',
+  'skill.efficacy.colHelped': 'Helped',
+  'skill.efficacy.colMisleading': 'Misleading',
+  'skill.efficacy.colStatus': 'Status',
+  'skill.efficacy.attentionChip': 'Needs attention',
+  'skill.efficacy.attentionOnly': 'Needs attention ({count})',
+  'skill.efficacy.noneAttention': 'Nothing needs attention in this window.',
+  'skill.efficacy.truncated': 'Only the 200 most delivered skills are listed here; the library tab has the rest.',
+  'skill.efficacy.windowNote':
+    'Results are recomputed every 10 minutes over a 30-minute window, so the newest deliveries have no outcome yet.',
+  'skill.efficacy.emptyPending':
+    'Outcomes are recomputed every 10 minutes over a 30-minute window, so a fresh delivery has no result row yet.',
+  'skill.efficacy.emptyAllZeroTitle': 'Nothing entered a request yet',
+  'skill.efficacy.emptyAllZero':
+    'The library has rows but no card rode along with a request in this window. Widen the window, or check that the skill layer is on.',
+  'skill.efficacy.emptyPendingTitle': 'Waiting for the first roll-up',
+  'skill.efficacy.truncatedHint':
+    'The efficacy table is capped so one page stays readable; the library tab lists every row.',
+  'skill.efficacy.openSkill': 'Open {name}',
+
+  /* ---- the four verdicts and the review flag (spec E §4.2) ----------------------- */
+  'skill.archive.title': 'Archive {name}?',
+  'skill.archive.body':
+    'Archiving keeps the text, the versions and the history, and takes the card out of every request. The reason below is written into the skill event log.',
+  'skill.archive.noteLabel': 'Why it is being retired',
+  'skill.archive.noteHint': "Started from the skill's own numbers - edit it into a sentence.",
+  'skill.archive.summary':
+    'Delivered {served} · fetched {fetched} · helped {helped} · misleading {misleading}',
+
+  'skill.feedback.title': 'Did this skill help?',
+  'skill.feedback.aria': 'Rate {name}',
+  'skill.feedback.hint':
+    'Three verdicts per skill per day. A verdict never switches a skill off - at most it flags it for review.',
+  'skill.feedback.helped': 'Helped',
+  'skill.feedback.misleading': 'Misleading',
+  'skill.feedback.notApplicable': 'Not applicable',
+  'skill.feedback.outdated': 'Outdated',
+  'skill.feedback.saved': 'Verdict recorded. Thank you.',
+  'skill.feedback.flagBanner':
+    'This skill is flagged for review: it was called outdated, or enough verdicts said misleading. It still serves everybody; it just cannot hold a pin until the flag is cleared.',
+  'skill.feedback.clearFlag': 'Reviewed, clear the flag',
+  'skill.feedback.cleared': 'Flag cleared',
+
+  /* ---- readiness: will this card be worth delivering? (spec E §4.3) -------------- */
+  'skill.readiness.title': 'Readiness',
+  'skill.readiness.level.ready': 'Ready',
+  'skill.readiness.level.advisory': 'Workable',
+  'skill.readiness.level.weak': 'Weak card',
+  'skill.readiness.weakHint':
+    'The card will carry one clipped sentence instead of steps, or the body is too large for a full card. Publishing is still allowed.',
+  'skill.readiness.check.trigger': 'Says when to use it',
+  'skill.readiness.check.steps': 'Has steps a card can quote',
+  'skill.readiness.check.fits': 'Fits the full card budget',
+  'skill.readiness.check.tags': 'Has tags for retrieval',
+  'skill.readiness.check.scope': 'Applies everywhere',
+  'skill.readiness.check.compact': 'Fits the compact card budget',
+  'skill.readiness.pass': 'Pass',
+  'skill.readiness.fail': 'Fail',
+
+  /* ---- promotion of a learned gene (spec E §4.5) -------------------------------- */
+  'skill.promote.action': 'Turn into a skill',
+  'skill.promote.already': 'Already a skill',
+  'skill.promote.done': 'Draft ready: {slug}',
 } as const;

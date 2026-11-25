@@ -74,7 +74,11 @@ CREATE TABLE IF NOT EXISTS agent_genes (
   signal TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  archived_at INTEGER
+  archived_at INTEGER,
+  -- Efficacy round (spec E §4.5): the skill a gene was promoted into. A one-way pointer on
+  -- purpose - the reverse relation is the promoted event in skill_events, so deleting the
+  -- skill never cascades into the member's gene.
+  promoted_skill_id TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_genes_fingerprint
   ON agent_genes (user_id, scope_kind, ifnull(scope_key, ''), fingerprint)
@@ -235,7 +239,23 @@ export const AGENT_ADDITIVE_COLUMNS: readonly AgentAdditiveColumn[] = [
     column: 'skill_use',
     definition: 'skill_use INTEGER NOT NULL DEFAULT 1 CHECK (skill_use IN (0, 1))',
   },
+  // Efficacy round (spec E §4.5.3): same two-place discipline as every row above.
+  { table: 'agent_genes', column: 'promoted_skill_id', definition: 'promoted_skill_id TEXT' },
 ];
 
-/** Indexes that reference an additive column (none today; kept for symmetry with media). */
-export const AGENT_ADDITIVE_COLUMN_INDEXES: readonly { table: string; sql: string }[] = [];
+/**
+ * Indexes that reference an additive column.
+ *
+ * They must live here and not in `AGENT_SCHEMA_DDL`: `SCHEMA_DDL` runs *before*
+ * `applyAdditiveColumnMigrations` (spec E R-02), so on a legacy database the column does not
+ * exist yet and `CREATE INDEX ... ON agent_genes (promoted_skill_id)` would abort the boot with
+ * "no such column". A fresh database hides the bug completely - which is why the test that
+ * proves it builds an old one.
+ */
+export const AGENT_ADDITIVE_COLUMN_INDEXES: readonly { table: string; sql: string }[] = [
+  {
+    // The detail DTO resolves "which gene produced this skill" once per read.
+    table: 'agent_genes',
+    sql: 'CREATE INDEX IF NOT EXISTS idx_agent_genes_promoted ON agent_genes (promoted_skill_id)',
+  },
+];

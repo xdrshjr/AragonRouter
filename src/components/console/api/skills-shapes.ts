@@ -55,6 +55,37 @@ export interface SkillApplicabilityView {
   tiers: string[] | null;
 }
 
+/** The four verdicts a human may leave (spec E §4.2.1); the same words the gene inbox uses. */
+export type SkillFeedbackVerdict = 'helped' | 'misleading' | 'not_applicable' | 'outdated';
+
+export const SKILL_FEEDBACK_VERDICTS: readonly SkillFeedbackVerdict[] = [
+  'helped',
+  'misleading',
+  'not_applicable',
+  'outdated',
+];
+
+export type SkillReadinessLevel = 'ready' | 'advisory' | 'weak';
+
+export interface SkillReadinessCheckView {
+  id: string;
+  ok: boolean;
+  /** Machine-readable evidence, shown verbatim next to the localized sentence. */
+  detail: string;
+}
+
+export interface SkillReadinessView {
+  level: SkillReadinessLevel;
+  checks: SkillReadinessCheckView[];
+}
+
+/** The gene a skill was promoted from (`null` for every skill written by hand). */
+export interface SkillOriginView {
+  geneId: string;
+  geneName: string;
+  geneRevision: number;
+}
+
 /** One row of `GET /skills` (no body). */
 export interface SkillRow {
   id: string;
@@ -79,6 +110,9 @@ export interface SkillRow {
   files: number;
   servedCount: number;
   fetchedCount: number;
+  feedback: { helped: number; misleading: number };
+  flagged: boolean;
+  readiness: SkillReadinessView;
   createdAt: number;
   updatedAt: number;
   publishedAt: number | null;
@@ -129,6 +163,7 @@ export interface SkillDetail extends SkillRow {
   /** The newest rejection reason and when it was written (`null` = never rejected). */
   reviewNote: string | null;
   reviewedAt: number | null;
+  origin: SkillOriginView | null;
 }
 
 export interface SkillAdminDetail extends SkillDetail {
@@ -159,6 +194,8 @@ export interface SkillConfigView {
   budgetUnits: number;
   retrieveTopK: number;
   bodyMaxUnits: number;
+  /** Whether enough `misleading` verdicts may flag a skill (default off). */
+  autoFlag: boolean;
 }
 
 export interface SkillCapsView {
@@ -215,14 +252,43 @@ export interface SkillStatsDayView {
   fetched: number;
   /** Picked by the selector, dropped by the budget (`unmet` on the wire). */
   dropped: number;
+  escalated: number;
+  continued: number;
+}
+
+/** One row of the per-skill efficacy table. */
+export interface SkillSignalView {
+  skillId: string;
+  slug: string | null;
+  name: string | null;
+  status: SkillStatusValue | null;
+  hints: number;
+  fetched: number;
+  dropped: number;
+  escalated: number;
+  continued: number;
+  helped: number;
+  misleading: number;
+  flagged: boolean;
 }
 
 export interface SkillStatsView {
   days: SkillStatsDayView[];
-  totals: { hints: number; fetched: number; dropped: number };
+  totals: { hints: number; fetched: number; dropped: number; escalated: number; continued: number };
   top: { skillId: string; slug: string | null; name: string | null; hints: number; fetched: number }[];
+  bySkill: SkillSignalView[];
+  /** True when `bySkill` was capped, so the page says so instead of implying the end. */
+  truncated: boolean;
   /** In-process skip counters, 24 hours, cleared on restart. */
   bySkip: { reason: string; count: number }[];
+}
+
+/** The answer of a feedback write: counts only, never the skill (spec E §4.2.4). */
+export interface SkillFeedbackOutcome {
+  helped: number;
+  misleading: number;
+  flagged: boolean;
+  pinCleared: boolean;
 }
 
 /** The parsed `SKILL.md` a member uploaded or the fast model compiled. */
@@ -356,6 +422,28 @@ function readUnits(value: unknown): { full: number; compact: number } {
   return { full: num(raw.full), compact: num(raw.compact) };
 }
 
+function readReadiness(value: unknown): SkillReadinessView {
+  const raw = rec(value);
+  const level = oneOf<SkillReadinessLevel>(raw.level, ['ready', 'advisory', 'weak'], 'advisory');
+  return {
+    level,
+    checks: records(raw.checks).map((check) => ({
+      id: text(check.id, 'unknown'),
+      ok: bool(check.ok),
+      detail: text(check.detail),
+    })),
+  };
+}
+
+function readOrigin(value: unknown): SkillOriginView | null {
+  if (value === null || value === undefined) return null;
+  const raw = rec(value);
+  const geneId = text(raw.geneId);
+  return geneId.length === 0
+    ? null
+    : { geneId, geneName: text(raw.geneName), geneRevision: num(raw.geneRevision, 1) };
+}
+
 function readApplicability(value: unknown): SkillApplicabilityView {
   const raw = rec(value);
   return {
@@ -395,6 +483,12 @@ export function readSkill(value: unknown): SkillRow {
     files: num(raw.files),
     servedCount: num(raw.servedCount),
     fetchedCount: num(raw.fetchedCount),
+    feedback: {
+      helped: num(rec(raw.feedback).helped),
+      misleading: num(rec(raw.feedback).misleading),
+    },
+    flagged: bool(raw.flagged),
+    readiness: readReadiness(raw.readiness),
     createdAt: num(raw.createdAt),
     updatedAt: num(raw.updatedAt),
     publishedAt: readOptionalCount(raw.publishedAt),
@@ -492,6 +586,7 @@ export function readSkillDetail(value: unknown): SkillDetail {
     shares: readShareList(raw.shares),
     reviewNote: readOptionalText(raw.reviewNote),
     reviewedAt: readOptionalCount(raw.reviewedAt),
+    origin: readOrigin(raw.origin),
   };
 }
 
@@ -536,6 +631,7 @@ export function readSettings(value: unknown): SkillSettingsView {
       budgetUnits: num(config.budgetUnits),
       retrieveTopK: num(config.retrieveTopK),
       bodyMaxUnits: num(config.bodyMaxUnits),
+      autoFlag: bool(config.autoFlag),
     },
     poolWarning:
       warning === null ? null : { sum: num(warning.sum), total: num(warning.total) },
@@ -596,12 +692,31 @@ export function readStats(value: unknown): SkillStatsView {
       hints: num(entry.hints),
       fetched: num(entry.fetched),
       dropped: num(entry.dropped),
+      escalated: num(entry.escalated),
+      continued: num(entry.continued),
     })),
     totals: {
       hints: num(totals.hints),
       fetched: num(totals.fetched),
       dropped: num(totals.dropped),
+      escalated: num(totals.escalated),
+      continued: num(totals.continued),
     },
+    bySkill: records(raw.bySkill).map((entry) => ({
+      skillId: text(entry.skillId),
+      slug: readOptionalText(entry.slug),
+      name: readOptionalText(entry.name),
+      status: typeof entry.status === 'string' ? oneOf(entry.status, STATUSES, 'draft') : null,
+      hints: num(entry.hints),
+      fetched: num(entry.fetched),
+      dropped: num(entry.dropped),
+      escalated: num(entry.escalated),
+      continued: num(entry.continued),
+      helped: num(entry.helped),
+      misleading: num(entry.misleading),
+      flagged: bool(entry.flagged),
+    })),
+    truncated: bool(raw.truncated),
     bySkip: records(raw.bySkip).map((entry) => ({
       reason: text(entry.reason, 'unknown'),
       count: num(entry.count),
@@ -667,6 +782,17 @@ export function readUploadResult(value: unknown): SkillUploadView {
   // Without a name there is nothing to review, so this is a fault and not a degraded field.
   if (draft.name.length === 0) throw protocolShapeError('skill draft');
   return { draft, warnings: strings(raw.warnings) };
+}
+
+/** `POST …/feedback` answers `{helped, misleading, flagged, pinCleared}`. */
+export function readFeedbackOutcome(value: unknown): SkillFeedbackOutcome {
+  const raw = rec(value);
+  return {
+    helped: num(raw.helped),
+    misleading: num(raw.misleading),
+    flagged: bool(raw.flagged),
+    pinCleared: bool(raw.pinCleared),
+  };
 }
 
 export function readPackOutcome(value: unknown): SkillPackOutcome {

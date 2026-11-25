@@ -8,11 +8,16 @@
  * units computed on them are exactly the units that reach the request body.
  */
 import { escapeFence, singleLine, clip } from '@/lib/agent/text';
+import {
+  STEPS_MAX,
+  plainPhraseOf,
+  stepsOfBody,
+  whenSourceOf,
+} from '@/shared/skills/readiness';
 import type { Skill } from '@/lib/agent/skills/types';
 
 const WHEN_MAX_CHARS = 160;
 const STEP_MAX_CHARS = 60;
-const STEPS_MAX = 5;
 
 export interface SkillCardSource {
   slug: string;
@@ -26,64 +31,47 @@ export interface SkillCardSource {
   more: string | null;
 }
 
-/** `when`: the explicit field, else the first clause of the description. */
+/**
+ * `when`: the explicit field, else the first clause of the description.
+ *
+ * The order is decided by `whenSourceOf` in `@/shared/skills/readiness` - the same function the
+ * readiness checklist uses, so "the trigger is missing" and "the card prints the name" cannot
+ * be two different answers (spec E R-05). Only the formatting stays here.
+ */
 export function whenOf(skill: Pick<Skill, 'whenToUse' | 'description' | 'name'>): string {
-  const explicit = singleLine(skill.whenToUse ?? '');
-  if (explicit.length > 0) return clip(singleLine(escapeFence(explicit)), WHEN_MAX_CHARS);
+  const source = whenSourceOf({
+    whenToUse: skill.whenToUse ?? '',
+    description: skill.description ?? '',
+  });
+  if (source === 'explicit') {
+    const explicit = singleLine(skill.whenToUse ?? '');
+    return clip(singleLine(escapeFence(explicit)), WHEN_MAX_CHARS);
+  }
   const description = singleLine(skill.description ?? '');
-  if (description.length === 0) return clip(singleLine(escapeFence(skill.name)), WHEN_MAX_CHARS);
+  if (source === 'name') return clip(singleLine(escapeFence(skill.name)), WHEN_MAX_CHARS);
   const cut = description.split(/[。；;.]/, 1)[0] ?? description;
   return clip(singleLine(escapeFence(cut)), WHEN_MAX_CHARS);
 }
 
-const MARKDOWN_NOISE = /(^|\s)(#{1,6}\s|[*_`>]|\d+[.)]\s|[-+]\s)|\[([^\]]*)\]\([^)]*\)/g;
-
-/** Strip list markers, emphasis, links (text kept) and headings from one line. */
+/**
+ * Strip list markers, emphasis, links (text kept) and headings from one line.
+ *
+ * Kept as this module's name for it because `render.test.ts` asserts the transformation; the
+ * implementation is the shared one so the checklist sees exactly the same phrases.
+ */
 export function plainPhrase(line: string): string {
-  let text = line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '');
-  text = text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
-  text = text.replace(/[*_`>#]/g, ' ');
-  text = text.replace(MARKDOWN_NOISE, ' ');
-  return singleLine(text);
+  return plainPhraseOf(line);
 }
 
 /**
  * Up to five leading phrases: from a `## Steps` / `## 步骤` section when the body has one,
  * else from the longest ordered/unordered list block, else the first sentence.
+ *
+ * The scan itself lives in the shared module (it is the same question the readiness checklist
+ * asks); this only adds the per-phrase character clip the card needs.
  */
 export function stepsOf(body: string): string[] {
-  const lines = body.replace(/\r\n?/g, '\n').split('\n');
-  const start = lines.findIndex((line) => /^#{1,6}\s*(steps?|步骤|流程)\s*$/i.test(line.trim()));
-  if (start >= 0) {
-    const out: string[] = [];
-    for (const line of lines.slice(start + 1)) {
-      if (/^#{1,6}\s/.test(line.trim())) break;
-      const phrase = plainPhrase(line);
-      if (phrase.length === 0) continue;
-      out.push(clip(phrase, STEP_MAX_CHARS));
-      if (out.length >= STEPS_MAX) break;
-    }
-    if (out.length > 0) return out;
-  }
-  const list: string[] = [];
-  let current: string[] = [];
-  for (const line of lines) {
-    const isItem = /^\s*(?:[-*+]|\d+[.)])\s+/.test(line);
-    if (isItem) {
-      const phrase = plainPhrase(line);
-      if (phrase.length > 0) current.push(clip(phrase, STEP_MAX_CHARS));
-      continue;
-    }
-    if (current.length > 0) {
-      if (current.length > list.length) list.splice(0, list.length, ...current);
-      current = [];
-    }
-  }
-  if (current.length > list.length) list.splice(0, list.length, ...current);
-  if (list.length > 0) return list.slice(0, STEPS_MAX);
-  const paragraph = lines.find((line) => line.trim().length > 0) ?? '';
-  const first = singleLine(paragraph).split(/[。.；;]/)[0] ?? '';
-  return first.length > 0 ? [clip(first, STEP_MAX_CHARS)] : [];
+  return stepsOfBody(body).map((phrase) => clip(phrase, STEP_MAX_CHARS));
 }
 
 function headerLine(slug: string, version: number, when: string): string {

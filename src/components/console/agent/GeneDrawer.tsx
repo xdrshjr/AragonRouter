@@ -14,6 +14,7 @@ import {
   deleteAgentGene,
   getAgentGene,
   listMyKeys,
+  promoteGeneToSkill,
   sendGeneFeedback,
   setAgentGeneStatus,
   updateAgentGene,
@@ -116,6 +117,18 @@ export function GeneDrawer({ geneId, onClose, onChanged }: GeneDrawerProps): Rea
       else onClose();
     });
 
+  /** Turn this skill gene into a draft skill: the way out of the learn loop (spec E §4.5). */
+  const promote = (): Promise<void> =>
+    run(async () => {
+      if (!gene) return;
+      const skill = await promoteGeneToSkill(gene.id);
+      toast.push({ title: t('skill.promote.done', { slug: skill.slug }), tone: 'success' });
+      // The pointer lives on the gene, so the drawer has to re-read it: otherwise the button
+      // would still say "turn into a skill" for a gene that already is one.
+      query.refresh();
+      onChanged();
+    });
+
   const feedback = (kind: GeneFeedbackKind): Promise<void> =>
     run(async () => {
       if (!gene) return;
@@ -174,6 +187,18 @@ export function GeneDrawer({ geneId, onClose, onChanged }: GeneDrawerProps): Rea
             {t('agent.gene.archive')}
           </Button>
         )}
+        {/* The learn loop has always produced `type: 'skill'` genes with a step skeleton and
+            nowhere to put them; this is the way out (spec E §4.5). Publishing first is the
+            server's rule, so the button only appears on a published gene. */}
+        {gene.status === 'published' && gene.type === 'skill' ? (
+          gene.promotedSkillId === null ? (
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => void promote()}>
+              {t('skill.promote.action')}
+            </Button>
+          ) : (
+            <Badge tone="success">{t('skill.promote.already')}</Badge>
+          )
+        ) : null}
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmDelete(true)}>
           {t('agent.gene.delete')}
         </Button>

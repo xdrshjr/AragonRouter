@@ -16,13 +16,15 @@ const CACHE_MS = 2000;
 /**
  * Platform skill library (spec SK 5.6): off by default, so an upgrade changes nothing.
  * `budgetUnits` is the card sub-pool, `retrieveTopK` the hard card ceiling, `bodyMaxUnits`
- * the size above which a card is demoted from `full` to `compact`.
+ * the size above which a card is demoted from `full` to `compact`, and `autoFlag` (spec E
+ * §4.2.6) whether enough `misleading` verdicts may put a skill into "needs review".
  */
 export interface SkillConfig {
   enabled: boolean;
   budgetUnits: number;
   retrieveTopK: number;
   bodyMaxUnits: number;
+  autoFlag: boolean;
 }
 
 /** Capability awareness (spec CA 7.5): off by default, so an upgrade changes nothing. */
@@ -154,7 +156,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     menu: { enabled: true, maxIds: 3, minCjkChars: 3, minChars: 8 },
     failureRecovery: { enabled: true, muteTurns: CAPABILITY_LIMITS.waitMuteTurns, escalate: true },
   },
-  skill: { enabled: false, budgetUnits: 900, retrieveTopK: 2, bodyMaxUnits: 1400 },
+  skill: { enabled: false, budgetUnits: 900, retrieveTopK: 2, bodyMaxUnits: 1400, autoFlag: false },
   breaker: { maxConsecutiveFailures: 5, cooldownSec: 300 },
   quotas: { fastCallsPerUserPerDay: 300, learnPerUserPerDay: 20 },
   retention: { runsDays: 30 },
@@ -244,6 +246,8 @@ function clampSkill(raw: Rec, d: SkillConfig): SkillConfig {
     budgetUnits: int(raw.budgetUnits, d.budgetUnits, 0, 2000),
     retrieveTopK: int(raw.retrieveTopK, d.retrieveTopK, 0, 5),
     bodyMaxUnits: int(raw.bodyMaxUnits, d.bodyMaxUnits, 200, 2000),
+    // Default off, so an upgrade behaves byte for byte as before (spec E §4.2.6).
+    autoFlag: bool(raw.autoFlag, d.autoFlag),
   };
 }
 

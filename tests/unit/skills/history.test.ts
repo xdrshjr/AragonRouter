@@ -77,6 +77,39 @@ describe('version history counts content, not state changes (AC-R2-04)', () => {
     expect(memberRevisions(actor, created.id).map((row) => row.revision)).toEqual([2, 1]);
   });
 
+  /**
+   * AC-E-16: publishing is never blocked by the checklist, but the verdict is kept.
+   *
+   * `skill_events.detail` is where the evidence lives, next to the optional operator note.
+   */
+  it('writes the readiness verdict into the publish event and never blocks it', () => {
+    const weak = createMemberSkill(actor, {
+      name: 'One sentence only',
+      body: 'Write the report the usual way, every Friday.',
+      tags: [],
+    });
+    const published = setMemberSkillState(actor, weak.id, 'published');
+    expect(published.status).toBe('published');
+    const detail = queryAll<{ detail: string }>(
+      "SELECT detail FROM skill_events WHERE skill_id = ? AND kind = 'state:published'",
+      [weak.id],
+    );
+    expect(detail).toHaveLength(1);
+    expect(detail[0]?.detail).toContain('readiness=weak');
+    expect(detail[0]?.detail).toContain('steps');
+  });
+
+  it('keeps an operator note alongside the evidence', () => {
+    const skill = createMemberSkill(actor, BASE);
+    setMemberSkillState(actor, skill.id, 'published', 'first release');
+    const detail = queryAll<{ detail: string }>(
+      "SELECT detail FROM skill_events WHERE skill_id = ? AND kind = 'state:published'",
+      [skill.id],
+    );
+    expect(detail[0]?.detail).toContain('first release');
+    expect(detail[0]?.detail).toContain('readiness=');
+  });
+
   it('publishes without a snapshot and still records the publish as an event', () => {
     const created = createMemberSkill(actor, BASE);
     const published = setMemberSkillState(actor, created.id, 'published');

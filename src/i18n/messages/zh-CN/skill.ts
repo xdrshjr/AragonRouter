@@ -470,4 +470,82 @@ export const skill: Record<keyof typeof EnSkill, string> = {
   'skill.toast.imported': '导入 {created} 条，跳过 {skipped} 条',
   'skill.toast.adopted': '已采纳进平台库',
   'skill.toast.rejected': '已拒绝',
+
+  /* ---- 效能：送出之后发生了什么 ---- */
+  'skill.tab.efficacy': '效能',
+  'skill.admin.tab.efficacy': '效能',
+  'skill.efficacy.rangeAria': '效能统计窗口',
+  'skill.efficacy.hints': '提示次数',
+  'skill.efficacy.hintsHint': '这张卡片随请求送出的次数。',
+  'skill.efficacy.escalated': '被摊开',
+  'skill.efficacy.escalatedHint': '同一把 Key 在 30 分钟内拉了全文，说明卡片不够用。',
+  'skill.efficacy.continued': '续跑',
+  'skill.efficacy.continuedHint': '30 分钟内又有一次成功调用，且没有拉全文，说明卡片够用。',
+  'skill.efficacy.selfSufficiency': '自足率（上界估计）',
+  'skill.efficacy.selfSufficiencyHint':
+    '续跑 ÷ 提示次数。这是上界估计：同一把 Key 的任何后续调用都算，且只统计窗口已闭合的投放，所以刚投放的部分一开始会偏低。',
+  'skill.efficacy.tableTitle': '本窗口内每张技能',
+  'skill.efficacy.tableHint': '按提示次数排序。要看单张技能，去平台库点开对应行。',
+  'skill.efficacy.colSkill': '技能',
+  'skill.efficacy.colHints': '提示',
+  'skill.efficacy.colEscalated': '摊开',
+  'skill.efficacy.colContinued': '续跑',
+  'skill.efficacy.colSelf': '自足',
+  'skill.efficacy.colHelped': '有帮助',
+  'skill.efficacy.colMisleading': '误导',
+  'skill.efficacy.colStatus': '状态',
+  'skill.efficacy.attentionChip': '需要关注',
+  'skill.efficacy.attentionOnly': '只看需要关注（{count}）',
+  'skill.efficacy.noneAttention': '本窗口内没有需要关注的技能。',
+  'skill.efficacy.truncated': '这里只列出提示次数最多的 200 张，其余请在平台库页签查看。',
+  'skill.efficacy.windowNote': '结果每 10 分钟按 30 分钟窗口重算一次，最新投放的卡片还没有结果行。',
+  'skill.efficacy.emptyPending': '结果每 10 分钟按 30 分钟窗口重算一次，所以刚投放的卡片还没有结果行。',
+  'skill.efficacy.emptyAllZeroTitle': '还没有卡片进过请求',
+  'skill.efficacy.emptyAllZero': '库里已经有技能，但本窗口内没有任何一张卡随请求送出。可以放宽窗口，或确认技能层已打开。',
+  'skill.efficacy.emptyPendingTitle': '等待第一次重算',
+  'skill.efficacy.truncatedHint': '效能表为了保持一页可读而设上限，完整清单在平台库页签。',
+  'skill.efficacy.openSkill': '打开「{name}」',
+
+  /* ---- 归档：人是作者，平台只提供素材 ---- */
+  'skill.archive.title': '归档「{name}」？',
+  'skill.archive.body':
+    '归档会保留正文、版本与历史，只是把这张卡从所有请求里取下。下面写的理由会进技能事件日志。',
+  'skill.archive.noteLabel': '为什么要退役它',
+  'skill.archive.noteHint': '已经从这张技能自己的数字起头，改写成一句人能读懂的理由。',
+  'skill.archive.summary': '送达 {served} · 客户端拉取 {fetched} · 有帮助 {helped} · 误导 {misleading}',
+
+  /* ---- 四个判定与待复核标记 ---- */
+  'skill.feedback.title': '这张技能有用吗？',
+  'skill.feedback.aria': '评价 {name}',
+  'skill.feedback.hint': '同一技能每人每天三次。任何判定都不会关闭技能，最多只会打上待复核标记。',
+  'skill.feedback.helped': '有帮助',
+  'skill.feedback.misleading': '误导',
+  'skill.feedback.notApplicable': '不适用',
+  'skill.feedback.outdated': '已过时',
+  'skill.feedback.saved': '判定已记录，谢谢。',
+  'skill.feedback.flagBanner':
+    '这张技能被标记为需要复核：有人判定已过时，或判定误导的票数达到了阈值。它照常为所有人服务，只是在清除标记之前不能占置顶位。',
+  'skill.feedback.clearFlag': '已复核，清除标记',
+  'skill.feedback.cleared': '标记已清除',
+
+  /* ---- 就绪清单：这张卡值不值得送 ---- */
+  'skill.readiness.title': '就绪度',
+  'skill.readiness.level.ready': '就绪',
+  'skill.readiness.level.advisory': '可用',
+  'skill.readiness.level.weak': '弱卡片',
+  'skill.readiness.weakHint':
+    '卡片只会带一句被截断的散文而拿不到步骤，或正文超出了完整卡片的预算。仍可发布。',
+  'skill.readiness.check.trigger': '写清了什么时候用它',
+  'skill.readiness.check.steps': '有卡片能引用的步骤',
+  'skill.readiness.check.fits': '放得进完整卡片预算',
+  'skill.readiness.check.tags': '有标签可用于检索',
+  'skill.readiness.check.scope': '对所有场景生效',
+  'skill.readiness.check.compact': '放得进紧凑卡片预算',
+  'skill.readiness.pass': '通过',
+  'skill.readiness.fail': '未通过',
+
+  /* ---- 学来的技能入库 ---- */
+  'skill.promote.action': '提升为技能',
+  'skill.promote.already': '已提升为技能',
+  'skill.promote.done': '草稿已生成：{slug}',
 };

@@ -18,7 +18,8 @@ import { SKILL_LIMITS } from '@/lib/agent/limits';
 import { pruneShareLinks } from '@/lib/agent/skills/shares';
 import { pruneAllRevisions } from '@/lib/agent/skills/revisions';
 import { pruneFinishedJobs, pruneInterruptedJobs } from '@/lib/agent/skills/import/jobs';
-import { countOrphanRows, pruneSkillEvents } from '@/lib/agent/skills/repository';
+import { countOrphanRows, pruneSkillEvents, pruneSkillFetchEvents } from '@/lib/agent/skills/repository';
+import { rollupSkillOutcomes } from '@/lib/agent/skills/outcomes';
 
 const BEAT_MS = 10 * 60_000;
 
@@ -34,6 +35,8 @@ export interface BeatResult {
   effectPurged: number;
   capabilityPruned: number;
   adoptionRows: number;
+  /** (day, skill) rows the efficacy rollup rewrote; 0 when it failed or found nothing. */
+  skillOutcomeRows: number;
   memoryTombstones: number;
   pendingSwept: number;
   genes: ReturnType<typeof runGeneMaintenance>;
@@ -43,7 +46,24 @@ export interface BeatResult {
   skillImportsPruned: number;
   skillUsagePruned: number;
   skillEventsPruned: number;
+  skillFetchTracesPruned: number;
   skillOrphans: number;
+}
+
+/**
+ * Run one maintenance step without letting it take the rest of the beat down.
+ *
+ * `runMaintenanceBeat` returns one object literal, so a throwing property aborts every step
+ * written after it (spec E R-06 / §4.1.4). The two rollups are derived data: losing one beat of
+ * them costs nothing, while losing the prunes costs disk.
+ */
+function safely<T>(label: string, fallback: T, run: () => T): T {
+  try {
+    return run();
+  } catch (error) {
+    console.warn(`[agent] ${label} failed:`, error instanceof Error ? error.message : error);
+    return fallback;
+  }
 }
 
 /** One maintenance beat: retention, tombstones, gene upkeep, pending-review sweep, adoption. */
@@ -55,7 +75,11 @@ export function runMaintenanceBeat(now: number = Date.now()): BeatResult {
     auditPruned: pruneAudit(AGENT_LIMITS.auditRetentionDays, now),
     effectPurged: purgeEffect(AGENT_LIMITS.effectRetentionDays, now),
     capabilityPruned: pruneCapabilityDaily(retentionCutoffDay(now)),
-    adoptionRows: rollupAdoption(now),
+    adoptionRows: safely('adoption rollup', 0, () => rollupAdoption(now)),
+    // Order matters (spec E R-08): the rollup reads traces and injections, so it must be
+    // evaluated BEFORE both prunes below. A trace at the edge of the three-day retention would
+    // otherwise be deleted in the same beat that should have counted it - silently.
+    skillOutcomeRows: safely('skill outcome rollup', 0, () => rollupSkillOutcomes(now)),
     memoryTombstones: purgeMemoryTombstones(now),
     pendingSwept: pendingReviews().sweep(now),
     skillRevisionsTrimmed: pruneSkillRevisions(),
@@ -64,6 +88,7 @@ export function runMaintenanceBeat(now: number = Date.now()): BeatResult {
     skillImportsPruned: pruneFinishedJobs(now),
     skillUsagePruned: pruneSkillUsage(now),
     skillEventsPruned: pruneSkillEvents(SKILL_LIMITS.eventRetentionDays, now),
+    skillFetchTracesPruned: pruneSkillFetchEvents(SKILL_LIMITS.fetchTraceDays, now),
     skillOrphans: countOrphanRows(),
     genes: runGeneMaintenance(now, {
       perUserCap: config.gene.perUserCap,

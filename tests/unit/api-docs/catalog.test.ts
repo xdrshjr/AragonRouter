@@ -91,8 +91,8 @@ describe('public API reference contract', () => {
   it('covers every real client operation exactly once', () => {
     const operations = getDocOperations();
     const actual = operations.map((operation) => `${operation.method} ${operation.path}`);
-    expect(actual).toHaveLength(20);
-    expect(new Set(actual).size).toBe(20);
+    expect(actual).toHaveLength(21);
+    expect(new Set(actual).size).toBe(21);
     expect(actual.sort()).toEqual(readOperations('src/app/api/v1').sort());
     for (const operation of operations) {
       expect(existsSync(resolve(operation.sourcePath)), operation.sourcePath).toBe(true);
@@ -134,6 +134,21 @@ describe('public API reference contract', () => {
       if (entry.endsWith('.ts')) visitDependencies('src/shared/api-docs/' + entry, visited);
     }
     expect(visited.size).toBeGreaterThan(15);
+  });
+
+  /**
+   * `src/shared/**` is what the console is allowed to import from the server side (spec E R-14):
+   * a second shared module must not arrive without the same "no server dependency" guarantee.
+   */
+  it('holds every shared module to the same no-dependency rule', () => {
+    const visited = new Set<string>();
+    for (const directory of ['src/shared/api-docs', 'src/shared/skills']) {
+      for (const entry of readdirSync(directory)) {
+        if (entry.endsWith('.ts')) visitDependencies(`${directory}/${entry}`, visited);
+      }
+    }
+    expect(visited.has('src/shared/skills/readiness.ts')).toBe(true);
+    expect(visited.size).toBeGreaterThan(16);
   });
 
   it('documents every stored MIME while keeping speech streaming restricted to MP3', () => {

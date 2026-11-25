@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { queryAll, queryOne } from '@/lib/db';
+import { execute, queryAll, queryOne } from '@/lib/db';
 import { resetSkillCacheForTests, loadUserDocs, invalidateSkillUserCache } from '@/lib/agent/skills/cache';
 import {
   insertSkill,
@@ -126,6 +126,22 @@ describe('skill selection (AC-SK-04, AC-SK-07, AC-SK-08)', () => {
     const scope = { ownerUserId: users.a, modelKey: 'm', tier: 'basic' as const, isAdmin: false, keyId: 'k' };
     const picks = selectSkillCandidates(scope, convOf('report'), CONFIG, { promoted: [alpha.slug] });
     expect(picks[0]?.id).toBe(alpha.id);
+  });
+
+  /**
+   * AC-E-13: the review flag is a governance signal, never a service gate.
+   *
+   * `needs_review = 1` only costs the row its pin slot (`pinMemberSkill` answers 409). The
+   * selector must keep serving it, because taking a card offline is not something a verdict is
+   * allowed to do (spec E §3.2-5). This case exists so the claim cannot rot into a comment.
+   */
+  it('still selects a flagged skill (AC-E-13)', () => {
+    const flagged = create(users.a, 'Report flagged', '## Steps\n1. do the flagged thing');
+    execute('UPDATE platform_skills SET needs_review = 1 WHERE id = ?', [flagged.id]);
+    resetSkillCacheForTests();
+    const scope = { ownerUserId: users.a, modelKey: 'm', tier: 'basic' as const, isAdmin: false, keyId: 'k' };
+    const picks = selectSkillCandidates(scope, convOf('report'), CONFIG);
+    expect(picks.map((pick) => pick.id)).toContain(flagged.id);
   });
 });
 

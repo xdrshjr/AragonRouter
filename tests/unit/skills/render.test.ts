@@ -80,6 +80,70 @@ describe('card rendering (AC-SK-10, AC-SK-12)', () => {
     expect(cards.full).toContain('&lt;');
   });
 
+  /**
+   * The efficacy round moved the scan into `src/shared/skills/readiness.ts` so the checklist
+   * and the card cannot disagree. The bytes must not have moved with it (spec E §5.2, R-05).
+   */
+  it('renders byte-identical cards after taking its scan from the shared module', () => {
+    const cases = [
+      SOURCE,
+      { ...SOURCE, body: '- alpha\n- beta\n- gamma' },
+      { ...SOURCE, body: 'Just one sentence. And another.' },
+      { ...SOURCE, body: '## 步骤\n1. 读模板\n2. 写三段' },
+      { ...SOURCE, whenToUse: 'the user asks for the weekly report' },
+      { ...SOURCE, description: '', name: 'Report weekly' },
+    ];
+    for (const source of cases) {
+      const cards = renderSkillCards(source);
+      // Frozen expectations: the header line, the steps line and the body are what the model
+      // reads, so any change here is a change to the product, not to the refactor.
+      expect(cards.full.startsWith(`- [${source.slug}] v${source.version} · when: `)).toBe(true);
+      expect(cards.compact).not.toContain('\n');
+      expect(cards.compact).toContain('when: ');
+      if (cards.compact.includes('steps: ')) {
+        // Steps are numbered 1) 2) 3) and escaped, exactly as before.
+        expect(cards.compact).toMatch(/steps: 1\) /);
+      }
+    }
+    const withSteps = renderSkillCards(SOURCE);
+    expect(withSteps.compact).toContain(
+      'steps: 1) Read templates/weekly.md 2) Write the three sections 3) Copy every number from the user input',
+    );
+  });
+
+  /**
+   * The frozen bytes of the extraction (AC-E-14, second half).
+   *
+   * The scan moved into `@/shared/skills/readiness`; the cards must not have moved with it. The
+   * assertions above inspect the *shape*, which is how a silent change in the prose fallback
+   * (stripping the `##` instead of keeping it) could have shipped. These are whole strings.
+   */
+  it('freezes the exact bytes of the cards it renders', () => {
+    const compactOf = (body: string): string => renderSkillCards({ ...SOURCE, body }).compact;
+    const fullOf = (body: string): string => renderSkillCards({ ...SOURCE, body }).full;
+    const when = '- [report-weekly] v3 · when: Writes the weekly report';
+
+    // A heading with nothing under it falls through to the prose branch, which has always kept
+    // the line exactly as it is. Cleaning it up here would change the card, so it is pinned.
+    const emptySteps = '## Steps\n\n## Notes\nnothing here';
+    expect(fullOf(emptySteps)).toBe(`${when}\n## Steps\n\n## Notes\nnothing here`);
+    expect(compactOf(emptySteps)).toBe(`${when} · steps: 1) ## Steps`);
+    // A list becomes numbered phrases; the longest block wins over the shorter one.
+    expect(compactOf('- alpha\n- beta\n- gamma')).toBe(`${when} · steps: 1) alpha 2) beta 3) gamma`);
+    expect(compactOf('1) first\n2) second\n\nparagraph\n\n- a\n- b\n- c\n- d')).toBe(
+      `${when} · steps: 1) a 2) b 3) c 4) d`,
+    );
+    // One sentence is one step, cut at the sentence end.
+    expect(compactOf('Just one sentence. And another.')).toBe(`${when} · steps: 1) Just one sentence`);
+    // Chinese headings and list items are recognised; a `流程` paragraph block is not a list.
+    expect(compactOf('## 流程\n步骤一\n步骤二\n\n另起一段')).toBe(
+      `${when} · steps: 1) 步骤一 2) 步骤二 3) 另起一段`,
+    );
+    expect(compactOf('## 步骤\n1. 读模板\n2. 写三段')).toBe(`${when} · steps: 1) 读模板 2) 写三段`);
+    // A long phrase is clipped to 59 characters plus an ellipsis, never mid-character.
+    expect(compactOf('x'.repeat(400))).toBe(`${when} · steps: 1) ${'x'.repeat(59)}…`);
+  });
+
   it('neutralises an envelope tag in the compact steps too', () => {
     // `plainPhrase` strips markdown marks - it happens to eat the underscore of `aragon_agent`,
     // but a tag like `memory` survives it, so each step still goes through `escapeFence`.

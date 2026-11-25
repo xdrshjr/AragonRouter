@@ -2990,11 +2990,13 @@ GET /api/v1/skills/report-weekly
 | `/api/me/skills/**` | 401 | 本人作用域 | 本人作用域（管他人走 admin 面） |
 | `/api/admin/skills/**` | 401 | 403 | 全部 |
 | `GET /api/v1/skills{,/{slug}}` | 需 `ar-` Key | 按档位 / 模型过滤 | 不过滤 |
+| `POST /api/v1/skills/{slug}/feedback` | 需 `ar-` Key | 与上一条同一可见性判定（不可见 = 不存在 = 同一 404） | 不过滤 |
 | `GET /api/skills/share/{token}` | 有效 token 即可 | 同左 | 同左 |
 
 上限：上传正文 64 KiB · 单技能正文 20000 字符 · 附件 8 个 / 单个 32 KiB / 合计 128 KiB · 个人 100 条 · 平台 300 条 ·
 置顶 3 条 · 版本保留 10 版 · 导入每人每日 20 次、并发 2、连续 3 次失败冷却 10 分钟 · 分享链接 ≤ 30 天且 ≤ 1000 次 ·
-聚合保留 180 天 · 索引缓存 60 s。
+聚合保留 180 天 · 索引缓存 60 s · **判定每人每技能每日 3 次**（第四次 409 `SKILL_LIMIT_REACHED`）·
+**归因痕迹保留 3 天**（全库最短，因为它存的是 `api_key_id`）。
 
 错误码（`skills/errors.ts` 的 `SKILL_ERROR_STATUS` 是唯一事实来源，**与 `AGENT_ERROR_STATUS` 刻意不同表**）：
 `SKILL_VALIDATION` 400 · `SKILL_TAG_REJECTED` 400 · `SKILL_SECRET_DETECTED` 422 · `SKILL_NOT_FOUND` 404 ·
@@ -3007,6 +3009,10 @@ GET /api/v1/skills/report-weekly
 七张新表：`platform_skills` / `skill_revisions` / `skill_files` / `skill_events` / `skill_share_links` /
 `skill_import_jobs` / `skill_usage_daily`（表数 50 → **57**），外加一列增量列 `agent_user_prefs.skill_use`。
 路由处理器 174 → **202**，侧栏 18 → **19** 项。
+
+第三轮（效能闭环）再加一张 `skill_fetch_events`（表数 57 → **58**）、六个增量列
+（`skill_usage_daily.escalated/continued`、`platform_skills.helped_count/misleading_count/needs_review`、
+`agent_genes.promoted_skill_id`）与四个路由（202 → **206**，侧栏仍是 **19** 项），详见 §20.12。
 
 **回滚三步，任一即可**：① 关 `skill.enabled`（请求体、响应头、注入行立刻回到升级前，数据全部留着）；
 ② `git revert` 代码（表与列都是增量的，旧代码不读它们，**无需删表**）；③ `AGENT_LAYER=off`（最高级总闸，下一个请求即生效）。
@@ -3118,3 +3124,70 @@ GET /api/v1/skills/report-weekly
 **闸门**：`npm run typecheck` / `npm test` / `npx vitest run --config tests/ui/vitest.config.ts`。
 本轮新增 `tests/unit/skills/{history,capacity,metrics,retention,import-refresh}.test.ts`，
 并扩写 `tests/unit/skills/api/{admin,me}-routes.test.ts` 与 `tests/ui/skills/{skills-view,skills-wire}.test.*`。
+
+### 20.12 第三轮：效能闭环（`docs/plans/skill-efficacy-loop/spec.md` v2）
+
+第二轮让每个按钮真的能用，这一轮让每个数字真的能读：回答「一张卡片送进请求之后，到底有没有用」。
+
+**归因（投递后）**：`skill_fetch_events` 记一次 L2 拉全文（`at` / `skill_id` / `api_key_id` / `etag_hit`，
+无外键无 user_id，3 天 TTL）；维护拍每 10 分钟按 30 分钟窗口重算两个数，写进
+`skill_usage_daily` 的 `source='outcome'` 行：`escalated`（同一把 Key 在送达后拉了全文）与
+`continued`（同一把 Key 在送达后又有一次成功调用、且没拉全文）。两者互斥，一张卡只落一边。
+**「续跑」必须先排除注入请求自己**：注入行在请求开头写、`request_logs` 在应答结束才写、两者共享同一个
+`api_key_id`，所以条件是 `l.created_at - l.latency_ms > r.created_at`（这次请求必须在卡片送达之后
+**开始**）；否则每次成功转发都把自己记成续跑，自足率恒等于 100%。重算幂等（先清零再写入），
+窗口覆盖最近 3 个 UTC 日，漏一拍可补。两条 SQL 都走索引，`EXPLAIN QUERY PLAN` 有断言钉住。
+
+**人工信号**：四个判定沿用基因的词表（`helped` / `misleading` / `not_applicable` / `outdated`），
+但**语义不照抄**：`outdated` 只打「待复核」标记，绝不把技能打回草稿——平台技能为所有人服务。
+计数落在 `platform_skills.helped_count` / `misleading_count`，证据落在 `skill_events`
+（`kind='feedback'`，`detail` 带 `keyId` / `userId` / `note`）。限频每人每技能每日 3 次。
+自动打标默认**关**（`skill.autoFlag`）；打开后需 `misleading_count ≥ 5` 且大于 `helped × 2`，
+后果只有两个：打标 + 摘掉置顶，**服务不受影响**（选择器不读这个标记，这是安全边界）。
+**标记有两条出口**：内容一改就清（与写版本同一事务）、或两个 state 路由的 `reviewCleared` 动词
+（`POST /api/me/skills/{id}/state {reviewCleared:true}`，幂等）。没有出口的状态位就是一条单向锁。
+
+**就绪清单**：六项检查（触发条件 / 步骤 / 完整卡预算 / 标签 / 作用域 / 紧凑卡预算），
+规则只写在 `src/shared/skills/readiness.ts` 一份，`render.ts` import 同一批常量
+（`STEPS_HEADING_RE` / `LIST_ITEM_RE` / `whenSourceOf` / `stepsOfBody`），所以「清单说没问题」
+和「卡片真的没问题」不可能给出两种答案；卡片字节在抽出前后逐字不变。等级三档
+（ready / advisory / weak），不写 0–100 分。发布时把等级与失败项写进 `skill_events.detail`，
+**不阻断发布**。
+
+**供给闭环**：`POST /api/me/skills/from-gene {geneId}` 把本人已接受的 `type='skill'` 基因落成技能草稿
+（基因正文的 `Steps:` / `Done when:` 骨架正好是卡片要的）。基因未接受 → 409；非 skill 型 → 400；
+slug 或指纹冲突 → 409 且 `details.existingId`；二次调用回 200 与同一个技能。正文仍走
+`validateSkillInput`（信封标签与密钥筛查），所以模型学到的东西不能把标签或密钥带进全站库。
+
+**控制台**：管理台第 6 个页签「效能」（7/30/90 天窗口、四个信号头、每张技能一行、表头可点排序
+且带 `aria-sort`、只看需要关注、截断提示；比率在样本 < 30 次提示时显示 `—` 而不是 `0%`；三种空态
+分开说——从未投放 / 没有任何卡片进请求 / 结果行还没算出来；点一行直接打开该技能的抽屉并落在「效能」页）；
+抽屉第 7 个页签「效能」（这张技能自己的四个计数、四值打分、就绪清单、被标记时的销案按钮）；
+列表行加就绪等级与「需要关注」芯片；基因抽屉对已发布的 skill 型基因提供「提升为技能」，提升过就换成
+「已提升为技能」徽标（指针 `agent_genes.promoted_skill_id` 由基因 DTO 带出）。
+**归档要写理由**：抽屉的「归档」打开一个 note 对话框，预填这张技能自己的四个数
+（`送达 128 · 客户端拉取 12 · 有帮助 4 · 误导 1`），人改成一句话后随 `{state:'archived', note}` 落进
+`skill_events`——**人是作者，平台只提供素材**。就绪清单里渲染器的机器证据（`1432 / 1400`、`heading, 3`）
+只出现在 tooltip 里，可见的一行永远是词典里的中文/英文句子，不会把英文内部记法漏到中文界面上。
+
+**排障对照**
+
+| 现象 | 先看什么 |
+| --- | --- |
+| 效能页三个数都是 0，但统计页有提示 | 归因只在维护拍里跑：确认 `AGENT_JOBS` 没关（备机不跑拍子） |
+| 摊开数远大于预期 | 有些客户端每次请求后都拉全文；看 `skill_fetch_events.etag_hit`（304 占比） |
+| 自足率接近 100% | `continued` 是上界：同一把 Key 的任何后续成功调用都算 |
+| 刚投放的卡自足率偏低 | 正常：分母是投放次数，分子只统计 30 分钟窗口已闭合的部分 |
+| 效能页显示「等待第一次重算」而不是三个 0 | 有提示但没有 `escalated` / `continued` 行：维护拍还没跑，或 `AGENT_JOBS` 关着 |
+| 抽屉里的数和管理台不一样 | 抽屉显示的是这张技能自己的**生命周期**计数（送达 / 拉取 / 有帮助 / 误导），管理台显示的是**窗口内**的归因；两个口径，页面上各自写明 |
+| 排序点不动 | 表头是 `<button>`：点一次按该列降序，再点一次升序。比率在样本不足时恒排在最后，不会被当成 0 |
+| 打了标但技能照常在用 | 设计如此：打标只影响置顶与提示 |
+| 置顶回 409 说「clear the review flag」 | 技能被 `outdated` 或自动打标置了标，用抽屉里的「已复核，清除标记」 |
+| 提升报 409 | `details.existingId` 指向已有技能；或基因还没接受（先接受再提升） |
+| 升级后进程起不来、日志 `no such column` | 依赖增量列的索引被写进了 DDL 而不是 `AGENT_ADDITIVE_COLUMN_INDEXES` |
+
+**已知限制**：`escalated` / `continued` 都不是因果量（没有对照组）；一次注入多张卡时归因不分离；
+归因只在维护拍存在时前进；反馈限频是「先数后写」，单进程安全、多写进程可被并发击穿；
+`source` 没有 `'agent'`，提升出来的行记 `manual`（改 CHECK 要重建表）；`compactCardUnits` 现在只作用于
+清单判定、不作用于预算；成员端还没有平台库浏览，所以平台技能的反馈实际来自客户端 Key、管理员与拿到
+分享链接的成员。完整清单见设计文档 §14。

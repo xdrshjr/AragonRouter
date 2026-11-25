@@ -11,12 +11,18 @@ import { LoadingBlock, Spinner } from '@/components/ui/Spinner';
 import { Tabs } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/Toast';
 import {
+  clearAdminSkillFlag,
+  clearMySkillFlag,
   deleteAdminSkillFile,
   deleteMySkillFile,
   getAdminSkill,
   getMySkill,
   isAbortError,
   offerMySkill,
+  rateAdminSkill,
+  rateMySkill,
+  type SkillFeedbackOutcome,
+  type SkillFeedbackVerdict,
   putAdminSkillFile,
   putMySkillFile,
   restoreAdminSkillRevision,
@@ -29,6 +35,9 @@ import {
   type SkillRow,
 } from '@/components/console/api';
 import { formatDateTimeShort } from '@/components/console/format';
+import { ArchiveSkillDialog } from '@/components/console/skills/ArchiveSkillDialog';
+import { ReadinessChecklist } from '@/components/console/skills/ReadinessChecklist';
+import { SkillFeedbackButtons } from '@/components/console/skills/SkillFeedbackButtons';
 import { useSkillQuery } from '@/components/console/skills/use-skill-query';
 import {
   describeSkillFailure,
@@ -57,6 +66,8 @@ export interface SkillDrawerProps {
   open: boolean;
   skillId: string | null;
   scope: 'me' | 'admin';
+  /** The section to show when it opens (the efficacy table asks for its own, spec E §8.2). */
+  tab?: SkillTabId;
   /** `retrieveTopK`, repeated in the pinned hint. */
   topK: number;
   onClose: () => void;
@@ -268,6 +279,60 @@ function ContentTab({ skill }: { skill: SkillDetail }): ReactNode {
   );
 }
 
+/**
+ * The efficacy tab (spec E §8.3): what the platform measured, what a human said, whether the card
+ * is worth delivering, and - when it is flagged - the button that dismisses the flag.
+ *
+ * The delivery numbers are the row's own counters; the per-window curve lives in the
+ * administrator's efficacy tab, because it needs a window and this drawer shows one skill.
+ */
+function EfficacyTab({
+  skill,
+  busy,
+  onVerdict,
+  onClearFlag,
+  onRecorded,
+}: {
+  skill: SkillDetail;
+  busy: boolean;
+  onVerdict: (verdict: SkillFeedbackVerdict) => Promise<SkillFeedbackOutcome>;
+  onClearFlag: () => void;
+  /** Reloads the drawer so the two counters and the flag banner show what the write produced. */
+  onRecorded: () => void;
+}): ReactNode {
+  const { t } = useI18n();
+  return (
+    <div className="space-y-3">
+      {skill.flagged ? (
+        <div className="space-y-1.5 rounded-md border border-warning/40 bg-[color:var(--warning-soft)] px-3 py-2">
+          <p role="status" className="text-xs leading-5 text-text">
+            {t('skill.feedback.flagBanner')}
+          </p>
+          <Button size="sm" variant="secondary" disabled={busy} onClick={onClearFlag}>
+            {t('skill.feedback.clearFlag')}
+          </Button>
+        </div>
+      ) : null}
+
+      <dl className="grid grid-cols-2 gap-3">
+        <Fact label={t('skill.stats.served')} value={skill.servedCount} />
+        <Fact label={t('skill.stats.fetched')} value={skill.fetchedCount} />
+        <Fact label={t('skill.feedback.helped')} value={skill.feedback.helped} />
+        <Fact label={t('skill.feedback.misleading')} value={skill.feedback.misleading} />
+      </dl>
+
+      <ReadinessChecklist report={skill.readiness} showWeakHint />
+
+      <SkillFeedbackButtons
+        skillName={skill.name}
+        disabled={busy}
+        onVerdict={onVerdict}
+        onRecorded={onRecorded}
+      />
+    </div>
+  );
+}
+
 function StatsTab({ skill }: { skill: SkillDetail }): ReactNode {
   const { t } = useI18n();
   return (
@@ -303,14 +368,17 @@ export function SkillDrawer({
   onShare,
   onDelete,
   onEdit,
+  tab: requestedTab = 'overview',
 }: SkillDrawerProps): ReactNode {
   const { t } = useI18n();
   const toast = useToast();
-  const [tab, setTab] = useState<SkillTabId>('overview');
+  const [tab, setTab] = useState<SkillTabId>(requestedTab);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [scopeDraft, setScopeDraft] = useState<SkillScopeValue | null>(null);
   const [nonce, setNonce] = useState(0);
+  // Archiving asks for a reason (spec E §8.3), and the platform's own numbers are its first draft.
+  const [archiving, setArchiving] = useState(false);
 
   const detail = useSkillQuery<SkillDetail | null>(
     (signal) => {
@@ -319,6 +387,17 @@ export function SkillDrawer({
     },
     [skillId ?? '', scope, nonce, open],
   );
+
+  // A request that arrives while the drawer is open still has to move it: the section lives in
+  // this component's state, so the prop alone would be ignored after the first mount.
+  useEffect(() => {
+    setTab(requestedTab);
+  }, [requestedTab, skillId]);
+
+  // Closing the drawer must not leave the archive dialog armed for the next skill.
+  useEffect(() => {
+    if (!open) setArchiving(false);
+  }, [open]);
 
   const skill = detail.data;
   useEffect(() => {
@@ -446,6 +525,30 @@ export function SkillDrawer({
         />
       );
     }
+    if (tab === 'efficacy') {
+      return (
+        <EfficacyTab
+          skill={skill}
+          busy={busy}
+          onVerdict={(verdict) =>
+            scope === 'admin' ? rateAdminSkill(skill.id, verdict) : rateMySkill(skill.id, verdict)
+          }
+          onRecorded={() => {
+            // The counters and the flag live on the server: reload instead of guessing the
+            // increment, and tell the list behind the drawer that a row changed.
+            detail.refresh();
+            onChanged();
+          }}
+          onClearFlag={() => {
+            void run(
+              () =>
+                scope === 'admin' ? clearAdminSkillFlag(skill.id) : clearMySkillFlag(skill.id),
+              t('skill.feedback.cleared'),
+            );
+          }}
+        />
+      );
+    }
     if (tab === 'scope') {
       return (
         <div className="space-y-3">
@@ -523,7 +626,7 @@ export function SkillDrawer({
                 variant="secondary"
                 disabled={busy || skill.status === 'archived'}
                 onClick={() => {
-                  stateAction('archived');
+                  setArchiving(true);
                 }}
               >
                 <Archive size={13} aria-hidden="true" />
@@ -567,6 +670,32 @@ export function SkillDrawer({
           {body}
         </div>
       </div>
+      {/* Retiring asks for a reason, and starts from the platform's own numbers: the operator
+         edits prose, the platform never writes the sentence (spec E §8.3). It is a sibling of
+         the panel body on purpose - `useDialogBehavior` stacks panels, so Escape and Tab stay in
+         the dialog while the drawer underneath keeps its own state. */}
+      <ArchiveSkillDialog
+        target={archiving && skill !== null ? { id: skill.id, name: skill.name, slug: skill.slug } : null}
+        summary={t('skill.archive.summary', {
+          served: skill?.servedCount ?? 0,
+          fetched: skill?.fetchedCount ?? 0,
+          helped: skill?.feedback.helped ?? 0,
+          misleading: skill?.feedback.misleading ?? 0,
+        })}
+        onCancel={() => {
+          setArchiving(false);
+        }}
+        onConfirm={async (id, note) => {
+          const retired = await run(
+            () =>
+              scope === 'admin'
+                ? setAdminSkillState(id, 'archived', note)
+                : setMySkillState(id, 'archived', note),
+            t('skill.toast.stateChanged'),
+          );
+          if (retired) setArchiving(false);
+        }}
+      />
     </Drawer>
   );
 }

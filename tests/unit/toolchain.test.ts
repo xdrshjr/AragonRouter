@@ -166,7 +166,7 @@ describe('toolchain: tsconfig.json / vitest.config.ts', () => {
   });
 });
 
-describe('toolchain: API route surface (C-ROUTE-INVENTORY: 202 routes under src/app/api)', () => {
+describe('toolchain: API route surface (C-ROUTE-INVENTORY: 206 routes under src/app/api)', () => {
   /**
    * C-ROUTE-INVENTORY: every documented handler, relative to `src/app/api`, with `/`
    * separators. The list is the contract `auth-api` publishes and `admin-users-api`
@@ -196,7 +196,10 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 202 routes under src/
    * `admin/billing/subscriptions/export`), which is the 174 of that release. The platform
    * skill library then adds 28 (spec SK 8.5): 13 under `admin/skills`, 12 under
    * `me/skills`, the 2 client discovery routes under `v1/skills` and the public share
-   * reader under `skills/share`, which is the 202 asserted below.
+   * reader under `skills/share`, which is the 202 of that release. The efficacy round adds
+   * 4 (spec E 5.3): the three feedback routes (`admin/skills/[id]/feedback`,
+   * `me/skills/[id]/feedback`, `v1/skills/[slug]/feedback`) and `me/skills/from-gene`,
+   * which is the 206 asserted below.
    */
   const EXPECTED_ROUTES = [
     'admin/agent/breaker/route.ts',
@@ -299,6 +302,7 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 202 routes under src/
     'admin/providers/route.ts',
     'admin/session/route.ts',
     'admin/settings/route.ts',
+    'admin/skills/[id]/feedback/route.ts',
     'admin/skills/[id]/files/route.ts',
     'admin/skills/[id]/revisions/route.ts',
     'admin/skills/[id]/route.ts',
@@ -363,12 +367,14 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 202 routes under src/
     'me/sessions/route.ts',
     'me/skill-installs/[id]/route.ts',
     'me/skill-installs/route.ts',
+    'me/skills/[id]/feedback/route.ts',
     'me/skills/[id]/files/route.ts',
     'me/skills/[id]/revisions/route.ts',
     'me/skills/[id]/route.ts',
     'me/skills/[id]/shares/route.ts',
     'me/skills/[id]/state/route.ts',
     'me/skills/export/route.ts',
+    'me/skills/from-gene/route.ts',
     'me/skills/import/route.ts',
     'me/skills/imports/[id]/apply/route.ts',
     'me/skills/imports/[id]/route.ts',
@@ -399,6 +405,7 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 202 routes under src/
     'v1/messages/route.ts',
     'v1/models/route.ts',
     'v1/plan/route.ts',
+    'v1/skills/[slug]/feedback/route.ts',
     'v1/skills/[slug]/route.ts',
     'v1/skills/route.ts',
   ].sort();
@@ -416,11 +423,11 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 202 routes under src/
       .sort();
   }
 
-  it('keeps exactly the 202 documented route handlers in place', () => {
+  it('keeps exactly the 206 documented route handlers in place', () => {
     const routes = discoverRoutes();
     // A deleted route (or a stray one) must fail the build, not the console.
     expect(routes).toEqual(EXPECTED_ROUTES);
-    expect(routes).toHaveLength(202);
+    expect(routes).toHaveLength(206);
   });
 
   it('inventories the five catalog routes and the nine member routes', () => {
@@ -471,12 +478,14 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 202 routes under src/
       'me/sessions/route.ts',
       'me/skill-installs/[id]/route.ts',
       'me/skill-installs/route.ts',
+      'me/skills/[id]/feedback/route.ts',
       'me/skills/[id]/files/route.ts',
       'me/skills/[id]/revisions/route.ts',
       'me/skills/[id]/route.ts',
       'me/skills/[id]/shares/route.ts',
       'me/skills/[id]/state/route.ts',
       'me/skills/export/route.ts',
+      'me/skills/from-gene/route.ts',
       'me/skills/import/route.ts',
       'me/skills/imports/[id]/apply/route.ts',
       'me/skills/imports/[id]/route.ts',

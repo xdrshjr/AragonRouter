@@ -44,6 +44,7 @@ import {
   sortSkills,
   SKILL_STATUS_FILTERS,
   type SkillStatusFilter,
+  type SkillTabId,
   type SkillView,
 } from '@/components/console/skills/skills-view';
 import { useDebouncedValue } from '@/components/console/agent/use-agent-query';
@@ -76,6 +77,10 @@ function formOf(skill: SkillDetail): SkillFormValue {
 export interface LibraryTabProps {
   /** `retrieveTopK` from the settings view, repeated in the pinned hint. */
   topK: number;
+  /** Another tab asked for one skill's drawer, and for the section it should open on. */
+  openRequest?: { skillId: string; tab: SkillTabId; nonce: number } | null;
+  /** Called once a request is consumed, so a later re-render cannot reopen a closed drawer. */
+  onRequestHandled?: () => void;
 }
 
 /**
@@ -85,7 +90,11 @@ export interface LibraryTabProps {
  * The editor and the drawer are the same components the member workbench uses, parameterised
  * by `scope`, so a platform row cannot grow a second, subtly different editing behaviour.
  */
-export function LibraryTab({ topK }: LibraryTabProps): ReactNode {
+export function LibraryTab({
+  topK,
+  openRequest = null,
+  onRequestHandled,
+}: LibraryTabProps): ReactNode {
   const { t } = useI18n();
   const toast = useToast();
   const [scope, setScope] = useState<(typeof SCOPE_CHOICES)[number]>('platform');
@@ -112,6 +121,9 @@ export function LibraryTab({ topK }: LibraryTabProps): ReactNode {
   });
   const [loadingMore, setLoadingMore] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  // Which section of the drawer to show: a request from another tab names it (spec E §8.2),
+  // and every ordinary row click resets it to the overview.
+  const [drawerTab, setDrawerTab] = useState<SkillTabId>('overview');
   const [editing, setEditing] = useState<{ mode: 'create' | 'edit'; id: string | null; form: SkillFormValue } | null>(null);
   const [shareSkill, setShareSkill] = useState<SkillRow | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SkillRow | null>(null);
@@ -155,6 +167,15 @@ export function LibraryTab({ topK }: LibraryTabProps): ReactNode {
   const reload = (): void => {
     setNonce((value) => value + 1);
   };
+
+  // A request from another tab (the efficacy table) opens that skill's drawer on the section
+  // it asked for. It is consumed immediately: the panel clears it, so nothing reopens later.
+  useEffect(() => {
+    if (openRequest === null) return;
+    setDrawerTab(openRequest.tab);
+    setOpenId(openRequest.skillId);
+    onRequestHandled?.();
+  }, [openRequest, onRequestHandled]);
 
   /**
    * One row mutation: the id is busy until it settles (no double submit), a failure is shown,
@@ -573,8 +594,10 @@ export function LibraryTab({ topK }: LibraryTabProps): ReactNode {
         skillId={openId}
         scope="admin"
         topK={topK}
+        tab={drawerTab}
         onClose={() => {
           setOpenId(null);
+          setDrawerTab('overview');
         }}
         onChanged={reload}
         onShare={(skill) => {

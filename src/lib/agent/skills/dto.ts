@@ -9,6 +9,8 @@ import type { AgentConfig } from '@/lib/agent/config';
 import type { AgentTier, SkipReason } from '@/lib/agent/types';
 import { unitsOf } from '@/lib/agent/text';
 import { renderSkillCards } from '@/lib/agent/skills/render';
+import { skillReadinessOf } from '@/lib/agent/skills/readiness';
+import type { ReadinessCheckId, ReadinessLevel } from '@/shared/skills/readiness';
 import type {
   Skill,
   SkillFile,
@@ -60,11 +62,33 @@ export interface SkillListItemDto {
   files: number;
   servedCount: number;
   fetchedCount: number;
+  /** The human verdicts (spec E §4.2.5): the only signal an automatic decision may use. */
+  feedback: { helped: number; misleading: number };
+  /**
+   * `platform_skills.needs_review`. Called `flagged` on the wire because `reviewNote` /
+   * `reviewedAt` already mean "this submission was rejected" (spec E R-11).
+   */
+  flagged: boolean;
+  /** Whether this card is worth delivering in its current shape (spec E §4.3.2). */
+  readiness: SkillReadinessDto;
   createdAt: number;
   updatedAt: number;
   publishedAt: number | null;
   archivedAt: number | null;
   applicable: SkillApplicabilityDto;
+}
+
+/** One readiness check on the wire: the id is the dictionary key, the detail is its evidence. */
+export interface SkillReadinessCheckDto {
+  id: ReadinessCheckId;
+  ok: boolean;
+  /** Machine-readable detail (`1432 / 1400`, `heading, 3`), shown verbatim in the tooltip. */
+  detail: string;
+}
+
+export interface SkillReadinessDto {
+  level: ReadinessLevel;
+  checks: SkillReadinessCheckDto[];
 }
 
 export interface SkillAdminListItemDto extends SkillListItemDto {
@@ -109,6 +133,19 @@ export interface SkillDetailDto extends SkillListItemDto {
   /** The newest rejection reason, so "the member was told why" is finally true (R2-15). */
   reviewNote: string | null;
   reviewedAt: number | null;
+  /**
+   * The gene this skill was promoted from, resolved once per detail read (spec E §4.5.3).
+   * Deliberately not on the list DTO: one extra query per row would turn a 100-row page into
+   * 101 queries.
+   */
+  origin: SkillOriginDto | null;
+}
+
+/** "This skill started life as one of my genes"; `geneRevision` is the gene version then. */
+export interface SkillOriginDto {
+  geneId: string;
+  geneName: string;
+  geneRevision: number;
 }
 
 export interface SkillAdminDetailDto extends SkillDetailDto {
@@ -187,12 +224,36 @@ export interface SkillStatsDayDto {
   fetched: number;
   /** Cards the selector picked but the budget could not fit (`unmet` in the column). */
   dropped: number;
+  /** Full text pulled after delivery (spec E §4.1.5): an upper bound, never a causal claim. */
+  escalated: number;
+  /** Another successful call after delivery, without a pull: the self-sufficiency numerator. */
+  continued: number;
+}
+
+/** One row of the per-skill efficacy table: the window's totals plus the human verdicts. */
+export interface SkillStatsSkillDto {
+  skillId: string;
+  slug: string | null;
+  name: string | null;
+  status: SkillStatus | null;
+  hints: number;
+  fetched: number;
+  dropped: number;
+  escalated: number;
+  continued: number;
+  helped: number;
+  misleading: number;
+  flagged: boolean;
 }
 
 export interface SkillStatsDto {
   days: SkillStatsDayDto[];
-  totals: { hints: number; fetched: number; dropped: number };
+  totals: { hints: number; fetched: number; dropped: number; escalated: number; continued: number };
   top: { skillId: string; slug: string | null; name: string | null; hints: number; fetched: number }[];
+  /** Every skill of the window, most hinted first; at most `SKILL_LIMITS.efficacySkillRowsMax`. */
+  bySkill: SkillStatsSkillDto[];
+  /** True when {@link bySkill} was capped, so the page can say so instead of implying the end. */
+  truncated: boolean;
   /** In-process, 24-hour, cleared on restart: the four `skill_*` reasons only (L-R2-4). */
   bySkip: { reason: SkipReason; count: number }[];
 }
@@ -252,10 +313,7 @@ export function applicabilityOf(
   };
 }
 
-export function toSkillListItem(
-  skill: Skill,
-  context: { isAdmin: boolean; tier: AgentTier; masterEnabled: boolean; files: number },
-): SkillListItemDto {
+export function toSkillListItem(skill: Skill, context: SkillListItemContext): SkillListItemDto {
   const cards = renderSkillCards({
     slug: skill.slug,
     name: skill.name,
@@ -285,10 +343,13 @@ export function toSkillListItem(
     version: skill.revision,
     bytes: skill.bytes,
     units: { full: unitsOf(cards.full), compact: unitsOf(cards.compact) },
-    files: context.files,
+    files: context.files ?? 0,
     servedCount: skill.servedCount,
     fetchedCount: skill.fetchedCount,
-    createdAt: skill.createdAt,
+    feedback: { helped: skill.helpedCount, misleading: skill.misleadingCount },
+    flagged: skill.needsReview,
+    readiness: readinessOfRow(skill, context, { full: unitsOf(cards.full), compact: unitsOf(cards.compact) }),
+      createdAt: skill.createdAt,
     updatedAt: skill.updatedAt,
     publishedAt: skill.publishedAt,
     archivedAt: skill.archivedAt,
@@ -298,7 +359,7 @@ export function toSkillListItem(
 
 export function toSkillAdminListItem(
   skill: Skill,
-  context: { isAdmin: boolean; tier: AgentTier; masterEnabled: boolean; files: number; ownerName: string | null },
+  context: SkillListItemContext & { ownerName: string | null },
 ): SkillAdminListItemDto {
   return {
     ...toSkillListItem(skill, context),
@@ -338,13 +399,14 @@ export function toSkillShareDto(share: SkillShare): SkillShareDto {
 
 export function toSkillDetail(
   skill: Skill,
-  context: { isAdmin: boolean; tier: AgentTier; masterEnabled: boolean },
+  context: SkillListItemContext,
   extra: {
     files: SkillFile[];
     revisions: SkillRevision[];
     shares: SkillShare[];
     reviewNote: string | null;
     reviewedAt: number | null;
+    origin: SkillOriginDto | null;
   },
 ): SkillDetailDto {
   return {
@@ -357,12 +419,13 @@ export function toSkillDetail(
     shares: extra.shares.map(toSkillShareDto),
     reviewNote: extra.reviewNote,
     reviewedAt: extra.reviewedAt,
+    origin: extra.origin,
   };
 }
 
 export function toSkillAdminDetail(
   skill: Skill,
-  context: { isAdmin: boolean; tier: AgentTier; masterEnabled: boolean },
+  context: SkillListItemContext,
   extra: {
     files: SkillFile[];
     revisions: SkillRevision[];
@@ -370,6 +433,7 @@ export function toSkillAdminDetail(
     ownerName: string | null;
     reviewNote: string | null;
     reviewedAt: number | null;
+    origin: SkillOriginDto | null;
   },
 ): SkillAdminDetailDto {
   return {
@@ -421,6 +485,36 @@ export function toSkillImportDto(job: SkillImportJob): SkillImportDto {
     updatedAt: job.updatedAt,
     finishedAt: job.finishedAt,
     appliedSkillId: job.appliedSkillId,
+  };
+}
+
+/**
+ * What a list row needs beyond the row itself.
+ *
+ * `bodyMaxUnits` / `compactCardUnits` are here because the readiness checklist judges both card
+ * forms against them, and `service.ts` already loads the configuration once per request
+ * (spec E R-06) - so passing them costs no extra read.
+ */
+export interface SkillListItemContext {
+  isAdmin: boolean;
+  tier: AgentTier;
+  masterEnabled: boolean;
+  /** Attachment count; a detail DTO fills it from the rows it already loaded. */
+  files?: number;
+  bodyMaxUnits: number;
+  compactCardUnits: number;
+}
+
+/** The readiness fragment of a row, over the card units the row has already rendered. */
+function readinessOfRow(
+  skill: Skill,
+  context: SkillListItemContext,
+  units: { full: number; compact: number },
+): SkillReadinessDto {
+  const report = skillReadinessOf(skill, context, units);
+  return {
+    level: report.level,
+    checks: report.checks.map((check) => ({ id: check.id, ok: check.ok, detail: check.detail })),
   };
 }
 

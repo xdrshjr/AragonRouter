@@ -228,6 +228,45 @@ export function upsertSkillDaily(delta: SkillDailyDelta): void {
   );
 }
 
+/**
+ * The `skill_usage_daily.source` of a rollup row (spec E §7.3). The column has no CHECK, so
+ * this is a pure semantic increment: the three existing writers (`card`, `budget`, `fetch`)
+ * are untouched and their rows carry `escalated = continued = 0`.
+ */
+export const SKILL_OUTCOME_SOURCE = 'outcome';
+
+/**
+ * One `source = 'outcome'` row of the rollup: a day, a skill, and the two attributed counts.
+ *
+ * Declared here rather than in `outcomes.ts` because this module is the one that writes the
+ * row: the other direction would make `select ↔ outcomes` a cycle, and the graph test in
+ * `tests/ui/pages.test.ts` refuses one even when the edge is type-only.
+ */
+export interface SkillOutcomeDelta {
+  day: string;
+  skillId: string;
+  escalated: number;
+  continued: number;
+}
+
+/**
+ * Set (not add) one outcome row.
+ *
+ * The rollup zeroes its window first and then writes the totals, so this is `DO UPDATE SET`
+ * rather than the `+ excluded.x` accumulation {@link upsertSkillDaily} uses: running it twice
+ * must produce the same numbers (spec E §4.1.3, AC-E-03).
+ */
+export function upsertSkillOutcomeDaily(delta: SkillOutcomeDelta): void {
+  execute(
+    `INSERT INTO skill_usage_daily (day, skill_id, source, hints, fetched, unmet, escalated, continued)
+     VALUES (?, ?, ?, 0, 0, 0, ?, ?)
+     ON CONFLICT (day, skill_id, source) DO UPDATE SET
+       escalated = excluded.escalated,
+       continued = excluded.continued`,
+    [delta.day, delta.skillId, SKILL_OUTCOME_SOURCE, delta.escalated, delta.continued],
+  );
+}
+
 export function utcDayOf(now: number = Date.now()): string {
   return new Date(now).toISOString().slice(0, 10);
 }

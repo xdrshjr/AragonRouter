@@ -153,6 +153,9 @@ export function normalizeGeneListItem(value: unknown): GeneListItem {
     stats: readStats(raw.stats),
     scope: readScope(raw.scope),
     needsReview: bool(raw.needsReview),
+    // An older server does not send it; `null` then means "nobody can tell", which reads as
+    // "not promoted yet" and simply keeps the button available.
+    promotedSkillId: textOrNull(raw.promotedSkillId),
     updatedAt: num(raw.updatedAt),
   };
 }

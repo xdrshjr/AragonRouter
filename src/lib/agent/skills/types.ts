@@ -60,6 +60,26 @@ export interface SkillRevision {
 
 export type SkillRevisionActor = 'owner' | 'admin' | 'import' | 'agent' | 'restore';
 
+/**
+ * The four verdicts a human may leave on a skill (spec E §4.2.1).
+ *
+ * The words are the gene inbox's words on purpose: one product, one vocabulary. The semantics
+ * are *not* copied - `outdated` only flags a skill, it never demotes its status, because a
+ * platform skill serves everybody (spec E R-12).
+ */
+export type SkillFeedbackKind = 'helped' | 'misleading' | 'not_applicable' | 'outdated';
+
+export const SKILL_FEEDBACK_KINDS: readonly SkillFeedbackKind[] = [
+  'helped',
+  'misleading',
+  'not_applicable',
+  'outdated',
+] as const;
+
+export function isSkillFeedbackKind(value: unknown): value is SkillFeedbackKind {
+  return typeof value === 'string' && (SKILL_FEEDBACK_KINDS as readonly string[]).includes(value);
+}
+
 export interface SkillShare {
   id: string;
   skillId: string;
@@ -99,6 +119,12 @@ export interface Skill {
   bytes: number;
   servedCount: number;
   fetchedCount: number;
+  /** Human verdicts (spec E §4.2.1). The domain keeps the column names; only the DTO renames
+   *  `needsReview` to `flagged`, because `reviewNote`/`reviewedAt` already mean "the submission
+   *  was rejected" (spec E R-11). */
+  helpedCount: number;
+  misleadingCount: number;
+  needsReview: boolean;
   createdBy: string;
   publishedBy: string | null;
   publishedAt: number | null;

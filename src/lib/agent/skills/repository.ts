@@ -175,6 +175,23 @@ export function findBySlug(ownerUserId: string | null, slug: string): Skill | nu
   return row ? toSkill(row) : null;
 }
 
+/**
+ * The live row of this library with exactly this content fingerprint, if any.
+ *
+ * Slug uniqueness is enforced by an index; content uniqueness is not, because two skills may
+ * legitimately share a body under different names. It exists for the promotion path, where the
+ * content comes from a gene the member may already have written by hand (spec E §4.5.2-7).
+ */
+export function findByFingerprint(ownerUserId: string | null, fingerprint: string): Skill | null {
+  const owner = ownerClause(ownerUserId);
+  const row = queryOne<SkillRow>(
+    `SELECT * FROM platform_skills WHERE fingerprint = ? AND ${owner.sql} AND status != 'archived'
+      ORDER BY updated_at DESC LIMIT 1`,
+    [fingerprint, ...owner.params],
+  );
+  return row ? toSkill(row) : null;
+}
+
 function assertSlugFree(ownerUserId: string | null, slug: string, exceptId: string | null): void {
   const owner = ownerClause(ownerUserId);
   const row = queryOne<{ id: string }>(
@@ -419,6 +436,111 @@ export function deleteSkillRow(ownerUserId: string | null, id: string): Skill {
 
 export function bumpFetched(id: string): void {
   execute('UPDATE platform_skills SET fetched_count = fetched_count + 1 WHERE id = ?', [id]);
+}
+
+/* ---- attribution traces (spec E §4.1.1) --------------------------------------------- */
+
+export interface SkillFetchEventInput {
+  at: number;
+  skillId: string;
+  apiKeyId: string | null;
+  /** The answer was a `304`: the client already had the text, so the pull carries less signal. */
+  etagHit: boolean;
+}
+
+/**
+ * One buffered trace of a full-text pull. The rollup reads these to decide whether a delivered
+ * card was escalated; nothing else ever reads them, and they are deleted after three days.
+ */
+export function insertSkillFetchEvent(event: SkillFetchEventInput): void {
+  execute(
+    'INSERT INTO skill_fetch_events (id, at, skill_id, api_key_id, etag_hit) VALUES (?, ?, ?, ?, ?)',
+    [newId('skfe'), Math.trunc(event.at), event.skillId, event.apiKeyId, event.etagHit ? 1 : 0],
+  );
+}
+
+/** Traces currently stored, optionally for one skill (`null` = every skill). */
+export function countSkillFetchEvents(skillId: string | null = null): number {
+  const row =
+    skillId === null
+      ? queryOne<{ n: number }>('SELECT COUNT(*) AS n FROM skill_fetch_events')
+      : queryOne<{ n: number }>('SELECT COUNT(*) AS n FROM skill_fetch_events WHERE skill_id = ?', [
+          skillId,
+        ]);
+  return Number(row?.n ?? 0);
+}
+
+/**
+ * Drop traces older than `days`.
+ *
+ * This is the shortest retention in the library on purpose: the table stores an `api_key_id`,
+ * and a 30-minute attribution window needs nothing older than a few days (L-E-4). It runs
+ * **after** the outcome rollup inside the maintenance beat, never before (spec E R-08).
+ */
+export function pruneSkillFetchEvents(days: number, now: number = Date.now()): number {
+  return execute('DELETE FROM skill_fetch_events WHERE at < ?', [now - days * 86_400_000]).changes;
+}
+
+/* ---- human verdicts (spec E §4.2.2) -------------------------------------------------- */
+
+/**
+ * `helped_count` / `misleading_count` + 1.
+ *
+ * `updated_at` is deliberately untouched: a verdict is not an edit, and bumping it would let a
+ * noisy rater reorder everybody's "recently updated" list.
+ */
+export function bumpSkillFeedback(id: string, column: 'helped_count' | 'misleading_count'): void {
+  execute(`UPDATE platform_skills SET ${column} = ${column} + 1 WHERE id = ?`, [id]);
+}
+
+/**
+ * Put a skill into "needs review", optionally dropping its pin.
+ *
+ * Dropping the pin is the whole automatic consequence: the selector never reads the flag, so a
+ * flagged skill still serves everybody (spec E §4.2.3 - a safety boundary, not a product taste).
+ */
+export function flagSkillForReview(id: string, options: { unpin: boolean }): void {
+  execute(
+    `UPDATE platform_skills SET needs_review = 1${options.unpin ? ', pinned = 0' : ''} WHERE id = ?`,
+    [id],
+  );
+}
+
+/**
+ * The flag's two-way exit (spec E R-03).
+ *
+ * @returns true only when the flag really changed, so the caller writes exactly one event and
+ *   nothing pretends to have happened when it did not
+ */
+export function clearNeedsReview(id: string): boolean {
+  return (
+    execute('UPDATE platform_skills SET needs_review = 0 WHERE id = ? AND needs_review = 1', [id])
+      .changes > 0
+  );
+}
+
+/**
+ * How many verdicts this actor already left on this skill today.
+ *
+ * A JSON-expression scan, honestly: both actor columns live inside `skill_events.detail`, and
+ * materialising them is the right fix *if* the volume ever justifies it (L-E-8). The scan is
+ * narrowed twice - by `(skill_id, kind)` and by the day - so it stays tiny, and an empty actor
+ * id is skipped instead of matching every anonymous row.
+ */
+export function countFeedbackToday(
+  skillId: string,
+  actorKeyId: string,
+  actorUserId: string,
+  since: number,
+): number {
+  const row = queryOne<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM skill_events
+      WHERE skill_id = ? AND kind = 'feedback' AND at >= ?
+        AND ((? <> '' AND coalesce(json_extract(detail, '$.keyId'), '') = ?)
+          OR (? <> '' AND coalesce(json_extract(detail, '$.userId'), '') = ?))`,
+    [skillId, since, actorKeyId, actorKeyId, actorUserId, actorUserId],
+  );
+  return Number(row?.n ?? 0);
 }
 
 export function insertSkillEvent(event: SkillEventInput): void {

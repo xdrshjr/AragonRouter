@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { CheckCircle2, Pin } from 'lucide-react';
+import { CheckCircle2, Flag, Pin } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Switch } from '@/components/ui/Switch';
@@ -15,7 +15,11 @@ import {
 } from '@/components/ui/Table';
 import type { SkillRow } from '@/components/console/api';
 import { formatDateTimeShort } from '@/components/console/format';
-import { SKILL_SCOPE_KEYS, SKILL_STATUS_KEYS } from '@/components/console/skills/skills-copy';
+import {
+  READINESS_LEVEL_KEYS,
+  SKILL_SCOPE_KEYS,
+  SKILL_STATUS_KEYS,
+} from '@/components/console/skills/skills-copy';
 import {
   SkillRowActionButtons,
   type SkillRowActions,
@@ -78,6 +82,19 @@ function NameCell({ skill, query }: NameCellProps): ReactNode {
           <Badge tone="brand">
             <CheckCircle2 size={10} aria-hidden="true" />
             {t('skill.share.adopted')}
+          </Badge>
+        ) : null}
+        {/* Two list signals of the efficacy round: a card that is not worth delivering in its
+            current shape, and one a human already flagged. `ready` stays quiet on purpose. */}
+        {skill.readiness.level === 'ready' ? null : (
+          <Badge tone={skill.readiness.level === 'weak' ? 'danger' : 'warning'}>
+            {t(READINESS_LEVEL_KEYS[skill.readiness.level])}
+          </Badge>
+        )}
+        {skill.flagged ? (
+          <Badge tone="warning">
+            <Flag size={10} aria-hidden="true" />
+            {t('skill.efficacy.attentionChip')}
           </Badge>
         ) : null}
       </div>

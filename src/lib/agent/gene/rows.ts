@@ -37,6 +37,8 @@ export interface GeneRow {
   created_at: number;
   updated_at: number;
   archived_at: number | null;
+  /** The skill this gene was promoted into (spec E §4.5); NULL on every other gene. */
+  promoted_skill_id: string | null;
 }
 
 function parseTags(raw: string): string[] {
@@ -83,6 +85,7 @@ export function toGene(row: GeneRow): Gene {
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
     archivedAt: numOrNull(row.archived_at),
+    promotedSkillId: row.promoted_skill_id ?? null,
   };
 }
 

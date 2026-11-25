@@ -83,7 +83,7 @@ export const SKILL_SOURCE_FILTER_KEYS: Readonly<Record<SkillSourceFilter, Messag
   offered: 'skill.filter.sourceOffered',
 };
 
-/** The drawer's six tabs, in order; the labels are declared before the list that uses them. */
+/** The drawer's seven tabs, in order; the labels are declared before the list that uses them. */
 const SKILL_TAB_LABELS: Readonly<Record<SkillTabId, MessageKey>> = {
   overview: 'skill.tab.overview',
   content: 'skill.tab.content',
@@ -91,18 +91,20 @@ const SKILL_TAB_LABELS: Readonly<Record<SkillTabId, MessageKey>> = {
   versions: 'skill.tab.versions',
   scope: 'skill.tab.scope',
   stats: 'skill.tab.stats',
+  efficacy: 'skill.tab.efficacy',
 };
 
 export const SKILL_TABS: readonly { value: SkillTabId; labelKey: MessageKey }[] =
   SKILL_TAB_IDS.map((value) => ({ value, labelKey: SKILL_TAB_LABELS[value] }));
 
-/** The administrator surface's five tabs, in order. */
+/** The administrator surface's six tabs, in order. */
 const SKILL_ADMIN_TAB_LABELS: Readonly<Record<SkillAdminTabId, MessageKey>> = {
   library: 'skill.admin.tab.library',
   offers: 'skill.admin.tab.offers',
   settings: 'skill.admin.tab.settings',
   dryRun: 'skill.admin.tab.dryRun',
   stats: 'skill.admin.tab.stats',
+  efficacy: 'skill.admin.tab.efficacy',
 };
 
 export const SKILL_ADMIN_TABS: readonly { value: SkillAdminTabId; labelKey: MessageKey }[] =
@@ -174,6 +176,29 @@ export const SKILL_SKIP_REASON_KEYS: Readonly<Record<string, MessageKey>> = {
   skill_header_off: 'skill.stats.bySkipHeaderOff',
   skill_error: 'skill.stats.bySkipError',
 };
+
+/** `ready` / `advisory` / `weak`: the three levels of the readiness checklist (spec E §4.3.1). */
+export const READINESS_LEVEL_KEYS = {
+  ready: 'skill.readiness.level.ready',
+  advisory: 'skill.readiness.level.advisory',
+  weak: 'skill.readiness.level.weak',
+} as const satisfies Readonly<Record<string, MessageKey>>;
+
+/** The six check ids, as sentences. An unknown id keeps its own name instead of a blank. */
+const READINESS_CHECK_KEYS: Readonly<Record<string, MessageKey | undefined>> = {
+  trigger: 'skill.readiness.check.trigger',
+  steps: 'skill.readiness.check.steps',
+  fits: 'skill.readiness.check.fits',
+  tags: 'skill.readiness.check.tags',
+  scope: 'skill.readiness.check.scope',
+  compact: 'skill.readiness.check.compact',
+};
+
+/** The sentence for one readiness check. */
+export function readinessCheckLabel(t: Translate, id: string): string {
+  const key = READINESS_CHECK_KEYS[id];
+  return key === undefined ? id : t(key);
+}
 
 /** The sentence for one skip reason; an unknown code keeps its own name instead of a blank. */
 export function skipReasonLabel(t: Translate, reason: string, count: number): string {

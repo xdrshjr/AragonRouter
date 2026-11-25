@@ -16,8 +16,9 @@ const PATHS = new Set([
   '/api/v1/media/search/images', '/api/v1/media/search/videos',
   '/api/v1/media/search/sounds', '/api/v1/media/jobs/{id}',
   '/api/v1/media/jobs/{id}/cancel', '/api/v1/media/assets/{id}', '/api/v1/media/ingest',
-  // Platform skill library (README §20): the discovery index and one full document.
-  '/api/v1/skills', '/api/v1/skills/{slug}',
+  // Platform skill library (README §20): the discovery index, one full document, and the
+  // verdict a client may report about a delivered card (README §20.12).
+  '/api/v1/skills', '/api/v1/skills/{slug}', '/api/v1/skills/{slug}/feedback',
 ]);
 const HEADERS = new Set(['anthropic-version', 'Accept', 'Content-Type', 'Range', 'If-None-Match']);
 

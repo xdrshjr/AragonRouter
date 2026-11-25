@@ -1,6 +1,7 @@
 import { ok } from '@/lib/api-helpers';
 import { SkillError, skillValidationError } from '@/lib/agent/skills/errors';
 import { readSkillBody, readSkillBool, withSkillMember } from '@/lib/agent/skills/http';
+import { clearMemberSkillFlag } from '@/lib/agent/skills/lifecycle';
 import {
   offerMemberSkill,
   pinMemberSkill,
@@ -17,8 +18,14 @@ export const dynamic = 'force-dynamic';
 /** Every answer here rewrites the member's row: never cacheable. */
 const NO_STORE: Record<string, string> = { 'cache-control': 'no-store' };
 
-/** The four verbs one POST can carry; exactly one of them per request. */
-const KEYS = ['state', 'share', 'enabled', 'pinned'] as const;
+/**
+ * The five verbs one POST can carry; exactly one of them per request.
+ *
+ * `reviewCleared` is the manual exit of the review flag (spec E R-03): without it a skill marked
+ * `outdated` could never be pinned again, because the conflict text asks for an action the
+ * surface did not have.
+ */
+const KEYS = ['state', 'share', 'enabled', 'pinned', 'reviewCleared'] as const;
 
 interface Params {
   params: Promise<{ id: string }>;
@@ -53,7 +60,7 @@ export async function POST(request: Request, { params }: Params): Promise<Respon
     const body = await readSkillBody(incoming);
     const present = KEYS.filter((key) => body[key] !== undefined);
     if (present.length !== 1) {
-      throw new SkillError('SKILL_VALIDATION', 'send exactly one of state, share, enabled or pinned', {
+      throw new SkillError('SKILL_VALIDATION', 'send exactly one of state, share, enabled, pinned or reviewCleared', {
         field: 'state',
       });
     }
@@ -70,6 +77,11 @@ export async function POST(request: Request, { params }: Params): Promise<Respon
     }
     if (key === 'enabled') {
       return ok(toggleMemberSkill(actor, id, readSkillBool(body.enabled, 'enabled')), 200, NO_STORE);
+    }
+    if (key === 'reviewCleared') {
+      // Idempotent on purpose: "I looked at it" is satisfied whether or not the flag was set.
+      readSkillBool(body.reviewCleared, 'reviewCleared');
+      return ok(clearMemberSkillFlag(actor, id), 200, NO_STORE);
     }
     return ok(pinMemberSkill(actor, id, readSkillBool(body.pinned, 'pinned')), 200, NO_STORE);
   });

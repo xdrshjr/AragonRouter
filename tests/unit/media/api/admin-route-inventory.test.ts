@@ -19,9 +19,12 @@ const API_ROOT = path.join(process.cwd(), 'src/app/api');
 // layer and one client route (the capability guide) to the media plane.
 // Subscription & billing adds 21 more (spec 6.2) and its second iteration 2 CSV exports, which
 // are not part of the media plane. The platform skill library adds 28 more (spec SK 8.5),
-// which are not part of it either.
+// which are not part of it either, and the efficacy round adds 4 (spec E 5.3: three feedback
+// routes and `me/skills/from-gene`) - also not part of it, hence the fourth constant below.
 const BASELINE_ROUTES = 160;
-const TOTAL_ROUTES = 202;
+const TOTAL_ROUTES = 206;
+/** Routes added after the media plane and outside it, so the media delta stays 34. */
+const POST_MEDIA_ROUTES = 4;
 const DOC_ROUTES = ['docs/reference/route.ts', 'docs/skill/route.ts', 'docs/manifest/route.ts',
   'docs/runtime/route.ts','me/skill-installs/route.ts','me/skill-installs/[id]/route.ts',
   'skill/install/redeem/route.ts','skill/install/complete/route.ts'];
@@ -95,11 +98,11 @@ describe('AC-18: the media plane adds exactly the 34 routes of spec 6.3 / 15.2',
     expect(routes.filter((route) => route.startsWith('me/'))).toHaveLength(2);
   });
 
-  it('has_all_of_them_on_disk_and_the_repository_total_is_202', () => {
+  it('has_all_of_them_on_disk_and_the_repository_total_is_206', () => {
     const found = discoverRoutes();
 
     expect(found).toHaveLength(TOTAL_ROUTES);
-    expect(TOTAL_ROUTES - BASELINE_ROUTES - DOC_ROUTES.length)
+    expect(TOTAL_ROUTES - BASELINE_ROUTES - DOC_ROUTES.length - POST_MEDIA_ROUTES)
       .toBe(Object.keys(MEDIA_ROUTES).length);
     for (const route of DOC_ROUTES) {
       expect(found).toContain(route);

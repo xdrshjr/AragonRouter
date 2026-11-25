@@ -290,6 +290,8 @@ export interface Gene {
   createdAt: number;
   updatedAt: number;
   archivedAt: number | null;
+  /** The skill this gene was promoted into, or `null` (spec E §4.5: a one-way snapshot). */
+  promotedSkillId: string | null;
 }
 
 export type MemoryLoad = 'pinned' | 'auto' | 'manual';

@@ -240,8 +240,23 @@ describe('the console skill view is a pure layer (AC-SK-29)', () => {
   });
 
   it('keeps the two tab lists stable', () => {
-    expect(SKILL_TAB_IDS).toEqual(['overview', 'content', 'files', 'versions', 'scope', 'stats']);
-    expect(SKILL_ADMIN_TAB_IDS).toEqual(['library', 'offers', 'settings', 'dryRun', 'stats']);
+    expect(SKILL_TAB_IDS).toEqual([
+      'overview',
+      'content',
+      'files',
+      'versions',
+      'scope',
+      'stats',
+      'efficacy',
+    ]);
+    expect(SKILL_ADMIN_TAB_IDS).toEqual([
+      'library',
+      'offers',
+      'settings',
+      'dryRun',
+      'stats',
+      'efficacy',
+    ]);
   });
 
   it('matches a search against the slug as well as the copy', () => {

@@ -10,7 +10,7 @@ function suffix(length: number): string {
 }
 
 /** Skill ids are prefixed so a log line or an envelope card says what kind of row it is. */
-export function newId(prefix: 'sk' | 'skev' | 'sksh' | 'skimp'): string {
+export function newId(prefix: 'sk' | 'skev' | 'sksh' | 'skimp' | 'skfe'): string {
   return `${prefix}_${suffix(8)}`;
 }
 

@@ -25,6 +25,7 @@ import { validateSkillInput, isContentPatch } from '@/lib/agent/skills/validate'
 import {
   assertArchivedBudget,
   assertCapacity,
+  clearNeedsReview,
   countArchivedSkills,
   countLiveSkills,
   countOrphanRows,
@@ -43,6 +44,9 @@ import {
   type ListSkillOptions,
 } from '@/lib/agent/skills/repository';
 import { invalidateForSkill, type SkillDoc } from '@/lib/agent/skills/cache';
+import { readinessEvidence, skillReadiness } from '@/lib/agent/skills/readiness';
+import { clearSkillReviewFlag, noteContentReviewClear } from '@/lib/agent/skills/feedback';
+import { getGene, setGenePromotedSkill } from '@/lib/agent/gene/repository';
 import { listRevisions, restoreRevision, setRevisionNumber, writeRevision } from '@/lib/agent/skills/revisions';
 import { listFiles, listFileIndex, upsertFile, deleteFile } from '@/lib/agent/skills/files';
 import type { IncomingSkillFile } from '@/lib/agent/skills/validate';
@@ -64,9 +68,11 @@ import {
   type SkillFileDto,
   type SkillListItemDto,
   type SkillOfferDto,
+  type SkillOriginDto,
   type SkillSettingsDto,
   type SkillShareDto,
   type SkillStatsDto,
+  type SkillStatsSkillDto,
 } from '@/lib/agent/skills/dto';
 import type {
   Skill,
@@ -92,19 +98,40 @@ function displayNameOf(ownerUserId: string | null): string | null {
   return getUserById(ownerUserId)?.displayName ?? ownerUserId;
 }
 
+/**
+ * Everything a DTO needs, read once per request.
+ *
+ * `bodyMaxUnits` / `compactCardUnits` travel with it because the readiness checklist of every
+ * list row judges both card forms against them, and the configuration is already loaded here
+ * (spec E R-06) - so passing them costs no extra read.
+ */
 interface DtoContext {
   isAdmin: boolean;
   tier: AgentTier;
   masterEnabled: boolean;
+  bodyMaxUnits: number;
+  compactCardUnits: number;
 }
 
 function dtoContext(actor: SkillActor): DtoContext {
   const user = getUserById(actor.userId);
+  const config = loadAgentConfig();
   return {
     isAdmin: actor.isAdmin,
     tier: user?.tier ?? 'basic',
-    masterEnabled: isMasterEnabled(loadAgentConfig()),
+    masterEnabled: isMasterEnabled(config),
+    bodyMaxUnits: config.skill.bodyMaxUnits,
+    compactCardUnits: SKILL_LIMITS.compactCardUnits,
   };
+}
+
+/** The gene this skill was promoted from, resolved once per detail read (spec E §4.5.3). */
+function originOf(skillId: string): SkillOriginDto | null {
+  const row = queryOne<{ id: string; name: string; revision: number }>(
+    'SELECT id, name, revision FROM agent_genes WHERE promoted_skill_id = ? ORDER BY updated_at DESC LIMIT 1',
+    [skillId],
+  );
+  return row ? { geneId: row.id, geneName: row.name, geneRevision: Number(row.revision) } : null;
 }
 
 function listItemOf(skill: Skill, context: DtoContext): SkillListItemDto {
@@ -137,6 +164,7 @@ function detailOf(skill: Skill, context: DtoContext): SkillDetailDto {
     revisions: listRevisions(skill.id),
     shares: listShares(skill.ownerUserId, skill.id),
     ...reviewOf(skill.id),
+    origin: originOf(skill.id),
   });
 }
 
@@ -147,6 +175,7 @@ function adminDetailOf(skill: Skill, context: DtoContext): SkillAdminDetailDto {
     shares: listShares(skill.ownerUserId, skill.id),
     ownerName: displayNameOf(skill.ownerUserId),
     ...reviewOf(skill.id),
+    origin: originOf(skill.id),
   });
 }
 
@@ -254,11 +283,29 @@ export function updateMemberSkill(actor: SkillActor, id: string, patch: SkillInp
   if (clean.pinned && !current.pinned && countPinned(actor.userId) >= SKILL_LIMITS.pinnedMax) {
     throw skillConflictError(`at most ${SKILL_LIMITS.pinnedMax} skills may be pinned`);
   }
-  const updated = updateSkillRow(actor.userId, id, clean);
-  const next = isContentPatch(patch) ? snapshotContent(actor, current, updated, patch.note ?? '') : updated;
+  const next = withTransaction(() => {
+    const updated = updateSkillRow(actor.userId, id, clean);
+    const saved = isContentPatch(patch)
+      ? snapshotContent(actor, current, updated, patch.note ?? '')
+      : updated;
+    // The complaint was about the old text, so writing new text dismisses the flag in the same
+    // transaction as the version it produced (spec E R-03, exit 1).
+    if (isContentPatch(patch)) clearContentReviewFlag(saved, actor);
+    return getSkillAnyScope(id) ?? saved;
+  });
   invalidateForSkill(next);
   record(actor, next, 'update');
   return detailOf(next, dtoContext(actor));
+}
+
+/**
+ * The automatic exit of the review flag: one save of new content, one cleared flag.
+ *
+ * It writes an event only when the flag really moved, so the audit trail never shows a
+ * dismissal that did not happen.
+ */
+function clearContentReviewFlag(skill: Skill, actor: SkillActor): void {
+  if (clearNeedsReview(skill.id)) noteContentReviewClear(skill, actor, 'content updated');
 }
 
 export function toggleMemberSkill(actor: SkillActor, id: string, enabled: boolean): SkillDetailDto {
@@ -273,6 +320,7 @@ export function toggleMemberSkill(actor: SkillActor, id: string, enabled: boolea
 export function pinMemberSkill(actor: SkillActor, id: string, pinned: boolean): SkillDetailDto {
   const current = getSkill(actor.userId, id);
   if (!current) throw skillNotFoundError();
+  assertPinnable(current, pinned);
   // `!current.pinned` makes the switch idempotent (R2-07): pinning an already pinned skill is
   // a no-op, not a 409 reading "at most 3 may be pinned" about a row that is one of the three.
   if (pinned && !current.pinned && countPinned(actor.userId) >= SKILL_LIMITS.pinnedMax) {
@@ -282,6 +330,18 @@ export function pinMemberSkill(actor: SkillActor, id: string, pinned: boolean): 
   invalidateForSkill(updated);
   record(actor, updated, pinned ? 'pin' : 'unpin');
   return detailOf(updated, dtoContext(actor));
+}
+
+/**
+ * A flagged skill cannot occupy a pin slot (spec E §4.2.3).
+ *
+ * That is the flag's only mechanical consequence, and it is why the flag needs an exit: without
+ * one, `outdated` (which is not behind `autoFlag`) would lock the pin switch forever.
+ */
+function assertPinnable(skill: Skill, pinned: boolean): void {
+  if (pinned && !skill.pinned && skill.needsReview) {
+    throw skillConflictError('clear the review flag before pinning this skill');
+  }
 }
 
 export function deleteMemberSkill(actor: SkillActor, id: string): void {
@@ -304,8 +364,26 @@ export function setMemberSkillState(
     return setSkillState(actor.userId, id, status, actor.userId);
   });
   invalidateForSkill(updated);
-  record(actor, updated, `state:${status}`, note);
+  record(actor, updated, `state:${status}`, stateNoteOf(updated, status, note));
   return detailOf(updated, dtoContext(actor));
+}
+
+/**
+ * The note a transition writes, with the readiness verdict appended on a publish.
+ *
+ * Publishing is never blocked by the checklist - it is a human decision - but "this card went
+ * live as weak, with these checks failing" becomes answerable from `skill_events` afterwards
+ * (spec E §4.3.2-2, AC-E-16).
+ */
+function stateNoteOf(skill: Skill, status: SkillStatus, note: string): string {
+  if (status !== 'published') return note;
+  const config = loadAgentConfig();
+  const report = skillReadiness(skill, {
+    bodyMaxUnits: config.skill.bodyMaxUnits,
+    compactCardUnits: SKILL_LIMITS.compactCardUnits,
+  });
+  const evidence = readinessEvidence(report);
+  return note.trim().length > 0 ? `${note} · ${evidence}` : evidence;
 }
 
 export function memberRevisions(actor: SkillActor, id: string) {
@@ -483,8 +561,14 @@ export function createAdminSkill(actor: SkillActor, input: SkillInput): SkillAdm
 export function updateAdminSkill(actor: SkillActor, id: string, patch: SkillInput): SkillAdminDetailDto {
   const current = anyScope(id);
   const clean = validateSkillInput(patch, current);
-  const updated = updateSkillRow(current.ownerUserId, id, clean);
-  const next = isContentPatch(patch) ? snapshotContent(actor, current, updated, patch.note ?? '') : updated;
+  const next = withTransaction(() => {
+    const updated = updateSkillRow(current.ownerUserId, id, clean);
+    const saved = isContentPatch(patch)
+      ? snapshotContent(actor, current, updated, patch.note ?? '')
+      : updated;
+    if (isContentPatch(patch)) clearContentReviewFlag(saved, actor);
+    return getSkillAnyScope(id) ?? saved;
+  });
   invalidateForSkill(next);
   record(actor, next, 'update');
   return adminDetailOf(next, dtoContext(actor));
@@ -510,7 +594,7 @@ export function setAdminSkillState(
     return setSkillState(current.ownerUserId, id, status, actor.userId);
   });
   invalidateForSkill(updated);
-  record(actor, updated, `state:${status}`, note);
+  record(actor, updated, `state:${status}`, stateNoteOf(updated, status, note));
   return adminDetailOf(updated, dtoContext(actor));
 }
 
@@ -528,6 +612,7 @@ export function toggleAdminSkill(actor: SkillActor, id: string, enabled: boolean
  */
 export function pinAdminSkill(actor: SkillActor, id: string, pinned: boolean): SkillAdminDetailDto {
   const current = anyScope(id);
+  assertPinnable(current, pinned);
   if (pinned && !current.pinned && countPinned(current.ownerUserId) >= SKILL_LIMITS.pinnedMax) {
     throw skillConflictError(`at most ${SKILL_LIMITS.pinnedMax} skills may be pinned`);
   }
@@ -758,18 +843,38 @@ export function dryRun(input: DryRunInput): SkillDryRunDto {
   };
 }
 
-export function statsOf(days: 7 | 30 | 90): SkillStatsDto {
-  const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
-  const rows = queryAll<{
-    day: string;
-    skill_id: string;
-    hints: number;
-    fetched: number;
-    dropped: number;
-    slug: string | null;
-    name: string | null;
-  }>(
+interface StatsRow {
+  day: string;
+  skill_id: string;
+  hints: number;
+  fetched: number;
+  dropped: number;
+  escalated: number;
+  continued: number;
+  slug: string | null;
+  name: string | null;
+}
+
+interface StatsSkillRow {
+  skill_id: string;
+  hints: number;
+  fetched: number;
+  dropped: number;
+  escalated: number;
+  continued: number;
+  slug: string | null;
+  name: string | null;
+  status: SkillStatus | null;
+  helped: number | null;
+  misleading: number | null;
+  flagged: number | null;
+}
+
+/** The window's per-day rows: every source of `skill_usage_daily`, summed per (day, skill). */
+function statsDays(since: string): StatsRow[] {
+  return queryAll<StatsRow>(
     `SELECT u.day, u.skill_id, SUM(u.hints) AS hints, SUM(u.fetched) AS fetched, SUM(u.unmet) AS dropped,
+            SUM(u.escalated) AS escalated, SUM(u.continued) AS continued,
             s.slug AS slug, s.name AS name
        FROM skill_usage_daily u
        LEFT JOIN platform_skills s ON s.id = u.skill_id
@@ -778,27 +883,62 @@ export function statsOf(days: 7 | 30 | 90): SkillStatsDto {
       ORDER BY u.day DESC, hints DESC`,
     [since],
   );
+}
+
+/**
+ * The window's per-skill rows, most hinted first (spec E §4.1.5).
+ *
+ * `LIMIT efficacySkillRowsMax + 1`: with `LIMIT 200` a library of exactly 200 skills is
+ * indistinguishable from a truncated one, and the page would either lie or always shout
+ * (spec E R-13). The extra row is thrown away - it only says "there is more".
+ */
+function statsSkillRows(since: string): { rows: SkillStatsSkillDto[]; truncated: boolean } {
+  const limit = SKILL_LIMITS.efficacySkillRowsMax;
+  const found = queryAll<StatsSkillRow>(
+    `SELECT u.skill_id AS skill_id,
+            SUM(u.hints) AS hints, SUM(u.fetched) AS fetched, SUM(u.unmet) AS dropped,
+            SUM(u.escalated) AS escalated, SUM(u.continued) AS continued,
+            s.slug AS slug, s.name AS name, s.status AS status,
+            s.helped_count AS helped, s.misleading_count AS misleading, s.needs_review AS flagged
+       FROM skill_usage_daily u
+       LEFT JOIN platform_skills s ON s.id = u.skill_id
+      WHERE u.day >= ?
+      GROUP BY u.skill_id
+      ORDER BY hints DESC, u.skill_id
+      LIMIT ?`,
+    [since, limit + 1],
+  );
+  const rows = found.slice(0, limit).map((row) => ({
+    skillId: row.skill_id,
+    slug: row.slug,
+    name: row.name,
+    status: row.status,
+    hints: Number(row.hints),
+    fetched: Number(row.fetched),
+    dropped: Number(row.dropped),
+    escalated: Number(row.escalated),
+    continued: Number(row.continued),
+    helped: Number(row.helped ?? 0),
+    misleading: Number(row.misleading ?? 0),
+    flagged: Number(row.flagged ?? 0) === 1,
+  }));
+  return { rows, truncated: found.length > limit };
+}
+
+export function statsOf(days: 7 | 30 | 90): SkillStatsDto {
+  const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+  const rows = statsDays(since);
   const totals = rows.reduce(
     (sum, row) => ({
       hints: sum.hints + Number(row.hints),
       fetched: sum.fetched + Number(row.fetched),
       dropped: sum.dropped + Number(row.dropped),
+      escalated: sum.escalated + Number(row.escalated),
+      continued: sum.continued + Number(row.continued),
     }),
-    { hints: 0, fetched: 0, dropped: 0 },
+    { hints: 0, fetched: 0, dropped: 0, escalated: 0, continued: 0 },
   );
-  const bySkill = new Map<string, { skillId: string; slug: string | null; name: string | null; hints: number; fetched: number }>();
-  for (const row of rows) {
-    const entry = bySkill.get(row.skill_id) ?? {
-      skillId: row.skill_id,
-      slug: row.slug,
-      name: row.name,
-      hints: 0,
-      fetched: 0,
-    };
-    entry.hints += Number(row.hints);
-    entry.fetched += Number(row.fetched);
-    bySkill.set(row.skill_id, entry);
-  }
+  const bySkillRows = statsSkillRows(since);
   return {
     days: rows.map((row) => ({
       day: row.day,
@@ -807,9 +947,20 @@ export function statsOf(days: 7 | 30 | 90): SkillStatsDto {
       hints: Number(row.hints),
       fetched: Number(row.fetched),
       dropped: Number(row.dropped),
+      escalated: Number(row.escalated),
+      continued: Number(row.continued),
     })),
     totals,
-    top: [...bySkill.values()].sort((a, b) => b.hints - a.hints).slice(0, 10),
+    // The original card still reads `top`; it keeps its shape and is derived from the same rows.
+    top: bySkillRows.rows.slice(0, 10).map((row) => ({
+      skillId: row.skillId,
+      slug: row.slug,
+      name: row.name,
+      hints: row.hints,
+      fetched: row.fetched,
+    })),
+    bySkill: bySkillRows.rows,
+    truncated: bySkillRows.truncated,
     // In-process, 24-hour window, cleared on restart (L-R2-4): the page says so out loud.
     // Only the four `skill_*` reasons belong here; the rest are other features' gates.
     bySkip: skipCounters()
