@@ -359,4 +359,22 @@ export const docs: Record<keyof typeof EnDocs, string> = {
     'helped、misleading、not_applicable、outdated 之一。not_applicable 指卡片与本次任务无关' +
     '（检索问题），而不是内容写错了。',
   'docs.field.verdictNote': '可选的一句备注，最多 200 字。',
+
+  'docs.graphs.title': '图工作流运行',
+  'docs.graphs.summary': '查这把 Key 能用哪些图，再读取并推进其中一次运行。',
+  'docs.graphs.body':
+    'GET /api/v1/graphs 列出这把 Key 此刻可触发的图：名称、状态、触发方式与上次运行的 id。' +
+    '它不返回图的正文——正文由网关编译成信封附在你自己的请求里——也永远不会列出别人账号的图。' +
+    'GET /api/v1/graphs/runs/{runId} 回答一次运行在哪：当前步骤、它的目标、什么算做完、已完成几步，' +
+    '以及离开它的两三条路径。两个调用都不消耗额度。',
+  'docs.graphs.events':
+    'POST /api/v1/graphs/runs/{runId}/events 以 ok、blocked 或 skipped 上报某一步结束；只有 ok 会推进运行，' +
+    '因为网关无法猜测被阻塞的那一步本该走哪条路径。重复上报同一个 (runId, 步骤, outcome) 仍回 200，' +
+    '不会推进两次，因此重试永远是安全的。POST /api/v1/graphs/runs/{runId}/abandon 显式放弃。' +
+    '已经结束的运行上报会回 409 GRAPH_RUN_FINISHED。',
+
+  'docs.field.runId': '图列表或附上的信封里给出的运行 id。',
+  'docs.field.outcome':
+    'ok、blocked、skipped 之一。ok 让运行前进一步；另外两个只记录，运行停在原地。',
+  'docs.field.note': '可选的一句话，平台可能用它对这一步做判定。',
 };

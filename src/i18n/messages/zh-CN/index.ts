@@ -14,6 +14,7 @@ import { billing } from '@/i18n/messages/zh-CN/billing';
 import { capability } from '@/i18n/messages/zh-CN/capability';
 import { common } from '@/i18n/messages/zh-CN/common';
 import { egress } from '@/i18n/messages/zh-CN/egress';
+import { graph } from '@/i18n/messages/zh-CN/graph';
 import { docs } from '@/i18n/messages/zh-CN/docs';
 import { install } from '@/i18n/messages/zh-CN/install';
 import { intelligence } from '@/i18n/messages/zh-CN/intelligence';
@@ -46,4 +47,5 @@ export const zhCN: Record<MessageKey, string> = {
   ...billing,
   ...landing,
   ...skill,
+  ...graph,
 };

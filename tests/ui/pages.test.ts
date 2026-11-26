@@ -700,6 +700,34 @@ const CONSOLE_API_VALUES = [
 ] as const;
 
 const CONSOLE_API_ADDED_LATER = [
+  // Graph workflows (`/api/me/graphs/**`, `/api/admin/graphs/**`,
+  // src/components/console/api/graph.ts). Spec GW §6.
+  'adoptTemplate',
+  'applyPlanJob',
+  'createMyGraph',
+  'deleteMyGraph',
+  'exportMyGraph',
+  'getGraphSettings',
+  'getGraphStats',
+  'getMyGraph',
+  'getPlanJob',
+  'getRunTimeline',
+  'importMyGraph',
+  'listAdminGraphs',
+  'listMyGraphs',
+  'listMyRevisions',
+  'listMyRuns',
+  'listMyTriggers',
+  'listTemplates',
+  'planMyGraph',
+  'revertMyGraph',
+  'saveGraphSettings',
+  'saveMyTriggers',
+  'setAdminGraphState',
+  'setMyGraphState',
+  'simulateMyGraph',
+  'updateMyGraph',
+  'validateMyGraph',
   // Platform skill library (`/api/me/skills/**`, `/api/admin/skills/**`,
   // src/components/console/api/skills.ts).
   'applySkillImport',
@@ -1466,6 +1494,10 @@ const CONSOLE_API_BLOCK_LOADERS: ReadonlyArray<readonly [string, () => Promise<u
   ['billing-admin-shapes', () => import('@/components/console/api/billing-admin-shapes')],
   ['skills', () => import('@/components/console/api/skills')],
   ['skills-shapes', () => import('@/components/console/api/skills-shapes')],
+  // Graph workflows (spec GW §6): the barrel must publish these bindings unchanged, exactly
+  // like every other scope - a copy here would be a second implementation.
+  ['graph', () => import('@/components/console/api/graph')],
+  ['graph-shapes', () => import('@/components/console/api/graph-shapes')],
 ];
 
 /** A module namespace seen as a plain map of its runtime bindings. */

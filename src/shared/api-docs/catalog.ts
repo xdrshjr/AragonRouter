@@ -1,5 +1,6 @@
 import type { DocOperation, DocSection } from './types';
 import { AGENT_OPERATIONS } from './agent-operations';
+import { GRAPH_OPERATIONS } from './graph-operations';
 import { LLM_OPERATIONS } from './llm-operations';
 import { MEDIA_OPERATIONS } from './media-operations';
 import { RESOURCE_OPERATIONS } from './resource-operations';
@@ -8,6 +9,7 @@ export const DOCS_VERSION = '1.11.0';
 
 const OPERATIONS: readonly DocOperation[] = [
   ...LLM_OPERATIONS, ...AGENT_OPERATIONS, ...MEDIA_OPERATIONS, ...RESOURCE_OPERATIONS,
+  ...GRAPH_OPERATIONS,
 ];
 
 function findOperations(...ids: readonly string[]): readonly DocOperation[] {
@@ -53,6 +55,11 @@ const SECTIONS = [
     summaryKey: 'docs.skills.summary',
     paragraphKeys: ['docs.skills.body', 'docs.skills.headers', 'docs.skills.segment'],
     operations: findOperations('skills-index', 'skill-full', 'skill-feedback'),
+    relatedOperationIds: ['agent-status'] },
+  { id: 'graphs', groupKey: 'docs.group.llm', titleKey: 'docs.graphs.title',
+    summaryKey: 'docs.graphs.summary',
+    paragraphKeys: ['docs.graphs.body', 'docs.graphs.events'],
+    operations: findOperations('graphs-index', 'graph-run', 'graph-report', 'graph-abandon'),
     relatedOperationIds: ['agent-status'] },
   { id: 'ai-image', groupKey: 'docs.group.generate', titleKey: 'docs.image.title',
     summaryKey: 'docs.image.summary', paragraphKeys: ['docs.image.body', 'docs.image.billing'],

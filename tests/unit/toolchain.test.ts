@@ -166,7 +166,7 @@ describe('toolchain: tsconfig.json / vitest.config.ts', () => {
   });
 });
 
-describe('toolchain: API route surface (C-ROUTE-INVENTORY: 206 routes under src/app/api)', () => {
+describe('toolchain: API route surface (C-ROUTE-INVENTORY: 232 routes under src/app/api)', () => {
   /**
    * C-ROUTE-INVENTORY: every documented handler, relative to `src/app/api`, with `/`
    * separators. The list is the contract `auth-api` publishes and `admin-users-api`
@@ -388,6 +388,32 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 206 routes under src/
     'skill/install/complete/route.ts',
     'skill/install/redeem/route.ts',
     'skills/share/[token]/route.ts',
+    'admin/graphs/[id]/route.ts',
+    'admin/graphs/[id]/state/route.ts',
+    'admin/graphs/route.ts',
+    'admin/graphs/runs/route.ts',
+    'admin/graphs/settings/route.ts',
+    'admin/graphs/stats/route.ts',
+    'me/graphs/[id]/export/route.ts',
+    'me/graphs/[id]/revisions/route.ts',
+    'me/graphs/[id]/route.ts',
+    'me/graphs/[id]/runs/route.ts',
+    'me/graphs/[id]/simulate/route.ts',
+    'me/graphs/[id]/state/route.ts',
+    'me/graphs/[id]/triggers/route.ts',
+    'me/graphs/[id]/validate/route.ts',
+    'me/graphs/import/route.ts',
+    'me/graphs/plan/[jobId]/apply/route.ts',
+    'me/graphs/plan/[jobId]/route.ts',
+    'me/graphs/plan/route.ts',
+    'me/graphs/route.ts',
+    'me/graphs/runs/[runId]/route.ts',
+    'me/graphs/templates/[id]/adopt/route.ts',
+    'me/graphs/templates/route.ts',
+    'v1/graphs/route.ts',
+    'v1/graphs/runs/[runId]/abandon/route.ts',
+    'v1/graphs/runs/[runId]/events/route.ts',
+    'v1/graphs/runs/[runId]/route.ts',
     'v1/agent/route.ts',
     'v1/capabilities/[id]/guide/route.ts',
     'v1/capabilities/route.ts',
@@ -423,11 +449,11 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 206 routes under src/
       .sort();
   }
 
-  it('keeps exactly the 206 documented route handlers in place', () => {
+  it('keeps exactly the 232 documented route handlers in place', () => {
     const routes = discoverRoutes();
     // A deleted route (or a stray one) must fail the build, not the console.
     expect(routes).toEqual(EXPECTED_ROUTES);
-    expect(routes).toHaveLength(206);
+    expect(routes).toHaveLength(232);
   });
 
   it('inventories the five catalog routes and the nine member routes', () => {
@@ -465,6 +491,22 @@ describe('toolchain: API route surface (C-ROUTE-INVENTORY: 206 routes under src/
       'me/agent/preview/route.ts',
       'me/agent/runs/[id]/feedback/route.ts',
       'me/agent/runs/route.ts',
+      'me/graphs/[id]/export/route.ts',
+      'me/graphs/[id]/revisions/route.ts',
+      'me/graphs/[id]/route.ts',
+      'me/graphs/[id]/runs/route.ts',
+      'me/graphs/[id]/simulate/route.ts',
+      'me/graphs/[id]/state/route.ts',
+      'me/graphs/[id]/triggers/route.ts',
+      'me/graphs/[id]/validate/route.ts',
+      'me/graphs/import/route.ts',
+      'me/graphs/plan/[jobId]/apply/route.ts',
+      'me/graphs/plan/[jobId]/route.ts',
+      'me/graphs/plan/route.ts',
+      'me/graphs/route.ts',
+      'me/graphs/runs/[runId]/route.ts',
+      'me/graphs/templates/[id]/adopt/route.ts',
+      'me/graphs/templates/route.ts',
       'me/keys/[id]/route.ts',
       'me/keys/route.ts',
       'me/logs/route.ts',

@@ -15,6 +15,7 @@ const BOOLEANS = [
   'explicitCommands',
   'capabilityHints',
   'skillUse',
+  'graphUse',
 ] as const;
 
 function readPatch(body: Record<string, unknown>): PrefsPatch {

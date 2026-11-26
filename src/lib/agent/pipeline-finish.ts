@@ -13,6 +13,8 @@ import { skipCounters } from '@/lib/agent/counters';
 import { recordSkip } from '@/lib/agent/skips';
 import type { AgentPlan, NeutralConversation, ResolvedFastTarget, TurnOutcome } from '@/lib/agent/types';
 import { recordTokens, refundCall, reserveCall, type UsageKind } from '@/lib/agent/usage';
+import { finishGraphTurn } from '@/lib/agent/graph/finish';
+import { nominateForNextTurn } from '@/lib/agent/graph/nominate';
 
 export interface FinishContext {
   plan: AgentPlan;
@@ -20,6 +22,12 @@ export interface FinishContext {
   convKey: string | null;
   outcome: TurnOutcome;
   config: AgentConfig;
+  /** The workflow run this turn carried, when one was injected (spec GW 3.1). */
+  graph?: { runId: string; workflowId: string } | null;
+  /** `x-aragon-graph: slug,slug`: ordering only, never a gate exemption (spec GW 6.5). */
+  graphPromoted?: readonly string[];
+  /** The conversation arrival hash the parked decision is anchored to (spec GW 2.7.1). */
+  arrivalHash?: string | null;
 }
 
 function quotaFor(plan: AgentPlan, kind: UsageKind, config: AgentConfig): number {
@@ -236,6 +244,47 @@ function considerGap(context: FinishContext): void {
  * deserves a background review and/or a learning pass and queue them. A turn that was cut off,
  * aborted or answered with an error is never reviewed or learned from.
  */
+/**
+ * The graph half of a finished turn (spec GW 3.1): advance the live run, or nominate for the
+ * next one.
+ *
+ * Both branches are fire-and-forget **with an explicit `.catch()`** (AC-GW-30): the response
+ * has already been handed to the client, Node kills the process on an unhandled rejection, and
+ * a graph is never a reason to take the gateway down. Exactly one branch runs per turn: a turn
+ * that carried a run advances it, and a turn that carried none looks for one to start.
+ */
+function considerGraph(context: FinishContext): void {
+  const { plan, conv, convKey, outcome, config } = context;
+  if (!plan.graph || !convKey) return;
+  if (context.graph) {
+    void finishGraphTurn(
+      {
+        runId: context.graph.runId,
+        workflowId: context.graph.workflowId,
+        conversationKey: convKey,
+        replyTail: outcome.textTail,
+        arrivalHash: context.arrivalHash ?? null,
+        outcome,
+      },
+      plan,
+      config,
+    ).catch((error: unknown) => {
+      console.warn('[graph] advancing a run failed:', error instanceof Error ? error.message : error);
+    });
+    return;
+  }
+  void nominateForNextTurn({
+    plan,
+    conv,
+    convKey,
+    config,
+    arrivalHash: context.arrivalHash ?? null,
+    promotedSlugs: context.graphPromoted ?? [],
+  }).catch((error: unknown) => {
+    console.warn('[graph] nomination failed:', error instanceof Error ? error.message : error);
+  });
+}
+
 export function finishAgentTurn(context: FinishContext): void {
   const { outcome } = context;
   const ok = outcome.complete && !outcome.aborted && outcome.status >= 200 && outcome.status < 300;
@@ -243,4 +292,5 @@ export function finishAgentTurn(context: FinishContext): void {
   considerReview(context);
   considerLearning(context);
   considerGap(context);
+  considerGraph(context);
 }

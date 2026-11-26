@@ -5,7 +5,10 @@
  * strings into its own boot sequence, so an import the other way would be a cycle.
  * Everything here is idempotent (`IF NOT EXISTS`). Times are epoch ms, booleans 0/1.
  */
-export const AGENT_SCHEMA_DDL = `
+export { GRAPH_SCHEMA_DDL } from '@/lib/agent/graph/schema';
+import { GRAPH_SCHEMA_DDL } from '@/lib/agent/graph/schema';
+
+export const AGENT_SCHEMA_DDL_BASE = `
 CREATE TABLE IF NOT EXISTS agent_model_policies (
   model_id_lower TEXT PRIMARY KEY,
   model_id TEXT NOT NULL,
@@ -43,7 +46,9 @@ CREATE TABLE IF NOT EXISTS agent_user_prefs (
   onboarded_at INTEGER,
   updated_at INTEGER NOT NULL,
   capability_hints INTEGER NOT NULL DEFAULT 1 CHECK (capability_hints IN (0, 1)),
-  skill_use INTEGER NOT NULL DEFAULT 1 CHECK (skill_use IN (0, 1))
+  skill_use INTEGER NOT NULL DEFAULT 1 CHECK (skill_use IN (0, 1)),
+  -- Graph workflows (spec GW §5): 'the member has not refused', not 'the feature is on'.
+  graph_use INTEGER NOT NULL DEFAULT 1 CHECK (graph_use IN (0, 1))
 );
 
 CREATE TABLE IF NOT EXISTS agent_genes (
@@ -212,6 +217,15 @@ CREATE TABLE IF NOT EXISTS agent_capability_daily (
 CREATE INDEX IF NOT EXISTS idx_agent_capability_daily_day ON agent_capability_daily (day);
 `.trim();
 
+/**
+ * The agent schema plus the graph tables (spec GW §5).
+ *
+ * The graph DDL is spliced here rather than into `db.ts` so that the agent layer keeps owning
+ * one boot string, exactly as the skill library does; `db.ts` still splices this whole module
+ * into `SCHEMA_DDL` and still never sees a second import edge.
+ */
+export const AGENT_SCHEMA_DDL = `${AGENT_SCHEMA_DDL_BASE}\n\n${GRAPH_SCHEMA_DDL}`;
+
 /** One column added to a table that older databases already contain. */
 export interface AgentAdditiveColumn {
   table: string;
@@ -238,6 +252,12 @@ export const AGENT_ADDITIVE_COLUMNS: readonly AgentAdditiveColumn[] = [
     table: 'agent_user_prefs',
     column: 'skill_use',
     definition: 'skill_use INTEGER NOT NULL DEFAULT 1 CHECK (skill_use IN (0, 1))',
+  },
+  {
+    // Graph workflows (spec GW §5): the same two-place discipline as every row above.
+    table: 'agent_user_prefs',
+    column: 'graph_use',
+    definition: 'graph_use INTEGER NOT NULL DEFAULT 1 CHECK (graph_use IN (0, 1))',
   },
   // Efficacy round (spec E §4.5.3): same two-place discipline as every row above.
   { table: 'agent_genes', column: 'promoted_skill_id', definition: 'promoted_skill_id TEXT' },

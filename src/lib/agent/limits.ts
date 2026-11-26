@@ -24,6 +24,12 @@ export const AGENT_BLOCK_VERSION_ORG_CAP_SKILL = 'v1-2026-11+org+cap+sk';
 /** Printed in the skill block: bump it with any wording change of the cards. */
 export const SKILL_CARD_VERSION = 'sk-v1';
 
+/** Printed in the graph segment; the envelope tag gains +gw when it rides along (spec GW 2.5). */
+export const GRAPH_CARD_VERSION = 'gw-v1';
+
+/** The one suffix the envelope version tag gains for the graph segment, always appended last. */
+export const AGENT_BLOCK_VERSION_GRAPH_SUFFIX = '+gw';
+
 /** Printed in the capability block: bump it with any wording change of the cards. */
 export const CAPABILITY_CARD_VERSION = 'cap-v1';
 
@@ -225,6 +231,12 @@ export const AGENT_HEADER = 'x-aragon-agent';
 export const AGENT_CONVERSATION_HEADER = 'x-aragon-conversation';
 /** `x-aragon-capabilities: off` switches only capability awareness off for one request. */
 export const AGENT_CAPABILITY_HEADER = 'x-aragon-capabilities';
+
+/**
+ * `x-aragon-graph: off` switches workflows off for one request; a slug list only promotes
+ * (spec GW §6.5). `off` is judged first, always, so the two rules can never drift.
+ */
+export const AGENT_GRAPH_HEADER = 'x-aragon-graph';
 
 /**
  * Tags a client wraps around boilerplate inside user messages; the whole block, content

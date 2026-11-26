@@ -473,4 +473,27 @@ export const docs = {
     'irrelevant to the task (a retrieval problem), not that the content is wrong.',
   'docs.field.verdictNote': 'An optional short note, at most 200 characters.',
 
+  'docs.graphs.title': 'Workflow runs',
+  'docs.graphs.summary':
+    'Read which workflows a key may use, then read and drive one run of it.',
+  'docs.graphs.body':
+    'GET /api/v1/graphs lists the workflows this key can hit right now: the name, the status, '
+    + 'how it triggers and the id of its last run. It never returns the workflow body - that '
+    + 'arrives compiled into the envelope the gateway attaches to your own requests - and it never '
+    + 'lists another account\'s workflows. GET /api/v1/graphs/runs/{runId} answers where a run is: '
+    + 'the current step, its goal, the sentence that completes it, how many steps are done, and the '
+    + 'two or three paths that leave it. Both calls spend no quota.',
+  'docs.graphs.events':
+    'POST /api/v1/graphs/runs/{runId}/events with an outcome of ok, blocked or skipped reports that '
+    + 'a step is finished; only ok advances the run, because the gateway cannot guess which path a '
+    + 'blocked step should have taken. Reporting the same (runId, step, outcome) again answers 200 '
+    + 'without advancing twice, so a retried call is always safe. POST /api/v1/graphs/runs/{runId}/'
+    + 'abandon gives up explicitly. A run that is already finished answers 409 GRAPH_RUN_FINISHED.',
+
+  'docs.field.runId': 'The run id from the workflow list or from the attached envelope.',
+  'docs.field.outcome':
+    'One of ok, blocked or skipped. ok advances the run by one step; the other two are recorded and '
+    + 'leave the run where it is.',
+  'docs.field.note': 'An optional sentence the platform may use to judge the step.',
+
 } as const;

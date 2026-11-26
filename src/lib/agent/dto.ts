@@ -162,6 +162,12 @@ export interface PrefsDto {
   capabilityHints: boolean;
   /** The member's own skill switch (spec SK 5.3). */
   skillUse: boolean;
+  /**
+   * The member's own graph switch (spec GW §5). `true` reads as "has not refused", not as
+   * "the feature is on": `agent_config.graph.enabled` is the gateway switch and the two are
+   * ANDed. Without this field the console cannot show what the member actually chose.
+   */
+  graphUse: boolean;
   onboarded: boolean;
   disabledByAdmin: boolean;
   disabledReason: string | null;
@@ -214,7 +220,8 @@ export interface PreviewDto {
   };
   degraded: {
     id: string;
-    kind: 'gene' | 'memory' | 'guidance' | 'capability' | 'skill';
+    /** `graph` is the node whose segment the sub-pool could not hold (spec GW §2.5). */
+    kind: 'gene' | 'memory' | 'guidance' | 'capability' | 'skill' | 'graph';
     reason: string;
   }[];
 }

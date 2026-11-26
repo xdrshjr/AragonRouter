@@ -70,7 +70,7 @@ describe('the navigation entry', () => {
   });
 
   it('keeps exactly nineteen items with exactly one access marker each', () => {
-    expect(NAV_ITEMS).toHaveLength(19);
+    expect(NAV_ITEMS).toHaveLength(20);
     for (const item of NAV_ITEMS) {
       const markers = [item.adminOnly === true, item.requiresAuth === true, item.public === true].filter(Boolean);
       expect(markers, item.href).toHaveLength(1);

@@ -91,7 +91,7 @@ describe('the two navigation entries', () => {
   });
 
   it('keeps one access marker per entry, and registers each page exactly once', () => {
-    expect(NAV_ITEMS).toHaveLength(19);
+    expect(NAV_ITEMS).toHaveLength(20);
     for (const href of ['/console/billing', '/console/subscriptions']) {
       expect(NAV_ITEMS.filter((item) => item.href === href)).toHaveLength(1);
     }

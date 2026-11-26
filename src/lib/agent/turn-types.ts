@@ -1,4 +1,5 @@
 import type { NeedSource } from '@/lib/agent/capability/needs';
+import type { GraphCandidate } from '@/lib/agent/inject/budget';
 import type { CapabilityId } from '@/lib/media/types';
 
 type Json = Record<string, unknown>;
@@ -11,6 +12,8 @@ export interface TurnExtra {
   needs?: ReadonlyMap<CapabilityId, NeedSource>;
   note?: string | null;
   triage?: TriageOutcome | null;
+  /** The graph node this stage decided the turn should execute (spec GW 3.1). */
+  graph?: GraphCandidate | null;
 }
 
 /**

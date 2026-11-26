@@ -68,7 +68,17 @@ export type SkipReason =
   | 'skill_header_off'
   | 'skill_error'
   | 'skill_user_off'
-  | 'skill_master_off';
+  | 'skill_master_off'
+  /* ---- graph workflows (spec GW 2.4): gates, then the two failure outcomes ---- */
+  | 'graph_master_off'
+  | 'graph_user_off'
+  | 'graph_header_off'
+  | 'graph_error'
+  | 'graph_trigger_miss'
+  | 'graph_no_fast_model'
+  | 'graph_trigger_error'
+  | 'graph_stale'
+  | 'graph_budget';
 
 /**
  * The four `skill_*` skip reasons, in the order the skill gates run (spec R2 §4.4).
@@ -82,6 +92,27 @@ export const SKILL_SKIP_REASONS: readonly SkipReason[] = [
   'skill_user_off',
   'skill_header_off',
   'skill_error',
+] as const;
+
+/**
+ * The graph skip reasons, in the order the gates run (spec GW 2.4, mirroring
+ * {@link SKILL_SKIP_REASONS}): the four gate words answer "why did no graph ride along", and
+ * the five outcome words answer "it was nominated, then what happened".
+ *
+ * Declared here, next to `SkipReason`, for the same reason the skill list is: the statistics
+ * page reads it, and `skips.ts` is the writer - pulling the writer into a read path would only
+ * add an edge.
+ */
+export const GRAPH_SKIP_REASONS: readonly SkipReason[] = [
+  'graph_master_off',
+  'graph_user_off',
+  'graph_header_off',
+  'graph_error',
+  'graph_trigger_miss',
+  'graph_no_fast_model',
+  'graph_trigger_error',
+  'graph_stale',
+  'graph_budget',
 ] as const;
 
 /** Reasons that are written to the activity stream (everything else is only counted). */
@@ -150,11 +181,18 @@ export interface AgentPlan {
    * needs the fast model, reflection or the breaker.
    */
   skill: boolean;
+  /**
+   * Graph workflows ride along (spec GW §2.4): `graph.enabled` is on, the request did not send
+   * `x-aragon-graph: off`, the member did not switch their own workflows off, and there is at
+   * least one candidate slot. It never needs the fast model - a nomination without a judgement
+   * still parks the candidate for the next reflection beat.
+   */
+  graph: boolean;
   learning: { gene: LearningMode; memory: LearningMode };
   fast: ResolvedFastTarget | null;
   reflection: ReflectionSettings;
   placement: Placement;
-  skipped: Partial<Record<AgentFeature | 'learning', SkipReason>>;
+  skipped: Partial<Record<AgentFeature | 'learning' | 'graph', SkipReason>>;
 }
 
 /* ---- neutral conversation (digest/messages.ts parses into these) ------------------- */

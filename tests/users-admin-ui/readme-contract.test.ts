@@ -763,8 +763,8 @@ describe('the project index describes the repository it lives in (acceptance 6)'
 const CLIENT_DIR = 'src/components/console/api';
 const CLIENT_MODULES = ['capability-types', 'log-query', 'session-expiry', 'types',
   'agent/agent-types', 'intelligence/intelligence-types', 'intelligence/guidance-types',
-  'intelligence/capability/capability-types', 'shared/skill-install/types',
-  'shared/api-docs/install-command'];
+  'intelligence/capability/capability-types', 'graphs/graph-types',
+  'shared/skill-install/types', 'shared/api-docs/install-command'];
 const CLIENT_FILES = readdirSync(join(REPO_ROOT, CLIENT_DIR)).filter((e) => e.endsWith('.ts'));
 
 /** The one convention both index documents register: lines of text, i.e. the newline count. */

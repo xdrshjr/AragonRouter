@@ -27,6 +27,25 @@ export interface SkillConfig {
   autoFlag: boolean;
 }
 
+/**
+ * Graph workflows (spec GW §2.5, §2.4, §2.7): off by default, so an upgrade changes nothing.
+ *
+ * `budgetUnits` is the graph sub-pool and is reverse-engineered from the worst case - pure
+ * Chinese costs two units per character, so 1600 units is about 800 characters of Chinese,
+ * which is what one node header plus goal/do/done-when/then actually needs. `triggerTopK` is
+ * the nomination ceiling, `triggerImmediateScore` the score below which no model is called at
+ * all (the deferred path), `maxTurnsPerRun` the hard stop against a run that never ends, and
+ * `revisionKeep` how many versions the history keeps.
+ */
+export interface GraphConfig {
+  enabled: boolean;
+  budgetUnits: number;
+  triggerTopK: number;
+  triggerImmediateScore: number;
+  maxTurnsPerRun: number;
+  revisionKeep: number;
+}
+
 /** Capability awareness (spec CA 7.5): off by default, so an upgrade changes nothing. */
 export interface CapabilityConfig {
   enabled: boolean;
@@ -108,6 +127,8 @@ export interface AgentConfig {
   guidance: { enabled: boolean; budgetUnits: number; retrieveTopK: number };
   capability: CapabilityConfig;
   skill: SkillConfig;
+  /** Graph workflows (spec GW): off by default, like every other augmentation. */
+  graph: GraphConfig;
   breaker: { maxConsecutiveFailures: number; cooldownSec: number };
   quotas: { fastCallsPerUserPerDay: number; learnPerUserPerDay: number };
   retention: { runsDays: number };
@@ -157,6 +178,14 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
     failureRecovery: { enabled: true, muteTurns: CAPABILITY_LIMITS.waitMuteTurns, escalate: true },
   },
   skill: { enabled: false, budgetUnits: 900, retrieveTopK: 2, bodyMaxUnits: 1400, autoFlag: false },
+  graph: {
+    enabled: false,
+    budgetUnits: 1600,
+    triggerTopK: 3,
+    triggerImmediateScore: 55,
+    maxTurnsPerRun: 40,
+    revisionKeep: 20,
+  },
   breaker: { maxConsecutiveFailures: 5, cooldownSec: 300 },
   quotas: { fastCallsPerUserPerDay: 300, learnPerUserPerDay: 20 },
   retention: { runsDays: 30 },
@@ -248,6 +277,18 @@ function clampSkill(raw: Rec, d: SkillConfig): SkillConfig {
     bodyMaxUnits: int(raw.bodyMaxUnits, d.bodyMaxUnits, 200, 2000),
     // Default off, so an upgrade behaves byte for byte as before (spec E §4.2.6).
     autoFlag: bool(raw.autoFlag, d.autoFlag),
+  };
+}
+
+function clampGraph(raw: Rec, d: GraphConfig): GraphConfig {
+  return {
+    enabled: bool(raw.enabled, d.enabled),
+    // Bounds mirror GRAPH_LIMITS: 0 disables the segment, 2400 is one node's declared ceiling.
+    budgetUnits: int(raw.budgetUnits, d.budgetUnits, 0, 2400),
+    triggerTopK: int(raw.triggerTopK, d.triggerTopK, 0, 5),
+    triggerImmediateScore: int(raw.triggerImmediateScore, d.triggerImmediateScore, 0, 101),
+    maxTurnsPerRun: int(raw.maxTurnsPerRun, d.maxTurnsPerRun, 3, 100),
+    revisionKeep: int(raw.revisionKeep, d.revisionKeep, 5, 50),
   };
 }
 
@@ -373,7 +414,8 @@ function clampAgentConfigFields(input: unknown, base: AgentConfig): AgentConfig 
     },
     guidance: clampGuidance(rec(raw.guidance), base.guidance),
     capability: clampCapability(rec(raw.capability), base.capability),
-  skill: clampSkill(rec(raw.skill), base.skill),
+    skill: clampSkill(rec(raw.skill), base.skill),
+    graph: clampGraph(rec(raw.graph), base.graph),
     breaker: {
       maxConsecutiveFailures: int(breaker.maxConsecutiveFailures, base.breaker.maxConsecutiveFailures, 2, 20),
       cooldownSec: int(breaker.cooldownSec, base.breaker.cooldownSec, 30, 3600),

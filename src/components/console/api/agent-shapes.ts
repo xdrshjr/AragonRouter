@@ -259,6 +259,7 @@ export function normalizePrefs(value: unknown): AgentPrefs {
     geneUse: bool(raw.geneUse, true),
     memoryUse: bool(raw.memoryUse, true),
     skillUse: bool(raw.skillUse, true),
+    graphUse: bool(raw.graphUse, true),
     geneLearning: learningOrNull(raw.geneLearning),
     memoryLearning: learningOrNull(raw.memoryLearning),
     explicitCommands: bool(raw.explicitCommands, true),

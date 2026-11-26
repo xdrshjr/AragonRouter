@@ -515,6 +515,74 @@ export type {
   SkillStatsDays,
 } from './skills';
 export { SKILL_FEEDBACK_VERDICTS } from './skills-shapes';
+
+/**
+ * Graph workflows (`/api/me/graphs/**`, `/api/admin/graphs/**`): CRUD, the zero-side-effect
+ * validate and preview verbs, the revisions, the triggers, the runs and the planning jobs.
+ * The DTOs are re-exported here for the same reason the skill ones are: a panel imports
+ * functions and types from one module and never from a block file.
+ */
+export {
+  adoptTemplate,
+  applyPlanJob,
+  createMyGraph,
+  deleteMyGraph,
+  exportMyGraph,
+  getGraphSettings,
+  getGraphStats,
+  getMyGraph,
+  getPlanJob,
+  getRunTimeline,
+  importMyGraph,
+  listAdminGraphs,
+  listMyGraphs,
+  listMyRevisions,
+  listMyRuns,
+  listMyTriggers,
+  listTemplates,
+  planMyGraph,
+  revertMyGraph,
+  saveGraphSettings,
+  saveMyTriggers,
+  setAdminGraphState,
+  setMyGraphState,
+  simulateMyGraph,
+  updateMyGraph,
+  validateMyGraph,
+} from './graph';
+export type {
+  GraphListResult,
+  GraphQuery,
+  GraphStateAction,
+  GraphWriteBody,
+} from './graph';
+export type {
+  GraphConditionOpView,
+  GraphConditionView,
+  GraphDefinitionView,
+  GraphDetailView,
+  GraphEdgeView,
+  GraphEndReasonView,
+  GraphFormView,
+  GraphIssueView,
+  GraphNodeKindView,
+  GraphNodeView,
+  GraphPlanJobView,
+  GraphRevisionView,
+  GraphRunStatusView,
+  GraphRunTimelineView,
+  GraphRunView,
+  GraphScopeView,
+  GraphSettingsView,
+  GraphSimulateView,
+  GraphStatsView,
+  GraphStatusView,
+  GraphStepOutcomeView,
+  GraphStepView,
+  GraphSummaryView,
+  GraphTriggerView,
+  GraphValidateView,
+} from '@/components/console/graphs/graph-types';
 export type {
   PoolWarningView,
   SkillAdminDetail,

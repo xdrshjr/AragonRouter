@@ -17,7 +17,7 @@ function enableGuidance(extra: Record<string, unknown> = {}): void {
 function livePlan(tier: AgentPlan['tier'], isAdmin: boolean): AgentPlan {
   return {
     userId: 'u', keyId: 'console', modelKey: 'Claude-Test', isAdmin, tier, guidance: true,
-    features: { reflection: false, gene: false, memory: false }, capability: false, skill: false,
+    features: { reflection: false, gene: false, memory: false }, capability: false, skill: false, graph: false,
     learning: { gene: 'off', memory: 'off' }, fast: null,
     reflection: { mode: 'after', everyTurns: 3, contextTurns: 3, maxChars: 600, maxPerConversation: 8, when: 'agentic', focus: '', ttlSec: 600 },
     placement: 'tail', skipped: {},

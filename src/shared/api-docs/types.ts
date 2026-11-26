@@ -9,7 +9,8 @@ export type PathBinding =
   | 'ARAGON_JOB_ID'
   | 'ARAGON_ASSET_ID'
   | 'ARAGON_CAPABILITY_ID'
-  | 'ARAGON_SKILL_SLUG';
+  | 'ARAGON_SKILL_SLUG'
+  | 'ARAGON_RUN_ID';
 
 export type DocHeader =
   | 'anthropic-version' | 'Accept' | 'Content-Type' | 'Range' | 'If-None-Match';

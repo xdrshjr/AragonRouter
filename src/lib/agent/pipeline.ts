@@ -17,6 +17,15 @@ import { skipCounters } from '@/lib/agent/counters';
 import { conversationKey } from '@/lib/agent/digest/key';
 import { parseConversation } from '@/lib/agent/digest/messages';
 import { assignArm, hasWorkLeft, recordEffect } from '@/lib/agent/effect/arm';
+import type { GraphCandidate } from '@/lib/agent/inject/budget';
+import { finishGraphTurn } from '@/lib/agent/graph/finish';
+import { getRun, closeRun } from '@/lib/agent/graph/runner';
+import { pendingGraphs, type PendingGraph } from '@/lib/agent/graph/pending';
+import { getWorkflowById } from '@/lib/agent/graph/repository';
+import { recordEvent } from '@/lib/agent/graph/events';
+import { bumpGraphUsage } from '@/lib/agent/graph/usage';
+import { readGraphHeader } from '@/lib/agent/graph/select';
+import { nominateForNextTurn } from '@/lib/agent/graph/nominate';
 import { assembleInjection, type Assembly } from '@/lib/agent/inject/assemble';
 import type { BudgetPlan } from '@/lib/agent/inject/budget';
 import type { ReviewLine } from '@/lib/agent/inject/blocks';
@@ -146,6 +155,8 @@ interface TakenNeeds {
 interface Parked {
   review: PendingReview | null;
   needs: TakenNeeds | null;
+  /** The graph node this request consumed; put back if the request never reached the model. */
+  graph: PendingGraph | null;
 }
 
 /**
@@ -178,6 +189,8 @@ export interface AppliedCounts {
   capabilities?: number;
   /** Skill cards placed (absent reads as 0, spec SK 5.3). */
   skills?: number;
+  /** Graph run injected (0 or 1, spec GW 2.5): the `w1` segment of the applied code. */
+  graph?: number;
 }
 
 /** `r1o2c1g3m1`: reflection, guidance, capability, gene and memory counts, zero segments omitted. */
@@ -185,10 +198,14 @@ export function appliedCode(counts: AppliedCounts): string | null {
   const { review, genes, memories, guidance } = counts;
   const capabilities = counts.capabilities ?? 0;
   const skills = counts.skills ?? 0;
+  const graph = counts.graph ?? 0;
+  // Order is fixed by spec GW P1-4: `w1` sits between `c` and `s`, so the eight older
+  // combinations keep their relative order and `r1w1s2g1` stays a legal example.
   const code = [
     review ? 'r1' : '',
     guidance > 0 ? `o${guidance}` : '',
     capabilities > 0 ? `c${capabilities}` : '',
+    graph > 0 ? `w${graph}` : '',
     skills > 0 ? `s${skills}` : '',
     genes > 0 ? `g${genes}` : '',
     memories > 0 ? `m${memories}` : '',
@@ -215,6 +232,7 @@ export function headerValue(
     counts.guidance > 0 ? `guidance=${counts.guidance}` : '',
     capabilities > 0 ? `capability=${capabilities}` : '',
     (counts.skills ?? 0) > 0 ? `skill=${counts.skills}` : '',
+    (counts.graph ?? 0) > 0 ? `graph=${counts.graph}` : '',
     triage === null ? '' : `triage=${triage}`,
     counts.genes > 0 ? `gene=${counts.genes}` : '',
     counts.memories > 0 ? `memory=${counts.memories}` : '',
@@ -234,16 +252,91 @@ interface InjectionOutcome {
   injected: boolean;
   /** The review that rode along; it counts as delivered only once the upstream answered 2xx. */
   reviewRunId: string | null;
+  /** The workflow run this turn carried, so the end of the turn can advance it. */
+  graph: { runId: string; workflowId: string } | null;
 }
 
-const NOT_INJECTED = { applied: null, header: null, counts: null, injected: false, reviewRunId: null } as const;
+const NOT_INJECTED = {
+  applied: null,
+  header: null,
+  counts: null,
+  injected: false,
+  reviewRunId: null,
+  graph: null,
+} as const;
 const NO_COUNTS: AppliedCounts = { review: false, genes: 0, memories: 0, guidance: 0 };
 
 /** Put what was taken back for the next request; a preflight review was already spent. */
 function parkAgain(parked: Parked): void {
-  const { review, needs } = parked;
+  const { review, needs, graph } = parked;
   if (review && !review.ephemeral) pendingReviews().restore(review);
   if (needs) needStore().restore(needs.entry, needs.expiresAt);
+  if (graph) pendingGraphs().restore(graph);
+}
+
+/**
+ * The node this request executes, or `null`.
+ *
+ * A parked node is only usable while its run is still live and its graph still exists. Both
+ * are re-read here rather than trusted: the member may have deleted the graph, or the client
+ * may have abandoned the run, between the two turns.
+ */
+function graphCandidateOf(parts: TurnParts, parked: PendingGraph | null): GraphCandidate | null {
+  const { plan } = parts;
+  if (!plan.graph || !parked) return null;
+  try {
+    const run = getRun(parked.runId);
+    if (!run || run.status !== 'active') return null;
+    const workflow = getWorkflowById(parked.workflowId);
+    if (!workflow) return null;
+    return {
+      definition: workflow.definition,
+      workflowTitle: workflow.name,
+      nodeId: run.currentNodeId,
+      runId: run.id,
+      stepIndex: run.stepsDone + 1,
+      stepTotal: Math.max(1, workflow.definition.nodes.length),
+      workflowId: parked.workflowId,
+      scope: workflow.scope === 'platform' ? 'platform' : 'user',
+    };
+  } catch (error) {
+    reportFailure('graph', error);
+    skipCounters().record('graph_error');
+    return null;
+  }
+}
+
+/**
+ * Take the parked node for this conversation (spec GW 2.7.1, the stale check).
+ *
+ * A node whose `arrivalHash` no longer matches means the history was rewritten between the two
+ * turns: the workflow the user was in is gone, so its run is converged with
+ * `end_reason='stale'` instead of being injected into a task it does not describe.
+ */
+function takeGraphPending(parts: TurnParts): PendingGraph | null {
+  const { plan, convKey } = parts;
+  if (!plan.graph || !convKey) return null;
+  const arrivalHash = capabilityStates().get(convKey).arrival?.hash ?? null;
+  const taken = pendingGraphs().take(convKey, arrivalHash);
+  if ('entry' in taken) return taken.entry;
+  if (taken.dropped === 'arrival_mismatch') {
+    skipCounters().record('graph_stale');
+    abandonStale(convKey);
+  }
+  return null;
+}
+
+/** A stale park converges its run: leaving it `active` is what blocks the graph forever. */
+function abandonStale(convKey: string): void {
+  const parked = pendingGraphs().take(convKey, null);
+  if (!('entry' in parked)) return;
+  try {
+    const run = getRun(parked.entry.runId);
+    if (!run) return;
+    closeRun({ run, status: 'abandoned', reason: 'stale', event: 'abandoned' });
+  } catch (error) {
+    reportFailure('graph', error);
+  }
 }
 
 /** Capability awareness plans on its own try/catch: losing a card must not cost the rest. */
@@ -275,6 +368,7 @@ function inject(parts: TurnParts, parked: Parked, extra: TurnExtra): InjectionOu
   const { review } = parked;
   const notice = runMemoryCommand(plan, conv, config);
   const outcome = planCapability(parts, parked, extra);
+  const graph = extra.graph ?? graphCandidateOf(parts, parked.graph);
   const assembly = assembleInjection({
     plan,
     conv,
@@ -282,6 +376,7 @@ function inject(parts: TurnParts, parked: Parked, extra: TurnExtra): InjectionOu
     review: review ? reviewLineOf(review) : null,
     capability: outcome.plan,
     skillPromoted: parts.skillPromoted,
+    graph,
     notice,
   });
   const { text, plan: budget } = assembly.composition;
@@ -304,8 +399,15 @@ function inject(parts: TurnParts, parked: Parked, extra: TurnExtra): InjectionOu
     guidance: budget.guidance.length,
     capabilities: budget.capability.length > 0 ? 1 : 0,
     skills: budget.skill.length,
+    graph: budget.graph.length > 0 ? 1 : 0,
   };
   recordInjection(plan, assembly, { budget, capability: outcome.plan });
+  if (graph && budget.graph.length === 0) {
+    // Triggered but not placed: the budget threw the segment away. That is a number an
+    // administrator has to be able to see, so it is both counted and aggregated.
+    skipCounters().record('graph_budget');
+    bumpGraphUsage({ workflowId: graph.workflowId, source: graph.scope, counter: 'unmet' });
+  }
   return {
     body: placed.body,
     applied: appliedCode(counts),
@@ -313,6 +415,7 @@ function inject(parts: TurnParts, parked: Parked, extra: TurnExtra): InjectionOu
     counts,
     injected: true,
     reviewRunId: budget.review && review ? review.runId : null,
+    graph: budget.graph.length > 0 && graph ? { runId: graph.runId, workflowId: graph.workflowId } : null,
   };
 }
 
@@ -459,6 +562,9 @@ function markDelivered(plan: AgentPlan, outcome: InjectionOutcome): void {
 function buildTurn(parts: TurnParts, parked: Parked, outcome: InjectionOutcome): AgentTurn {
   const { input, plan, conv, convKey } = parts;
   const config = loadAgentConfig();
+  // Read once, at finish time: the arrival of *this* request is the anchor the parked decision
+  // of the next one is judged against (spec GW 2.7.1).
+  const arrivalHash = convKey ? capabilityStates().get(convKey).arrival?.hash ?? null : null;
   return {
     active: true,
     body: outcome.body,
@@ -474,7 +580,16 @@ function buildTurn(parts: TurnParts, parked: Parked, outcome: InjectionOutcome):
             if (failedStatus) parkAgain(parked);
             else markDelivered(plan, outcome);
             observeInjection(plan, outcome.injected, turnOutcome.status);
-            finishAgentTurn({ plan, conv, convKey, outcome: turnOutcome, config });
+            finishAgentTurn({
+            plan,
+            conv,
+            convKey,
+            outcome: turnOutcome,
+            config,
+            graph: outcome.graph,
+            graphPromoted: parts.graphPromoted,
+            arrivalHash,
+          });
           } catch (error) {
             reportFailure('finish', error);
           }
@@ -495,6 +610,8 @@ interface TurnParts {
   needs: TakenNeeds | null;
   /** `x-aragon-skills: a,b`: ordering only, never a gate exemption (spec SK 7.6). */
   skillPromoted: readonly string[];
+  /** `x-aragon-graph: a,b`: the same rule for workflows (spec GW 6.5). */
+  graphPromoted: readonly string[];
 }
 
 const NO_EXTRA: TurnExtra = {};
@@ -513,8 +630,9 @@ function composeTurn(
   review: PendingReview | null,
   waitedMs: number | null,
   extra: TurnExtra = NO_EXTRA,
+  graph: PendingGraph | null = null,
 ): AgentTurn {
-  const parked: Parked = { review, needs: parts.needs };
+  const parked: Parked = { review, needs: parts.needs, graph };
   let outcome: InjectionOutcome = { ...NOT_INJECTED, body: parts.input.body };
   try {
     outcome = inject(parts, parked, extra);
@@ -535,7 +653,7 @@ function preflightDeps(parts: TurnParts): PreflightDeps {
   return {
     compose: (review, waitedMs, needs) => composeTurn(parts, review, waitedMs, { needs }),
     passthrough: () => {
-      parkAgain({ review: null, needs: parts.needs });
+      parkAgain({ review: null, needs: parts.needs, graph: null });
       return passthrough(parts.input.body);
     },
   };
@@ -546,7 +664,7 @@ function intakeDeps(parts: TurnParts, review: PendingReview | null): IntakeTurnD
   return {
     compose: (held, waitedMs, extra) => composeTurn(parts, held, waitedMs, extra),
     passthrough: () => {
-      parkAgain({ review, needs: parts.needs });
+      parkAgain({ review, needs: parts.needs, graph: null });
       return passthrough(parts.input.body);
     },
   };
@@ -573,6 +691,8 @@ export function beginAgentTurn(input: BeginInput): AgentTurn {
     // One parse for both meanings of `x-aragon-skills`: `off` and the promotion slugs. Reading
     // it twice is how the two rules drift apart (spec SK P2-4: `off` is judged first).
     const skillHeader = readSkillHeader(input.request);
+    // One parse for both meanings of `x-aragon-graph`: `off` and the promotion slugs.
+    const graphHeader = readGraphHeader(input.request);
     const planned = resolveAgentPlan(
       {
         keyId: input.apiKeyId,
@@ -581,6 +701,7 @@ export function beginAgentTurn(input: BeginInput): AgentTurn {
         headerOff,
         capabilityHeaderOff,
         skillHeaderOff: skillHeader.off,
+        graphHeaderOff: graphHeader.off,
       },
       config,
     );
@@ -608,7 +729,11 @@ export function beginAgentTurn(input: BeginInput): AgentTurn {
       convKey,
       needs: takeNeeds(plan, convKey, conv),
       skillPromoted: plan.skill ? skillHeader.slugs : [],
+      graphPromoted: plan.graph ? graphHeader.slugs : [],
     };
+    // The parked node is taken after the arrival is written, so a decision taken for the
+    // previous task is judged stale against this one (spec GW 2.7.1).
+    const graphParked = takeGraphPending(parts);
     // Preflight reviews in the request itself; a review parked by an earlier mode is left to
     // expire rather than consumed and overwritten.
     const isPreflight = plan.reflection.mode === 'preflight';
@@ -621,7 +746,7 @@ export function beginAgentTurn(input: BeginInput): AgentTurn {
       const ticket = planPreflightTicket({ plan, conv, convKey, config }, preflightDeps(parts));
       if (ticket) return { ...passthrough(input.body), active: true, preflight: ticket };
     }
-    return composeTurn(parts, review, null, intake.extra);
+    return composeTurn(parts, review, null, intake.extra, graphParked);
   } catch (error) {
     reportFailure('plan', error);
     skipCounters().record('plan_error');

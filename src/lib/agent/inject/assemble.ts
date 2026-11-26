@@ -3,6 +3,7 @@ import type { CapabilityPlan } from '@/lib/agent/capability/types';
 import { searchGenes } from '@/lib/agent/gene/search';
 import { composeInjection, type Composition } from '@/lib/agent/inject/compose';
 import type { ReviewLine } from '@/lib/agent/inject/blocks';
+import type { GraphCandidate } from '@/lib/agent/inject/budget';
 import { selectGuidance, scopeOfPlan, type GuidancePick } from '@/lib/agent/guidance/select';
 import { searchMemories } from '@/lib/agent/memory/search';
 import { selectSkillCandidates } from '@/lib/agent/skills/select';
@@ -19,6 +20,11 @@ export interface AssembleInput {
   capability?: CapabilityPlan | null;
   /** `x-aragon-skills: a,b` slugs: they sort first and are never exempted (spec SK 7.6). */
   skillPromoted?: readonly string[];
+  /**
+   * The graph node this turn should execute (spec GW 3.1). `null` on the 99% of requests where
+   * no workflow is live; the allocator then spends nothing on the segment.
+   */
+  graph?: GraphCandidate | null;
   notice: string | null;
 }
 
@@ -27,6 +33,8 @@ export interface Assembly {
   guidance: GuidancePick[];
   /** Cards the selector handed to the budget (spec SK 5.7); empty when the layer is off. */
   skills: SkillCandidate[];
+  /** The graph node the budget placed, or `null` (spec GW 2.5). */
+  graph: GraphCandidate | null;
   genes: { gene: Gene; score: number }[];
   pinned: MemoryNote[];
   related: { memory: MemoryNote; score: number }[];
@@ -95,6 +103,7 @@ export function assembleInjection(input: AssembleInput): Assembly {
     capability: input.capability ?? null,
     guidance,
     skills,
+    graph: input.graph ?? null,
     pinned: memories.pinned.map((memory) => ({
       id: memory.id,
       title: memory.title,
@@ -126,12 +135,14 @@ export function assembleInjection(input: AssembleInput): Assembly {
       capabilityUnits: config.capability.budgetUnits,
       skillUnits: config.skill.budgetUnits,
       skillBodyUnits: config.skill.bodyMaxUnits,
+      graphUnits: input.graph ? config.graph.budgetUnits : 0,
     },
   });
   return {
     composition,
     guidance,
     skills,
+    graph: input.graph ?? null,
     genes: genes.hits,
     pinned: memories.pinned,
     related: memories.hits,

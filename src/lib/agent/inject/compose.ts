@@ -19,6 +19,8 @@ export interface ComposeInput {
   genes: readonly GeneCandidate[];
   /** Skill cards, already ordered by the selector (spec SK 5.5). */
   skills?: readonly SkillCardCandidate[];
+  /** The graph's current node, when a run is live for this conversation (spec GW 2.5). */
+  graph?: BudgetInput['graph'];
   notice: string | null;
   limits: BudgetInput['limits'];
 }
@@ -43,6 +45,7 @@ export function composeInjection(input: ComposeInput): Composition {
     review: allocation.review,
     capability: allocation.capability,
     skills: allocation.skills,
+    graph: allocation.graph,
     guidance: allocation.guidance,
     notice: input.notice,
   });

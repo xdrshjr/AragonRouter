@@ -30,6 +30,8 @@ export interface PlanInput {
   capabilityHeaderOff?: boolean;
   /** `x-aragon-skills: off`: switches only skill cards off for this request. */
   skillHeaderOff?: boolean;
+  /** `x-aragon-graph: off`: switches only graph workflows off for this request. */
+  graphHeaderOff?: boolean;
 }
 
 export type PlanResult = { ok: true; plan: AgentPlan } | { ok: false; reason: SkipReason };
@@ -165,6 +167,28 @@ function decideSkill(input: PlanInput, context: { config: AgentConfig; prefs: Ag
   return config.skill.retrieveTopK > 0;
 }
 
+/**
+ * Graph workflows need neither the fast model nor reflection to be *allowed* (spec GW §2.4).
+ *
+ * The order is fixed and mirrors {@link decideSkill}: master switch, request header, the
+ * member's own switch, then a retrieval slot. Without a fast model the deterministic
+ * nomination still runs and parks its candidate for the next review beat, so a gateway that
+ * has no fast model configured degrades the feature instead of switching it off.
+ */
+function decideGraph(input: PlanInput, context: { config: AgentConfig; prefs: AgentUserPrefs }): boolean {
+  const { config, prefs } = context;
+  if (!config.graph.enabled) return false;
+  if (input.graphHeaderOff) {
+    skipCounters().record('graph_header_off');
+    return false;
+  }
+  if (!prefs.graphUse) {
+    skipCounters().record('graph_user_off');
+    return false;
+  }
+  return config.graph.triggerTopK > 0;
+}
+
 function limitLearning(mode: LearningMode, allowed: boolean): LearningMode {
   return allowed ? mode : 'off';
 }
@@ -192,6 +216,7 @@ export function resolveAgentPlan(input: PlanInput, config: AgentConfig = loadAge
   // optional for it (the lexicon works without one), so the verdict is taken before the gate.
   const capability = decideCapability(input, { config, prefs, reflectionAllowed: features.reflection });
   const skill = decideSkill(input, { config, prefs });
+  const graph = decideGraph(input, { config, prefs });
   const gate = backgroundGate(policy, config);
   if (features.reflection && gate.reflection) {
     skipped.reflection = gate.reflection;
@@ -211,6 +236,7 @@ export function resolveAgentPlan(input: PlanInput, config: AgentConfig = loadAge
     features.memory ||
     capability ||
     skill ||
+    graph ||
     learning.gene !== 'off' ||
     learning.memory !== 'off';
   if (!active) {
@@ -220,6 +246,7 @@ export function resolveAgentPlan(input: PlanInput, config: AgentConfig = loadAge
   // `capability.enabled`); once a request *is* augmented, "skills were off for it" is the
   // signal an administrator needs to see.
   if (!skill && !config.skill.enabled) skipCounters().record('skill_master_off');
+  if (!graph && !config.graph.enabled) skipCounters().record('graph_master_off');
   return {
     ok: true,
     plan: {
@@ -232,6 +259,7 @@ export function resolveAgentPlan(input: PlanInput, config: AgentConfig = loadAge
       features,
       capability,
       skill,
+      graph,
       learning,
       fast: gate.fast,
       reflection: reflectionSettings(config, policy),

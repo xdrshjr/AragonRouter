@@ -1197,7 +1197,7 @@ IPv4 映射 IPv6 都被拒绝，且只要解析结果里有一个被拒地址就
 | 角色 | 怎么来的 | 能做什么 | 不能做什么 |
 | --- | --- | --- | --- |
 | 游客（无会话） | 默认状态，没有登录 | 可直接阅读 `/console/docs`；其余 `/console/**` 显示外壳与「登录后查看」遮罩，受保护操作弹出登录框 | 读不到账号或管理面板数据；所有 `/api/admin/**` 一律 `401` |
-| `member` | 自助注册（`POST /api/auth/register`）或被管理员创建 | 登录、看控制台外壳、改自己的口令（`POST /api/auth/password`）、在 `/console/my-keys` 管理**自己**的客户端 key；六个页面里五个读的是 `/api/me/**`（作用域恒为本人）：`/console`（自己的用量）、`/console/logs`（自己的请求）、`/console/models`（**我能用的模型**，含 `Route / aggregate` 徽标）、`/console/my-keys`、`/console/settings`（只读）；第六个 `/console/media`（创作室，§16）调用 `/api/v1/capabilities` 与 `/api/v1/media/**`（会话 Cookie 认证）并读 `/api/me/media/**`，同样只见本人的产物与任务；第七个 `/console/agent`（RSI进化，§17）读 `/api/me/agent/**`，只管本人的基因、记忆与活动；第八个 `/console/billing`（订阅与账单，§18）读 `/api/me/subscription` 与 `/api/me/orders`，只管本人的套餐、用量与订单；第九个 `/console/skills`（技能库，§20）读 `/api/me/skills/**`，维护本人技能库并把已发布的提交给管理员审核；默认 `basic` 档，能调的模型与对外模型名都由档位决定 | 调不动 `/api/admin/**`（`403`）；侧边栏看不到 API keys、Providers、Routes 与 Users 入口，直接访问 `/console/keys`、`/console/providers`、`/console/routes`、`/console/capabilities`、`/console/airports`、`/console/users`、`/console/intelligence`、`/console/subscriptions` 会显示「需要管理员权限」遮罩 |
+| `member` | 自助注册（`POST /api/auth/register`）或被管理员创建 | 登录、看控制台外壳、改自己的口令（`POST /api/auth/password`）、在 `/console/my-keys` 管理**自己**的客户端 key；六个页面里五个读的是 `/api/me/**`（作用域恒为本人）：`/console`（自己的用量）、`/console/logs`（自己的请求）、`/console/models`（**我能用的模型**，含 `Route / aggregate` 徽标）、`/console/my-keys`、`/console/settings`（只读）；第六个 `/console/media`（创作室，§16）调用 `/api/v1/capabilities` 与 `/api/v1/media/**`（会话 Cookie 认证）并读 `/api/me/media/**`，同样只见本人的产物与任务；第七个 `/console/agent`（RSI进化，§17）读 `/api/me/agent/**`，只管本人的基因、记忆与活动；第八个 `/console/billing`（订阅与账单，§18）读 `/api/me/subscription` 与 `/api/me/orders`，只管本人的套餐、用量与订单；第九个 `/console/skills`（技能库，§20）读 `/api/me/skills/**`，维护本人技能库并把已发布的提交给管理员审核；第十个 `/console/graphs`（图工作流，§21）读 `/api/me/graphs/**`，配置自己的多步流程，并让平台在转发时把「当前该走哪一步」注入给本人的 Agent；默认 `basic` 档，能调的模型与对外模型名都由档位决定 | 调不动 `/api/admin/**`（`403`）；侧边栏看不到 API keys、Providers、Routes 与 Users 入口，直接访问 `/console/keys`、`/console/providers`、`/console/routes`、`/console/capabilities`、`/console/airports`、`/console/users`、`/console/intelligence`、`/console/subscriptions` 会显示「需要管理员权限」遮罩 |
 | `admin` | 首次启动用 `ADMIN_PASSWORD` 建出的 `admin` 账号，或被另一个管理员提权 | 全部管理动作：账号与注册开关、模型目录与档位矩阵、**模型路由（虚拟模型）与目标池**、上游与 Key；不受档位限制 | 不能停用/降级/删除自己；不能让实例失去最后一个可用管理员（服务端一律 `400`） |
 
 字段规则（服务端是唯一权威，前端只是提前拦一遍）：
@@ -1280,6 +1280,10 @@ IPv4 映射 IPv6 都被拒绝，且只要解析结果里有一个被拒地址就
   他看到的是 `read-only: open/closed` 徽标，而不是一只按下去只会 `403` 的开关；这条路径也不会替
   账号去发 `/api/admin/settings`、`/api/admin/keys`、`/api/admin/providers` 任何一条请求
   （`summarizeDeployment(false)` 直接返回空摘要）。
+- **成员自己的页面**（`requiresAuth`）：`/console`、`/console/logs`、`/console/models`、
+  `/console/media`、`/console/agent`、`/console/skills`、`/console/graphs`、`/console/my-keys`、
+  `/console/billing`、`/console/settings` —— 其中 `/console/graphs`（图工作流，§21）既是成员
+  工作台，也是管理员维护平台模板与开关的入口，所以它只要求登录、不要求管理员。
 - **仍然被遮罩的是真正管理整个实例的页面**：`/console/keys`、`/console/providers`、
   `/console/routes`、`/console/capabilities`、`/console/airports`、`/console/intelligence`、`/console/users`，以及任何未登记的 `/console/**` 路径 —— `AuthGuard` 把主区换成
   「需要管理员权限」遮罩（`Administrator access required`），并在遮罩里列出 `member` 自己
@@ -3223,3 +3227,130 @@ slug 或指纹冲突 → 409 且 `details.existingId`；二次调用回 200 与�
 `source` 没有 `'agent'`，提升出来的行记 `manual`（改 CHECK 要重建表）；`compactCardUnits` 现在只作用于
 清单判定、不作用于预算；成员端还没有平台库浏览，所以平台技能的反馈实际来自客户端 Key、管理员与拿到
 分享链接的成员。完整清单见设计文档 §14。
+
+---
+
+## 21. 图工作流
+
+> 设计文档：`docs/plans/graph-workflow/spec.md`（v2，12 章 / 37 条 AC-GW / 13 条 R-GW / 14 条 V-GW）。
+> 控制台：`/console/graphs`。领域层：`src/lib/agent/graph/`（22 个模块，8 张表）。
+
+### 21.1 它解决什么
+
+AragonRouter 在此之前已能给转发「加提示」：组织指引、技能卡片、能力菜单。缺的是**过程**——
+一件事要分五步、中途要判条件、某一步要人确认时，平台只能给一句建议，给不了流程。
+
+图工作流补的就是这一层：成员在网页端配置一张有向图，平台在转发时把「你现在在第几步、这步做什么、
+什么算做完、下一步可能是哪两个」编译成一段极小的信封注入请求体，客户端自己的 Agent 因此
+**自动按图执行，不需要装任何 SDK**。
+
+触发权留在平台侧，这是刻意的：客户端的提示词若能自己决定「现在该进入流程第 3 步」，那就不再可审计。
+平台先用确定性检索提名候选，再由**监察 Agent**（快速模型）给出「命中 / 未命中 + 置信度」的结构化判决，
+判决与推进全部落 `graph_events` / `graph_run_steps`，**只存 id、分数与枚举，不存对话正文**。
+
+### 21.2 三种开关，缺一不可
+
+| 层 | 处 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| 全局 | `agent_config.graph.enabled` | `false` | 关闭时请求体、响应头、DB 写入与升级前逐字节相同 |
+| 成员 | `agent_user_prefs.graph_use` | `1` | `1` 读作「没有拒绝」，**不是**「已开启」；与全局是 AND |
+| 单次请求 | `x-aragon-graph: off` | — | 只作用于本次请求；`off` 先于 slug 列表判定 |
+
+`x-aragon-graph: a,b` 只改变排序（最多 3 个 slug），**不豁免**任何闸门：enabled / 档位 / 预算一个都不跳。
+
+### 21.3 一张图怎么写
+
+三个必填句子决定一个节点能不能用：
+
+- `purpose`：一句话目标，进信封的 `goal:` 行；
+- `instruction`：节点正文，**只有前 600 字符**会进信封的 `do:` 行（库里最多存 1200）；
+- `doneWhen`：验收句，进 `done-when:` 行，也是平台判定「这步做完了吗」的判据。
+
+为什么只送一个节点、不送整张图：一张 8 节点的图编译后约 3–5 KB，塞进每一轮既超预算，
+也会让模型跳步。只送**当前节点 + 下一跳的名字**，是这套设计的核心取舍。
+
+**预算口径**（`AGENT_LIMITS.NON_ASCII_UNITS = 2`）：非 ASCII 字符按 2 分计，所以中文的最坏情况是
+一半额度。`graphUnits` 默认 **1600**（≈800 汉字），紧凑形 320，正常形装不下时先截 `instruction`、
+再降紧凑形、最后才整段丢弃——顺序写死，不允许直接丢。
+
+### 21.4 触发与推进
+
+```
+relay() → beginAgentTurn()（同步）
+            ├─ 本轮有已 parked 的节点 → 立即注入（零模型调用）
+            └─ 没有 → 响应返回后，确定性提名
+                  ├─ 分数 < triggerImmediateScore(55) → 只记 nominated，下一轮再判
+                  └─ 分数够 → 监察 Agent 判决（2s 硬超时，fail-open）
+                        └─ 命中 → claimRun() 开跑，节点 park 给下一轮
+
+tap() → 上游 2xx → finishAgentTurn()
+            └─ 监察 Agent 判「这步做完了吗」→ advanceRun() 条件 UPDATE，一轮最多一个节点
+```
+
+**推进的四个硬约束**（每条都对应一个已修的真实缺陷）：
+
+1. **一轮只走一步**，客户端说「做完三步」也只 +1；
+2. **条件写**，靠 `changes` 判输赢，两个并发上报只有一个推进；
+3. **硬上限** `maxTurnsPerRun`（40），触顶标 `abandoned` + `run_capped`，该轮请求照常返回；
+4. **开新 run 前先收敛旧 run**（`end_reason='superseded'`）。只靠唯一索引挡不住僵尸 run——
+   客户端不理会注入时旧 run 会停在 `active`，那张图从此再也开不起来，而 fail-open 会让这个错误**静默**。
+
+### 21.5 客户端的快速通道
+
+能调 HTTP 的 Agent 不必解析信封：
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| `GET` | `/api/v1/graphs` | 此刻可用的图（名称 / 状态 / 上次运行），**不含定义与凭证** |
+| `GET` | `/api/v1/graphs/runs/{runId}` | 当前节点 + 已完成步数 + 下一跳 |
+| `POST` | `/api/v1/graphs/runs/{runId}/events` | `{outcome: ok\|blocked\|skipped}` → 推进（同 `(runId,nodeId,outcome)` 幂等） |
+| `POST` | `/api/v1/graphs/runs/{runId}/abandon` | 显式放弃（`end_reason='user'`） |
+
+```bash
+curl -s https://<host>/api/v1/graphs/runs/r_3f9c1b2a \
+  -H "x-api-key: ar-..."
+# → {"data":{"runId":"r_3f9c1b2a","status":"active","currentNode":{...},"stepsDone":2,"next":[...]}}
+```
+
+### 21.6 自动规划
+
+`POST /api/me/graphs/plan {intent}` → 202 + `jobId`，快速模型起草 → `validateGraph` 校验 →
+不合格时**回喂错误自修一次** → 仍不合格 `GRAPH_PLAN_FAILED`。草稿只落 `graph_plan_jobs`，
+`apply` 是唯一把它变成数据行的入口，而且落地仍是 **draft**：发布永远要人点。
+
+### 21.7 控制台 `/console/graphs`
+
+成员工作台，四个页签：我的图 / 运行记录 / 平台模板 / 设置。
+
+- **画布是手写的**（不引第三方库）：`viewBox` + `translate/scale`，贝塞尔边、条件边胶囊、框选、
+  缩放平移；节点卡是 `role="button"` 并带完整 aria 标签，连接线另有一份可键盘编辑的表格视图。
+- **不给自由文本的地方就不给输入框**：条件边用 `op + 左值 + 右值` 的确定性下拉，想「让模型判断」
+  就选 `judge` 并写一句边名。
+- **校验即时但不打断**：编辑 400 ms 后跑服务端的 `validateGraph`（纯函数），编辑期只显示「N 处待修」，
+  只有发布才阻断。
+- **预览是真相**：输入一句话，看到的是线上同一个 `compileNode` + `renderEnvelope` 产出的**真实信封文本**，
+  以及实际单位数与是否被预算丢弃。
+- **乐观并发**：每次保存带 `revision`，冲突不覆盖；只拖坐标不涨版本。
+
+### 21.8 已知限制（如实标注，不粉饰）
+
+1. **客户端完全不理会注入时，平台无法强制**。图就只是「一份没人执行的计划」，平台只能观测——
+   `graph_run_steps.outcome='deviated'`（客户端声称完成但验收句不满足）就是为这种情况准备的。
+   这是本方案**固有的能力边界**，不是实现缺陷。
+2. **推进依赖快速模型**。模型不可用、熔断打开或超时（2 s）时，只有客户端显式上报
+   （`POST .../events`）这一条路能推进；否则本轮不前进。
+3. **不支持并行分支同时执行**。`join` 只做汇聚语义，不做并行派发。
+4. **不支持图内文件上传**（EA 的 `uploads/*` 刻意不搬）。
+
+> 这四条在测试里用桩验证过路径，但**没有**在真实客户端生态里验证过效果；不要读成「已验证」。
+
+### 21.9 排障对照
+
+| 现象 | 先看什么 |
+| --- | --- |
+| 图配好了但从不触发 | `agent_config.graph.enabled` 是否为真、图是否 published+enabled、`graph_triggers` 是否有词 |
+| 触发了但请求里没有 `<aragon_graph>` | 预算：`graph_units` 是否被压到 320 以下；`graph_events` 里找 `degraded{kind:'graph'}` 与 `graph_usage_daily.unmet` |
+| 同一张图「再也跑不起来」 | 旧 run 卡在 `active`：看 `graph_runs.status`；新代码会先收敛（`superseded`）再插，老库里手工收一次 |
+| 运行停在第二步不动 | 快速模型不可用或判「未完成」；看 `graph_events(kind='advanced', stage='inspected')` 的 `done` |
+| 客户端上报 200 但没推进 | 回报的 `outcome` 是 `blocked` / `skipped`（不推进是设计），或该节点已被别的请求推进 |
+| 成员看不到 `/console/graphs` | 导航项是 `requiresAuth`：需要登录；管理员才看得到设置页签里的全局开关 |

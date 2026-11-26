@@ -167,6 +167,11 @@ export interface AgentPrefs {
   memoryUse: boolean;
   /** Deliver this member's published skills with their requests (`agent_user_prefs.skill_use`). */
   skillUse: boolean;
+  /**
+   * Let the platform put this member's Agent inside a configured workflow
+   * (`agent_user_prefs.graph_use`). `true` is "has not refused", not "the feature is on".
+   */
+  graphUse: boolean;
   geneLearning: LearningMode | null;
   memoryLearning: LearningMode | null;
   explicitCommands: boolean;
@@ -189,6 +194,8 @@ export interface PrefsPatch {
   geneUse?: boolean;
   memoryUse?: boolean;
   skillUse?: boolean;
+  /** Let the platform put this member's Agent inside a configured workflow (spec GW §5). */
+  graphUse?: boolean;
   geneLearning?: LearningMode | null;
   memoryLearning?: LearningMode | null;
   explicitCommands?: boolean;

@@ -14,7 +14,7 @@ const GUARDED_SEGMENTS = ['admin', 'me'];
 const UNSAFE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
 const WRAPPER_CALLS = ['withAdmin(', 'withAuth(', 'withMediaAdmin(', 'withMediaMember(',
   'withInstallAuth(', 'withAgentAdmin(', 'withAgentMember(', 'withSkillAdmin(',
-  'withSkillMember('];
+  'withSkillMember(', 'withGraphAdmin(', 'withGraphMember('];
 
 function collectRouteFiles(directory: string): string[] {
   const found: string[] = [];

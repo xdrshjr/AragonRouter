@@ -65,6 +65,12 @@ export const ACCOUNT_REFERENCES: readonly AccountReference[] = [
   { table: 'agent_memories', column: 'user_id', disposition: 'cascade' },
   { table: 'agent_runs', column: 'user_id', disposition: 'cascade' },
   { table: 'agent_usage_daily', column: 'user_id', disposition: 'cascade' },
+  // Graph workflows (spec GW §5): the member's graphs, their runs and their planning jobs go
+  // with the account. `graph_usage_daily` deliberately has no account column at all, and
+  // `graph_events` / `graph_run_steps` hold ids only - which is why neither appears here.
+  { table: 'graph_workflows', column: 'owner_user_id', disposition: 'cascade' },
+  { table: 'graph_runs', column: 'user_id', disposition: 'cascade' },
+  { table: 'graph_plan_jobs', column: 'user_id', disposition: 'cascade' },
   // Subscription & billing: the current state goes with the account (`purgeAccountBilling`);
   // orders and events are financial / audit records and stay, with a username snapshot (B-12).
   { table: 'subscriptions', column: 'user_id', disposition: 'reclaimed' },

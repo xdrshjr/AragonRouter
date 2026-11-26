@@ -131,7 +131,9 @@ describe('the §14 endpoint table matches the handlers on disk', () => {
     // capability awareness (the capability guide and
     // two administrator routes) on top of the later agent iterations' routes, plus the 4 of the
     // skill efficacy round (three feedback routes and `me/skills/from-gene`).
-    expect(routes).toHaveLength(206);
+    // …plus the 26 handlers of the graph workflow plane (spec GW §6: 16 member, 4 client,
+    // 6 administrator).
+    expect(routes).toHaveLength(232);
   });
 });
 

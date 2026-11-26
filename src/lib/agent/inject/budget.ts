@@ -1,4 +1,6 @@
 import type { CapabilityBlock, CapabilityPlan } from '@/lib/agent/capability/types';
+import { compileNode, type GraphLine } from '@/lib/agent/graph/compile';
+import type { GraphDefinition, GraphForm } from '@/lib/agent/graph/types';
 import type { GeneLine, GuidanceLine, MemoryLine, ReviewLine, SkillLine } from '@/lib/agent/inject/blocks';
 import type { CapabilityId } from '@/lib/media/types';
 import { clip, clipUnits, unitsOf } from '@/lib/agent/text';
@@ -23,6 +25,24 @@ export interface BudgetLimits {
   skillUnits?: number;
   /** Ceiling of one `full` skill card; over it the card is demoted to `compact`. */
   skillBodyUnits?: number;
+  /**
+   * Sub-pool of the graph segment; absent means 0 (spec GW 2.5). It is the LAST pool to spend,
+   * so a graph can never starve genes, memory, guidance or skills (AC-GW-16).
+   */
+  graphUnits?: number;
+}
+
+/** What the graph layer asks the allocator to place: one node, never a whole graph. */
+export interface GraphCandidate {
+  definition: GraphDefinition;
+  workflowTitle: string;
+  nodeId: string;
+  runId: string;
+  stepIndex: number;
+  stepTotal: number;
+  /** The graph itself, so a drop can be attributed without a second read. */
+  workflowId: string;
+  scope: 'user' | 'platform';
 }
 
 export interface GeneCandidate {
@@ -70,6 +90,8 @@ export interface BudgetInput {
   genes: readonly GeneCandidate[];
   /** Already ordered by the selector: promoted, then pinned, then by score. */
   skills?: readonly SkillCardCandidate[];
+  /** The graph's current node, when a run is live for this conversation (spec GW 2.5). */
+  graph?: GraphCandidate | null;
   limits: BudgetLimits;
 }
 
@@ -82,9 +104,14 @@ export interface BudgetPlan {
   capability: { id: CapabilityId; units: number; form: 'full' | 'compact' | 'text' }[];
   /** One row per placed card, with the form that fit (spec SK 5.5). */
   skill: { id: string; units: number; form: 'full' | 'compact'; score: number }[];
+  /**
+   * The one graph node placed (spec GW 2.5): at most one entry, `form` says which shape fit.
+   * Empty when the sub-pool was not available or nothing fitted.
+   */
+  graph: { id: string; units: number; form: GraphForm; runId: string; nodeId: string }[];
   degraded: {
     id: string;
-    kind: 'gene' | 'memory' | 'guidance' | 'capability' | 'skill';
+    kind: 'gene' | 'memory' | 'guidance' | 'capability' | 'skill' | 'graph';
     reason: 'budget';
   }[];
   units: number;
@@ -94,6 +121,8 @@ export interface Allocation {
   review: ReviewLine | null;
   capability: CapabilityBlock | null;
   skills: SkillLine[];
+  /** The one graph node that fitted, or `null` (spec GW 2.5). */
+  graph: GraphLine | null;
   guidance: GuidanceLine[];
   memories: MemoryLine[];
   genes: GeneLine[];
@@ -308,6 +337,36 @@ function allocateRelated(input: BudgetInput, ledger: Ledger, plan: BudgetPlan, p
   return out;
 }
 
+/**
+ * The graph segment (spec GW 2.5): the LAST pool to be spent, so it can never starve genes,
+ * memory, guidance, capability cards or skill cards (AC-GW-16). One node is placed, in `full`
+ * form, else in `compact`, else not at all - and the drop is recorded as `degraded{graph}` so
+ * "the graph was triggered but never reached the model" is an observable fact.
+ */
+function allocateGraph(input: BudgetInput, ledger: Ledger, plan: BudgetPlan): GraphLine | null {
+  const candidate = input.graph;
+  if (!candidate) return null;
+  const pool = Math.min(input.limits.graphUnits ?? 0, ledger.left);
+  if (pool <= 0) {
+    plan.degraded.push({ id: candidate.nodeId, kind: 'graph', reason: 'budget' });
+    return null;
+  }
+  const compiled = compileNode(candidate, { graphUnits: pool });
+  if (!compiled.line || !compiled.form) {
+    plan.degraded.push({ id: candidate.nodeId, kind: 'graph', reason: 'budget' });
+    return null;
+  }
+  ledger.spend(compiled.units);
+  plan.graph.push({
+    id: candidate.nodeId,
+    units: compiled.units,
+    form: compiled.form,
+    runId: candidate.runId,
+    nodeId: candidate.nodeId,
+  });
+  return compiled.line;
+}
+
 function allocatePreviews(
   input: BudgetInput,
   ledger: Ledger,
@@ -345,6 +404,7 @@ export function allocateBudget(input: BudgetInput): Allocation {
     guidance: [],
     capability: [],
     skill: [],
+    graph: [],
     memories: [],
     genes: [],
     degraded: [],
@@ -359,11 +419,14 @@ export function allocateBudget(input: BudgetInput): Allocation {
   const bodies = allocateGeneBodies(input, ledger, plan);
   const related = allocateRelated(input, ledger, plan, pinnedUsed);
   const previews = allocatePreviews(input, ledger, plan, new Set(bodies.map((gene) => gene.id)));
+  // Graph last, by design: every pool above it has already been served (AC-GW-16).
+  const graph = allocateGraph(input, ledger, plan);
   plan.units = ledger.used;
   return {
     review,
     capability,
     skills,
+    graph,
     guidance,
     memories: [...pinned, ...related],
     genes: [...bodies, ...previews],

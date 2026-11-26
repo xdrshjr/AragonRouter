@@ -19,6 +19,7 @@ import {
   Sparkles,
   Users,
   Wand2,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -150,6 +151,20 @@ export const NAV_ITEMS: readonly NavItem[] = [
     labelKey: 'nav.skills.label',
     hintKey: 'nav.skills.hint',
     icon: Wand2,
+    exact: false,
+    requiresAuth: true,
+  },
+  {
+    /**
+     * Graph workflows (spec GW §7): a member configures their own graphs; an administrator
+     * additionally manages the platform templates and the switches. `requiresAuth` because the
+     * feature's member surface reads `/api/me/graphs/**` - the panel splits by role before any
+     * request is issued, exactly like the skill library.
+     */
+    href: `${CONSOLE_BASE_PATH}/graphs`,
+    labelKey: 'nav.graphs.label',
+    hintKey: 'nav.graphs.hint',
+    icon: Workflow,
     exact: false,
     requiresAuth: true,
   },

@@ -15,15 +15,17 @@ const GENES = [
 ];
 
 /**
- * The plan as iteration 2 produced it: the new, empty `guidance`, `capability` and `skill` lists
- * are checked separately (an input without those blocks must leave all three empty). The envelope
- * text snapshots above still assert the bytes, which is the invariant that matters.
+ * The plan as iteration 2 produced it: the new, empty `guidance`, `capability`, `skill` and
+ * `graph` lists are checked separately (an input without those blocks must leave all four empty).
+ * The envelope text snapshots above still assert the bytes, which is the invariant that matters:
+ * switching the graph layer off has to leave the envelope byte for byte as it was.
  */
 function legacyPlan(out: ReturnType<typeof composeInjection>) {
-  const { guidance, capability, skill, ...rest } = out.plan;
+  const { guidance, capability, skill, graph, ...rest } = out.plan;
   expect(guidance).toEqual([]);
   expect(capability).toEqual([]);
   expect(skill).toEqual([]);
+  expect(graph).toEqual([]);
   return rest;
 }
 

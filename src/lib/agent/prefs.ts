@@ -17,6 +17,12 @@ export interface AgentUserPrefs {
   capabilityHints: boolean;
   /** Let the platform's skill cards ride along (spec SK 5.3); default on. */
   skillUse: boolean;
+  /**
+   * Let the platform put this member's Agent inside a configured workflow (spec GW §5).
+   * `true` reads as "the member has not refused", NOT as "the feature is on": the feature
+   * switch is `agent_config.graph.enabled`, and the two are ANDed.
+   */
+  graphUse: boolean;
   disabledByAdmin: boolean;
   disabledReason: string | null;
   onboardedAt: number | null;
@@ -36,6 +42,8 @@ interface PrefsRow {
   capability_hints?: number;
   /** Absent on a row read before the additive column existed. */
   skill_use?: number;
+  /** Absent on a row read before the additive column existed (spec GW §5). */
+  graph_use?: number;
   disabled_by_admin: number;
   disabled_reason: string | null;
   onboarded_at: number | null;
@@ -55,6 +63,7 @@ export function defaultPrefs(userId: string): AgentUserPrefs {
     explicitCommands: true,
     capabilityHints: true,
     skillUse: true,
+    graphUse: true,
     disabledByAdmin: false,
     disabledReason: null,
     onboardedAt: null,
@@ -74,6 +83,7 @@ function toPrefs(row: PrefsRow): AgentUserPrefs {
     explicitCommands: Number(row.explicit_commands) === 1,
     capabilityHints: row.capability_hints === undefined || Number(row.capability_hints) === 1,
     skillUse: row.skill_use === undefined || Number(row.skill_use) === 1,
+    graphUse: row.graph_use === undefined || Number(row.graph_use) === 1,
     disabledByAdmin: Number(row.disabled_by_admin) === 1,
     disabledReason: row.disabled_reason,
     onboardedAt: row.onboarded_at === null ? null : Number(row.onboarded_at),
@@ -103,6 +113,7 @@ export interface PrefsPatch {
   explicitCommands?: boolean;
   capabilityHints?: boolean;
   skillUse?: boolean;
+  graphUse?: boolean;
   /** Welcome card "confirm and start" with the inherited learning defaults. */
   onboard?: boolean;
 }
@@ -125,6 +136,7 @@ export function patchPrefs(userId: string, patch: PrefsPatch, now: number = Date
     explicitCommands: patch.explicitCommands ?? current.explicitCommands,
     capabilityHints: patch.capabilityHints ?? current.capabilityHints,
     skillUse: patch.skillUse ?? current.skillUse,
+    graphUse: patch.graphUse ?? current.graphUse,
   };
   const touchesLearning = patch.geneLearning !== undefined || patch.memoryLearning !== undefined;
   const onboardedAt = current.onboardedAt ?? (touchesLearning || patch.onboard === true ? now : null);
@@ -153,14 +165,15 @@ function writePrefs(prefs: AgentUserPrefs): void {
   execute(
     `INSERT INTO agent_user_prefs
        (user_id, enabled, reflection, gene_use, memory_use, gene_learning, memory_learning,
-        explicit_commands, capability_hints, skill_use, disabled_by_admin, disabled_reason,
-        onboarded_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        explicit_commands, capability_hints, skill_use, graph_use, disabled_by_admin,
+        disabled_reason, onboarded_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (user_id) DO UPDATE SET
        enabled = excluded.enabled, reflection = excluded.reflection, gene_use = excluded.gene_use,
        memory_use = excluded.memory_use, gene_learning = excluded.gene_learning,
        memory_learning = excluded.memory_learning, explicit_commands = excluded.explicit_commands,
        capability_hints = excluded.capability_hints, skill_use = excluded.skill_use,
+       graph_use = excluded.graph_use,
        disabled_by_admin = excluded.disabled_by_admin, disabled_reason = excluded.disabled_reason,
        onboarded_at = excluded.onboarded_at, updated_at = excluded.updated_at`,
     [
@@ -174,6 +187,7 @@ function writePrefs(prefs: AgentUserPrefs): void {
       prefs.explicitCommands ? 1 : 0,
       prefs.capabilityHints ? 1 : 0,
       prefs.skillUse ? 1 : 0,
+      prefs.graphUse ? 1 : 0,
       prefs.disabledByAdmin ? 1 : 0,
       prefs.disabledReason,
       prefs.onboardedAt,

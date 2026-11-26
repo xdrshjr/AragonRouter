@@ -15,6 +15,7 @@ export function prefsFixture(patch: Partial<AgentPrefs> = {}): AgentPrefs {
     geneUse: true,
     memoryUse: true,
     skillUse: true,
+    graphUse: true,
     geneLearning: null,
     memoryLearning: null,
     explicitCommands: true,

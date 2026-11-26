@@ -20,6 +20,12 @@ import { pruneAllRevisions } from '@/lib/agent/skills/revisions';
 import { pruneFinishedJobs, pruneInterruptedJobs } from '@/lib/agent/skills/import/jobs';
 import { countOrphanRows, pruneSkillEvents, pruneSkillFetchEvents } from '@/lib/agent/skills/repository';
 import { rollupSkillOutcomes } from '@/lib/agent/skills/outcomes';
+import { pruneGraphEvents } from '@/lib/agent/graph/events';
+import { GRAPH_LIMITS } from '@/lib/agent/graph/limits';
+import { pruneAllRevisions as pruneGraphRevisions } from '@/lib/agent/graph/revisions';
+import { pruneGraphUsage } from '@/lib/agent/graph/usage';
+import { prunePlanJobs } from '@/lib/agent/graph/plan-jobs';
+import { pruneGraphRuns } from '@/lib/agent/graph/runner';
 
 const BEAT_MS = 10 * 60_000;
 
@@ -48,6 +54,12 @@ export interface BeatResult {
   skillEventsPruned: number;
   skillFetchTracesPruned: number;
   skillOrphans: number;
+  /* ---- graph workflows (spec GW 4 item 92, AC-GW-37): five prunes, one per retention rule ---- */
+  graphRevisionsTrimmed: number;
+  graphEventsPruned: number;
+  graphUsagePruned: number;
+  graphPlanJobsPruned: number;
+  graphRunsPruned: number;
 }
 
 /**
@@ -90,6 +102,15 @@ export function runMaintenanceBeat(now: number = Date.now()): BeatResult {
     skillEventsPruned: pruneSkillEvents(SKILL_LIMITS.eventRetentionDays, now),
     skillFetchTracesPruned: pruneSkillFetchEvents(SKILL_LIMITS.fetchTraceDays, now),
     skillOrphans: countOrphanRows(),
+    // Graph retention (spec GW §5): without these five lines the 180-day / 30-day / 20-version
+    // promises are just words, which is exactly what AC-GW-37 was added to prevent.
+    graphRevisionsTrimmed: safely('graph revision prune', 0, () =>
+      pruneGraphRevisions(config.graph.revisionKeep),
+    ),
+    graphEventsPruned: safely('graph event prune', 0, () => pruneGraphEvents(GRAPH_LIMITS.eventRetentionDays, now)),
+    graphUsagePruned: safely('graph usage prune', 0, () => pruneGraphUsage(GRAPH_LIMITS.usageRetentionDays, now)),
+    graphPlanJobsPruned: safely('graph plan job prune', 0, () => prunePlanJobs(GRAPH_LIMITS.planJobRetentionDays, now)),
+    graphRunsPruned: safely('graph run prune', 0, () => pruneGraphRuns(config.retention.runsDays, now)),
     genes: runGeneMaintenance(now, {
       perUserCap: config.gene.perUserCap,
       staleDays: config.gene.staleDays,

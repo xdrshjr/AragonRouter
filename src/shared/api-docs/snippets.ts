@@ -19,6 +19,10 @@ const PATHS = new Set([
   // Platform skill library (README §20): the discovery index, one full document, and the
   // verdict a client may report about a delivered card (README §20.12).
   '/api/v1/skills', '/api/v1/skills/{slug}', '/api/v1/skills/{slug}/feedback',
+  // Graph workflows (README §21.5): the client's fast path - what may I use, where am I,
+  // "this step is done", and an explicit give-up.
+  '/api/v1/graphs', '/api/v1/graphs/runs/{runId}', '/api/v1/graphs/runs/{runId}/events',
+  '/api/v1/graphs/runs/{runId}/abandon',
 ]);
 const HEADERS = new Set(['anthropic-version', 'Accept', 'Content-Type', 'Range', 'If-None-Match']);
 
@@ -35,13 +39,15 @@ export function validateDocOrigin(value: string): string {
 function validateExample(example: DocExample): void {
   if (!PATHS.has(example.path)) throw new Error('Unregistered documentation path');
   if (!['GET', 'POST', 'DELETE'].includes(example.method)) throw new Error('Invalid method');
-  const names = [...example.path.matchAll(/\{([a-z]+)\}/g)].map((match) => match[1]).sort();
+  // `[A-Za-z]`, not `[a-z]`: the graph surface names its placeholder `{runId}`, and a
+  // lower-case-only pattern would report "path parameters do not match" for a correct entry.
+  const names = [...example.path.matchAll(/\{([A-Za-z]+)\}/g)].map((match) => match[1]).sort();
   if (JSON.stringify(names) !== JSON.stringify(Object.keys(example.pathParameters ?? {}).sort())) {
     throw new Error('Path parameters do not match the documented path');
   }
   for (const binding of Object.values(example.pathParameters ?? {})) {
     if (!['ARAGON_JOB_ID', 'ARAGON_ASSET_ID', 'ARAGON_CAPABILITY_ID',
-      'ARAGON_SKILL_SLUG'].includes(binding)) {
+      'ARAGON_SKILL_SLUG', 'ARAGON_RUN_ID'].includes(binding)) {
       throw new Error('Invalid path environment binding');
     }
   }

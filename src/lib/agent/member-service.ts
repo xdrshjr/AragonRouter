@@ -54,6 +54,7 @@ export function prefsDto(userId: string, config: AgentConfig = loadAgentConfig()
     explicitCommands: prefs.explicitCommands,
     capabilityHints: prefs.capabilityHints,
     skillUse: prefs.skillUse,
+    graphUse: prefs.graphUse,
     onboarded: prefs.onboardedAt !== null,
     disabledByAdmin: prefs.disabledByAdmin,
     disabledReason: prefs.disabledReason,
