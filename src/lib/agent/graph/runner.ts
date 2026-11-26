@@ -273,13 +273,26 @@ export function closeRun(input: {
 
 /* ---- steps ------------------------------------------------------------------------ */
 
-/** Enter a node: one row per visit, keyed by its sequence number. */
-export function enterStep(runId: string, seq: number, nodeId: string, now = Date.now()): void {
+/**
+ * Enter a node: one row per visit, keyed by its sequence number.
+ *
+ * The sequence is allocated from the ledger itself rather than from `graph_runs.steps_done`,
+ * because the two disagree as soon as an outcome is reported for a node that has no open row:
+ * `reportStepOutcome` inserts a visit row of its own, `steps_done` never counts it, and every
+ * later visit then collides on `(run_id, seq)` and is dropped by `DO NOTHING`. The visible
+ * symptom is a timeline missing the node the run actually moved to - found while adding the
+ * `timeout` writer (AC-GW-38), which writes exactly such a row.
+ */
+export function enterStep(runId: string, nodeId: string, now = Date.now()): void {
+  // One statement, not `SELECT max(seq)` followed by `INSERT`: two turns of the same run can enter
+  // a node concurrently, and a read-then-write hands both the same next number, so the second row
+  // would be dropped by `DO NOTHING` - the very loss this signature change exists to stop. The
+  // subselect is evaluated inside the same statement, so SQLite serialises it against the writer.
   execute(
     `INSERT INTO graph_run_steps (run_id, seq, node_id, entered_at)
-     VALUES (?, ?, ?, ?)
+     SELECT ?, ifnull(max(seq), 0) + 1, ?, ? FROM graph_run_steps WHERE run_id = ?
      ON CONFLICT (run_id, seq) DO NOTHING`,
-    [runId, seq, nodeId, now],
+    [runId, nodeId, now, runId],
   );
 }
 
@@ -289,6 +302,13 @@ export function enterStep(runId: string, seq: number, nodeId: string, now = Date
  * The partial unique index `(run_id, node_id, outcome) WHERE outcome IS NOT NULL` is what makes
  * a triple report one row; `changes = 0` therefore means "already reported", which is a
  * success, not a conflict.
+ *
+ * The `seq = (SELECT max(seq) ...)` predicate is not cosmetic: a graph may legitimately revisit a
+ * node (`maxVisits` is 1..5), so one run can hold several open visit rows for the same node. A
+ * report is a verdict on the visit that is open *now*, and stamping every open row would put the
+ * same `(run, node, outcome)` on two rows - the partial index rejects that, so the write would
+ * fail, `isUniqueViolation` would swallow it and answer `false`, and the outcome would vanish
+ * while the caller believes it was recorded. So exactly one row is ever stamped.
  */
 export function reportStepOutcome(input: {
   runId: string;
@@ -300,17 +320,29 @@ export function reportStepOutcome(input: {
   now?: number;
 }): boolean {
   const now = input.now ?? Date.now();
-  const seq = queryOne<{ seq: number }>(
+  const latest = queryOne<{ seq: number }>(
     'SELECT ifnull(max(seq), 0) AS seq FROM graph_run_steps WHERE run_id = ?',
     [input.runId],
   );
-  const nextSeq = Number(seq?.seq ?? 0);
+  const nextSeq = Number(latest?.seq ?? 0);
   try {
     const changes = execute(
       `UPDATE graph_run_steps
           SET outcome = ?, reported_by = ?, left_at = COALESCE(left_at, ?), edge_id = ?, latency_ms = ?
-        WHERE run_id = ? AND node_id = ? AND outcome IS NULL`,
-      [input.outcome, input.reportedBy, now, input.edgeId ?? null, input.latencyMs ?? null, input.runId, input.nodeId],
+        WHERE run_id = ? AND node_id = ? AND outcome IS NULL
+          AND seq = (SELECT max(seq) FROM graph_run_steps
+                      WHERE run_id = ? AND node_id = ? AND outcome IS NULL)`,
+      [
+        input.outcome,
+        input.reportedBy,
+        now,
+        input.edgeId ?? null,
+        input.latencyMs ?? null,
+        input.runId,
+        input.nodeId,
+        input.runId,
+        input.nodeId,
+      ],
     ).changes;
     if (changes > 0) return true;
     // No open row: this is the first report for a node the advance path had not opened yet.

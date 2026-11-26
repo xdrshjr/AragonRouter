@@ -23,6 +23,7 @@ import {
   closeRun,
   enterStep,
   getRun,
+  reportStepOutcome,
 } from '@/lib/agent/graph/runner';
 import type {
   GraphCondition,
@@ -175,6 +176,39 @@ export type AdvanceResult =
   | { status: 'noop'; reason: 'not_live' | 'race' | 'missing' };
 
 /**
+ * Record `outcome = 'timeout'` on the step that overran its `timeoutTurns` (AC-GW-38 / D-GW-1).
+ *
+ * Before this writer existed the enum value was produced by nobody: `advance.ts` wrote only an
+ * event, `enterStep` never sets `outcome`, and the inspector writes just `ok` / `deviated`. So the
+ * row could never say "this node timed out", and no test noticed because none asserted it.
+ *
+ * Wrapped on purpose: the graph layer may never turn a forwarded answer into an error. A failed
+ * report costs the timeline one row; a throw costs the caller its response.
+ */
+function reportTimeout(input: { workflowId: string; runId: string; nodeId: string; now: number }): void {
+  try {
+    reportStepOutcome({
+      runId: input.runId,
+      nodeId: input.nodeId,
+      outcome: 'timeout',
+      reportedBy: 'inspector',
+      now: input.now,
+    });
+  } catch (error) {
+    recordEvent({
+      workflowId: input.workflowId,
+      runId: input.runId,
+      nodeId: input.nodeId,
+      kind: 'advance_error',
+      detail: { stage: 'timeout_report' },
+      actor: 'platform',
+      at: input.now,
+    });
+    console.warn('[graph] recording a timeout failed:', error instanceof Error ? error.message : error);
+  }
+}
+
+/**
  * Advance a run by exactly one node.
  *
  * Returns `noop` when another request won the race (`changes = 0`) - that is a normal outcome
@@ -203,7 +237,9 @@ export async function advanceRun(input: AdvanceInput): Promise<AdvanceResult> {
   const turns = bumpTurnsInNode(run.id, now);
   if (turns > current.timeoutTurns) {
     const hasFallback = definition.edges.some((edge) => edge.from === current.id);
-    enterStep(run.id, run.stepsDone + 1, current.id, now);
+    enterStep(run.id, current.id, now);
+    // Also a step whose outcome nobody else can write: AC-GW-38 asserts this row exists.
+    reportTimeout({ workflowId: run.workflowId, runId: run.id, nodeId: current.id, now });
     if (!hasFallback) {
       closeRun({ run, status: 'failed', reason: 'error', event: 'stuck', detail: { stage: 'timeout' }, now });
       bumpGraphUsage({ workflowId: run.workflowId, source: workflowSource(input.workflow), counter: 'abandoned', now });
@@ -246,7 +282,7 @@ export async function advanceRun(input: AdvanceInput): Promise<AdvanceResult> {
     at: now,
   });
   bumpGraphUsage({ workflowId: run.workflowId, source: workflowSource(input.workflow), counter: 'advanced', now });
-  enterStep(run.id, run.stepsDone + 1, decision.to, now);
+  enterStep(run.id, decision.to, now);
 
   const completed = target.kind === 'end';
   if (completed) {

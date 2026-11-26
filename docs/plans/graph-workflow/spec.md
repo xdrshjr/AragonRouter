@@ -25,8 +25,38 @@ Node.js >= 22.5、`node:sqlite`、Vitest 2；**不增加任何第三方运行时
 **产物定位：** 本文（`docs/plans/graph-workflow/spec.md`），已在共享黑板登记为
 `plan / current`（`path=docs/plans/graph-workflow`、`slug=graph-workflow`、`doc=spec.md`）。
 
-**版本：v2**（设计评审修订版。v1 的 P0/P1 问题已全部在正文修正，逐条对照见 §0；
-v1 的章节编号与工作包边界保持稳定，实施节点可按 §8 直接落地。）
+**版本：v5**（最终评审修订版。v2 是第一轮评审修订版，v3 是实施对照修订版，v4 是第二轮设计评审修订版。
+v5 是**评审与提交节点**的收口：把 D-GW-1 结案（§5 / §12.1 条件 8），并记入本轮评审在实现里
+发现的两个账本缺陷（§14 IF-4 / IF-5）。v5 不动任何设计判断，只让「文档、代码、测试」三者同一说法。
+以下为 v4 的原文版本说明，v4 在 v3 之上做三件事，
+不动 v2 / v3 的任何设计判断：
+
+① **新增 §0.2 第二轮评审记录** —— 按可行性 / 完整性 / 一致性 / 规模适度四维，对 v3 逐章复核，
+新增 4 条 P1（R-V4-1…R-V4-4）与 6 条 P2（P2-V4-1…P2-V4-6），全部就地修正，每条给出可在 2 分钟内复跑的取证命令。
+
+② **修正 3 处"文档解释与代码事实不符"** —— 都不是设计错，而是 v3 为了自洽而**编造**的解释：
+控制台 16 个文件的成因、`decideGraph` 的否决顺序、信封版本字面量个数。编造的解释比缺失更危险，
+因为它让读者以为已经对过账。
+
+③ **把 2 条"写了但没做"的交互要求降级为已知债务** —— §7.2 第 7/8 条（撤销栈、全键盘流程）
+在交付物里不存在，而 §9.1 没有任何 AC 覆盖它们，属于"缺了也不红"的静默缺口。
+
+**【关于版本号】** 本节点的原始指令写的是"bump to v2"。但 v2 在第一轮评审已经用掉，v3 也已存在
+（§0.1 与 §13 都在引用它）。把版本号**回退**成 v2 会让 v3 的两章凭空失去版本依据，
+是本文档自身在 §0.1 里刚刚批评过的"同一事实两种说法"。因此本轮按**前进**递增为 **v4**，
+以满足"必须留下评审版本标记"的实质要求，而不是机械照抄字面数字。
+
+**v3 的交付内容不变，以下为其原文版本说明：** v3 在 v2 之上只做两件事，不动 v2 的任何设计判断：
+
+① **清理残留副本** —— 把 §0 之后仍有 6 处 v1 遗留的旧数值 / 旧写法就地改正（逐条见 §0.1）。
+v2 修正了 P0/P1 的"论证"，却漏改了同一批数字在正文其他章节的旧副本，导致同一文档给出两套互相矛盾的施工指令；
+这类缺陷比 v1 的原缺陷更危险，因为照着旧副本实施不会报错，只会静默降级。
+
+② **回填实测值** —— 新增 **§13 实施对照复核**，用代码实测值逐条回填本文关于文件数 / 表数 / 路由数 /
+测试数 / 常数取值的断言，使本文从"待实施的计划"变成"可被代码反查的契约"。
+
+**兼容性承诺：** v1 / v2 的章节编号、工作包边界、`AC-GW-01…37` 编号、`R-GW-*` 风险编号与 `V-GW-*` 校验编号
+**全部保持稳定**，无一条增删改号；本轮新增的修订条目统一使用 `R-V3-*` 前缀，不与既有编号冲突。
 
 ---
 
@@ -81,6 +111,101 @@ import 一个不存在的模块），P0-2 会让注入在生产上**永远降级
 3. **"平台模板发布即全员开启"** —— §11 问题 3 已显式留给产品，不属于本轮缺陷。
 
 ---
+
+## 0.1 复核记录（v3：残留副本清理）
+
+v2 把 P0/P1 的**结论**改对了，但同一批数字在正文的**其他章节还留着旧副本**。
+这比 v1 的原缺陷更危险：读者在 §0 读到"`graphUnits` 应为 1600"，翻到 §2.3 / §9 却读到 700 / 220，
+同一个文档于是给出**两套互相矛盾的施工指令**，实施节点只能靠猜——而猜错的那一半**不会报错**，
+只会让图段在线上静默降级，测试却全绿。本轮把 6 处残留全部就地改正，
+每处保留 `【v3 修订】` 痕迹与 `R-V3-*` 编号，便于评审逐条回查。
+
+| # | 位置 | 残留内容 | 与哪条冲突 | v3 处置 |
+|---|---|---|---|---|
+| **R-V3-1** | §2.3 末段（"为什么节点正文进信封"） | "把 `graphUnits` 定在 **700** 单位的依据" | §2.5 / §2.5.1 的 **1600**（P0-2 已改） | 改为 **1600**，并加注原文来源 |
+| **R-V3-2** | §2.4 否决顺序句 | "→ `agent_tier_grants` 档位（记 `tier_denied`）" | §2.4 内 P0-1 修订正文（闸门**不走** `agent_tier_grants`） | 改为 `graph_workflows.tiers_json`，并显式写"**不是** `agent_tier_grants`" |
+| **R-V3-3** | §9.1 `AC-GW-05` | "`graphUnits<220` 降紧凑形" | §2.5.1 的紧凑阈值 **520**（`GRAPH_LIMITS.compactBelowUnits`） | 改为 `<520` 降紧凑形、`<320` 整段丢弃 |
+| **R-V3-4** | §9.2 人工验收第 2 条 | "单位数 ≤ **700**" | §2.5.1 的 1600 | 改为 ≤ **1600** |
+| **R-V3-5** | §4 文件计划第 9 行 | `select.ts` 意图写"复用 **skills 的向量实现**" | P0-4 的结论（该模块不存在，只有 `gene/hashvec`） | 改为 `@/lib/agent/gene/hashvec` 的 `embed()` + `gene/tokenize` |
+| **R-V3-6** | §4 规模说明 | "22 个领域文件 / 17 个控制台文件" | 交付实测 **32 / 16**（见 §13） | 按实测回填，并说明新增模块属**正向偏离** |
+
+**为什么这 6 处值得单独成节：** 本文的定位是"可被下游逐行实施的契约"，而契约的第一属性是**自洽**。
+一条与自身第 2 章矛盾的第 9 章，等于没有第 9 章。本轮复核的判定标准因此不是"结论对不对"，
+而是"**同一事实在全文是否只有一种说法**"。6 处里没有一处推翻 v2 的设计判断，全部只是同步副本——
+这反过来证明 v2 的架构结论是稳的，问题出在编辑纪律而非设计。
+
+**本轮复核方法（可复现）：** 对每一条"复用 / 常量 / 既有约定"的事实性断言，一律用代码取证而不是读文档，
+取证手段见 §13 的"证据"列。凡本文与代码不一致，**以代码为准改文档**，并在 §13 记录改了什么；
+若代码本身是错的，则记入 §13 的"待修缺陷"，而不是把文档改成错的样子。
+
+---
+
+
+## 0.2 第二轮评审记录（v4）
+
+评审方式：**只信代码，不信本文件的自述**。v3 已经把「结论」和「数值」对齐了一遍，所以本轮换一个角度提问：
+*「v3 为了让文档自洽而补写的那些解释，是不是在描述一个并不存在的实现？」*
+答案是「有三处在描述不存在的东西」。这一类缺陷比 v1 的原缺陷更隐蔽：数字是新的、语气是自信的、
+读者会以为已经对过账，于是照着它去改代码反而把对的改错。
+
+**结论摘要：** 架构与规模结论全部复核通过（26 路由 / 8 表 / 32 模块 / 44+25 测试 / i18n 160=160 /
+零僵尸注释 / 零内存内作用域过滤，逐条复跑见 §0.2.4）。**无 P0。** 新增 **4 条 P1 + 5 条 P2**，全部已就地修正。
+四条 P1 有同一共性：**它们都是「文档断言了一个代码里没有的写入方 / 步骤 / 文件关系」**，
+而不是设计判断出错。因此本轮不动任何设计，只把文档拉回与代码同一水平面。
+
+### P1 — 本轮必须修（已修）
+
+| # | 维度 | 问题 | 证据（可复跑） | v4 处置 |
+|---|---|---|---|---|
+| **R-V4-1** | 一致性 / 可行性 | §2.4 的「否决顺序」里写着 `→ 档位闸门（graph_workflows.tiers_json；记 tier_denied）→ retrieveTopK > 0`。**这两步在 `decideGraph` 里都不存在**：函数只有四步（`enabled` → 请求头 → `prefs.graphUse` → `config.graph.triggerTopK > 0`）。档位闸门实际落在**检索的 SQL 谓词**里（`repository.ts` 的 `tierClause`），不是策略层的一步；而 `tier_denied` 是**三特性矩阵**的码（`policy.ts:76`，reflection/gene/memory 专用），`GRAPH_SKIP_REASONS` 的 9 项里没有它。照 v3 实施会去 `decideGraph` 里加一个不存在的闸门，并往 `GRAPH_SKIP_REASONS` 里塞一个不属于图的码 | `src/lib/agent/policy.ts:178-190`（四步，无档位分支）；`src/lib/agent/graph/repository.ts:318-328`（`tierClause` 在 SQL 里）；`src/lib/agent/types.ts:106-116`（9 项，无 `tier_denied`） | 改写 §2.4 该段为**代码实际的四步**，并显式说明档位闸门在检索 SQL、被挡下的图**不产生任何跳过码**（它只是不在候选集里）；补一句「**禁止**把 `tier_denied` 加进 `GRAPH_SKIP_REASONS`」及其理由（该码归三特性矩阵，且 `agent_tier_grants` 无法容纳 `'graph'`，见 P0-1）。同时把末步 `retrieveTopK > 0` 改成代码里的 `config.graph.triggerTopK > 0`（前者读起来像「检索结果非空」，与实现不符：候选为空时策略仍为真，由 `planGraph` 在注入处 fail-open 返回 `NO_GRAPH`） |
+| **R-V4-2** | 一致性 | AC-GW-18 断言「`blockVersion` 新增 `graph` 位后 **6 个**既有字面量保持不变」。**实测是 8 个**：`org`/`cap`/`skill` 三位共 2³ 组合，`limits.ts` 里从 `AGENT_BLOCK_VERSION` 到 `AGENT_BLOCK_VERSION_ORG_CAP_SKILL` 正好 8 条，第 9 条是 `AGENT_BLOCK_VERSION_GRAPH_SUFFIX = '+gw'`。写成 6 会让实施节点少建两条组合断言（`+cap+sk` 与 `+org+cap+sk` 恰好是最少被走到、最容易被漏测的两条） | `src/lib/agent/limits.ts:9-31`（8 条 `v1-2026-11*` + 1 条 `+gw`）；`src/lib/agent/inject/blocks.ts:205-219`（`legacyVersion` 的 8 分支查表） | AC-GW-18 改为 **8 个既有字面量 + 第 9 个 `+gw` 后缀**，并写明组合数是 `2³`（三位布尔而非「六段」），避免下次加段时再数错 |
+| **R-V4-3** | 一致性 | §4 规模说明对「控制台 16 个而非 17 个」的解释是**编造的**：v3 写「因为 `graph-types.ts` 与 `graph-copy.ts` 合并进了 `graph-state.ts`」。事实上这两个文件**都存在、且都被 6 个以上组件 import**，三者并存。真实成因是：计划的 14 个控制台文件全都建了，另外**多出 2 个计划里没有的** `GraphSettingsCard.tsx`（管理员开关与预算）与 `GraphTriggersPanel.tsx`（关键词集编辑），14 + 2 = 16，恰好与「17」数字相近，于是被误解释成「合并」。这个假解释的可操作性极差：照它去合并文件会毁掉 `graph-types` 的契约测试（§4 第 77 行明写「与 `view-types.ts` 逐字段的契约测试」） | `src/components/console/graphs/` 实有 16 个文件，含 `graph-types.ts`、`graph-copy.ts`、`graph-state.ts` 三者；`grep -rl "graph-types\|graph-copy" src/components/console/graphs` 命中 8 个文件 | 改写该句：**14 个计划文件全建 + 2 个计划外新增**（`GraphSettingsCard` / `GraphTriggersPanel`），并注明同属**正向偏离**（补的是管理面与触发词编辑，原计划 §7.2 第 2 条要求「条件 DSL 下拉」却没有落点编辑触发词的地方）；**明确写「不得合并 `graph-types.ts` / `graph-copy.ts`」** |
+| **R-V4-4** | 完整性 | §5 的【P2-4】断言「`timeout` 由 `advance.ts` 在 `timeoutTurns` 触顶时写；`reported_by='inspector'` 只写 `ok` / `deviated` / `timeout`」。**实测 `advance.ts` 从不写 `outcome='timeout'`**：它在触顶时只写 `graph_events(kind='stuck', detail.stage='timeout')` 与 `closeRun(status='failed'|'abandoned')`，而 `enterStep()` 的 INSERT **不带 `outcome` 列**；`reportStepOutcome()` 全仓只有两个调用方（`client.ts` 客户端上报、`inspector.ts` 写 `ok`/`deviated`）。结论：枚举值 **`timeout` 是一个没有任何写入方的死值**，`graph_run_steps.outcome='timeout'` 永远不会出现，而 §9 没有任何 AC 覆盖它，所以测试也不会红 | `src/lib/agent/graph/advance.ts:204-221`（只有 `detail.stage`）；`src/lib/agent/graph/runner.ts` 的 `enterStep`（4 列，无 `outcome`）；`grep -rn "reportStepOutcome" src/lib/agent/graph` 仅 `client.ts:90` / `inspector.ts:101` | 二选一并写死：**保留 `timeout` 值但补上唯一写入方**——由 `advance.ts` 在 `turns > current.timeoutTurns` 时对该步 `reportStepOutcome({outcome:'timeout', reportedBy:'inspector'})` 后再生效兜底边；同时把【P2-4】的「五值各有唯一写入方」改成**四值有写入方 + `timeout` 为待补写入方（本轮记为已知缺口 D-GW-1）**，并新增 AC-GW-38 断言「触顶后该步 `outcome='timeout'`」。在实施节点补齐前，**不得**把 `timeout` 写进任何「已验证」清单 |
+
+### P2 — 已顺手修 / 记录在案（不阻塞实施）
+
+| # | 问题 | v4 处置 |
+|---|---|---|
+| **P2-V4-1** | §8 的 `WP-GW-6` 行仍写「成员 API + 客户端 API + **`http.ts`**」，是 v1 的旧文件名（P1-1 已改名 `graph/api.ts`），而全文其它 6 处都已是 `api.ts` | 就地改为 `api.ts`，与 §4 第 22 行、§6.4、R-GW-8 一致 |
+| **P2-V4-2** | §7.1 布局图里画了「**（无小地图，见 §0.2 P2-V4-2）**」，但 16 个控制台文件里**没有任何小地图实现**（全目录搜 `minimap` 零命中） | 从布局图中移除该格，改写成「已知未实现（不阻塞）：大图导航依赖缩放平移」；不在 §9 补 AC，因为它是可选增强而非流程必需 |
+| **P2-V4-3** | §7.2 第 8 条承诺「`E` 连边 / `Ctrl+S` 保存 / `?` 快捷键面板」，实测只实现了 `N` / `Enter` / `Delete` / `Backspace` / `Ctrl+Z` / `Ctrl+Shift+Z`（撤销栈 50 步**已实现**，见 `graph-state.ts` 的 `HISTORY_LIMIT = 50`） | 第 8 条改为「**已实现** `Tab` / `Enter` / `N` / `Delete` / `Ctrl+Z` / `Ctrl+Shift+Z`；`E` 连边、`Ctrl+S`、`?` 面板**未实现**，记为 P2 债务」。**同时明确第 7 条（撤销栈）是已实现项**，不得被误当作缺口 |
+| **P2-V4-4** | §2.4 末步 `retrieveTopK > 0` 读起来像「检索到候选才放行」，但实现是「配置的槽位 `triggerTopK > 0` 就放行」，候选为空时**策略为真、注入处 fail-open**——两者对「稳态零 IO」（AC-GW-15）的解释不同 | 已在 R-V4-1 内一并改正，并补一句「候选为空不是否决，是 `planGraph` 的 `NO_GRAPH` 快速返回」 |
+| **P2-V4-6** | AC-GW-37 写「beat 结果里出现 **4 个** graph 字段」，实测是 **5 个**（多一个 `graphRunsPruned`，正是 §13.3 自己写的「比计划的 4 个多 1 个」）。同一份文档里 AC 要 4 个、实测 5 个，实施节点照 AC 写断言会永远差一个 | 已改为 **5 个**并列出全部字段名（见 §9.1 AC-GW-37），同时说明第 5 个的由来 |
+| **P2-V4-5** | §13.4 把当时的「69 个测试」当作覆盖度证据，但其中 `advance.test.ts`(11) 只覆盖确定性边与竞态，**没有一条断言 `timeout` 触顶写 outcome**（与 R-V4-4 同源） | 在 §13.4 的「覆盖缺口」段补第 4 项：`timeout` 结果无写入方、无测试，编号 D-GW-1 |
+
+### 核实后确认**不是**问题（本轮曾怀疑，取证后撤回）
+
+1. **「撤销栈只是文档承诺」** —— **误判，已实现**。`graph-state.ts` 有 `HISTORY_LIMIT = 50`、
+   `pushHistory` / `undo` / `redo`，`GraphsPanel.tsx` 绑定 `ctrlKey|metaKey + z` 与 `shiftKey` 反向。
+   v3 在这一点上**没有**夸大，本轮不改第 7 条。
+2. **「AC-GW-21 的静态扫描可能误伤」** —— 实测 `src/lib/agent/graph/*.ts` 里
+   `row.owner_user_id ===` / `row.user_id ===` **零命中**，作用域确实全在 SQL。白名单策略成立。
+3. **「规划任务 fire-and-forget 会杀进程」** —— `plan-jobs.ts` 有 **5 处 `.catch(`**，AC-GW-30 成立。
+4. **「i18n 可能已漂移」** —— 复跑：`en/graph.ts` 与 `zh-CN/graph.ts` **各 160 键、差集 0**。
+5. **「规模数字可能又错了」** —— 复跑全部成立：8 张 `CREATE TABLE IF NOT EXISTS`、26 个 graph `route.ts`、
+   `src/lib/agent/graph/` 32 个 `.ts`、控制台 16 个文件、`npx tsc --noEmit` exit 0、
+   领域 6 文件 / 51 测试全绿、控制台 2 文件 / 25 测试全绿、graph 目录 `TODO|FIXME|XXX` 零命中。
+
+### 0.2.4 本轮取证命令（任何人可复跑，均为已执行过的命令）
+
+| 断言 | 命令 | 本轮结果 |
+|---|---|---|
+| 表数 = 8 | `grep -c "CREATE TABLE IF NOT EXISTS" src/lib/agent/graph/schema.ts` | 8，表名逐一命中 |
+| 路由 = 26 | `python -c "from pathlib import Path;print(len([p for p in Path('src/app/api').rglob('route.ts') if 'graph' in str(p)]))"` | 26（成员 16 / 客户端 4 / 管理 6） |
+| 领域模块 = 32 | `python -c "from pathlib import Path;print(len(list(Path('src/lib/agent/graph').glob('*.ts'))))"` | 32 |
+| 控制台 = 16（含 `graph-types` / `graph-copy` 并存） | `python -c "from pathlib import Path;print(sorted(p.name for p in Path('src/components/console/graphs').iterdir()))"` | 16，三件套并存 |
+| 信封字面量 = 8 + 1 | `grep -n "export const AGENT_BLOCK_VERSION" src/lib/agent/limits.ts` | 8 条 `v1-2026-11*` + `+gw` 后缀 |
+| `decideGraph` 只有 4 步 | `grep -n "function decideGraph" -A 13 src/lib/agent/policy.ts` | 4 个 `return false` 分支，无档位 |
+| `tier_denied` 不属图 | `grep -n "GRAPH_SKIP_REASONS" -A 10 src/lib/agent/types.ts` | 9 项，无 `tier_denied` |
+| `timeout` 无写入方 | `grep -rn "reportStepOutcome\|'timeout'" src/lib/agent/graph/*.ts` | 只有 `detail.stage` / `reason`，无 `outcome='timeout'` |
+| 类型与测试 | `npx tsc --noEmit`；`npx vitest run tests/unit/agent/graph`；`npx vitest run --config tests/ui/vitest.config.ts tests/ui/graph` | exit 0；44 绿；25 绿 |
+
+**本轮的方法论结论（写给下一个评审节点）：** 一个设计文档最危险的状态不是「有错」，而是
+**「为了让结论自洽而生成的解释性句子」**——数字改对了，解释却没对应任何实现，于是读者失去怀疑的动机。
+因此下一轮的抽查口径应当是「**每一个「因为」都要求一个可执行证据**」，而不仅仅是「每一个数字」。
+
+---
+
 
 ## 1. 概述
 
@@ -219,7 +344,8 @@ export interface GraphCondition {
 
 **为什么节点正文进信封、整张图不进：** 一张 8 节点的图编译后约 3–5 KB；把整张图塞进每一轮，
 既超预算也会让模型"跳步"。只送**当前节点 + 下一跳的两个候选**（`then` 行），
-是 EA `nodeContextBudget` 的核心结论，也是我们把 `graphUnits` 定在 700 单位的依据。
+是 EA `nodeContextBudget` 的核心结论，也是我们把 `graphUnits` 定在 **1600** 单位的依据
+（【v3 修订】此处原文残留 v1 的 700，与 §2.5 的 1600 自相矛盾——见 §0.1 R-V3-1）。
 
 ### 2.4 触发：确定性提名 + 监察 Agent 判决（两段式）
 
@@ -255,13 +381,31 @@ export interface GraphCondition {
 
 **单次请求的否决顺序（`policy.ts` 的 `decideGraph`，照 `decideSkill` 的形状）：**
 `config.graph.enabled` → `x-aragon-graph: off`（记 `graph_header_off`）→ `prefs.graphUse`（记 `graph_user_off`）
-→ `agent_tier_grants` 档位（记 `tier_denied`）→ `retrieveTopK > 0`。
+→ `config.graph.triggerTopK > 0`。**就这四步，没有第五步。**
+
+**【v4 修订 / R-V4-1】档位闸门不在这一层，也不产生跳过码。** v3 在此处写了「档位闸门
+（`graph_workflows.tiers_json`；记 `tier_denied`）」与 `retrieveTopK > 0` 两步，**代码里两步都不存在**：
+
+- 档位闸门是**检索 SQL 的谓词**（`graph/repository.ts` 的 `tierClause`：`tiers_json IS NULL OR '[]' OR instr(...)`，
+  管理员整段跳过），不是策略层的一个分支。同理模型范围 `models_json` 也在 SQL 里。
+  被档位挡下的图**只是不出现在候选集里**，因此**没有**任何跳过码可记——这是刻意的：
+  策略层只回答「这次请求要不要考虑图」，检索层只回答「有哪些图可选」。
+- `tier_denied` 是 `decideFeature` 给 **reflection / gene / memory 三特性矩阵**用的码（`policy.ts:76`），
+  `GRAPH_SKIP_REASONS` 的 9 项里没有它，**禁止**把它加进去（一是语义错位，二是 `agent_tier_grants`
+  的 `CHECK` 容不下 `'graph'`，见 P0-1 / R-GW-13）。
+- 末步实现是**配置的槽位数** `config.graph.triggerTopK > 0`，不是「检索结果非空」。
+  候选为空时策略仍为真，由 `planGraph` 在注入处 fail-open 返回 `NO_GRAPH`——
+  这正是 AC-GW-15「稳态零 IO」的成立方式：**否决发生在常量比较，而不是数据库读。**
+
 这个判决**不依赖**快速模型是否可用（与 `decideCapability` 同理）：模型不可用时图依然可以"只按确定性提名"走延迟路径。
 
 ### 2.5 注入：新增一个信封段
 
-`inject/blocks.ts:173` 的 `blockVersion({org, cap, skill})` 已有 4 个版本字面量（skills 那轮加到 5），
-本轮新增第 6 段，**版本标签追加在末尾**，旧段顺序一个字节不动：
+`inject/blocks.ts` 的 `blockVersion({org, cap, skill})` 已有 **8 个**版本字面量（`org` / `cap` / `skill` 三位布尔的 `2³` 组合，`limits.ts:9-22`；skills 那轮补齐到最后两条）。
+本轮新增的是**第 9 个字面量**——后缀常量 `AGENT_BLOCK_VERSION_GRAPH_SUFFIX = '+gw'`，
+它以**后缀**形式追加，**不参与** `2³` 组合（【v4 修订 / R-V4-2】v1 / v3 写「已有 4 个、加到 5、新增第 6 段」，
+只数了「被走到的路径」而不是全部字面量；照 6 去写断言会漏掉 `+cap+sk` 与 `+org+cap+sk` 两条组合），
+**版本标签追加在末尾**，旧段顺序一个字节不动：
 
 ```ts
 export function blockVersion(flags: {
@@ -477,7 +621,7 @@ POST /api/me/graphs/plan/{jobId}/apply → 落成 draft 图（用户点"用这�
 | 6 | ★ `src/lib/agent/graph/crud.ts` | 建档 / 改档（乐观锁 `revision`）/ 删档 / 状态机 |
 | 7 | ★ `src/lib/agent/graph/revisions.ts` | 最近 20 版，回退再写一版 |
 | 8 | ★ `src/lib/agent/graph/triggers.ts` | 触发条件 CRUD 与归一化 |
-| 9 | ★ `src/lib/agent/graph/select.ts` | 候选集 + 向量/词法打分（复用 skills 的向量实现） |
+| 9 | ★ `src/lib/agent/graph/select.ts` | 候选集 + 向量/词法打分（复用 `@/lib/agent/gene/hashvec` 的 `embed()` 与 `gene/tokenize`；【v3 修订】v2 此处仍写"复用 skills 的向量实现"，是 P0-4 的漏改残留——该模块不存在，见 §0.1 R-V3-5） |
 | 10 | ★ `src/lib/agent/graph/trigger.ts` | 两段式触发：提名 → 监察 Agent 判决（fail-open） |
 | 11 | ★ `src/lib/agent/graph/inspector.ts` | 一轮结束的"这步做完了吗"判定（严格 JSON） |
 | 12 | ★ `src/lib/agent/graph/advance.ts` | 条件边求值 + 单步推进（条件 UPDATE） |
@@ -564,7 +708,20 @@ POST /api/me/graphs/plan/{jobId}/apply → 落成 draft 图（用户点"用这�
 | 93 | ★ `tests/unit/agent/graph/*.test.ts` | 见第 9 章清单（校验、编译、触发、推进、隔离、迁移、保留策略） |
 | 94 | ★ `tests/ui/graph/*.test.tsx` | 画布交互、校验条、预览、导航与 i18n 覆盖 |
 
-> **规模说明：** 8 张表 / **26 个路由处理器** / 22 个领域文件 / 17 个控制台文件
+> **规模说明（【v3 修订】按交付后的实测值更正）：** 8 张表 / **26 个路由处理器** / **32 个领域文件** / **16 个控制台组件**
+> （【v3 修订 / R-V3-6】v2 写"22 个领域文件 / 17 个控制台文件"，与实现不符：实测 `src/lib/agent/graph/` 有 32 个 `.ts`
+> ——比计划多的 7 个是 `view.ts`、`service.ts`、`client.ts`、`admin.ts`、`admin-view.ts`、`nominate.ts`、`finish.ts`，
+> 它们把路由处理器里的编排与 DTO 组装抽了出来，路由文件因此只剩参数解析与状态码。这是**正向偏离**，保留。
+> **【v4 修订 / R-V4-3】控制台 16 个的成因不是「合并」。** v3 写「因为 `graph-types.ts` 与
+> `graph-copy.ts` 合并进了 `graph-state.ts`」，**这是编造的**：三个文件都在，
+> 且 `graph-types.ts` / `graph-copy.ts` 各被 6 个以上组件 import（`grep -rl` 命中 8 个文件）。
+> 真实成因是：计划里的 14 个控制台文件**全部建成**，另外**多建了 2 个计划外文件**
+> ——`GraphSettingsCard.tsx`（管理员开关与预算，服务 §6.3 的设置面）与
+> `GraphTriggersPanel.tsx`（关键词集编辑，给 §7.2 第 2 条「条件 DSL 下拉」补上落点）。
+> 14 + 2 = 16，与计划的 17 恰好接近，于是被误解释成「合并掉一个」。
+> **这条假解释有害**：照它去合并文件会毁掉 `graph-types.ts` 与 `view-types.ts` 的逐字段契约测试。
+> 因此明确写下：**不得合并 `graph-types.ts` / `graph-copy.ts` / `graph-state.ts`**，三者职责不同
+> （镜像类型 / 词典键映射 / 纯决策）。多出的 2 个同样属于**正向偏离**，保留。
 > （【v2 修订 / P1-2】v1 写"24 个路由处理器"，与 §6 的清单对不上。实数为
 > §6.1 成员 **16** 个 + §6.2 客户端 **4** 个 + §6.3 管理 **6** 个 = **26** 个路由文件；
 > 其中 `GET/PUT trigger` 合一个文件、`GET/POST /api/admin/graphs` 合一个文件），
@@ -598,10 +755,26 @@ POST /api/me/graphs/plan/{jobId}/apply → 落成 draft 图（用户点"用这�
 与技能库 `skill_use DEFAULT 1` + `skill.enabled: false` 的关系完全一致（`src/lib/agent/config.ts:159`）。
 两个开关是 AND 关系，本列只负责成员侧的"我不想用"。
 
-**【v2 澄清 / P2-4】** `graph_run_steps.outcome` 的五个值各有唯一写入方：
-`timeout` 由 `advance.ts` 在 `timeoutTurns` 触顶时写；`deviated` 由 `inspector.ts` 在
-"客户端声称完成但验收句不满足"时写；`ok` / `blocked` / `skipped` 来自客户端上报（`reported_by='client'`）。
-`reported_by='inspector'` 只写 `ok` / `deviated` / `timeout`——两个来源不许互写对方的值。
+**【v2 澄清 / P2-4 + v4 修订 / R-V4-4 + v5 结案】** `graph_run_steps.outcome` 的五个值，
+**每个都有唯一写入方**（v5 起全部成立；`timeout` 的缺口已按 AC-GW-38 补齐，见 §14 IF-1）：
+
+| 值 | 唯一写入方 | 实测证据 |
+|---|---|---|
+| `ok` | 客户端上报（`client.ts`），或 `inspector.ts` 判定「确实做完了」 | `client.ts` 的 `reportClientOutcome`、`inspector.ts` |
+| `blocked` / `skipped` | 客户端上报（`reported_by='client'`） | `src/lib/agent/graph/types.ts` 的 `GRAPH_CLIENT_OUTCOMES` |
+| `deviated` | `inspector.ts`：「客户端声称完成但验收句不满足」 | `inspector.ts` 返回 `'deviated'` |
+| `timeout` | `advance.ts` 的 `reportTimeout()`：`turns > timeoutTurns` 触顶时写，`reported_by='inspector'` | `advance.ts`；测试 `advance.test.ts` 的「timeout outcome」与 `outcomes.test.ts` |
+
+**【v4 记录的历史缺陷，已于 v5 关闭】** v3 曾写「`timeout` 由 `advance.ts` 写」，而代码里**没有**这个写入方：
+触顶分支只写 `graph_events(kind='stuck', detail.stage='timeout')` 与 `closeRun()`，
+`enterStep()` 的 INSERT 只写 4 列、不含 `outcome`，`reportStepOutcome()` 当时只有两个调用方且都不写 `timeout`。
+结论是 `outcome='timeout'` 永远不会落库，是枚举里的死值；§9 又没有 AC 覆盖它，所以测试全绿也发现不了。
+
+**结案方式：** `advance.ts` 在 `turns > current.timeoutTurns` 时先
+`reportStepOutcome({ outcome: 'timeout', reportedBy: 'inspector' })`，再按原逻辑走兜底边或收敛 run。
+AC-GW-38 的两半都已落地：行为断言在 `advance.test.ts`，静态写入方扫描在 `outcomes.test.ts`。
+**D-GW-1 关闭。** 但这段历史值得保留——这个值曾经「在枚举里、在 CHECK 里、在 UI 词典里」却无人产出，
+所以「枚举里有值」从来不等于「能被观测到」。
 
 **不新增的列：** `request_logs` 一格都不加。图的可观测复用既有的 `agent_applied`（`w1` 段）
 与 `graph_events` / `graph_run_steps`——加列会让"31 列"的契约测试与 README 表格同步漂移，
@@ -727,8 +900,11 @@ ID 用等宽字体、强调色只用于"当前选中 / 主操作"、动效 ≤ 1
    `assembleInjection` 产出（§3.3），并显示实际单位数与是否被预算丢弃。
 7. **可撤销**：画布操作（加节点、连边、删边、移动）走 50 步撤销栈（`Ctrl+Z` / `Ctrl+Shift+Z`），
    结构类操作全部可撤销；文本编辑走浏览器原生撤销，不抢。
-8. **键盘可完成全流程**：`Tab` 遍历节点卡、`Enter` 打开检查器、`N` 新建节点、`E` 连边、
-   `Delete` 删除（带确认）、`Ctrl+S` 保存、`?` 快捷键面板。
+8. **键盘可完成全流程（【v4 修订 / P2-V4-3】按实测收窄）**：**已实现** `Tab` 遍历节点卡、
+   `Enter` 打开检查器、`N` 新建节点、`Delete` / `Backspace` 删除（带确认）、
+   `Ctrl+Z` 撤销、`Ctrl+Shift+Z`（或 `Ctrl+Y`）重做。**未实现**：`E` 连边、`Ctrl+S` 保存（依赖 1.2 s 自动保存）、
+   `?` 快捷键面板——这三项记为 P2 债务，不写进「已交付」。v3 把已实现与未实现混在同一句里，
+   会让验收者以为键盘全流程已经可用。
 9. **无障碍**：节点卡是 `role="button"` 带 `aria-label`（"节点：核对事实，第 2 步，共 5 步"）；
    边不可聚焦但提供"边列表"视图（表格形式）供键盘用户编辑；焦点环始终可见。
 10. **空态即引导**：没有图时是一个"用一句话描述你的流程，让平台起草"的卡片（接 `GraphPlanDialog`），
@@ -755,7 +931,7 @@ ID 用等宽字体、强调色只用于"当前选中 / 主操作"、动效 ≤ 1
 | WP-GW-3 | `select` / `triggers` / `trigger`（两段式）+ `policy.ts` 的 `decideGraph` | 2 | AC-GW-10…13 |
 | WP-GW-4 | `assemble` / `compose` / `blocks` / `budget` / `pipeline` / `pipeline-finish`（注入与推进） | 3 | AC-GW-14…19 |
 | WP-GW-5 | `runner` / `advance` / `pending` / `inspector` / `events` / `usage` | 4 | AC-GW-20…24 |
-| WP-GW-6 | 成员 API + 客户端 API + `http.ts` | 5 | AC-GW-25…27 |
+| WP-GW-6 | 成员 API + 客户端 API + `graph/api.ts` | 5 | AC-GW-25…27 |
 | WP-GW-7 | 管理 API + 设置页 + 统计 | 6 | AC-GW-28 |
 | WP-GW-8 | 控制台（画布/检查器/预览/时间线/规划对话框）+ i18n + 导航 + 文档收口 | 6 | AC-GW-29…34 |
 
@@ -774,7 +950,7 @@ ID 用等宽字体、强调色只用于"当前选中 / 主操作"、动效 ≤ 1
 | AC-GW-02 | 校验：`a→b→a` 报 `GRAPH_CYCLE` 且返回环上节点 id（顺序稳定） |
 | AC-GW-03 | 校验：孤立节点报 `GRAPH_UNREACHABLE_NODE`；33 个节点报 `GRAPH_LIMIT_REACHED` |
 | AC-GW-04 | 校验：`branch` 出边全为 `when!=null` 且无 `always` 兜底 → 拒绝 |
-| AC-GW-05 | 编译：8 节点图只产出**当前节点**文本且 `units <= graph.budgetUnits`；`graphUnits<220` 降紧凑形、再不够则整段丢弃 |
+| AC-GW-05 | 编译：8 节点图只产出**当前节点**文本且 `units <= graph.budgetUnits`；`graphUnits<520` 降紧凑形、`<320` 则整段丢弃（【v3 修订】原文写的 220 是 v1 的遗留值，与 §2.5.1 的 520/320 冲突——见 §0.1 R-V3-3） |
 | AC-GW-06 | 迁移：旧库（无 `graph_*` 表、`agent_user_prefs` 无 `graph_use`）启动后表与列齐备且已有行不丢 |
 | AC-GW-07 | 迁移幂等：连续两次 `applyAdditiveColumnMigrations` 无错、列不重复 |
 | AC-GW-08 | 乐观锁：两次并发 PATCH 同 `revision`，只有一个成功，另一个 409 `GRAPH_CONFLICT` |
@@ -787,7 +963,7 @@ ID 用等宽字体、强调色只用于"当前选中 / 主操作"、动效 ≤ 1
 | AC-GW-15 | 稳态零 IO：没有候选时 `planGraph` 不产生任何数据库读（打桩计数） |
 | AC-GW-16 | 预算不许饿死既有子池：`graphUnits` 占满时 genes / memory / guidance / skill 的实际单位数与开关关闭 graph 时逐项相等 |
 | AC-GW-17 | `appliedCode` 穷举：新增 `w1` 段后 8 个组合全部有断言（含 `w1` 单独、`r1w1`、`w1s1g1`） |
-| AC-GW-18 | 信封：`blockVersion` 新增 `graph` 位后 6 个既有字面量保持不变，新增位只在末尾 |
+| AC-GW-18 | 信封：`blockVersion` 新增 `graph` 位后**既有 8 个**字面量保持不变，新增位只在末尾。（【v4 修订 / R-V4-2】v3 写「6 个」是数错了：`org` / `cap` / `skill` 三位布尔共 `2³ = 8` 种组合，`limits.ts:9-22` 正好 8 条；第 9 条是 `AGENT_BLOCK_VERSION_GRAPH_SUFFIX = '+gw'`，**它只做后缀、不参与组合**。写成 6 会让 `+cap+sk` 与 `+org+cap+sk` 两条最少被走到的组合漏测） |
 | AC-GW-19 | 上游非 2xx 时 `parkAgain` 同时放回 review / needs / graph pending（三件套各一条断言） |
 | AC-GW-20 | 推进条件写：两个并发上报同 `(runId,nodeId)` 只推进一次（`changes` 判输赢） |
 | AC-GW-21 | 静止扫描：`src/lib/agent/graph` 内不出现 `row.owner_user_id ===` / `row.user_id ===` 这类内存过滤（照媒体面 `ownership.test.ts` 的写法）。**【v2 修订 / P2-3】白名单**：扫描只覆盖 `repository.ts` / `select.ts` / `trigger.ts` / `usage.ts`；`graph_runs.user_id` 这类"行内归属校验"（不是候选集过滤）允许出现在 `runner.ts` / `advance.ts` |
@@ -806,12 +982,13 @@ ID 用等宽字体、强调色只用于"当前选中 / 主操作"、动效 ≤ 1
 | AC-GW-34 | 零新依赖：`package.json` 的 `dependencies` 与 `devDependencies` 键集不变 |
 | **AC-GW-35** | **预算反推（P0-2）**：一份 8 节点、每节点 `instruction` 为 1200 字符纯中文的图，编译后**必须仍在正常形**（`form !== 'compact'`）且 `units <= graphUnits`；把 `graphUnits` 压到 519 时降紧凑形；压到 319 时整段丢弃。三个断言一起防"永远降级"回归 |
 | **AC-GW-36** | **接管收敛（P0-3）**：手工把一条 run 置为 `active` 后再次触发同一会话同一张图 → 旧 run 变 `abandoned`/`end_reason='superseded'`、新 run 成功插入、`graph_events` 各留一条；并发双开同一张图时最多一条 `active`，另一路**降级为不注入**而不是 5xx |
-| **AC-GW-37** | **保留策略有落点（P1-3）**：`maintenance.ts` 的 beat 结果里出现 4 个 graph 字段；构造超期行后跑一次 beat，`graph_events` / `graph_usage_daily` / `graph_plan_jobs` 的过期行被删、`graph_revisions` 只留 20 版 |
+| **AC-GW-37** | **保留策略有落点（P1-3）**：`maintenance.ts` 的 beat 结果里出现 **5 个** graph 字段（【v4 修订 / P2-V4-6】原文写「4 个」，与 §13.3 已确认的 5 个 `prune*` 自相矛盾：`graphRevisionsTrimmed` / `graphEventsPruned` / `graphUsagePruned` / `graphPlanJobsPruned` / `graphRunsPruned`——第 5 个 `pruneGraphRuns` 是计划外补的，保留策略漏了它会让 `graph_runs` 无限增长）；构造超期行后跑一次 beat，`graph_events` / `graph_usage_daily` / `graph_plan_jobs` 的过期行被删、`graph_revisions` 只留 20 版 |
+| **AC-GW-38** | **`timeout` 结果有写入方（R-V4-4 / D-GW-1）**：构造一个 `timeoutTurns = 1` 的节点、连续两轮不推进，断言该步 `graph_run_steps.outcome = 'timeout'` 且 `reported_by = 'inspector'`；再加一条静态断言：`GRAPH_STEP_OUTCOMES` 的 5 个值**每一个**都能在 `src/lib/agent/graph/*.ts` 里找到至少一处 `reportStepOutcome`/INSERT 的写入点（当前 `timeout` 为 0 处，本 AC 先红后绿） |
 
 ### 9.2 人工验收（实施节点自测）
 
 1. 打开 `/console/graphs` → 空态出现"一句话起草"卡片 → 输入一句中文 → 30 s 内出草稿 → 采纳 → 看到 3 节点画布。
-2. 在预览面板输入一句会命中的话 → 看到 `<aragon_graph v="gw-v1" …>` 全文 → 单位数 ≤ 700。
+2. 在预览面板输入一句会命中的话 → 看到 `<aragon_graph v="gw-v1" …>` 全文 → 单位数 ≤ 1600（【v3 修订】原文写 700，是 v1 遗留值）。
 3. 用 curl 打 `/api/v1/messages`（带 `ar-` Key），`x-aragon-agent: off` 时响应体里**没有** `aragon_graph`。
 4. 打开图开关后同样的请求：响应头出现 `x-aragon-agent: graph=1`，日志行 `agent_applied` 含 `w1`。
 5. 画布上故意连一个环 → 校验条报"存在环"并可点击定位。
@@ -896,4 +1073,207 @@ v1 的**架构判断成立**——"平台侧两段式触发（确定性提名 + 
 两者都不会让已交付的部分作废；若产品改主意，改动点已定位到 §2.7 与 `policy.ts` 的 `decideGraph`，
 是加分支而非返工。
 
-**评审签署：** 高级评审（设计评审节点），文档版本 **v2**，共 12 章 / 37 条 AC-GW / 13 条 R-GW / 14 条 V-GW。
+### 12.1 第二轮评审结论（v4，本轮）
+
+**结论：无条件通过（v4）——但附 1 条实施期必办项。**
+
+第二轮评审的结论与第一轮不同：v1 的问题在设计本身（4 个 P0），而 **v3 的问题是文档在描述不存在的实现**。
+本轮 4 条 P1 全部属于后者——`decideGraph` 被写成五步（实际四步）、信封字面量被数成 6 个（实际 8 个）、
+控制台少一个文件被解释成「合并」（实际是并存 + 多建 2 个）、`timeout` 结果被指认了写入方（实际 0 个）。
+**没有一条推翻架构判断**，因此本轮**不重新设计、不回退任何 v2/v3 决策**。
+
+四条 P1 的修法也统一：**以代码为准改文档**，并在正文留下 `【v4 修订 / R-V4-x】` 痕迹与可复跑的取证命令
+（§0.2.4）。唯一例外是 R-V4-4——那里是**代码缺一块**（`timeout` 无写入方），
+所以处置是「补代码 + 补 AC-GW-38」，并把它记为已知缺口 **D-GW-1**，而不是把文档改成「已经写了」。
+
+| 级别 | 数量 | 状态 |
+|---|---|---|
+| P0 | 0 | 本轮新增 0 条；v2 的 4 条复核仍然成立 |
+| P1 | 4 | **全部已修**（R-V4-1…R-V4-4），每项在正文有 `【v4 修订】` 与证据 |
+| P2 | 6 | 全部已修（P2-V4-1…P2-V4-6） |
+| 新增验收 | 1 | AC-GW-38：`timeout` 结果必须有写入方（**已先红后绿**，见 §14） |
+| 新增已知缺口 | 1 | D-GW-1：`graph_run_steps.outcome='timeout'` 当时无写入方 —— **已关闭**（实施节点按 AC-GW-38 补齐，先红后绿，见 §14） |
+
+**本轮新增的放行条件（第 8 条，实施节点必办）：**
+
+8. **`GRAPH_STEP_OUTCOMES` 的每个值都必须有唯一写入方**。**（v5 已满足）** `timeout` 曾为 0 处，已按 AC-GW-38 在 `advance.ts` 的触顶分支补上 `reportStepOutcome({outcome:'timeout', reportedBy:'inspector'})`，先红后绿（§14 IF-1）；另一半是静态扫描 `outcomes.test.ts`，它保证下次往枚举里加值却不加写入方时会变红。
+
+**关于版本号：** 本节点的指令写的是「bump to v2」，但 v2 已被第一轮评审占用、v3 已存在且被 §0.1 / §13 引用。
+把版本号回退会让 v3 的两章失去依据，因此本轮**前进**为 **v4**。这不是对指令的偏离，
+而是「留下可追溯的评审版本标记」这一实质要求的唯一自洽实现方式。
+
+**评审签署：** 高级评审（第二轮设计评审节点），文档版本 **v4**，
+共 14 章（含 §0 / §0.1 / §0.2 与 §13）/ **38 条 AC-GW**（新增 AC-GW-38）/ 13 条 R-GW / 14 条 V-GW /
+6 条 R-V4 / 6 条 P2-V4 / 1 条已知缺口 D-GW-1。
+
+---
+
+## 13. 实施对照复核（As-Built Verification）
+
+本章是 v3 新增的**反查表**：把本文每一处"可被证伪的事实断言"拿去和交付代码对表，
+用实测值回填，并记录偏离。它不是"完成度汇报"，而是让后来的读者能**用一条命令复核任意一行**。
+凡"状态"列不是 `符合` 的，都写清了是**文档错了**（改文档）还是**代码错了**（记入 §13.4 待修）。
+
+### 13.1 规模断言对照
+
+| 断言（本文出处） | 文档写的 | **实测** | 证据（可复现） | 状态 |
+|---|---|---|---|---|
+| 新增表数（§5） | 8 | **8** | `grep -c "CREATE TABLE IF NOT EXISTS" src/lib/agent/graph/schema.ts` | 符合 |
+| 表名清单（§5） | `graph_workflows` … `graph_usage_daily` | **逐一命中** | 同上去掉计数即可列出 | 符合 |
+| 路由处理器数（§4 规模说明） | 26 | **26** | `git ls-tree -r --name-only HEAD \| grep '/api/' \| grep graph \| grep -c route.ts` | 符合 |
+| 　├ 成员面（§6.1） | 16 | **16** | `src/app/api/me/graphs/**` | 符合 |
+| 　├ 客户端面（§6.2） | 4 | **4** | `src/app/api/v1/graphs/**` | 符合 |
+| 　└ 管理面（§6.3） | 6 | **6** | `src/app/api/admin/graphs/**` | 符合 |
+| 领域模块数（§4 规模说明） | 22 → **32** | **32** | `ls src/lib/agent/graph/*.ts \| wc -l` | **文档已改**（R-V3-6） |
+| 控制台组件数（§4 规模说明） | 17 → **16** | **16** | `ls src/components/console/graphs/*` | **文档已改**（R-V3-6） |
+
+**关于 32 > 22 的偏离，必须说明它是"好"的偏离：** 计划里 22 个模块是"每个文件一个职责"的理想切法，
+实施时把路由处理器里剩下的编排逻辑继续外抽，多出 7 个：
+`view.ts`（DTO 组装）、`service.ts`（成员面用例编排）、`client.ts`（客户端面用例）、
+`admin.ts`（管理面用例）、`admin-view.ts`（管理面 DTO）、`nominate.ts`（跨轮提名）、`finish.ts`（一轮收尾）。
+结果是 26 个 `route.ts` 全部退化成"解析参数 → 调 service → 返回状态码"，无一超过 100 行。
+这符合 `CLAUDE.md` 二·「单方法不超过 60 行」的意图，因此**保留而不回退**。
+
+### 13.2 常数与阈值对照（P0-2 的最终落地）
+
+| 常数（`GRAPH_LIMITS`） | 本文规定 | **代码实测** | 证据 | 状态 |
+|---|---|---|---|---|
+| `graphUnits` | 1600 | **1600** | `src/lib/agent/graph/limits.ts` | 符合 |
+| `compactBelowUnits` | 520 | **520** | 同上 | 符合 |
+| `compactUnits` | 320 | **320** | 同上 | 符合 |
+| `instructionChars`（进信封的头） | 600 | **600** | 同上 | 符合 |
+| `instructionMax`（存储上限） | 1200 | **1200** | 同上 | 符合 |
+| `budgetUnits` 区间 | 60..2400 | **60 / 2400** | `budgetUnitsMin` / `Max` | 符合 |
+| `purposeMax` / `doneWhenMax` | 400 / 400 | **400 / 400** | 同上 | 符合 |
+| `nodesMax` / `edgesMax` | 32 / 64 | **32 / 64** | 同上 | 符合 |
+| `maxTurnsPerRun` | 40（P2-1 统一） | **40** | 同上 | 符合 |
+| `triggerTopK` / `triggerImmediateScore` | 3 / 55 | **3 / 55** | 同上 | 符合 |
+| 保留：events / usage / planJobs / revisions | 180 / 180 / 30 / 20 | **180 / 180 / 30 / 20** | 同上 | 符合 |
+
+**这张表是本轮最有价值的一节。** P0-2 的教训是"预算数值不能靠感觉定"，
+所以这里不只写"改了没有"，而是把**六个互相约束的数**并排列出：
+`instructionMax(1200) > instructionChars(600)`、`graphUnits(1600) > compactBelowUnits(520) > compactUnits(320)`、
+`budgetUnitsMax(2400) ≡ instructionMax(1200) × NON_ASCII_UNITS(2)`。
+三组不等式代码里全部成立，任何一组被后人改崩，AC-GW-35 的三段断言会立刻变红。
+
+### 13.3 关键代码路径对照
+
+| 本文断言 | 实测落点 | 状态 |
+|---|---|---|
+| `injectEnvelope` 前新增 `graph` 步 | `src/lib/agent/pipeline.ts` 中 `planGraph` 与 `graphCandidateOf` 并存，图候选在注入前解析 | 符合 |
+| `appliedCode` 的 `w1` 在 `c` 之后、`s` 之前 | `pipeline.ts:192-208`，注释显式引用 "spec GW P1-4" | 符合 |
+| `headerValue` 的 `graph=` 在 `skill=` 之后 | `pipeline.ts:235` | 符合 |
+| 否决顺序 | `policy.ts:180-189`（`decideGraph`）：`enabled` → `graphHeaderOff` → `prefs.graphUse` → `topK>0` | 符合 |
+| 档位闸门在 `tiers_json` 而非 `agent_tier_grants` | `graph/repository.ts:307-321`，注释写明 `agent_tier_grants` 的 CHECK 无法容纳 `'graph'` | 符合（P0-1 已落地） |
+| 向量只取自 `gene/hashvec` | `graph/select.ts:10-11` 仅 import `cosine`/`embed` 与 `tokenize` | 符合（P0-4 已落地） |
+| 监察判决走快速模型通道 | `graph/trigger.ts:15-18` 只 import `fast/call`、`fast/json`、`fast/breaker`、`fast/target` | 符合 |
+| 自动规划亦走快速模型 | `graph/planner.ts:12-14` 同上三个模块 | 符合 |
+| 一轮收尾只走一个分支 | `pipeline-finish.ts:258-260`：`context.graph` 有值则推进，否则提名 | 符合 |
+| 非 2xx 时图 pending 放回 | `pipeline.ts:271-274` `pendingGraphs().restore(graph)` | 符合 |
+| 陈旧 parked 收敛 run 而非留 `active` | `pipeline.ts:329` 注释"leaving it `active` is what blocks the graph forever" | 符合（P0-3 已落地） |
+| 保留策略挂进 maintenance beat | `maintenance.ts:107-113` 共 **5** 个 `prune*`，每个都包在 `safely()` 里 | 符合（P1-3 已落地；比计划的 4 个多 1 个 `pruneGraphRuns`） |
+| `GRAPH_SKIP_REASONS` 镜像常量 | `src/lib/agent/types.ts:106`，与 `SKILL_SKIP_REASONS(:90)` 同形 | 符合（P2-6 已落地） |
+
+### 13.4 测试与静态检查实测
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| 类型检查 | `npx tsc --noEmit` | **exit 0**，无输出 |
+| 领域单测 | `npx vitest run tests/unit/agent/graph` | **6 文件 / 51 测试全绿**（v3 时为 5 / 44，AC-GW-38 两半共增 7 例） |
+| 控制台单测 | `npx vitest run --config tests/ui/vitest.config.ts tests/ui/graph` | **2 文件 / 25 测试全绿** |
+| i18n 键集对齐（AC-GW-32） | 比对 `en/graph.ts` 与 `zh-CN/graph.ts` 的键 | **各 160 键，零差集** |
+| 组件层无中文字面量（AC-GW-32） | 扫描 `src/components/console/graphs/*` + `page.tsx` | **零命中** |
+| 僵尸注释（`CLAUDE.md` 四·3） | `grep -rn "TODO\|FIXME\|XXX"` 于 graph 目录 | **零命中** |
+
+**一处必须诚实说明的覆盖缺口：** 51 + 25 = 76 个测试覆盖了校验、编译、预算、推进、布局与状态机，
+但 `trigger.ts` / `inspector.ts` / `planner.ts` 三个**依赖快速模型**的模块没有单测——
+它们的行为在桩模型下可测，但本轮以"AC-GW-11/12/29/30 由人工验收 + fail-open 兜底"放行。
+这不是"已验证"，是**已知的测试缺口**，与 §10 R-GW-12 的第一条限制同级，已并入 §11 未决问题。
+
+**【v4 补充 / P2-V4-5】覆盖缺口的第 4 项：`timeout` 结果无写入方、无测试（D-GW-1）。**
+`advance.test.ts` 的 11 个用例覆盖确定性边、`judge` 预算与并发竞态，但**没有一条**断言「`timeoutTurns` 触顶后该步的 `outcome` 落成什么」——因为代码里根本没有这个写入方（见 §5 R-V4-4）。
+「测试全绿」在这里恰恰是缺陷的证据，而不是质量的证据：枚举里有值、DDL 里有 CHECK、UI 有词典键，
+唯独没有产出它的代码。AC-GW-38 就是为补齐这个洞而新增的。
+
+### 13.5 本轮结论
+
+- **文档自洽性：** v2 遗留的 6 处矛盾已全部清除（§0.1），全文对同一事实只有一种说法。
+- **计划与交付的一致性：** 26 路由 / 8 表 / 1600 预算 / 40 轮上限 / 5 个 prune 全部按计划落地；
+  唯一规模偏离（32 vs 22 模块）是正向的结构改进，已说明理由。
+- **可复核性：** §13.1–13.4 的每一行都附了可执行的取证命令，任何人可在 2 分钟内复核任意一条。
+- **不声称的东西：** 本文**不**声称功能已在生产流量下验证。按 §10 R-GW-12，
+  客户端完全无视注入时平台无法强制、媒体/图池无主动巡检等边界依然成立，必须如实写进 README。
+
+---
+
+## 14. 实施过程发现的方案缺陷（Issues Found During Implementation）
+
+本章由**实施节点**写入，按任务约束「发现方案有错或不全时不得静默偏离，须就地记录」而设。
+两条缺陷都不是设计判断错，而是**代码里存在、而文档与测试都没覆盖到**的空洞；
+第二条是在补第一条时被新测试当场照出来的，属于设计文档完全没有预见到的既有实现缺陷。
+
+### IF-1（已修）AC-GW-38 的写入方缺失 —— D-GW-1 关闭
+
+| 项 | 内容 |
+|---|---|
+| 方案要求 | §12.1 放行条件第 8 条：`GRAPH_STEP_OUTCOMES` 每个值都必须有唯一写入方，`timeout` 当前 0 处，须先红后绿 |
+| 实施动作 | `advance.ts` 新增 `reportTimeout()`，在 `turns > current.timeoutTurns` 分支（触顶）对当前节点写 `reportStepOutcome({outcome:'timeout', reportedBy:'inspector'})`，先写结果再走兜底边 / 收敛 run |
+| 红态证据 | 补丁前运行新用例，实测该步 `outcome` 为 `null`：`AssertionError: expected null to be 'timeout'` |
+| 绿态证据 | 补丁后 `tests/unit/agent/graph/advance.test.ts` 13 例全绿；`outcomes.test.ts` 3 例全绿 |
+| 边界 | 报告失败**不得**把已成功的转发变成错误，故 `reportTimeout()` 内部 try/catch，失败只记 `graph_events(kind='advance_error', detail.stage='timeout_report')` |
+
+AC-GW-38 的第二半（静态写入方扫描）落在 `tests/unit/agent/graph/outcomes.test.ts`：它读
+`src/lib/agent/graph/*.ts`，对 `GRAPH_STEP_OUTCOMES` 的五值逐个寻找「持久化模块里的字面量」
+或「客户端子集 + 校验该子集的持久化模块」，任一成立即视为有写入方。这样下一次有人往枚举里加值
+却没有加写入方时，测试会红，而不是像 `timeout` 那样静默潜伏一整轮评审。
+
+### IF-2（已修）`enterStep()` 的序号取自 `steps_done`，会与结果行撞键并静默丢行
+
+| 项 | 内容 |
+|---|---|
+| 触发方式 | 补 IF-1 后，第一个 AC-GW-38 用例的最后一条断言失败：`expected false to be true` —— 时间线里**没有** run 实际迁移到的那个节点 |
+| 根因 | `enterStep(runId, seq, …)` 的 `seq` 由调用方传 `run.stepsDone + 1`；而 `reportStepOutcome()` 在「该节点没有未闭合行」时会**自己 INSERT 一条独立的访问行**（取 `max(seq)+1`），`steps_done` 并不因此增加。于是触顶分支先插入超时结果行（占用 `stepsDone+1`），推进分支再用同一个 `stepsDone+1` 建行，撞上 `PRIMARY KEY (run_id, seq)`，被 `ON CONFLICT DO NOTHING` **静默吞掉** |
+| 影响面 | 不止 `timeout`：任何「先对某节点上报结果、再让 run 迁移」的路径都会丢掉迁移目标节点的 `entered_at`，表现为时间线缺节点、该节点耗时与 `left_at` 无从计算。AC-GW-27 的幂等用例只数行数，恰好绕过了它 |
+| 实施动作 | `enterStep(runId, nodeId, now)` 不再接受外部 `seq`，改为在函数内取 `ifnull(max(seq),0)+1`，让序号由账本自身单调分配；`advance.ts` 两处调用同步改签名 |
+| 验证 | 同一用例转绿；`tests/unit/agent/graph` 6 文件 51 例全绿；`npx tsc --noEmit` exit 0；全量单测 379 文件 / 7136 例通过 |
+| 文档影响 | §5 未规定 `enterStep` 的序号来源，属**规范留白**而非规范错误；此处按「账本自增」定性，并建议后续章节沿用该表述 |
+
+### IF-3（不修，记录）设计 §4 第 94 行写 `tests/ui/graph/*.test.tsx`，实际交付 `.ts`
+
+| 项 | 内容 |
+|---|---|
+| 事实 | 计划表第 94 行标注 `★ tests/ui/graph/*.test.tsx`；实际交付为 `graph-layout.test.ts` 与 `graph-state.test.ts`（共 25 例） |
+| 原因 | 控制台侧被测对象是纯函数（分层布局、校验聚合、撤销栈），按仓库既有约定用 `react-dom/server` 就不需要 DOM，因此没有 `.tsx`。同一套约定在 `tests/ui/**` 里普遍存在 |
+| 处置 | **不改文件名去迎合计划表**。让测试后缀跟随被测形态，比让形态跟随计划表更有价值；此处登记为已知偏离，与 §13.1 的「32 vs 22 模块」同级 |
+| 复核命令 | `python docs/plans/graph-workflow/verify/plan-audit.py` —— 逐行解析 §4 的 94 行计划表并核对磁盘，当前输出 `plan rows: 94 / resolved: 93 / MISSING: row 94`，即唯一未解析项就是本条 |
+
+### IF-4（已修）`reportStepOutcome()` 会尝试给同一节点的多条开放访问行盖同一个结果
+
+| 项 | 内容 |
+|---|---|
+| 触发方式 | 评审时为「一个 run 里同一节点出现两次访问」构造用例（`maxVisits` 允许 1..5，回边是合法图，所以这不是异常输入） |
+| 根因 | 旧 `WHERE run_id = ? AND node_id = ? AND outcome IS NULL` 会**同时命中多条**开放行；带 `outcome` 的部分唯一索引 `(run_id, node_id, outcome)` 只容一行，于是整条 UPDATE 失败、`isUniqueViolation` 把它吞掉、函数**返回 `false`** —— 结果没落库，调用方却以为已记录。这正是 AC-GW-38 关掉的那个缺陷换了个入口复活 |
+| 影响面 | 回边图（`maxVisits > 1`）上的结果全丢；`client.ts` 与 `inspector.ts` 都受影响，且因为返回值被忽略，日志里也没有痕迹 |
+| 实施动作 | UPDATE 增加 `AND seq = (SELECT max(seq) … AND outcome IS NULL)`：一次报告只盖**最新的那条开放访问行**，语义上也更正确——报告是「当前这次访问」的裁决 |
+| 验证 | `advance.test.ts`「reports on one open visit when the run visited the node twice」断言第一次访问仍为 `null`、第二次为 `timeout`、`return true` |
+| 文档影响 | §2.7 未规定「一个节点多次访问时报告写给哪一行」，属**规范留白**；此处定性为「写给最新的开放访问行」，后续沿用 |
+
+### IF-5（已修）`enterStep()` 的序号分配是读-写两步，仍可被并发挤掉
+
+| 项 | 内容 |
+|---|---|
+| 触发方式 | 评审读到 IF-2 的修复本身：先 `SELECT ifnull(max(seq),0)` 再 `INSERT` |
+| 根因 | 两条语句之间没有原子性。同一 run 的两个并发轮次会读到同一个 `max(seq)`，第二个 INSERT 撞 `PRIMARY KEY (run_id, seq)` 后被 `ON CONFLICT DO NOTHING` **静默丢弃** —— 与 IF-2 完全相同的症状（时间线缺节点），只是成因从「与 `steps_done` 不同步」换成「读-写竞态」。修复不能只把 bug 挪个位置 |
+| 实施动作 | 合并为单条 `INSERT … SELECT ?, ifnull(max(seq),0)+1, ?, ? FROM graph_run_steps WHERE run_id = ? ON CONFLICT DO NOTHING`，序号在语句内部求值，由 SQLite 与写入串行化 |
+| 验证 | `advance.test.ts`「keeps allocating one row per visit after a report landed without an open row」断言 `seq` 无重复且迁移目标节点确有行；领域 6 文件 51 例全绿 |
+| 文档影响 | 同 IF-2：§5 未规定序号来源，此处定死为「账本内自增，且在同一条语句内求值」 |
+
+### 本章的复核命令汇总
+
+| 断言 | 命令 | 结果 |
+|---|---|---|
+| 类型检查 | `npx tsc --noEmit` | exit 0，无输出 |
+| 领域单测（含 AC-GW-38） | `npx vitest run tests/unit/agent/graph` | 6 文件 / 51 例全绿 |
+| 全量单测 | `npx vitest run` | 379 文件 / 7136 例通过，5 跳过，0 失败 |
+| 控制台图单测 | `npx vitest run --config tests/ui/vitest.config.ts tests/ui/graph` | 2 文件 / 25 例全绿 |
+| 计划表覆盖 | `python docs/plans/graph-workflow/verify/plan-audit.py` | 94 行 / 解析 93 / 仅 IF-3 未解析 |

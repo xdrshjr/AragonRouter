@@ -12,15 +12,17 @@ import { createGraph, requireMemberGraph } from '@/lib/agent/graph/crud';
 import {
   advanceNode,
   claimRun,
+  enterStep,
   findLiveRun,
   getRun,
+  listSteps,
   reportStepOutcome,
   convergeLive,
 } from '@/lib/agent/graph/runner';
 import { advanceRun, evalCondition, resolveEdge } from '@/lib/agent/graph/advance';
 import { countRunEvents } from '@/lib/agent/graph/events';
 import { GRAPH_LIMITS } from '@/lib/agent/graph/limits';
-import type { GraphDefinition } from '@/lib/agent/graph/types';
+import type { GraphDefinition, GraphWorkflow } from '@/lib/agent/graph/types';
 
 let userId = '';
 
@@ -175,6 +177,98 @@ describe('step reports (AC-GW-27)', () => {
     reportStepOutcome({ runId, nodeId: 'n_00000001', outcome: 'ok', reportedBy: 'client' });
     const rows = queryOne<{ n: number }>('SELECT count(*) AS n FROM graph_run_steps WHERE run_id = ?', [runId]);
     expect(Number(rows?.n)).toBe(1);
+  });
+});
+
+/**
+ * AC-GW-38 / D-GW-1: `timeout` was the one enum value with no writer at all.
+ *
+ * The failure mode is quiet, which is why it survived a full review round: the enum has the value,
+ * the DDL has the CHECK, the console has the dictionary key, and every test stayed green because
+ * nothing ever asserted what a step's outcome is when the node ran out of turns. These two cases
+ * pin the writer (and the branch that had no fallback edge).
+ */
+describe('timeout outcome (AC-GW-38 / D-GW-1)', () => {
+  /** The entry node's `timeoutTurns` is 2; the counter is pushed to the ceiling before the turn. */
+  function spendTurnsInNode(runId: string, turns: number): void {
+    execute('UPDATE graph_runs SET turns_in_node = ? WHERE id = ?', [turns, runId]);
+  }
+
+  it('writes outcome=timeout on the step that ran out of turns', async () => {
+    const graph = createGraph({ userId, isAdmin: false, actor: 'owner', scope: 'user' }, { name: 'Timed out', definition: definition() });
+    const run = claimRun(claimInput(graph.id, graph.revision));
+    const runId = run?.id ?? '';
+    spendTurnsInNode(runId, 2);
+    const workflow = requireMemberGraph(userId, graph.id);
+
+    const result = await advanceRun({ runId, workflow, outcome: 'ok', lastUser: 'still thinking' });
+    // The fallback edge is taken, so the run moves: the timeout is a verdict on the step, not a stop.
+    expect(result.status).toBe('advanced');
+
+    const step = listSteps(runId).find((entry) => entry.nodeId === 'n_00000001');
+    expect(step?.outcome).toBe('timeout');
+    expect(step?.reportedBy).toBe('inspector');
+    expect(step?.leftAt).not.toBeNull();
+    // The node the run moved to still gets its own row: the timeout row must not shadow it.
+    expect(listSteps(runId).some((entry) => entry.nodeId === 'n_00000002')).toBe(true);
+  });
+
+  /**
+   * A graph that revisits a node is legal (`maxVisits` is 1..5), so one run can hold two open visit
+   * rows for the same node. A report is a verdict on *one* visit, and the writer must not try to
+   * stamp every open row: two rows carrying the same `(run, node, outcome)` violate the partial
+   * unique index, `reportStepOutcome` swallows the violation and returns `false`, and the outcome
+   * silently disappears - the exact defect AC-GW-38 closed, resurrected on a revisit graph.
+   */
+  it('reports on one open visit when the run visited the node twice', () => {
+    const graph = createGraph({ userId, isAdmin: false, actor: 'owner', scope: 'user' }, { name: 'Revisit', definition: definition() });
+    const run = claimRun(claimInput(graph.id, graph.revision));
+    const runId = run?.id ?? '';
+    enterStep(runId, 'n_00000001');
+    enterStep(runId, 'n_00000002');
+    enterStep(runId, 'n_00000001');
+
+    expect(reportStepOutcome({ runId, nodeId: 'n_00000001', outcome: 'timeout', reportedBy: 'inspector' })).toBe(true);
+
+    const visits = listSteps(runId).filter((entry) => entry.nodeId === 'n_00000001');
+    expect(visits).toHaveLength(2);
+    // The later visit is the open one, so that is the one the verdict belongs to.
+    expect(visits[1]?.outcome).toBe('timeout');
+    expect(visits[0]?.outcome).toBeNull();
+  });
+
+  it('keeps allocating one row per visit after a report landed without an open row', () => {
+    const graph = createGraph({ userId, isAdmin: false, actor: 'owner', scope: 'user' }, { name: 'Seq', definition: definition() });
+    const run = claimRun(claimInput(graph.id, graph.revision));
+    const runId = run?.id ?? '';
+    // No step row exists yet, so the report inserts one and `steps_done` stays 0.
+    reportStepOutcome({ runId, nodeId: 'n_00000001', outcome: 'ok', reportedBy: 'client' });
+    enterStep(runId, 'n_00000002');
+
+    const seqs = listSteps(runId).map((entry) => entry.seq);
+    expect(new Set(seqs).size).toBe(seqs.length);
+    expect(listSteps(runId).some((entry) => entry.nodeId === 'n_00000002')).toBe(true);
+  });
+
+  it('records the timeout even when the node has nowhere to fall back to', async () => {
+    const graph = createGraph({ userId, isAdmin: false, actor: 'owner', scope: 'user' }, { name: 'No fallback', definition: definition() });
+    const run = claimRun(claimInput(graph.id, graph.revision));
+    const runId = run?.id ?? '';
+    spendTurnsInNode(runId, 2);
+    // Derived in memory rather than created: V-GW-11 refuses a stored graph whose entry has no exit,
+    // and this case is about the advance branch, not about what the editor is allowed to save.
+    const workflow: GraphWorkflow = {
+      ...requireMemberGraph(userId, graph.id),
+      definition: { ...definition(), edges: [] },
+    };
+
+    const result = await advanceRun({ runId, workflow, outcome: 'ok', lastUser: 'stuck here' });
+    expect(result).toMatchObject({ status: 'finished', reason: 'error' });
+    expect(getRun(runId)?.status).toBe('failed');
+    // Failing the run does not excuse losing the reason: the step still says `timeout`.
+    const step = listSteps(runId).find((entry) => entry.nodeId === 'n_00000001');
+    expect(step?.outcome).toBe('timeout');
+    expect(step?.reportedBy).toBe('inspector');
   });
 });
 
