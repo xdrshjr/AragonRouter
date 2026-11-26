@@ -14,7 +14,8 @@ import { DocsToc } from './DocsToc';
 import { DocSectionView } from './DocSectionView';
 import { DocCopyAction } from './DocCodeExample';
 import { AgentSkillCard } from './AgentSkillCard';
-import { useDocOrigin } from './use-doc-origin';
+import { GatewayBaseUrlCard } from '@/components/console/gateway/GatewayBaseUrlCard';
+import { useGatewayOrigin } from '@/components/console/gateway/use-gateway-origin';
 import { useDocLocation } from './use-doc-location';
 import type { DocSection, SnippetLanguage } from '@/shared/api-docs/types';
 
@@ -34,14 +35,26 @@ function useTocSearchEscape(isOpen: boolean, query: string, setQuery: (query: st
   }, [isOpen, query, setQuery]);
 }
 
-/** Public API reference backed by the same content as Markdown and Agent downloads. */
-export function DocsWorkbench({ initialSections }: { initialSections: readonly DocSection[] }) {
+/**
+ * Public API reference backed by the same content as Markdown and Agent downloads.
+ *
+ * `initialOrigin` is the deployment origin the server already derived. It is optional so
+ * that a static render (tests, and any caller without a request) still works, and it is
+ * passed to `useGatewayOrigin` as the real value rather than a constant `null`: that is
+ * what lets the first frame show the actual base URLs instead of a placeholder that is
+ * swapped out after mount.
+ */
+export function DocsWorkbench({ initialSections, initialOrigin = null, configuredOrigin = null }: {
+  initialSections: readonly DocSection[];
+  initialOrigin?: string | null;
+  configuredOrigin?: string | null;
+}) {
   const { t, locale } = useI18n();
   const [query, setQuery] = useState('');
   const [language, setLanguage] = useState<SnippetLanguage>('curl');
   const [isTocOpen, setIsTocOpen] = useState(false);
   const navigation = useConsoleNavigation();
-  const origin = useDocOrigin();
+  const origin = useGatewayOrigin(initialOrigin);
   const location = useDocLocation(initialSections);
   const index = useMemo(() => buildDocSearchIndex(initialSections, t), [initialSections, t]);
   const matchedIds = searchDocSections(index, query);
@@ -73,6 +86,8 @@ export function DocsWorkbench({ initialSections }: { initialSections: readonly D
           onClick={() => { navigation.closeNav(); setIsTocOpen(true); }}>{t('docs.toc')}</Button>
       </div>
     </header>
+    <GatewayBaseUrlCard initialOrigin={initialOrigin} variant="docs"
+      configuredOrigin={configuredOrigin} />
     <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(168px,1fr)_minmax(0,5fr)]">
       <aside className="sticky top-24 hidden max-h-[calc(100dvh-7rem)] min-w-0 self-start
         overflow-y-auto pb-4 lg:block">{toc}</aside>

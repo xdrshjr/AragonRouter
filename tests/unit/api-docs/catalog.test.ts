@@ -139,16 +139,39 @@ describe('public API reference contract', () => {
   /**
    * `src/shared/**` is what the console is allowed to import from the server side (spec E R-14):
    * a second shared module must not arrive without the same "no server dependency" guarantee.
+   *
+   * `src/shared/gateway-origin/pure.ts` is named as a **single file** rather than scanned by
+   * directory: the folder's other half (`src/gateway-origin/server.ts`) legitimately needs
+   * `next/headers` and `@/lib/env`, and `visitDependencies` asserts against both. Only the
+   * pure module may live under `src/shared`.
    */
   it('holds every shared module to the same no-dependency rule', () => {
     const visited = new Set<string>();
+    visitDependencies('src/shared/gateway-origin/pure.ts', visited);
     for (const directory of ['src/shared/api-docs', 'src/shared/skills']) {
       for (const entry of readdirSync(directory)) {
         if (entry.endsWith('.ts')) visitDependencies(`${directory}/${entry}`, visited);
       }
     }
     expect(visited.has('src/shared/skills/readiness.ts')).toBe(true);
+    expect(visited.has('src/shared/gateway-origin/pure.ts')).toBe(true);
     expect(visited.size).toBeGreaterThan(16);
+  });
+
+  /**
+   * The other direction of the same rule: exactly one module may read the request, and it
+   * must not sit under `src/shared`. A client component importing it would drag
+   * `next/headers` into the browser bundle, which fails the build in a way that is hard to
+   * trace back to this feature.
+   */
+  it('keeps next/headers consumers out of src/shared', () => {
+    const consumers = readdirSync('src/gateway-origin')
+      .filter((entry) => entry.endsWith('.ts'))
+      .filter((entry) => readFileSync(`src/gateway-origin/${entry}`, 'utf8')
+        .includes("from 'next/headers'"));
+    expect(consumers).toEqual(['server.ts']);
+    expect(readFileSync('src/shared/gateway-origin/pure.ts', 'utf8'))
+      .not.toMatch(/from 'next\/headers'|from 'node:|@\/lib\//);
   });
 
   it('documents every stored MIME while keeping speech streaming restricted to MP3', () => {

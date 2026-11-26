@@ -4,7 +4,7 @@ import { LLM_OPERATIONS } from './llm-operations';
 import { MEDIA_OPERATIONS } from './media-operations';
 import { RESOURCE_OPERATIONS } from './resource-operations';
 
-export const DOCS_VERSION = '1.10.0';
+export const DOCS_VERSION = '1.11.0';
 
 const OPERATIONS: readonly DocOperation[] = [
   ...LLM_OPERATIONS, ...AGENT_OPERATIONS, ...MEDIA_OPERATIONS, ...RESOURCE_OPERATIONS,

@@ -6,6 +6,8 @@
  *  - tests can stub `process.env` per test case.
  */
 
+import { normalizeGatewayOrigin } from '@/shared/gateway-origin/pure';
+
 export class ConfigurationError extends Error {
   constructor(message: string) {
     super(message);
@@ -61,6 +63,21 @@ export function getAdminPassword(): string {
     );
   }
   return password;
+}
+
+/**
+ * The deployment's public origin, when the operator had to state it explicitly.
+ *
+ * It is only needed when the address users browse to differs from the request `Host`
+ * (CDN, several proxy layers, a tunnel). Unlike the secrets above this accessor never
+ * throws: its value is read while a page renders, and blanking the console over a typo
+ * in an *optional* variable is a worse outcome than falling back to the forwarded
+ * headers. Invalid values answer `null`, which the caller treats as "not configured".
+ *
+ * @returns The normalized origin (e.g. `https://router.example.com`), or `null`.
+ */
+export function getPublicBaseUrl(): string | null {
+  return normalizeGatewayOrigin(readRaw('PUBLIC_BASE_URL'));
 }
 
 export const DEFAULT_DATABASE_PATH = './data/aragon.db';

@@ -26,4 +26,18 @@ export const common = {
   'common.time.minutesAgo': '{count} min ago',
   'common.time.hoursAgo': '{count} h ago',
   'common.time.daysAgo': '{count} d ago',
+  'common.baseUrl.title': 'Gateway base URLs',
+  'common.baseUrl.derived': 'Derived from the address you opened',
+  'common.baseUrl.anthropic': 'Anthropic SDK',
+  'common.baseUrl.openai': 'OpenAI compatible',
+  'common.baseUrl.messages': 'Anthropic messages',
+  'common.baseUrl.chat': 'OpenAI chat completions',
+  'common.baseUrl.endpoints': 'Full endpoints',
+  'common.baseUrl.models': 'Model discovery',
+  'common.baseUrl.copy': 'Copy',
+  'common.baseUrl.copyAnthropic': 'Copy the Anthropic base URL',
+  'common.baseUrl.copyOpenai': 'Copy the OpenAI-compatible base URL',
+  'common.baseUrl.differs': 'Configured PUBLIC_BASE_URL: {origin}',
+  'common.baseUrl.privateHint':
+    'This is a private network address; use your public domain for others.',
 } as const;

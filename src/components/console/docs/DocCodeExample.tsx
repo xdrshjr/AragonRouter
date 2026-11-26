@@ -28,15 +28,16 @@ function activateTab(event: KeyboardEvent, options: {
 }
 
 /** Copy raw text and keep a selectable fallback if clipboard access is unavailable. */
-export function DocCopyAction({ value, label, disabled = false, className = '' }: {
-  value: string; label: string; disabled?: boolean; className?: string;
+export function DocCopyAction({ value, label, ariaLabel, disabled = false, className = '' }: {
+  value: string; label: string; ariaLabel?: string; disabled?: boolean; className?: string;
 }) {
   const { t } = useI18n();
   const toast = useToast();
   const [isFailed, setIsFailed] = useState(false);
   return <div className="min-w-0">
     {disabled ? <Button size="sm" className={`min-h-10 ${className}`} disabled>{label}</Button>
-      : <CopyButton value={value} label={label} className={`min-h-10 ${className}`}
+      : <CopyButton value={value} label={label} ariaLabel={ariaLabel}
+        className={`min-h-10 ${className}`}
         onResult={(ok) => {
           setIsFailed(!ok);
           toast.push({ title: ok ? t('docs.copied') : t('docs.copyFailed'),

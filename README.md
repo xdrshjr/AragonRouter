@@ -763,6 +763,38 @@ curl -s http://127.0.0.1:3001/api/v1/models ^
   -H "x-api-key: ar-0123456789abcdef0123456789abcdef"
 ```
 
+### 6.5.1 两个 BASEURL：填错了会 404
+
+控制台的**概览页**（`/console`）与**调用文档页**（`/console/docs`）顶部的「网关地址」
+卡片会按当前访问地址自动推导出两个 BASEURL。它们不一样，因为两套官方 SDK 在 `baseURL`
+之后追加的路径不同：
+
+| 客户端 | 应填的 BASEURL | SDK 追加后实际请求 |
+| --- | --- | --- |
+| Anthropic SDK / Claude Code | `{origin}/api` | `{origin}/api/v1/messages` |
+| OpenAI 兼容 SDK | `{origin}/api/v1` | `{origin}/api/v1/chat/completions` |
+| curl / 自研客户端 | 不是 BASEURL，而是完整端点 `{origin}/api/v1/messages` | 原样 |
+
+只把 `{origin}` 填进 Anthropic SDK，请求会打到 `{origin}/v1/messages`；填进 OpenAI SDK
+会打到 `{origin}/chat/completions` —— 两者都是 404，且在网关侧看不出原因。所以卡片直接
+给出拼接好的完整地址与一键复制，文档页还额外列出三条完整端点与它们对应的环境变量名
+（`ANTHROPIC_BASE_URL` / `base_url`），模型发现地址是 `{origin}/api/v1/models`。
+
+**地址来源**：浏览器地址栏优先（挂载后校正），服务端首帧则依次取 `PUBLIC_BASE_URL`、
+`X-Forwarded-Host`/`Host` 与 `X-Forwarded-Proto`，因此首屏不会先闪一个占位符。只有当
+**对外域名与服务器看到的 Host 不同**时才需要设置 `PUBLIC_BASE_URL`（CDN、多层反代、
+内网穿透）：
+
+```cmd
+rem .env.local，只写 origin：http(s) + 主机 + 可选端口，不要带路径或查询串
+PUBLIC_BASE_URL=https://router.example.com
+```
+
+填了带路径、带凭据或非 http(s) 的值不会让控制台崩掉，而是**被忽略并回落到请求头**；
+文档页会在两个值不一致时把 `PUBLIC_BASE_URL` 的值也列出来，避免真实配置错误被静默
+掩盖。内网地址（`localhost`、`127.0.0.1`、`10/172.16-31/192.168`、`::1`、`*.local`）
+会额外提示「对外请以你的域名为准」。这两张卡片**不发任何网络请求**，也不消耗任何配额。
+
 ### 6.6 观测接口
 
 ```cmd
