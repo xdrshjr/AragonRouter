@@ -8,7 +8,7 @@ import {
   type MemoryCandidate,
   type SkillCardCandidate,
 } from '@/lib/agent/inject/budget';
-import type { ReviewLine } from '@/lib/agent/inject/blocks';
+import type { BlockContent, ReviewLine } from '@/lib/agent/inject/blocks';
 
 export interface ComposeInput {
   review: ReviewLine | null;
@@ -29,6 +29,16 @@ export interface Composition {
   /** The envelope to append, or `null` when there is nothing worth saying. */
   text: string | null;
   plan: BudgetPlan;
+  /**
+   * C-TRACE: the exact content the envelope was rendered from.
+   *
+   * Added because `renderInjection()` cannot recover it. `{ text, plan }` is lossy - the plan
+   * keeps ids and units, never titles or bodies - so re-deriving the lines from it would
+   * produce a panel that drifts from the real injection the moment an envelope changes, which
+   * is exactly what AC-4 forbids. Optional, so every existing caller and test keeps working
+   * and the preview endpoint can ignore it.
+   */
+  content?: BlockContent;
 }
 
 /**
@@ -39,7 +49,7 @@ export interface Composition {
  */
 export function composeInjection(input: ComposeInput): Composition {
   const allocation = allocateBudget(input);
-  const text = renderEnvelope({
+  const content: BlockContent = {
     memories: allocation.memories,
     genes: allocation.genes,
     review: allocation.review,
@@ -48,6 +58,7 @@ export function composeInjection(input: ComposeInput): Composition {
     graph: allocation.graph,
     guidance: allocation.guidance,
     notice: input.notice,
-  });
-  return { text, plan: allocation.plan };
+  };
+  const text = renderEnvelope(content);
+  return { text, plan: allocation.plan, content };
 }

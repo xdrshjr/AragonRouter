@@ -56,6 +56,9 @@ import {
   type SkipReason,
 } from '@/lib/agent/types';
 
+import { recordInjectionTrace, recordResponseOutcome } from '@/lib/trace/capture';
+import type { TraceRecorder } from '@/lib/trace/recorder';
+
 type Json = Record<string, unknown>;
 
 export interface BeginInput {
@@ -65,6 +68,14 @@ export interface BeginInput {
   apiKeyId: string | null;
   ownerUserId: string | null;
   conversationHint: string | null;
+  /**
+   * C-TRACE: the request's forensic collector (spec §5.5).
+   *
+   * Optional so every existing caller and test keeps compiling, and so the agent layer
+   * still works with no forensics at all. When absent the phase simply is not recorded -
+   * the injection itself is byte-for-byte the same request either way.
+   */
+  trace?: TraceRecorder | null;
 }
 
 export type { AgentTurn, PreflightTicket };
@@ -401,7 +412,15 @@ function inject(parts: TurnParts, parked: Parked, extra: TurnExtra): InjectionOu
     skills: budget.skill.length,
     graph: budget.graph.length > 0 ? 1 : 0,
   };
-  recordInjection(plan, assembly, { budget, capability: outcome.plan });
+  recordInjection(plan, assembly, {
+    budget,
+    capability: outcome.plan,
+    trace: input.trace ?? null,
+    applied: appliedCode(counts),
+    placement: plan.placement,
+    partial: assembly.partial,
+    names: injectionNames(assembly),
+  });
   if (graph && budget.graph.length === 0) {
     // Triggered but not placed: the budget threw the segment away. That is a number an
     // administrator has to be able to see, so it is both counted and aggregated.
@@ -436,6 +455,33 @@ function recordUnmet(plan: AgentPlan, outcome: CapabilityOutcome): void {
 interface Placed {
   budget: BudgetPlan;
   capability: CapabilityPlan | null;
+  /** C-TRACE: the request's collector; absent = no forensics for this request. */
+  trace?: TraceRecorder | null;
+  /** The `x-aragon-agent` code (`r1g2m3`), stamped on the injection span. */
+  applied?: string | null;
+  /** Where the envelope was placed; `tail` appends, `system` merges into the system prompt. */
+  placement: 'tail' | 'system';
+  /** True when retrieval was partial (a shard was unavailable); surfaced, never hidden. */
+  partial?: boolean;
+  /** Entity id -> display name, because the budget plan keeps ids and units only (AC-5). */
+  names?: Readonly<Record<string, string>>;
+}
+
+/**
+ * Display names for everything the injection could place.
+ *
+ * `BudgetPlan` deliberately stores ids, units and scores - it is a ledger, not a view - so the
+ * names come from the assembled candidates and travel with the span's detail. Without them the
+ * RSI panel could only ever show opaque ids, and AC-5 asks for a name per item.
+ */
+function injectionNames(assembly: Assembly): Record<string, string> {
+  const names: Record<string, string> = {};
+  for (const entry of assembly.genes) names[entry.gene.id] = entry.gene.name;
+  for (const note of assembly.pinned) names[note.id] = note.title;
+  for (const entry of assembly.related) names[entry.memory.id] = entry.memory.title;
+  for (const entry of assembly.guidance) names[entry.id] = entry.title;
+  for (const entry of assembly.skills) names[entry.id] = entry.name;
+  return names;
 }
 
 /** The activity-row detail of a placed capability block: ids, sources, mode, units. Never text. */
@@ -498,8 +544,20 @@ function recordHints(detail: Record<string, unknown> | null): void {
   });
 }
 
-function recordInjection(plan: AgentPlan, assembly: Assembly, placed: Placed): void {
+function recordInjection(plan: AgentPlan, assembly: Assembly, placed: Placed): number | null {
   const { budget } = placed;
+  // C-TRACE: the real injected text plus its budget plan (spec §5.4 / §5.2 row 6). The
+  // evidence and the activity row below are built from the same `budget`, so their numbers
+  // can never disagree. The returned seq is the activity row's anchor into that trace.
+  const traceSeq = recordInjectionTrace(placed.trace, {
+    composition: assembly.composition,
+    budget,
+    placement: placed.placement,
+    applied: placed.applied ?? null,
+    capabilityPlan: placed.capability ?? null,
+    partial: placed.partial,
+    names: placed.names,
+  });
   const capability = capabilityDetail(placed);
   recordHints(capability);
   bookkeeping().push({
@@ -522,6 +580,10 @@ function recordInjection(plan: AgentPlan, assembly: Assembly, placed: Placed): v
       kind: 'inject',
       status: 'ok',
       conversationKey: null,
+      // Spec §6.2: the activity row points back at the evidence it produced. No foreign key -
+      // the trace may be pruned before the row is, and vice versa.
+      traceId: placed.trace?.traceId ?? null,
+      traceSeq,
       detail: {
         genes: budget.genes,
         memories: budget.memories,
@@ -551,6 +613,7 @@ function recordInjection(plan: AgentPlan, assembly: Assembly, placed: Placed): v
       },
     },
   });
+  return traceSeq;
 }
 
 /** The advice reached the model only if the upstream accepted the request (spec P3-8, RV3-4). */
@@ -576,6 +639,12 @@ function buildTurn(parts: TurnParts, parked: Parked, outcome: InjectionOutcome):
         { protocol: input.protocol, stream, applied: outcome.header },
         (turnOutcome) => {
           try {
+            // C-TRACE: the parsed answer is the response evidence (spec §5.2 RV-06). It is
+            // recorded here because `tap` is the only place that ever sees a `TurnOutcome`,
+            // and it is one no-op call when this request was not captured.
+            recordResponseOutcome(input.trace ?? null, turnOutcome);
+            // The parsed answer was the last piece: release the parked flush (spec defect D-1).
+            input.trace?.seal();
             const failedStatus = turnOutcome.status < 200 || turnOutcome.status >= 300;
             if (failedStatus) parkAgain(parked);
             else markDelivered(plan, outcome);

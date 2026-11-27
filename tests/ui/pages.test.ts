@@ -700,6 +700,15 @@ const CONSOLE_API_VALUES = [
 ] as const;
 
 const CONSOLE_API_ADDED_LATER = [
+  // Request forensics (`/api/admin/traces/**`, `/api/admin/logs/{id}/trace`),
+  // src/components/console/api/trace.ts. Spec C-TRACE §7.
+  'eraseTrace',
+  'getLogTrace',
+  'getTrace',
+  'getTraceBodies',
+  'getTraceStats',
+  'listTraces',
+  'revealTraceBody',
   // Graph workflows (`/api/me/graphs/**`, `/api/admin/graphs/**`,
   // src/components/console/api/graph.ts). Spec GW §6.
   'adoptTemplate',
@@ -1468,6 +1477,8 @@ const MODEL_ROUTE_BLOCK_LOADERS: ReadonlyArray<readonly [string, () => Promise<u
 
 const CONSOLE_API_BLOCK_LOADERS: ReadonlyArray<readonly [string, () => Promise<unknown>]> = [
   ['skill-install', () => import('@/components/console/api/skill-install')],
+  // C-TRACE: the request-forensics client (spec §7).
+  ['trace', () => import('@/components/console/api/trace')],
   ['transport', () => import('@/components/console/api/transport')],
   ['shapes', () => import('@/components/console/api/shapes')],
   ['admin', () => import('@/components/console/api/admin')],

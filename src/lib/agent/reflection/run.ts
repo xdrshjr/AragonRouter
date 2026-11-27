@@ -10,6 +10,8 @@ import { AGENT_LIMITS } from '@/lib/agent/limits';
 import { normalizeCritique } from '@/lib/agent/reflection/critique';
 import { pendingReviews, type PendingReviewStore } from '@/lib/agent/reflection/pending';
 import { buildReviewSystem } from '@/lib/agent/reflection/prompt';
+import { recordFastCall, recordReview } from '@/lib/trace/capture';
+import type { TraceRecorder } from '@/lib/trace/recorder';
 import type { CapabilityId } from '@/lib/media/types';
 import type {
   NeutralConversation,
@@ -33,6 +35,8 @@ export interface ReviewJob {
   signal?: AbortSignal;
   /** The capabilities this member can use now: when present the reviewer is also asked the capability question. */
   catalogue?: readonly CapabilityId[];
+  /** C-TRACE: the request's collector, when the review runs inside a captured request. */
+  trace?: TraceRecorder | null;
 }
 
 export interface ReviewDeps {
@@ -70,16 +74,38 @@ export async function runReview(job: ReviewJob, deps: ReviewDeps = {}): Promise<
   const user = buildReviewDigest(job.conv.goal, frames, {
     contextTurns: job.settings.contextTurns,
   });
+  const system = buildReviewSystem(job.settings.maxChars, job.settings.focus, job.catalogue);
   const result = await callFast({
     resolved: job.fast,
-    system: buildReviewSystem(job.settings.maxChars, job.settings.focus, job.catalogue),
+    system,
     user,
     maxTokens: AGENT_LIMITS.reviewOutputTokens,
     timeoutMs: job.timeoutMs,
     signal: job.signal,
   });
+  // C-TRACE (spec §5.5 RV-07): the *caller* knows what this prompt is for, so it records the
+  // evidence here - `send.ts` only knows the request it was handed. These two bodies are the
+  // answer to "what did the inspecting agent say, and what came back".
+  recordFastCall(job.trace, {
+    label: job.fast.label,
+    prompt: JSON.stringify({ system, user, maxTokens: AGENT_LIMITS.reviewOutputTokens }),
+    reply: result.ok ? result.text : null,
+    inputTokens: result.ok ? result.inputTokens : null,
+    outputTokens: result.ok ? result.outputTokens : null,
+    latencyMs: result.latencyMs,
+    outcome: result.ok ? 'ok' : result.reason === 'timeout' ? 'timeout' : 'failed',
+    reason: result.ok ? null : result.reason,
+  });
   if (!result.ok) {
     const status = result.reason === 'timeout' ? 'timeout' : 'failed';
+    recordReview(job.trace, {
+      delivery: null,
+      maxChars: job.settings.maxChars,
+      turn: job.turn,
+      adviceChars: null,
+      outcome: status === 'timeout' ? 'timeout' : 'failed',
+      reason: result.reason,
+    });
     return blank(status, result.reason, result.latencyMs);
   }
   // The need line is read from the raw reply: normalising first would fold its newline away.
@@ -96,7 +122,17 @@ export async function runReview(job: ReviewJob, deps: ReviewDeps = {}): Promise<
     invalidNeeds: split.invalid,
   };
   parkNeeds(job, split.needs, { store: deps.needs, now });
-  if (critique.kind !== 'advice') return base;
+  if (critique.kind !== 'advice') {
+    recordReview(job.trace, {
+      delivery: null,
+      maxChars: job.settings.maxChars,
+      turn: job.turn,
+      adviceChars: null,
+      outcome: 'ok',
+      reason: critique.kind,
+    });
+    return base;
+  }
   const runId = newRunId();
   const prefixCount = job.conv.messages.length;
   const store = deps.store === undefined ? pendingReviews() : deps.store;
@@ -113,6 +149,14 @@ export async function runReview(job: ReviewJob, deps: ReviewDeps = {}): Promise<
     },
     job.settings.ttlSec * 1000,
   );
+  recordReview(job.trace, {
+    delivery: 'waiting',
+    maxChars: job.settings.maxChars,
+    turn: job.turn,
+    adviceChars: critique.text.length,
+    runId,
+    outcome: 'ok',
+  });
   return { ...base, text: critique.text, runId };
 }
 

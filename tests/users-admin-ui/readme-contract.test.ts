@@ -60,7 +60,7 @@ const INDEX = readFileSync(join(REPO_ROOT, '.claude-index/index.md'), 'utf8');
 /** `request_logs` columns the migration adds (routing + credential pool; §14 adds egress). */
 const LOG_COLUMNS = [
   'route_id', 'route_model', 'upstream_model', 'attempts', 'credential_id', 'credential_attempts',
-];
+  'trace_id']; // C-TRACE (spec §6.2)
 const MEDIA_LOG_COLUMNS = [
   'capability', 'capability_provider_id', 'job_id', 'asset_id', 'user_id', 'capability_units',
   'agent_applied', 'error_detail']; // Agent layer column, then the media failure sentence

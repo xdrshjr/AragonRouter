@@ -8,6 +8,8 @@ import { draftFor, persistLog, type RelayLogBase } from '@/lib/logs';
 import { pickPoolProvider, type RelayProvider } from '@/lib/providers';
 import { mergeSignals, sendWithCredentialPool, type PoolOutcome } from '@/lib/provider-credentials';
 import type { RelayOptions, RelayResult } from '@/lib/relay-types';
+import { recordUpstreamAttempt } from '@/lib/trace/capture';
+import type { TraceRecorder } from '@/lib/trace/recorder';
 import {
   buildSignal,
   buildUpstreamHeaders,
@@ -32,6 +34,8 @@ export interface PlainCallContext {
   startedAt: number;
   /** Mutated: gains the credential and egress columns once the pool has answered. */
   logBase: RelayLogBase;
+  /** C-TRACE: the request's collector; the shared no-op when it is not captured. */
+  trace?: TraceRecorder | null;
 }
 
 /** The pool answered (successfully or not): the caller keeps relaying `upstream`. */
@@ -185,6 +189,18 @@ export async function callPlainProvider(context: PlainCallContext): Promise<Plai
 
   if (lastAttempt) applyEgressTrace(context.logBase, lastAttempt, nodeAttempts);
   recordCredential(context, outcome);
+  // C-TRACE: one span per plain-path upstream call, with the node it actually left through.
+  recordUpstreamAttempt(context.trace, {
+    provider,
+    status: outcome.response?.status ?? outcome.failure?.status ?? null,
+    retryable: outcome.response === null,
+    failure: outcome.failure?.message ?? null,
+    credentialId: outcome.credential?.id ?? null,
+    egressNodeId: context.logBase.egressNodeId ?? null,
+    egressNode: context.logBase.egressNodeName ?? null,
+    payload,
+    secrets: outcome.attemptedKeys,
+  });
   if (!outcome.response) return finishWithoutAnswer(context, provider, outcome);
   return { kind: 'upstream', upstream: outcome.response, provider, secrets: outcome.attemptedKeys };
 }

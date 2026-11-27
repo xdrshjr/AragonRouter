@@ -390,6 +390,9 @@ describe('request_logs x its consumers', () => {
       'protocol',
       'status',
       'stream',
+      // C-TRACE: the evidence entry point for an admin log row (absent when not captured, so
+      // a plain pre-trace row still renders without it - here every relay call is captured).
+      'traceId',
       'upstream',
     ]);
   });

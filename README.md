@@ -1711,6 +1711,7 @@ curl -i -H "x-api-key: ar-..." -H "content-type: application/json" ^
 | `attempts` | 这次请求烧掉的尝试次数 |
 | `credential_id` | 凭证池：最终服务（或最后尝试）的那把 Key 的 id，仅管理端日志可见 |
 | `credential_attempts` | 凭证池：这次请求实际发出的上游调用总数（含换 Key） |
+| `trace_id` | C-TRACE：这次请求的取证 id（32 hex）；`NULL` = 未采集，见 [21](#21-请求取证request-log-forensics) |
 
 四列都**可空**：路由之前写下的历史行没有路由、也没有重试预算，`NULL` 就是「不适用」，
 不编造默认值。迁移全部幂等，重复启动不会报 `duplicate column`。
@@ -3354,3 +3355,129 @@ curl -s https://<host>/api/v1/graphs/runs/r_3f9c1b2a \
 | 运行停在第二步不动 | 快速模型不可用或判「未完成」；看 `graph_events(kind='advanced', stage='inspected')` 的 `done` |
 | 客户端上报 200 但没推进 | 回报的 `outcome` 是 `blocked` / `skipped`（不推进是设计），或该节点已被别的请求推进 |
 | 成员看不到 `/console/graphs` | 导航项是 `requiresAuth`：需要登录；管理员才看得到设置页签里的全局开关 |
+
+
+---
+
+## 22. 请求取证（C-TRACE）
+
+`/console/logs`（**Your request history**）此前只回答「谁、何时、哪把 Key、哪个模型、什么状态码、烧了多少 token」。
+它不回答这次请求**里面**发生了什么：用户写了什么、模型回了什么、检查者 agent 看到了什么又回了什么、
+RSI 层往提示词里塞了哪几条基因与记忆、塞在什么位置、占了多少预算、哪几条因为装不下被丢掉。
+
+C-TRACE 在元数据（`request_logs`）与活动流（`agent_runs`）之上加第三层：**按 `trace_id` 串起来的分阶段、
+带正文的取证链**。管理员点开任意一条日志行，就能按时间顺序看到请求体 → 路由与每次上游尝试 → 注入的 RSI 正文
+（逐条、带来源与预算）→ 检查者的提示词与原始回复 → 响应的解析结果 → 落库收尾。
+
+设计文档：`docs/plans/request-log-forensics/spec.md`（v2，含评审记录与「实施过程发现的方案缺陷」）。
+
+### 22.1 三层结构
+
+```
+trace_id  ──┬── request_traces          1 行：这次请求的取证头（谁/什么模型/多大/存了多少/何时过期）
+            ├── request_trace_spans     N 行：按 seq 排序的阶段事件，带耗时与尝试序号
+            └── request_trace_bodies    M 行：分片正文，写入即脱敏
+```
+
+三张表**一律不建外键**，与 `agent_audit` / `graph_events` / `credential_events` 的取舍一致：
+取证要比被取证的对象活得久，删日志行不该连带删掉审计。
+
+### 22.2 三条不变量（实现时被测试守住）
+
+1. **不得改变被观测请求的行为**。采集全程 fail-open：任何采集异常只损失证据，不让请求变慢、变形、变红。
+   日志行优先于 trace —— `request_logs` 是计费与用量的真相来源，trace 写失败也绝不连累它。
+2. **不静默截断**。任何因为体积、脱敏、抽样或预算而没存下来的内容，界面都必须显式标出「未存 / 已截断」，
+   并给出原始字节数与 `sha256`，让管理员知道「这不是全部」。
+3. **正文写入前脱敏**。上游密钥、`ar-` 客户端 Key、Bearer、Cookie 一律在落库前替换为 `[redacted]`，
+   命中次数记在 `redaction_hits` 里，界面显示为「已脱敏 N 处」。
+
+### 22.3 三档采集模式
+
+| 模式 | 含义 | 落库 |
+| --- | --- | --- |
+| `off` | 完全不采集（请求路径上零分配） | 不建 trace，`request_logs.trace_id` 为 NULL |
+| `meta` | 只采阶段与计数，不采正文 | `request_traces` + `request_trace_spans` |
+| `full` | 阶段 + 正文（默认） | 三张表 |
+
+判定顺序固定为：全局 `TRACE_CAPTURE_MODE` → 模型级覆盖 `agent_model_policies.trace_capture` → 抽样率
+`TRACE_SAMPLE_PERCENT`。抽样对 `trace_id` 的前两位十六进制取模，因此均匀且对同一条请求可复现
+（用毫秒时间戳取模会在同一秒内高度相关，既不均匀也谈不上复现）。
+
+**守卫拒绝的请求不产生 trace**：`authorizeClientRequest` / `authorizeModelAccess` / `authorizePlanUsage`
+三道守卫都在 `relay()` 之前返回，被拒请求根本到不了采集点，`request_logs.trace_id` 保持 NULL。
+
+### 22.4 七个环境变量
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `TRACE_CAPTURE_MODE` | `full` | `off` / `meta` / `full`；非法值回落 `full` 并警告一次 |
+| `TRACE_SAMPLE_PERCENT` | `100` | 0–100，越界夹取 |
+| `TRACE_RETENTION_DAYS` | `7` | 1–365；写入 `expires_at`，`maintenance` 心跳按此清理 |
+| `TRACE_BODY_MAX_BYTES` | `65536` | 单段正文上限（4096–1048576），超出截断并标记 |
+| `TRACE_TOTAL_MAX_BYTES` | `262144` | 单条 trace 正文总预算（65536–4194304），超出后续正文记 `skipped` |
+| `TRACE_INLINE_BODY_BYTES` | `4096` | 超过即 `gzip+base64`（0 = 全部压缩） |
+| `TRACE_MAX_SPANS` | `200` | 防御性上限（20–1000），防止病态重试把 span 表撑爆 |
+
+全部在 `src/lib/env.ts` 一次性夹取与校验，非法值回默认值并只警告一次。
+
+### 22.5 六个管理员 API
+
+全部走 `withAdmin`（`role='admin' && status='active'`），错误信封 `{ error: { message } }`。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/admin/traces` | 分页检索：`limit`、`cursor`、`userId`、`apiKeyId`、`model`、`status`、`captureState`、`agentApplied`、`hasBodies` |
+| `GET` | `/api/admin/traces/{traceId}` | 取证全文（**不含正文**，只给 `bodyRef` 与字节数） |
+| `GET` | `/api/admin/traces/{traceId}/bodies` | 按需取正文：`?seq=&role=&part=` |
+| `POST` | `/api/admin/traces/{traceId}/reveal` | 记录「展开原文」审计（`agent_audit(action='trace_reveal')`） |
+| `DELETE` | `/api/admin/traces/{traceId}` | 立即擦除（合规），写 `trace_erase` 审计；日志行与活动流**保留** |
+| `GET` | `/api/admin/traces/stats?window=24h` | 采集健康度：`traces`、`bodiesBytes`、`truncatedTraces`、`flushFailures`、`oldestAt` |
+
+另有 `GET /api/admin/logs/{id}/trace` 做日志行 → trace 的兜底反查；`GET /api/admin/logs` 每行新增 `traceId`。
+
+**成员侧不可见**：`GET /api/me/logs` 不返回 `traceId`、不返回正文，只多一个布尔 `traceAvailable`
+（仅由 `trace_id IS NOT NULL` 推出，不含 id 的任何片段，无法用来枚举 trace）。成员页据此显示
+「本请求的完整取证仅管理员可见」。
+
+### 22.6 界面
+
+`/console/logs` 每行新增「查看取证」入口（`traceId` 非空才出现），点开是右侧抽屉
+（宽 `min(1120px, 92vw)`），同时把 URL 换成 `/console/logs/{logId}?trace={traceId}`；
+直接访问该 URL 渲染为整页，保证可分享、可刷新、可回退。
+
+七个标签：**概览** / **请求** / **注入 RSI** / **检查者** / **上游** / **响应** / **时间线**。
+
+其中「注入 RSI」是核心：左边是**真实注入全文**，右边是逐条清单（基因 / 记忆 / 技能卡 / 组织指引 / 能力卡 /
+工作流节点），每条带分数、预算单位与字符区间，点击互相高亮。全文与真实注入**逐字节相等**，
+因为两侧读的是同一个 `renderEnvelopeLines()`。
+
+空态是硬性要求：任何「没采到」都渲染为独立的哑色状态行并写明原因（`capture_mode=meta` / `truncated` /
+`budget` / `flush_failed`），**禁止渲染成空白格子** —— 管理员必须能一眼分辨「没有」和「没记」。
+
+### 22.7 五条已知限制
+
+- **L-TRACE-1**：正文含用户隐私，库文件被拿走即等于被读走。缓解：保留期默认 7 天、可 `meta` 模式降级、
+  可单条擦除；**没有**做到字段级加密（与 `agent_memories.body` 明文一致）。
+- **L-TRACE-2**：`gzip+base64` 的正文不能在不反序列化的情况下被 `grep`。缓解：关键判据（状态、错误码、id）
+  都在明文列与 `detail_json` 里，检索不需要解压。
+- **L-TRACE-3**：`truncated=1` 时管理员看到的是**部分证据**。缓解：截断位置、原始字节数、`sha256` 全部标注，
+  UI 用醒目条幅声明；且 `content` 只是截断后的部分，**不得**用重算摘要去校验它。
+- **L-TRACE-4**：多实例 / 重启不共享。与全站一致（不做多实例）。
+- **L-TRACE-5**：脱敏是**模式匹配**，用户自己贴在正文里的自定义密钥（不在已知密钥集合内）无法识别。
+  缓解：`redaction_hits` 与本节明确声明边界。
+
+### 22.8 请求正文是「重序列化视图」，不是原始字节
+
+`request` 正文**不是**逐字节原文：`src/app/api/v1/**/route.ts` 先用 `parseJsonBody()` 消费了请求流，
+原始字节在 `relay()` 拿到控制权时已不存在。因此取证层存的是 `JSON.stringify(parsed.body)` 的规范化结果，
+`bytes` 与 `sha256` 都按这个串计算，界面明确标注。这是取证工具最大的风险所在：**让人以为采到的是原始字节**，
+所以宁可显式声明。
+
+同理，响应侧存的是 `TurnOutcome.textTail`（网关解析后的文本），**不是**上游原始字节 —— `tap.ts` 的字节路径
+不为取证做任何改动（`clone()` 会无界缓冲，禁止）。
+
+### 22.9 回滚
+
+三张表与两处增量列全部**纯增量**，回滚代码无需删表删列：旧代码启动时 `CREATE TABLE IF NOT EXISTS` 变成 no-op，
+`trace_id` 留空，`/api/admin/traces/**` 不存在即 404，列表页的取证入口按 `traceId` 缺失自动隐藏。
+`TRACE_CAPTURE_MODE=off` 是**运行期**开关，可在不回滚代码的前提下立刻止血。

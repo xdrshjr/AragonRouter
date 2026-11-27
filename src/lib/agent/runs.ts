@@ -21,6 +21,10 @@ export interface AgentRunInput {
   /** Never conversation text: ids, counts and codes only (spec 5.12). */
   detail?: Record<string, unknown>;
   createdAt?: number;
+  /** C-TRACE: the request's forensic trace, when this row was produced inside one. */
+  traceId?: string | null;
+  /** The `seq` of this run's main span (the smallest of its spans); `null` = untraced. */
+  traceSeq?: number | null;
 }
 
 export interface AgentRun {
@@ -39,6 +43,10 @@ export interface AgentRun {
   turn: number | null;
   detail: Record<string, unknown>;
   createdAt: number;
+  /** C-TRACE: the request's trace; `null` for a row written outside a captured request. */
+  traceId: string | null;
+  /** The `seq` of this run's main span (the smallest of its spans); `null` = untraced. */
+  traceSeq: number | null;
 }
 
 interface RunRow {
@@ -57,6 +65,8 @@ interface RunRow {
   turn: number | null;
   detail_json: string;
   created_at: number;
+  trace_id?: string | null;
+  trace_seq?: number | null;
 }
 
 function numOrNull(value: number | null | undefined): number | null {
@@ -91,13 +101,16 @@ function toRun(row: RunRow): AgentRun {
     turn: numOrNull(row.turn),
     detail: parseDetail(row.detail_json),
     createdAt: Number(row.created_at),
+    traceId: row.trace_id ?? null,
+    traceSeq: numOrNull(row.trace_seq),
   };
 }
 
 const INSERT_SQL =
   'INSERT INTO agent_runs (id, user_id, api_key_id, model_id, kind, status, reason, fast_label, ' +
-  'input_tokens, output_tokens, latency_ms, conversation_key, turn, detail_json, created_at) ' +
-  'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+  'input_tokens, output_tokens, latency_ms, conversation_key, turn, detail_json, created_at, ' +
+  'trace_id, trace_seq) ' +
+  'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
 
 /** Insert one activity row and return its id. */
 export function insertRun(input: AgentRunInput): string {
@@ -118,6 +131,9 @@ export function insertRun(input: AgentRunInput): string {
     numOrNull(input.turn),
     JSON.stringify(input.detail ?? {}),
     Math.trunc(input.createdAt ?? Date.now()),
+    // C-TRACE: the trace this activity row belongs to, and the seq of its main span.
+    input.traceId ?? null,
+    numOrNull(input.traceSeq),
   ]);
   return id;
 }
@@ -315,6 +331,26 @@ export function lastRunAt(userId: string): number | null {
 
 export function deleteRunsForUser(userId: string): number {
   return execute('DELETE FROM agent_runs WHERE user_id = ?', [userId]).changes;
+}
+
+/**
+ * C-TRACE: the activity rows one trace touched, in the order the spans named them.
+ *
+ * Deliberately *not* scoped to a user: the caller is an administrator looking at a stored
+ * trace, and the run ids came from that trace's own spans - there is no request input here
+ * that could widen the query. Ids that no longer exist (a pruned row) are simply absent.
+ */
+export function getRunsByIds(ids: readonly string[]): AgentRun[] {
+  const wanted = Array.from(new Set(ids.filter((id) => typeof id === 'string' && id.length > 0)));
+  if (wanted.length === 0) return [];
+  const marks = wanted.map(() => '?').join(', ');
+  const rows = queryAll<RunRow>(`SELECT * FROM agent_runs WHERE id IN (${marks})`, wanted);
+  const byId = new Map(rows.map((row) => [row.id, toRun(row)]));
+  // Preserve the span order the caller handed in, so the panel lists them chronologically.
+  return wanted.flatMap((id) => {
+    const run = byId.get(id);
+    return run ? [run] : [];
+  });
 }
 
 /** One of a user's own activity rows; `null` for a missing id and for somebody else's. */

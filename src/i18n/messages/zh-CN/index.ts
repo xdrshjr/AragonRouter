@@ -26,6 +26,7 @@ import { nav } from '@/i18n/messages/zh-CN/nav';
 import { overview } from '@/i18n/messages/zh-CN/overview';
 import { skill } from '@/i18n/messages/zh-CN/skill';
 import { shell } from '@/i18n/messages/zh-CN/shell';
+import { trace } from '@/i18n/messages/zh-CN/trace';
 
 export const zhCN: Record<MessageKey, string> = {
   ...common,
@@ -48,4 +49,5 @@ export const zhCN: Record<MessageKey, string> = {
   ...landing,
   ...skill,
   ...graph,
+  ...trace,
 };

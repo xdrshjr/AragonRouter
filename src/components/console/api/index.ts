@@ -26,6 +26,43 @@
 export { listSkillInstallations, createSkillInstallation,
   getSkillInstallation, revokeSkillInstallation } from './skill-install';
 
+/* C-TRACE: the request-forensics client (spec §7). */
+export {
+  listTraces,
+  getTrace,
+  getTraceBodies,
+  revealTraceBody,
+  eraseTrace,
+  getTraceStats,
+  getLogTrace,
+} from './trace';
+
+/* C-TRACE: the shapes those seven functions answer with, so a panel never reaches the block. */
+export type {
+  TraceBodyMeta,
+  TraceBodyRole,
+  TraceBodyText,
+  TraceCaptureMode,
+  TraceCaptureState,
+  TraceDetail,
+  TraceInspector,
+  TraceKey,
+  TraceListQuery,
+  TraceOutcome,
+  TraceResponse,
+  TraceRouteHop,
+  TraceRouting,
+  TraceRsi,
+  TraceRsiItem,
+  TraceRunSummary,
+  TraceSpan,
+  TraceStage,
+  TraceStats,
+  TraceSubject,
+  TraceSummary,
+  TraceUsage,
+} from './trace-shapes';
+
 export {
   ADMIN_API_BASE,
   AUTH_API_BASE,

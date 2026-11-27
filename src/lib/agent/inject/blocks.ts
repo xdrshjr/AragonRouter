@@ -125,46 +125,102 @@ export interface BlockContent {
   notice: string | null;
 }
 
-function guidanceSection(lines: readonly GuidanceLine[]): string[] {
-  if (lines.length === 0) return [];
-  const rows = lines.map(
-    (line) => `- [${line.id}] ${escapeFence(singleLine(line.title))}: ${escapeFence(singleLine(line.body))}`,
-  );
-  return ['<org_guidance>', ...rows, '</org_guidance>'];
+/**
+ * C-TRACE (spec §5.4 RV-01): every envelope line, tagged with the block it belongs to.
+ *
+ * The forensics layer has to show an administrator *which* gene or memory occupies which
+ * character range of the injected text. The only way to be sure that view matches what the
+ * model actually received is to have exactly one place that decides the line order - this
+ * one. `renderEnvelope()` is a thin wrapper over it, so "the panel == the injection" is an
+ * identity by construction instead of two implementations that must agree.
+ */
+export type EnvelopeSegmentKind =
+  | 'rules'
+  | 'guidance'
+  | 'memory'
+  | 'gene'
+  | 'review'
+  | 'capability'
+  | 'skill'
+  | 'graph'
+  | 'notice';
+
+export interface EnvelopeLine {
+  kind: EnvelopeSegmentKind;
+  /** The entity this line refers to; `null` for block tags (`<gene_context>`) and rules. */
+  refId: string | null;
+  /** The line exactly as it appears in the final text, without its newline. */
+  text: string;
 }
 
-function memorySection(lines: readonly MemoryLine[]): string[] {
-  if (lines.length === 0) return [];
+/** Wrap a block's content lines in its open/close tags, tagging them for the panel. */
+function tagged(
+  kind: EnvelopeSegmentKind,
+  open: { text: string; refId?: string | null },
+  rows: readonly EnvelopeLine[],
+  close: string,
+): EnvelopeLine[] {
+  if (rows.length === 0) return [];
+  return [
+    { kind, refId: open.refId ?? null, text: open.text },
+    ...rows,
+    { kind, refId: null, text: close },
+  ];
+}
+
+function guidanceSection(lines: readonly GuidanceLine[]): EnvelopeLine[] {
+  const rows = lines.map((line) => ({
+    kind: 'guidance' as const,
+    refId: line.id,
+    text: `- [${line.id}] ${escapeFence(singleLine(line.title))}: ${escapeFence(singleLine(line.body))}`,
+  }));
+  return tagged('guidance', { text: '<org_guidance>' }, rows, '</org_guidance>');
+}
+
+function memorySection(lines: readonly MemoryLine[]): EnvelopeLine[] {
   const rows = lines.map((line) => {
     const tag = line.pinned ? ' (pinned)' : '';
     const title = escapeFence(singleLine(line.title));
-    return `- [${line.id}] ${title}${tag}: ${escapeFence(singleLine(line.body))}`;
+    return {
+      kind: 'memory' as const,
+      refId: line.id,
+      text: `- [${line.id}] ${title}${tag}: ${escapeFence(singleLine(line.body))}`,
+    };
   });
-  return ['<memory>', ...rows, '</memory>'];
+  return tagged('memory', { text: '<memory>' }, rows, '</memory>');
 }
 
-function geneRow(line: GeneLine): string[] {
+/**
+ * One gene's lines. The head line carries the id; its body lines keep the same `refId` so a
+ * character range can cover the whole entry instead of only its first line.
+ */
+function geneRow(line: GeneLine): EnvelopeLine[] {
   const trigger = line.trigger ? ` — when: ${escapeFence(singleLine(line.trigger))}` : '';
   const head = `[${line.id}] ${line.type} · ${escapeFence(singleLine(line.name))}${trigger}`;
-  if (line.body === null) return [head];
+  if (line.body === null) return [{ kind: 'gene', refId: line.id, text: head }];
   const body = escapeFence(line.body)
     .split(/\r?\n/)
     .map((row) => `  ${row.trimEnd()}`);
-  return [head, ...body];
+  const headLine: EnvelopeLine = { kind: 'gene', refId: line.id, text: head };
+  return [headLine, ...body.map((text): EnvelopeLine => ({ kind: 'gene', refId: line.id, text }))];
 }
 
-function geneSection(lines: readonly GeneLine[]): string[] {
-  if (lines.length === 0) return [];
-  return ['<gene_context>', ...lines.flatMap(geneRow), '</gene_context>'];
+function geneSection(lines: readonly GeneLine[]): EnvelopeLine[] {
+  const rows = lines.flatMap(geneRow);
+  return tagged('gene', { text: '<gene_context>' }, rows, '</gene_context>');
 }
 
-function reviewSection(review: ReviewLine | null): string[] {
+function reviewSection(review: ReviewLine | null): EnvelopeLine[] {
   if (!review) return [];
   const label = escapeFence(singleLine(review.label)).replace(/"/g, "'");
   return [
-    `<agent_review turn="${Math.trunc(review.turn)}" model="${label}">`,
-    escapeFence(review.text),
-    '</agent_review>',
+    {
+      kind: 'review',
+      refId: null,
+      text: `<agent_review turn="${Math.trunc(review.turn)}" model="${label}">`,
+    },
+    { kind: 'review', refId: null, text: escapeFence(review.text) },
+    { kind: 'review', refId: null, text: '</agent_review>' },
   ];
 }
 
@@ -173,15 +229,20 @@ function capabilityRules(block: CapabilityBlock | null | undefined): string {
   return block.version === CAPABILITY_CARD_VERSION_DIRECTIVE ? CAPABILITY_RULES_V2 : CAPABILITY_RULES;
 }
 
-function skillSection(lines: readonly SkillLine[] | undefined): string[] {
+function skillSection(lines: readonly SkillLine[] | undefined): EnvelopeLine[] {
   if (!lines || lines.length === 0) return [];
-  return [`<aragon_skills v="${SKILL_CARD_VERSION}">`, ...lines.map((line) => line.text), '</aragon_skills>'];
+  const rows = lines.map((line) => ({ kind: 'skill' as const, refId: line.id, text: line.text }));
+  return tagged('skill', { text: `<aragon_skills v="${SKILL_CARD_VERSION}">` }, rows, '</aragon_skills>');
 }
 
-function capabilitySection(block: CapabilityBlock | null | undefined): string[] {
+function capabilitySection(block: CapabilityBlock | null | undefined): EnvelopeLine[] {
   if (!block) return [];
   const open = `<aragon_capabilities v="${block.version}" mode="${block.mode}">`;
-  return [open, block.text, '</aragon_capabilities>'];
+  return [
+    { kind: 'capability', refId: null, text: open },
+    { kind: 'capability', refId: null, text: block.text },
+    { kind: 'capability', refId: null, text: '</aragon_capabilities>' },
+  ];
 }
 
 /**
@@ -189,9 +250,21 @@ function capabilitySection(block: CapabilityBlock | null | undefined): string[] 
  * four older segment orders keep their exact bytes. The form is read off the line itself: an
  * empty `instruction` is the compact form, which is the only thing that differs.
  */
-function graphSection(line: GraphLine | null | undefined): string[] {
+function graphSection(line: GraphLine | null | undefined): EnvelopeLine[] {
   if (!line) return [];
-  return [renderGraphLine(line, line.instruction.length > 0 ? 'full' : 'compact')];
+  return [
+    {
+      kind: 'graph',
+      refId: line.nodeId,
+      text: renderGraphLine(line, line.instruction.length > 0 ? 'full' : 'compact'),
+    },
+  ];
+}
+
+function noticeSection(notice: string | null): EnvelopeLine[] {
+  if (!notice) return [];
+  const text = `<agent_notice>${escapeFence(singleLine(notice))}</agent_notice>`;
+  return [{ kind: 'notice', refId: null, text }];
 }
 
 /**
@@ -218,8 +291,13 @@ function legacyVersion(org: boolean, cap: boolean, skill: boolean): string {
   return skill ? AGENT_BLOCK_VERSION_SKILL : AGENT_BLOCK_VERSION;
 }
 
-/** Render the envelope, or `null` when there is nothing to say (no empty envelope is ever sent). */
-export function renderEnvelope(content: BlockContent): string | null {
+/**
+ * Every line of the envelope, in injection order, or `null` when there is nothing to say.
+ *
+ * This is the single source of truth for what the model is given: the forensics panel reads
+ * these lines (spec §5.4), and `renderEnvelope()` below is nothing but `join('\n')` over them.
+ */
+export function renderEnvelopeLines(content: BlockContent): EnvelopeLine[] | null {
   const guidance = content.guidance ?? [];
   const body = [
     ...guidanceSection(guidance),
@@ -229,7 +307,7 @@ export function renderEnvelope(content: BlockContent): string | null {
     ...capabilitySection(content.capability),
     ...skillSection(content.skills),
     ...graphSection(content.graph),
-    ...(content.notice ? [`<agent_notice>${escapeFence(singleLine(content.notice))}</agent_notice>`] : []),
+    ...noticeSection(content.notice),
   ];
   if (body.length === 0) return null;
   const hasCapability = Boolean(content.capability);
@@ -251,5 +329,16 @@ export function renderEnvelope(content: BlockContent): string | null {
     skill: hasSkills,
     graph: hasGraph,
   });
-  return [`<aragon_agent v="${version}">`, rules, ...body, '</aragon_agent>'].join('\n');
+  return [
+    { kind: 'rules', refId: null, text: `<aragon_agent v="${version}">` },
+    { kind: 'rules', refId: null, text: rules },
+    ...body,
+    { kind: 'rules', refId: null, text: '</aragon_agent>' },
+  ];
+}
+
+/** Render the envelope, or `null` when there is nothing to say (no empty envelope is ever sent). */
+export function renderEnvelope(content: BlockContent): string | null {
+  const lines = renderEnvelopeLines(content);
+  return lines === null ? null : lines.map((line) => line.text).join('\n');
 }

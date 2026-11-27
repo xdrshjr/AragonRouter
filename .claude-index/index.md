@@ -30,9 +30,9 @@
 - **核心定位:** 把 Anthropic 与 OpenAI 两种协议的请求收敛到同一个自托管网关；上游凭证 AES-256-GCM 加密入库、客户端只见 `ar-` Key、用量与转发日志落 SQLite。内置**账号体系**（游客 / member / admin 三角色）、**数据库行会话**、**用户档位 → 模型授权矩阵**，以及 **模型路由（虚拟模型 / 聚合模型）**：客户端发一个对外模型名，网关按策略从目标池里挑「provider + 上游真实模型名」。另有与 LLM **平行**的 **AI 媒体能力面**（C-MEDIA，`src/lib/media/`）：图片 / 视频 / 语音生成与图片 / 视频 / 音效检索，自带上游实例、凭证池、日配额、异步任务与资产库，**复用**账号、档位、`ar-` Key、机场出网、`request_logs` 与加密；LLM 一侧的转发路径没有被改写。
 - **明确不做:** 多租户、多实例共享同一份数据、跨协议互转（协议转换）、操作人审计。**模型名映射已不再是「不做」项** —— 它由 C-ROUTE-CORE 提供（对外模型名 → 上游真实模型名）。详见 `README.md` §13（与 §9 的模型路由章节）。媒体面的不做项（视频合成 / 剪辑、`custom-http` 上游、价格表、ASR 与声音复刻）见 `README.md` §16.10。
 
-> 文档规模：`README.md` 3356 行（换行符口径）、`docs/plans/**` 存放各轮设计与评审记录；行数与本文件一样按 `wc -l` 口径登记。
+> 文档规模：`README.md` 3483 行（换行符口径）、`docs/plans/**` 存放各轮设计与评审记录；行数与本文件一样按 `wc -l` 口径登记。
 
-## Data Model（`src/lib/db.ts` 的 66 张表：22 张网关 / 账号 / 路由 / 机场表 + 10 张 AI 媒体表 + 1 张 Skill 安装票据表 + 12 张 Agent 层表（含四期的 `agent_capability_daily`）+ 5 张订阅与计费表 + 8 张平台技能库表（`platform_skills` / `skill_revisions` / `skill_files` / `skill_events` / `skill_share_links` / `skill_import_jobs` / `skill_usage_daily` / `skill_fetch_events`，见「平台技能库」）；DDL 纯模块由 db.ts 幂等初始化）
+## Data Model（`src/lib/db.ts` 的 69 张表：22 张网关 / 账号 / 路由 / 机场表 + 10 张 AI 媒体表 + 1 张 Skill 安装票据表 + 12 张 Agent 层表（含四期的 `agent_capability_daily`）+ 5 张订阅与计费表 + 8 张平台技能库表（`platform_skills` / `skill_revisions` / `skill_files` / `skill_events` / `skill_share_links` / `skill_import_jobs` / `skill_usage_daily` / `skill_fetch_events`，见「平台技能库」）；DDL 纯模块由 db.ts 幂等初始化）
 
 | 表 | 作用 |
 |----|------|
@@ -50,7 +50,7 @@
 | `model_route_cursor` | 轮转状态：主键 `(route_id, protocol)`、`cursor`、`state`（加权状态 JSON） |
 | `api_keys` | 客户端 Key：`key_prefix`、`key_hash`(sha256)、`name`、`owner_user_id`(NULL=系统级)、`revoked_at`、`last_used_at` |
 | `providers` | 上游：`base_url`、`protocol`、AES-256-GCM 加密的 `api_key_*`、`enabled`、排序 |
-| `request_logs` | 每次转发一行：`status`、`model`、`path`、`protocol`、`api_key_id`、耗时、token 用量，以及 C-RELAY-LOG 的 `route_id` / `route_model` / `upstream_model` / `attempts`（四列均可空，非路由请求为 NULL）、凭证池的 `credential_id` / `credential_attempts`，以及 C-EGRESS 的 `egress_airport_id` / `egress_node_id` / `egress_node_name` / `egress_attempts`（四列无默认值：NULL 就是「直连 / 没有这个概念」，不是哨兵字符串），以及第三轮的 `capability_units`（该次调用最终消耗的配额单位，可空，只被 `SUM`，日志列表与成员接口不暴露；旧行为 NULL），以及 AI 媒体面的五个可空列 `capability` / `capability_provider_id` / `job_id` / `asset_id` / `user_id`（NULL = 这不是媒体调用；媒体行 `protocol='media'`、token 两列为 NULL）。以及 Agent 层的 `agent_applied`（本次请求携带的加持，如 `r1g2m3`，可空，只被展示不被聚合；NULL = 没有加持），以及媒体诊断列 `error_detail`（失败句子：上游答过是 `HTTP <status>: …`，没答过是 `no HTTP answer: … connect ETIMEDOUT <ip>:443`；`error` 列仍是可枚举失败码，UI 过滤与错误码表依赖它）。**共 31 列**：13 个基础列 + 路由 4 + 凭证池 2 + 出网 4 + 媒体 6 + Agent 1 + 诊断 1 |
+| `request_logs` | 每次转发一行：`status`、`model`、`path`、`protocol`、`api_key_id`、耗时、token 用量，以及 C-RELAY-LOG 的 `route_id` / `route_model` / `upstream_model` / `attempts`（四列均可空，非路由请求为 NULL）、凭证池的 `credential_id` / `credential_attempts`，以及 C-EGRESS 的 `egress_airport_id` / `egress_node_id` / `egress_node_name` / `egress_attempts`（四列无默认值：NULL 就是「直连 / 没有这个概念」，不是哨兵字符串），以及第三轮的 `capability_units`（该次调用最终消耗的配额单位，可空，只被 `SUM`，日志列表与成员接口不暴露；旧行为 NULL），以及 AI 媒体面的五个可空列 `capability` / `capability_provider_id` / `job_id` / `asset_id` / `user_id`（NULL = 这不是媒体调用；媒体行 `protocol='media'`、token 两列为 NULL）。以及 Agent 层的 `agent_applied`（本次请求携带的加持，如 `r1g2m3`，可空，只被展示不被聚合；NULL = 没有加持），以及媒体诊断列 `error_detail`（失败句子：上游答过是 `HTTP <status>: …`，没答过是 `no HTTP answer: … connect ETIMEDOUT <ip>:443`；`error` 列仍是可枚举失败码，UI 过滤与错误码表依赖它）。**共 32 列**：13 个基础列 + 路由 4 + 凭证池 2 + 出网 4 + 媒体 6 + Agent 1 + 诊断 1 + 取证 1（`trace_id`，NULL = 未采集） |
 | `agent_model_policies` | 逐对外模型名的三开关（`reflection` / `gene` / `memory`）+ 可选的快速模型覆盖 / 评审节奏 / 关注点；主键 `model_id_lower`，**刻意无外键**（路由被删后行仍在，界面标 orphan） |
 | `agent_tier_grants` | 功能 × 档位矩阵，主键 `(feature, tier)`，缺行 = 允许 |
 | `agent_user_prefs` | 每用户偏好（总开关、三项使用、两个学习模式、`explicit_commands`、`disabled_by_admin`、`onboarded_at`）；没有行 = 默认值，不为每个用户预建行；`onboarded_at` 为空且两个学习列为空 = 学习恒为 off |
@@ -100,6 +100,9 @@
 | `graph_events` | 审计流，**故意无外键**：`workflow_id` / `run_id` / `node_id` 均可空、`kind`(created / updated / published / archived / nominated / triggered / injected / advanced / completed / abandoned / stuck / run_capped / advance_error / plan_applied)、`detail`（已裁剪 JSON，只放分数与 id）、`actor`、`at`；保留 180 天 |
 | `graph_plan_jobs` | 自动规划任务：`intent`(≤2000)、`status`(queued / running / succeeded / failed / cancelled)、`draft_json`（**已校验的干净草稿**，不落 `graph_workflows`）、`model_label`、`prompt_tokens` / `completion_tokens`、`error_code` / `error_message`、`applied_workflow_id`（无外键）；30 天留存 |
 | `graph_usage_daily` | 主键 `(day, workflow_id, source)`：`nominated` / `triggered` / `injected` / `advanced` / `completed` / `abandoned` / `unmet`；**没有 `user_id`、没有会话键**，擦除用户数据不触碰它，180 天保留 |
+| `request_traces` | C-TRACE 请求取证头：一行一次入站请求（`trace_id` 32 hex 主键、`request_log_id`（**无外键**）、`capture_mode` meta/full、`capture_state` open/closed/partial/aborted/failed、`span_count` / `agent_run_count`、`request_bytes` / `response_bytes` / `stored_body_bytes`、`redaction_hits` / `redaction_version`、`agent_applied`、`conversation_key` / `turn`、`expires_at`）；索引 `created` / `log` / `expiry` / `user`，一个外键都没有 —— 取证要比被取证的对象活得久 |
+| `request_trace_spans` | 主键 `(trace_id, seq)`：`stage`（11 个阶段，CHECK 由 `TRACE_STAGES` 生成）、`kind`、`outcome`（ok/skipped/failed/truncated/aborted/denied）、`started_at` / `ended_at` / `latency_ms`、`attempt`、`provider_id` / `credential_id` / `egress_node_id`、`run_id`（回跳 `agent_runs`）、`detail_json`（只放 id、计数、分数，永不存对话正文）、`body_count` |
+| `request_trace_bodies` | 主键 `(trace_id, seq, role, part)`：`role` 十种（request / request_rewritten / injection / response / response_tail / fast_request / fast_response / review_prompt / review_reply / plan_draft）、`encoding` utf8 或 gzip+base64、`bytes` 与 `sha256` 描述**脱敏后全文**（先脱敏 → 再摘要 → 后截断）、`content` 可能已截断 |
 | `skill_fetch_events` | 第三轮归因痕迹：一次 L2 拉全文一行（`at` / `skill_id` / `api_key_id` / `etag_hit`），**无外键、无 user_id**，3 天 TTL，只为把「卡片送达后有没有被摊开」算得出来 |
 
 
@@ -577,7 +580,7 @@ Entry: `scripts/start-dev.ps1`
 | providers/repository.ts | 上游实例读取与两个小写入（最近探针 / 实测结果）；行保持 snake_case，响应由 `view.ts` 生成 |
 | providers/validation.ts | 管理员输入的边界校验（名称、`base_url` SSRF、超时、轮换策略、位置），失败一律 `ProviderValidationError` |
 
-### src/app/api/（232 个路由处理器）
+### src/app/api/（238 个路由处理器）
 | File | Description |
 |------|-------------|
 | v1/messages/route.ts | Anthropic 协议转发入口（客户端 Key 鉴权 → 档位准入 → `relay`，命中路由时走目标池） |
@@ -672,7 +675,7 @@ Entry: `scripts/start-dev.ps1`
 | admin/nodes/ids/route.ts | C-EGRESS：按当前筛选取全部匹配 id（`{ids,total,truncated}`，筛选与列表同一 helper；超过 5000 用 `truncated` 明说） |
 | admin/egress/status/route.ts | C-EGRESS：出网引擎只读状态（当前引擎、core 的 pid / 版本 / lane 表、探测目标、可拨与不可拨节点数；停着的 core 是状态不是错误） |
 | admin/egress/restart/route.ts | C-EGRESS：重启可选的 mihomo core（`{reason?}` 只接受字符串并进日志；未配置 core → 409） |
-| admin/logs/route.ts | 日志 keyset 分页 + 多维过滤 |
+| admin/traces/[traceId]/bodies/route.ts` · `admin/traces/[traceId]/reveal/route.ts` · `admin/traces/[traceId]/route.ts` · `admin/traces/route.ts` · `admin/traces/stats/route.ts` · `admin/logs/[id]/trace/route.ts` · `admin/logs/route.ts | 日志 keyset 分页 + 多维过滤 |
 | admin/stats/route.ts | 用量聚合（`range` 白名单） |
 | v1/capabilities/route.ts | C-MEDIA：六个能力对这个调用者的样子（开关、可用性、表单 `limits`、自己的配额），绝不含上游或凭证信息 |
 | v1/media/_shared.ts | C-MEDIA 客户侧共享管线（下划线开头，Next 不当路由）：`withMediaCaller`（唯一调用者鉴权入口）、`readMediaBody`（自带上限的 JSON 读取）、`respondToMediaError`（错误类 → 状态 + 稳定 `code` 的一张表）、`handleSearchRequest` |
@@ -854,7 +857,7 @@ Entry: `scripts/start-dev.ps1`
 
 ### src/components/console/api/（唯一 HTTP 客户端，39 个文件，C-TRIVIAL-EXPORTS）
 
-每个文件的行数（换行符口径，与 `config.md` 同一口径，`tests/users-admin-ui/readme-contract.test.ts` 会复算）：`admin`(414) · `agent`(340) · `agent-feedback`(21) · `agent-shapes`(405) · `airports`(267) · `airports-shapes`(328) · `alerts`(77) · `auth`(128) · `barrel`(622) · `billing`(171) · `billing-admin`(318) · `billing-admin-shapes`(449) · `billing-readers`(54) · `billing-shapes`(395) · `capability`(288) · `capability-media`(121) · `capability-media-shapes`(192) · `capability-pool-shapes`(232) · `capability-query`(32) · `capability-shapes`(270) · `credential-ops`(261) · `credentials`(483) · `guidance`(211) · `graph`(289) · `graph-shapes`(299) · `intelligence`(242) · `intelligence-capability`(212) · `intelligence-effect`(97) · `intelligence-probe`(28) · `intelligence-shapes`(463) · `intelligence-user-shapes`(116) · `me`(324) · `media`(183) · `media-shapes`(342) · `media-types`(128) · `routes`(253) · `shapes`(40) · `skill-install`(78) · `skills`(589) · `skills-shapes`(815) · `transport`(441)。其中 `barrel` 即 `index.ts`。
+每个文件的行数（换行符口径，与 `config.md` 同一口径，`tests/users-admin-ui/readme-contract.test.ts` 会复算）：`admin`(414) · `agent`(340) · `agent-feedback`(21) · `agent-shapes`(405) · `airports`(267) · `airports-shapes`(328) · `alerts`(77) · `auth`(128) · `barrel`(622) · `billing`(171) · `billing-admin`(318) · `billing-admin-shapes`(449) · `billing-readers`(54) · `billing-shapes`(395) · `capability`(288) · `capability-media`(121) · `capability-media-shapes`(192) · `capability-pool-shapes`(232) · `capability-query`(32) · `capability-shapes`(270) · `credential-ops`(261) · `credentials`(483) · `guidance`(211) · `graph`(289) · `graph-shapes`(299) · `intelligence`(242) · `intelligence-capability`(212) · `intelligence-effect`(97) · `intelligence-probe`(28) · `intelligence-shapes`(463) · `intelligence-user-shapes`(116) · `me`(324) · `media`(183) · `media-shapes`(342) · `media-types`(128) · `routes`(253) · `shapes`(40) · `skill-install`(78) · `skills`(589) · `skills-shapes`(815) · `transport`(441)。其中 `barrel` 即 `index.ts`。：`admin`(414) · `agent-feedback`(21) · `agent-shapes`(405) · `agent`(340) · `airports-shapes`(328) · `airports`(267) · `alerts`(77) · `auth`(128) · `billing-admin-shapes`(449) · `billing-admin`(318) · `billing-readers`(54) · `billing-shapes`(395) · `billing`(171) · `capability-media-shapes`(192) · `capability-media`(121) · `capability-pool-shapes`(232) · `capability-query`(32) · `capability-shapes`(270) · `capability`(288) · `credential-ops`(261) · `credentials`(483) · `graph-shapes`(299) · `graph`(289) · `guidance`(211) · `barrel`(659) · `intelligence-capability`(212) · `intelligence-effect`(97) · `intelligence-probe`(28) · `intelligence-shapes`(463) · `intelligence-user-shapes`(116) · `intelligence`(242) · `me`(324) · `media-shapes`(342) · `media-types`(128) · `media`(183) · `routes`(253) · `shapes`(40) · `skill-install`(78) · `skills-shapes`(815) · `skills`(589) · `trace-shapes`(270) · `trace`(112) · `transport`(441)。其中 `barrel` 即 `index.ts`。
 
 | File | Description |
 |------|-------------|

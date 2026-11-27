@@ -137,6 +137,21 @@ export interface RequestLogPublic {
    * A member's own log carries the code and never this field.
    */
   errorDetail?: string | null;
+  /**
+   * C-TRACE: the forensic trace of this request, admin console only.
+   *
+   * Absent (not `null`) when the request was not captured, so the row's forensics entry
+   * appears exactly when evidence exists - and a server that predates the feature keeps
+   * rendering exactly as it did.
+   */
+  traceId?: string;
+  /**
+   * Member console only (AC-20): evidence exists for this request.
+   *
+   * A boolean on purpose. The member page can say "the full evidence is visible to an
+   * administrator only" without ever receiving the id, or any fragment of it.
+   */
+  traceAvailable?: boolean;
 }
 
 /** C7: supported dashboard windows. */

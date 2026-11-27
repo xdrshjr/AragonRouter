@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS agent_model_policies (
   focus TEXT CHECK (focus IS NULL OR length(focus) <= 500),
   placement TEXT CHECK (placement IS NULL OR placement IN ('tail', 'system')),
   note TEXT NOT NULL DEFAULT '',
+  -- C-TRACE: per-model capture override; NULL and 'inherit' both mean the global mode.
+  trace_capture TEXT CHECK (trace_capture IS NULL OR trace_capture IN ('inherit', 'off', 'meta', 'full')),
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -149,7 +151,11 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   conversation_key TEXT,
   turn INTEGER,
   detail_json TEXT NOT NULL DEFAULT '{}',
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  -- C-TRACE: the request's forensic trace and the seq of this run's main span. No foreign
+  -- key: evidence has to outlive the activity row it describes (spec §6.2).
+  trace_id TEXT,
+  trace_seq INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_agent_runs_user ON agent_runs (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_created ON agent_runs (created_at DESC);
@@ -259,6 +265,24 @@ export const AGENT_ADDITIVE_COLUMNS: readonly AgentAdditiveColumn[] = [
     column: 'graph_use',
     definition: 'graph_use INTEGER NOT NULL DEFAULT 1 CHECK (graph_use IN (0, 1))',
   },
+  // C-TRACE: the request's forensic trace, and the seq of this run's main span. No
+  // foreign key: evidence must outlive the object it describes (spec §6.2).
+  { table: 'agent_runs', column: 'trace_id', definition: 'trace_id TEXT' },
+  {
+    // The smallest `seq` among the run's spans: one stable anchor per activity row.
+    table: 'agent_runs',
+    column: 'trace_seq',
+    definition: 'trace_seq INTEGER',
+  },
+  {
+    // Per-model capture override; NULL and 'inherit' both mean "use the global mode".
+    // Written in both places, exactly like `skill_use` / `graph_use` above.
+    table: 'agent_model_policies',
+    column: 'trace_capture',
+    definition:
+      "trace_capture TEXT CHECK (trace_capture IS NULL OR " +
+      "trace_capture IN ('inherit', 'off', 'meta', 'full'))",
+  },
   // Efficacy round (spec E §4.5.3): same two-place discipline as every row above.
   { table: 'agent_genes', column: 'promoted_skill_id', definition: 'promoted_skill_id TEXT' },
 ];
@@ -273,6 +297,11 @@ export const AGENT_ADDITIVE_COLUMNS: readonly AgentAdditiveColumn[] = [
  * proves it builds an old one.
  */
 export const AGENT_ADDITIVE_COLUMN_INDEXES: readonly { table: string; sql: string }[] = [
+  {
+    // Spec §6.2: reaching a run's evidence is `WHERE trace_id = ? AND trace_seq = ?`.
+    table: 'agent_runs',
+    sql: 'CREATE INDEX IF NOT EXISTS idx_agent_runs_trace ON agent_runs (trace_id, trace_seq)',
+  },
   {
     // The detail DTO resolves "which gene produced this skill" once per read.
     table: 'agent_genes',

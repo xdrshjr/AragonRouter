@@ -383,7 +383,17 @@ export type AgentAuditAction =
   | 'guidance_create'
   | 'guidance_update'
   | 'guidance_delete'
-  | 'guidance_import';
+  | 'guidance_import'
+  /**
+   * C-TRACE: an administrator opened the stored text of one request.
+   *
+   * A distinct action rather than a reuse of `content_reveal`: that one counts reveals of a
+   * member's gene / memory bodies, and folding trace views into it would corrupt the existing
+   * "last reveal" reading (spec §9.3).
+   */
+  | 'trace_reveal'
+  /** C-TRACE: an administrator erased a trace on compliance grounds (spec §9.4). */
+  | 'trace_erase';
 
 export type { CapabilityId } from '@/lib/media/types';
 export type { Protocol };

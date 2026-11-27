@@ -11,6 +11,7 @@ export const dynamic = 'force-dynamic';
  * `status`, `model` (plus optional `protocol`, `path`, `apiKeyId`, `egressAirportId`,
  * `egressNodeId`). The media plane adds `capability` (one of the six capability ids; anything
  * else is a `400`) and `userId` (rows logged for that account, whichever way it called).
+ * C-TRACE adds `traceId`, the exact filter behind the forensics entry point.
  */
 export async function GET(request: Request): Promise<Response> {
   return withAdmin(request, () => {
@@ -37,6 +38,8 @@ export async function GET(request: Request): Promise<Response> {
       egressNodeId: url.searchParams.get('egressNodeId'),
       capability,
       userId: url.searchParams.get('userId'),
+      // C-TRACE: "which log row owns this trace" - the reverse of the column on every row.
+      traceId: url.searchParams.get('traceId'),
       includeCredentials: true,
     });
     return okList(result.data, result.nextCursor);

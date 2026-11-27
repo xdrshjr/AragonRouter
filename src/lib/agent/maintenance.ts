@@ -26,6 +26,7 @@ import { pruneAllRevisions as pruneGraphRevisions } from '@/lib/agent/graph/revi
 import { pruneGraphUsage } from '@/lib/agent/graph/usage';
 import { prunePlanJobs } from '@/lib/agent/graph/plan-jobs';
 import { pruneGraphRuns } from '@/lib/agent/graph/runner';
+import { closeStaleTraces, pruneTraces } from '@/lib/trace/store';
 
 const BEAT_MS = 10 * 60_000;
 
@@ -60,6 +61,9 @@ export interface BeatResult {
   graphUsagePruned: number;
   graphPlanJobsPruned: number;
   graphRunsPruned: number;
+  /* ---- request forensics (spec §6.4 / AC-21): expired traces and crash-orphaned rows ---- */
+  tracesPruned: number;
+  tracesClosedStale: number;
 }
 
 /**
@@ -111,6 +115,11 @@ export function runMaintenanceBeat(now: number = Date.now()): BeatResult {
     graphUsagePruned: safely('graph usage prune', 0, () => pruneGraphUsage(GRAPH_LIMITS.usageRetentionDays, now)),
     graphPlanJobsPruned: safely('graph plan job prune', 0, () => prunePlanJobs(GRAPH_LIMITS.planJobRetentionDays, now)),
     graphRunsPruned: safely('graph run prune', 0, () => pruneGraphRuns(config.retention.runsDays, now)),
+    // Expiry is per row (`expires_at`), batched 500 at a time so a beat never holds the
+    // write lock long enough to stall live requests.
+    tracesPruned: safely('trace prune', 0, () => pruneTraces(now)),
+    // A row still `open` an hour later means the process died mid-capture (spec RV-14).
+    tracesClosedStale: safely('trace stale close', 0, () => closeStaleTraces(now)),
     genes: runGeneMaintenance(now, {
       perUserCap: config.gene.perUserCap,
       staleDays: config.gene.staleDays,

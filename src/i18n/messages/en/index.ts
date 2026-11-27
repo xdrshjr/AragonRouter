@@ -25,6 +25,7 @@ import { nav } from '@/i18n/messages/en/nav';
 import { overview } from '@/i18n/messages/en/overview';
 import { skill } from '@/i18n/messages/en/skill';
 import { shell } from '@/i18n/messages/en/shell';
+import { trace } from '@/i18n/messages/en/trace';
 
 export const en = {
   ...common,
@@ -47,6 +48,7 @@ export const en = {
   ...landing,
   ...skill,
   ...graph,
+  ...trace,
 };
 
 /** Every key the console can translate. Chinese must define exactly the same set. */

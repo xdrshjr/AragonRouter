@@ -646,3 +646,82 @@ export function getMediaProbeThrottleMs(): number {
 export function getMediaJobsMode(): 'on' | 'off' {
   return readToggle('MEDIA_JOBS', 'on');
 }
+
+/* ------------------------------------------------------------------ *
+ * C-TRACE: request forensics (spec §6.4, RV-10).
+ *
+ * Seven variables, one accessor each, every value clamped here and nowhere else
+ * (`CLAUDE.md` §五: validate external input once, at the boundary). A typo degrades to the
+ * documented default with a single warning per process, instead of an unbounded column or a
+ * capture mode that silently stops collecting evidence.
+ * ------------------------------------------------------------------ */
+
+/** Names already warned about, so an unusable `.env.local` does not print on every request. */
+const warnedTraceVariables = new Set<string>();
+
+function warnTraceOnce(name: string, raw: string | undefined, fallback: string): void {
+  if (warnedTraceVariables.has(name)) return;
+  warnedTraceVariables.add(name);
+  console.warn(
+    `[trace] ${name}=${JSON.stringify(raw ?? '')} is not usable; falling back to ${fallback}.`,
+  );
+}
+
+export const DEFAULT_TRACE_RETENTION_DAYS = 7;
+export const DEFAULT_TRACE_CAPTURE_MODE = 'full';
+export const DEFAULT_TRACE_SAMPLE_PERCENT = 100;
+export const DEFAULT_TRACE_BODY_MAX_BYTES = 65_536;
+export const DEFAULT_TRACE_TOTAL_MAX_BYTES = 262_144;
+export const DEFAULT_TRACE_INLINE_BODY_BYTES = 4_096;
+export const DEFAULT_TRACE_MAX_SPANS = 200;
+
+/**
+ * How many days a trace and its evidence survive (1-365).
+ *
+ * Written into `request_traces.expires_at` at capture time, never evaluated at read time:
+ * lowering this value must not resurrect a trace another beat already deleted.
+ */
+export function getTraceRetentionDays(): number {
+  return readBoundedInteger('TRACE_RETENTION_DAYS', DEFAULT_TRACE_RETENTION_DAYS, 1, 365);
+}
+
+/**
+ * `off` / `meta` / `full`. An unusable value falls back to `full` with one warning: silently
+ * switching evidence collection off is the worse failure mode of the two.
+ */
+export function getTraceCaptureMode(): 'off' | 'meta' | 'full' {
+  const raw = readRaw('TRACE_CAPTURE_MODE')?.toLowerCase();
+  if (raw === 'off' || raw === 'meta' || raw === 'full') return raw;
+  if (raw !== undefined) warnTraceOnce('TRACE_CAPTURE_MODE', raw, DEFAULT_TRACE_CAPTURE_MODE);
+  return DEFAULT_TRACE_CAPTURE_MODE;
+}
+
+/** Integer percentage 0-100; `0` disables capture for every request (spec §5.3). */
+export function getTraceSamplePercent(): number {
+  return readBoundedInteger('TRACE_SAMPLE_PERCENT', DEFAULT_TRACE_SAMPLE_PERCENT, 0, 100);
+}
+
+/** Ceiling for one body after redaction; the tail is dropped and the row marked truncated. */
+export function getTraceBodyMaxBytes(): number {
+  return readBoundedInteger('TRACE_BODY_MAX_BYTES', DEFAULT_TRACE_BODY_MAX_BYTES, 4_096, 1_048_576);
+}
+
+/** Total body budget of one trace (RV-10 renamed it from the doubled `TRACE_TRACE_`). */
+export function getTraceTotalMaxBytes(): number {
+  return readBoundedInteger('TRACE_TOTAL_MAX_BYTES', DEFAULT_TRACE_TOTAL_MAX_BYTES, 65_536, 4_194_304);
+}
+
+/** Bodies over this size are gzipped before base64; `0` compresses everything. */
+export function getTraceInlineBodyBytes(): number {
+  return readBoundedInteger('TRACE_INLINE_BODY_BYTES', DEFAULT_TRACE_INLINE_BODY_BYTES, 0, 1_048_576);
+}
+
+/** Defensive ceiling on spans per trace, so a pathological retry chain cannot fill the table. */
+export function getTraceMaxSpans(): number {
+  return readBoundedInteger('TRACE_MAX_SPANS', DEFAULT_TRACE_MAX_SPANS, 20, 1_000);
+}
+
+/** Test hook: forget which variables already warned. */
+export function resetTraceWarningsForTests(): void {
+  warnedTraceVariables.clear();
+}

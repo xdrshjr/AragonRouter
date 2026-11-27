@@ -21,6 +21,8 @@ import {
   type PoolOutcome,
 } from '@/lib/provider-credentials';
 import { ERROR_PREVIEW_LIMIT, modelFromBody } from '@/lib/relay-body';
+import { recordRoutePlan, recordUpstreamAttempt } from '@/lib/trace/capture';
+import type { TraceRecorder } from '@/lib/trace/recorder';
 import type { RelayResult } from '@/lib/relay-types';
 import type { Protocol } from '@/lib/types';
 import {
@@ -74,6 +76,8 @@ export interface RouteRelayContext {
   startedAt: number;
   /** Agent layer augmentations this request carries (`r1g2m3`); stamped on every log row. */
   agentApplied?: string | null;
+  /** C-TRACE: the request's collector; the shared no-op when it is not captured. */
+  trace?: TraceRecorder | null;
 }
 
 /** Which pool credential answered a target, and how many upstream calls it took. */
@@ -140,6 +144,7 @@ function routeLogDraft(
     upstreamModel: target ? target.upstreamModelId : null,
     attempts,
     agentApplied: context.agentApplied ?? null,
+    traceId: context.trace?.traceId || null,
   };
 }
 
@@ -374,6 +379,13 @@ export async function relayThroughRoute(context: RouteRelayContext): Promise<Rel
   }
 
   const targets = routeAttemptTargets(selection);
+  // C-TRACE: what the routing kernel decided, before a single byte leaves the gateway.
+  recordRoutePlan(context.trace, {
+    strategy: context.route.strategy,
+    targetsConsidered: selection.candidates.length,
+    maxAttempts: selection.maxAttempts,
+    targets: targets.length,
+  });
   if (targets.length === 0) {
     // Every member disabled, gone or speaking the other protocol: the honest answer is
     // "this route cannot serve you", not an upstream error.
@@ -399,6 +411,27 @@ export async function relayThroughRoute(context: RouteRelayContext): Promise<Rel
     // it never removes a member, so a streak of client errors cannot take a route down.
     const label = outcome.kind === 'served' ? 'success' : 'failure';
     recordRouteAttempt(context.route.id, target.id, label);
+    // C-TRACE: one span per target attempt. `attempt` aligns it with `request_logs.attempts`,
+    // which is how one log row and N spans stay related without a second row (spec §5.7).
+    recordUpstreamAttempt(context.trace, {
+      attempt: attempts,
+      provider: { id: target.providerId, name: target.providerName },
+      status: outcome.kind === 'served' ? outcome.upstream.status : outcome.status,
+      retryable: outcome.kind === 'failed' ? outcome.retryable : false,
+      failure: outcome.kind === 'failed' ? outcome.message : null,
+      credentialId: outcome.credentialId,
+      egressNodeId: outcome.egressNodeId,
+      egressNode: outcome.egressNodeName,
+      upstreamModel: target.upstreamModelId,
+      payload: JSON.stringify(
+        rewriteRequestBody({
+          protocol: context.protocol,
+          body: context.body,
+          upstreamModelId: target.upstreamModelId,
+          systemPrompt: context.route.systemPrompt,
+        }),
+      ),
+    });
     if (outcome.kind === 'served') return routeServedResult(context, outcome, target, attempts);
     failure = outcome;
     failedTarget = target;

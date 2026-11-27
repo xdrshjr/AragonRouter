@@ -2,6 +2,7 @@ import { newId } from '@/lib/crypto';
 import { recordPlanTokens } from '@/lib/billing/token-metering';
 import { execute, queryAll, queryOne } from '@/lib/db';
 import type { Protocol, RequestLogProtocol, RequestLogPublic } from '@/lib/types';
+import { finishTrace } from '@/lib/trace/registry';
 
 const MODEL_MAX_LENGTH = 200;
 const PATH_MAX_LENGTH = 300;
@@ -83,6 +84,11 @@ export interface RequestLogInput {
   capabilityUnits?: number | null;
   /** Agent layer augmentations this request carried (`r1g2m3`); left out = none. */
   agentApplied?: string | null;
+  /**
+   * C-TRACE: the forensic trace of this request. Left out (or `null`) the column stays
+   * NULL, which the console reads as "not captured" - never as "nothing happened".
+   */
+  traceId?: string | null;
 }
 
 export interface RequestLogRow {
@@ -116,6 +122,8 @@ export interface RequestLogRow {
   egress_attempts?: number | null;
   /** Agent layer: augmentations this request carried (`r1g2m3`); `null` = none. */
   agent_applied?: string | null;
+  /** C-TRACE: the trace id of this request; `null` when the request was not captured. */
+  trace_id?: string | null;
   /** Media plane columns; `null` for relay rows and for rows older than the plane. */
   capability?: string | null;
   capability_provider_id?: string | null;
@@ -165,9 +173,9 @@ export function insertRequestLog(input: RequestLogInput): string {
        credential_id, credential_attempts,
        egress_airport_id, egress_node_id, egress_node_name, egress_attempts,
        capability, capability_provider_id, job_id, asset_id, user_id, capability_units,
-       agent_applied, error_detail)
+       agent_applied, error_detail, trace_id)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-             ?, ?, ?, ?, ?, ?, ?, ?)`,
+             ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       Math.trunc(createdAt),
@@ -200,6 +208,8 @@ export function insertRequestLog(input: RequestLogInput): string {
       optionalTokenCount(input.capabilityUnits),
       optionalText(input.agentApplied, AGENT_APPLIED_MAX_LENGTH),
       optionalText(input.errorDetail, ERROR_DETAIL_MAX_LENGTH),
+      // The trace id is a 32-hex value we minted ourselves: no clip, no normalisation.
+      input.traceId ?? null,
     ],
   );
   return id;
@@ -262,11 +272,30 @@ export interface RequestLogDiagnosticFields {
   errorDetail?: string;
 }
 
+/**
+ * C-TRACE: the trace id an administrator can open - admin console only.
+ *
+ * Absent (not `null`) when the request was not captured, exactly like the diagnostic
+ * sentence above: a list row must not grow a key on every pre-trace request, and AC-1
+ * spells out that "no trace" is a missing field rather than the string "null".
+ */
+export interface RequestLogTraceFields {
+  traceId?: string;
+  /**
+   * Member view (AC-20): evidence exists for this request. Never an id, never a fragment.
+   *
+   * Derived from `trace_id IS NOT NULL`; carrying any part of the id would let a member
+   * enumerate `/api/admin/traces/**` through their own log list.
+   */
+  traceAvailable?: boolean;
+}
+
 export type RequestLogDetail = RequestLogPublic &
   RequestLogRouteFields &
   RequestLogCredentialFields &
   RequestLogEgressFields &
-  RequestLogDiagnosticFields;
+  RequestLogDiagnosticFields &
+  RequestLogTraceFields;
 
 function toPublic(row: RequestLogRow): RequestLogDetail {
   const entry: RequestLogDetail = {
@@ -309,6 +338,8 @@ export interface ListLogsOptions {
   modelPrefix?: string | null;
   /** Opt-in substring match for `model` (C-ME-API); `model` alone stays exact. */
   modelContains?: string | null;
+  /** C-TRACE: only the row that owns this trace (admin console). */
+  traceId?: string | null;
   /** Admin only: attach the pool credential and egress columns to each row. */
   includeCredentials?: boolean;
   /** Admin only: only rows that left through this airport. */
@@ -318,6 +349,14 @@ export interface ListLogsOptions {
   protocol?: string | null;
   path?: string | null;
   apiKeyId?: string | null;
+  /**
+   * Member view only: attach `traceAvailable` to each row.
+   *
+   * A single boolean derived from `trace_id IS NOT NULL`, so the member page can say "the
+   * full evidence of this request is visible to an administrator only" without ever handing
+   * over the id - no prefix, no fragment, nothing enumerable (AC-20).
+   */
+  includeTraceAvailability?: boolean;
   /**
    * C-ME-API owner scope: only rows whose `api_key_id` is one of these ids.
    *
@@ -519,6 +558,11 @@ export function listRequestLogs(options: ListLogsOptions = {}): ListLogsResult {
     params.push(options.userId);
   }
 
+  if (options.traceId) {
+    conditions.push('trace_id = ?');
+    params.push(options.traceId);
+  }
+
   const scope = buildOwnerScopeFilter(options.apiKeyIds, options.ownerUserId);
   if (scope.condition) {
     conditions.push(scope.condition);
@@ -539,6 +583,10 @@ export function listRequestLogs(options: ListLogsOptions = {}): ListLogsResult {
     attachCredentialFields(page, data);
     attachEgressFields(page, data);
     attachDiagnosticFields(page, data);
+    attachTraceFields(page, data);
+  }
+  if (options.includeTraceAvailability) {
+    attachTraceAvailability(page, data);
   }
   return {
     data,
@@ -587,6 +635,21 @@ function attachDiagnosticFields(rows: RequestLogRow[], details: RequestLogDetail
   });
 }
 
+/**
+ * Add `traceId` to admin log rows that have one (AC-1).
+ *
+ * Same gate as the credential and egress columns: a member never learns that a forensic
+ * trail exists for their request (spec §9.2), and a row without a trace does not gain the
+ * key at all, which is how the console tells "not captured" from "captured empty".
+ */
+function attachTraceFields(rows: RequestLogRow[], details: RequestLogDetail[]): void {
+  rows.forEach((row, index) => {
+    const detail = details[index];
+    if (!detail || !row.trace_id) return;
+    detail.traceId = row.trace_id;
+  });
+}
+
 /** Add the egress columns to admin log rows; a member DTO never learns the topology. */
 function attachEgressFields(rows: RequestLogRow[], details: RequestLogDetail[]): void {
   rows.forEach((row, index) => {
@@ -599,6 +662,41 @@ function attachEgressFields(rows: RequestLogRow[], details: RequestLogDetail[]):
       row.egress_attempts === null || row.egress_attempts === undefined
         ? null
         : Number(row.egress_attempts);
+  });
+}
+
+/**
+ * C-TRACE: one log row by id, with the admin columns attached.
+ *
+ * Behind `GET /api/admin/logs/{id}/trace`, which exists because the list page cannot answer
+ * for a row it never listed (a bookmarked id, a console left open across a write). Returns
+ * `null` for an unknown id rather than throwing.
+ */
+export function getRequestLog(id: string): RequestLogDetail | null {
+  const row = queryOne<RequestLogRow>('SELECT * FROM request_logs WHERE id = ?', [id]);
+  if (!row) return null;
+  const detail = toPublic(row);
+  const rows = [row];
+  const details = [detail];
+  attachCredentialFields(rows, details);
+  attachEgressFields(rows, details);
+  attachDiagnosticFields(rows, details);
+  attachTraceFields(rows, details);
+  return detail;
+}
+
+/**
+ * Add the member-side `traceAvailable` boolean (AC-20).
+ *
+ * Deliberately a boolean and nothing else: the member learns *that* evidence exists, never
+ * which trace it belongs to. Carrying any part of the id would turn this flag into an
+ * enumeration oracle for `/api/admin/traces/**`.
+ */
+function attachTraceAvailability(rows: RequestLogRow[], details: RequestLogDetail[]): void {
+  rows.forEach((row, index) => {
+    const detail = details[index];
+    if (!detail) return;
+    detail.traceAvailable = Boolean(row.trace_id);
   });
 }
 
@@ -652,6 +750,8 @@ export interface RelayLogDraft {
   egressAttempts?: number | null;
   /** Agent layer augmentations this request carried; `null`/absent = none. */
   agentApplied?: string | null;
+  /** C-TRACE: the forensic trace of this request; `null`/absent = not captured. */
+  traceId?: string | null;
 }
 
 
@@ -670,6 +770,13 @@ export interface RelayLogBase {
   egressAttempts?: number | null;
   /** Agent layer augmentations this request carried; `null`/absent = none. */
   agentApplied?: string | null;
+  /**
+   * C-TRACE: the trace this request is captured under.
+   *
+   * On the *base* on purpose: `draftFor()` spreads it into every draft, so all 18 log
+   * call sites carry the trace without being touched (spec §5.1).
+   */
+  traceId?: string | null;
 }
 
 /**
@@ -694,8 +801,9 @@ export function draftFor(base: RelayLogBase, patch: Partial<RelayLogDraft>): Rel
 }
 
 export function persistLog(draft: RelayLogDraft): void {
+  let logId: string | null = null;
   try {
-    insertRequestLog({
+    logId = insertRequestLog({
       protocol: draft.protocol,
       path: draft.path,
       model: draft.model,
@@ -718,10 +826,16 @@ export function persistLog(draft: RelayLogDraft): void {
       egressNodeName: draft.egressNodeName,
       egressAttempts: draft.egressAttempts,
       agentApplied: draft.agentApplied,
+      traceId: draft.traceId ?? null,
     });
     recordPlanTokens(draft.apiKeyId, draft);
   } catch (error) {
     // Logging must never corrupt or delay the proxied response.
     console.error('[relay] unable to persist request log:', error);
   }
+  // The trace is closed whether or not the row was written: evidence and the billing
+  // record are independent, and the log row is the one that must never be lost (R-11).
+  // This is the ONLY close-out point - all 18 `persistLog()` call sites, plain, routed
+  // and every stream pump, pass through here (spec §5.7 RV-03).
+  finishTrace(draft.traceId ?? null, logId);
 }

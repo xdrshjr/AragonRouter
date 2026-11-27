@@ -107,9 +107,10 @@ describe('media schema migration', () => {
     expect(after.columns.filter((name) => name === 'capability')).toHaveLength(1);
   });
 
-  it('gives request_logs 31 columns: 23 older ones, 7 media ones and agent_applied', () => {
+  it('gives request_logs 32 columns: 23 older ones, 7 media ones, agent_applied and trace_id', () => {
     getDb(file);
-    expect(inspect().columns).toHaveLength(31);
+    // C-TRACE added `trace_id`; the count is pinned so a column cannot appear unnoticed.
+    expect(inspect().columns).toHaveLength(32);
   });
 
   it('adds error_detail to an old file so a media failure keeps its sentence', () => {

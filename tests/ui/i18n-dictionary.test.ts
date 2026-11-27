@@ -24,6 +24,11 @@ const NON_TRANSLATED_KEYS = new Set<string>([
   'shell.locale.toZh',
   'shell.locale.toEn',
   'meta.site.titleTemplate',
+  // C-TRACE: technical abbreviations, identical in both languages by design. A Chinese
+  // console saying "实时" where the protocol is named SSE would be worse, not better.
+  'trace.list.badge',
+  'trace.overview.streamYes',
+  'trace.overview.tokens',
 ]);
 
 const CJK = /[\u4e00-\u9fff]/;

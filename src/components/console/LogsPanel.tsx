@@ -14,6 +14,8 @@ import { useAuth, useOptionalAuth } from '@/components/auth/auth-context';
 import { LogDetailList, LogTable } from '@/components/console/LogTable';
 import { CapabilityFilterField } from '@/components/console/media/CapabilityFilterField';
 import { useSessionExpiryRedirect } from '@/components/console/AuthGuard';
+import { TraceDrawer } from '@/components/console/trace/TraceDrawer';
+import { useI18n } from '@/i18n/LocaleProvider';
 import {
   ApiError,
   getMyLogs,
@@ -78,6 +80,7 @@ export function LogsPanel(): ReactNode {
  * rows, de-duplicating ids in case a concurrent write shifted the window.
  */
 function OperatorLogsPanel(): ReactNode {
+  const { t } = useI18n();
   const [status, setStatus] = useState('');
   const [capability, setCapability] = useState('');
   const [modelInput, setModelInput] = useState('');
@@ -88,6 +91,8 @@ function OperatorLogsPanel(): ReactNode {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [detail, setDetail] = useState<RequestLogPublic | null>(null);
+  // C-TRACE: the request whose evidence drawer is open (null = closed).
+  const [traceFor, setTraceFor] = useState<RequestLogPublic | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
 
   const requestId = useRef(0);
@@ -355,15 +360,40 @@ function OperatorLogsPanel(): ReactNode {
           <LogTable
             rows={rows}
             renderActions={(row) => (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setDetail(row);
-                }}
-              >
-                View
-              </Button>
+              <span className="inline-flex items-center gap-1">
+                {row.traceId ? (
+                  <Badge tone="brand" mono title={t('trace.list.badgeHint')}>
+                    {t('trace.list.badge')}
+                  </Badge>
+                ) : null}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setDetail(row);
+                  }}
+                >
+                  View
+                </Button>
+                {/* C-TRACE: the entry appears only when evidence was captured, so a row
+                    without a trace never offers a button that opens an empty drawer. */}
+                {row.traceId ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    title={t('trace.list.traceOpen')}
+                    onClick={() => {
+                      setTraceFor(row);
+                    }}
+                  >
+                    {t('trace.open')}
+                  </Button>
+                ) : (
+                  <span className="text-[11px] text-muted" title={t('trace.list.traceMissing')}>
+                    —
+                  </span>
+                )}
+              </span>
             )}
           />
         )}
@@ -413,6 +443,16 @@ function OperatorLogsPanel(): ReactNode {
       >
         {detail ? <LogDetailList row={detail} showCredential /> : null}
       </Modal>
+
+      {/* C-TRACE: the forensic drawer; one URL-synced slide-over for every row. */}
+      <TraceDrawer
+        open={traceFor !== null}
+        traceId={traceFor?.traceId ?? null}
+        logId={traceFor?.id ?? null}
+        onClose={() => {
+          setTraceFor(null);
+        }}
+      />
     </div>
   );
 }
@@ -436,6 +476,7 @@ type MemberLoadMode = 'replace' | 'append';
  * only differences are the endpoint and the copy.
  */
 export function MemberLogsPanel(): ReactNode {
+  const { t } = useI18n();
   const [status, setStatus] = useState('');
   const [capability, setCapability] = useState('');
   const [modelInput, setModelInput] = useState('');
@@ -734,15 +775,24 @@ export function MemberLogsPanel(): ReactNode {
           <LogTable
             rows={rows}
             renderActions={(row) => (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setDetail(row);
-                }}
-              >
-                View
-              </Button>
+              <span className="inline-flex items-center gap-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setDetail(row);
+                  }}
+                >
+                  View
+                </Button>
+                {
+                  // AC-20: a boolean, never the trace id. The member learns that evidence exists and
+                  // that it is an administrator's to read - which is a different statement from "none".
+                }
+                {row.traceAvailable ? (
+                  <span className="text-[11px] leading-4 text-muted">{t('trace.member.onlyAdmin')}</span>
+                ) : null}
+              </span>
             )}
           />
         )}

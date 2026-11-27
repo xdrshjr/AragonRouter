@@ -24,6 +24,7 @@ import {
   SKILL_ADDITIVE_COLUMN_INDEXES,
   SKILL_SCHEMA_DDL,
 } from '@/lib/agent/skills/schema';
+import { TRACE_SCHEMA_DDL } from '@/lib/trace/schema';
 
 /**
  * Minimal structural types for `node:sqlite`.
@@ -236,7 +237,10 @@ CREATE TABLE IF NOT EXISTS request_logs (
   capability_units INTEGER,
   agent_applied TEXT,
   -- Media diagnosis F5: the operator sentence behind the stable error code.
-  error_detail TEXT
+  error_detail TEXT,
+  -- C-TRACE: the forensic trace of this request; NULL = not captured. Declared here *and* in
+  -- ADDITIVE_COLUMNS, so a fresh database needs no ALTER and an old one gets one.
+  trace_id TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_request_logs_created_at ON request_logs (created_at DESC);
@@ -508,7 +512,10 @@ CREATE INDEX IF NOT EXISTS idx_provider_egress_airports_airport
   BILLING_SEED_SQL +
   // Platform skill library: seven tables in their own module (spec SK §6).
   '\n\n' +
-  SKILL_SCHEMA_DDL;
+  SKILL_SCHEMA_DDL +
+  // Request forensics (C-TRACE): three tables in their own module (spec §6.1).
+  '\n\n' +
+  TRACE_SCHEMA_DDL;
 
 /** One column that must exist on an already-deployed table. */
 export interface AdditiveColumn {
@@ -632,6 +639,10 @@ export const ADDITIVE_COLUMNS: readonly AdditiveColumn[] = [
   // belongs to, and the quota units it consumed. NULL on an older row: for the first five
   // that reads as "not a media call", for `capability_units` as "not reported".
   ...MEDIA_ADDITIVE_COLUMNS,
+  // C-TRACE: the forensic trace of this request. Nullable on purpose - NULL reads as
+  // "not captured" (capture off, sampled out, or an older row), which the console
+  // renders differently from "nothing happened" (spec §5.7).
+  { table: 'request_logs', column: 'trace_id', definition: 'trace_id TEXT' },
   // Agent layer: which augmentations a request carried (`r1g2m3`); NULL = none.
   ...AGENT_ADDITIVE_COLUMNS,
   ...BILLING_ADDITIVE_COLUMNS,
@@ -681,6 +692,11 @@ const ADDITIVE_COLUMN_INDEXES: readonly { table: string; sql: string }[] = [
   ...MEDIA_ADDITIVE_COLUMN_INDEXES,
   ...AGENT_ADDITIVE_COLUMN_INDEXES,
   ...BILLING_ADDITIVE_COLUMN_INDEXES,
+  {
+    // Reaching one request's evidence from its log row is the whole point of the column.
+    table: 'request_logs',
+    sql: 'CREATE INDEX IF NOT EXISTS idx_request_logs_trace ON request_logs (trace_id)',
+  },
   ...SKILL_ADDITIVE_COLUMN_INDEXES,
 ];
 

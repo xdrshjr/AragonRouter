@@ -133,7 +133,7 @@ describe('the §14 endpoint table matches the handlers on disk', () => {
     // skill efficacy round (three feedback routes and `me/skills/from-gene`).
     // …plus the 26 handlers of the graph workflow plane (spec GW §6: 16 member, 4 client,
     // 6 administrator).
-    expect(routes).toHaveLength(232);
+    expect(routes).toHaveLength(238);
   });
 });
 

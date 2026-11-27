@@ -3,6 +3,9 @@ import { beginAgentTurn } from '@/lib/agent/pipeline';
 import { getMaxBufferedResponseBytes } from '@/lib/env';
 import { draftFor, persistLog, type RelayLogBase, type RelayLogDraft } from '@/lib/logs';
 import { callPlainProvider, type PlainCallContext } from '@/lib/relay-pool';
+import { recordIngress, recordResponseOutcome } from '@/lib/trace/capture';
+import { isNoopTrace, openTrace } from '@/lib/trace/recorder';
+import { tapResponse } from '@/lib/agent/tap';
 import { ERROR_PREVIEW_LIMIT, modelFromBody } from '@/lib/relay-body';
 import type { RelayOptions, RelayResult } from '@/lib/relay-types';
 import { findRouteForBody, relayThroughRoute } from '@/lib/route-relay';
@@ -62,6 +65,21 @@ export async function relay(options: RelayOptions): Promise<RelayResult> {
   const stream = wantsStream(body, request);
   const apiKeyId = options.apiKeyId ?? null;
   const startedAt = Date.now();
+  const model = modelFromBody(body);
+  // C-TRACE: opened before anything else, so the ingress span carries the real start time
+  // and the request body is captured before the agent layer rewrites it. With capture off
+  // this is the shared no-op singleton and allocates nothing (spec §6.4, AC-16).
+  const trace = openTrace({
+    protocol,
+    path,
+    model,
+    stream,
+    userId: options.ownerUserId ?? null,
+    apiKeyId,
+    conversationKey: options.conversationHint ?? null,
+    client: request.headers.get('user-agent'),
+  });
+  recordIngress(trace, { body, headers: request.headers, stream, model, protocol, path });
   // The agent layer decides first and never throws: with it off, `agent.body` is `body` itself
   // and the response is left untouched (invariant I-1).
   let agent = beginAgentTurn({
@@ -71,18 +89,27 @@ export async function relay(options: RelayOptions): Promise<RelayResult> {
     apiKeyId,
     ownerUserId: options.ownerUserId ?? null,
     conversationHint: options.conversationHint ?? null,
+    trace,
   });
   // Preflight (opt-in per administrator): wait, bounded, for a review of this very request.
   if (agent.preflight) agent = await agent.preflight.run(request.signal);
   const logBase: RelayLogBase = {
     protocol,
     path,
-    model: modelFromBody(body),
+    model,
     apiKeyId,
     stream,
     agentApplied: agent.applied,
+    // Spread by `draftFor()`, so every log row of this request links to its evidence.
+    traceId: trace.traceId || null,
   };
 
+  // C-TRACE (spec defect D-1): park the trace write *before* the relay runs. The log row - and
+  // therefore the flush - is written inside the relay, while the parsed answer can only arrive
+  // once the client has read the response. This has to come first: a buffered call writes its
+  // log row (and flushes) inside `relayPlain()`, so parking afterwards left the answer with
+  // nowhere to go and every non-streaming request lost its response evidence.
+  trace.awaitTap();
   const route = findRouteForBody(agent.body);
   const result = route
     ? await relayThroughRoute({
@@ -96,6 +123,7 @@ export async function relay(options: RelayOptions): Promise<RelayResult> {
         fetchImpl,
         startedAt,
         agentApplied: agent.applied,
+        trace,
       })
     : await relayPlain({
         options: { ...options, body: agent.body },
@@ -103,8 +131,45 @@ export async function relay(options: RelayOptions): Promise<RelayResult> {
         stream,
         startedAt,
         logBase,
+        trace,
       });
-  return agent.active ? { ...result, response: agent.tap(result.response, stream) } : result;
+  // Record the verdict of the request as a whole (status, `x-aragon-agent`, byte counts) before
+  // the answer is observed: a failed or body-less upstream seals the trace synchronously below,
+  // and a flush that ran first would store a trace with a null status.
+  trace.finish({
+    status: result.log.status || null,
+    routeModel: result.log.routeModel ?? null,
+    upstreamModel: result.log.upstreamModel ?? null,
+    agentApplied: agent.applied,
+  });
+  // Sealing happens in the observer; the recorder's 30 s ceiling is the backstop for a client
+  // that never reads its own stream.
+  const response = agent.active
+    ? agent.tap(result.response, stream)
+    : observeResponse(result.response, trace, protocol, stream);
+  return { ...result, response };
+}
+
+/**
+ * Install the response observer when the agent layer is *not* active.
+ *
+ * Before this, the tap that records the parsed answer existed only on requests the agent layer
+ * touched - so a plain relay request, the overwhelming majority, had no observer at all and its
+ * response panel was empty. `tapResponse()` is byte-exact and pull-based, so this adds an
+ * observer without changing a byte or delaying the first one (spec §10 forbids `clone()`).
+ */
+function observeResponse(
+  response: Response,
+  trace: ReturnType<typeof openTrace>,
+  protocol: RelayOptions['protocol'],
+  stream: boolean,
+): Response {
+  if (isNoopTrace(trace)) return response;
+  return tapResponse(response, { protocol, stream, applied: null }, (outcome) => {
+    recordResponseOutcome(trace, outcome);
+    // The parsed answer was the last piece of evidence: release the parked flush (defect D-1).
+    trace.seal();
+  });
 }
 
 /**

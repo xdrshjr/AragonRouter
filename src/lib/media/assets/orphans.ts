@@ -82,6 +82,10 @@ export const ACCOUNT_REFERENCES: readonly AccountReference[] = [
   // aggregates carry no account id, so nothing of another member is affected.
   { table: 'platform_skills', column: 'owner_user_id', disposition: 'cascade' },
   { table: 'skill_import_jobs', column: 'user_id', disposition: 'cascade' },
+  // Request forensics (C-TRACE): a trace is evidence, so it goes with the account rather than
+  // staying behind - `eraseTracesForUser()` is the purge step, and the retention sweep is the
+  // backstop for rows written before that step existed (spec §9.4).
+  { table: 'request_traces', column: 'user_id', disposition: 'cascade' },
 ];
 
 /**
