@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 2,
+  "baseUrl": "http://127.0.0.1:51131",
+  "locale": "en",
+  "docsVersion": "1.9.0",
+  "target": "codex",
+  "credentialsFile": ".local/credentials.json",
+  "artifactSha256": {
+    "skill": "1528bf8be671d6a871926675f938c5949afcf745efb90ac5a99f28a989cb3406",
+    "reference": "cbf9f32b055e0cac351f4c93288e974c6d1c1bd7887dcfabfc7b66a6c4f2ac23",
+    "runtime": "ba88a59250a16eb82513a6725454cc0539789cf23602b3fb0368fbc7315cb20c",
+    "gitignore": "3cc0a0c622293c9ae41d04d6b66be375dfbe82ca1a00ffda5ddcabc53b49de48"
+  }
+}

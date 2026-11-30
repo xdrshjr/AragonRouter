@@ -1,0 +1,32 @@
+[Unit]
+Description=AragonRouter (Next.js gateway console, 127.0.0.1:3100)
+StartLimitBurst=5
+StartLimitIntervalSec=300
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=aragon
+Group=aragon
+WorkingDirectory=/opt/aragon-router
+Environment=NODE_ENV=production
+Environment=PORT=3100
+Environment=HOSTNAME=127.0.0.1
+Environment=PATH=/opt/node22/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/node22/bin/node node_modules/next/dist/bin/next start -p 3100 -H 127.0.0.1
+Restart=on-failure
+RestartSec=5s
+
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=false
+ReadWritePaths=/opt/aragon-router/data /opt/aragon-router/.next
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=aragon-router
+
+[Install]
+WantedBy=multi-user.target

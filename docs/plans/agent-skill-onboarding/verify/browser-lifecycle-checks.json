@@ -1,0 +1,14 @@
+{
+  "clock": {
+    "remaining": "/api/v1"
+  },
+  "hiddenPollingPaused": true,
+  "expired": {
+    "disabled": true,
+    "ticketInDom": false
+  },
+  "logout": {
+    "historyVisible": false,
+    "actualTicketPresent": false
+  }
+}

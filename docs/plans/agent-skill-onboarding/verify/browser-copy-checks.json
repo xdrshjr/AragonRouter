@@ -1,0 +1,12 @@
+{
+  "manual": {
+    "focused": true,
+    "selected": true,
+    "hasTicket": true,
+    "posts": 1
+  },
+  "closed": {
+    "textareas": 0,
+    "focusReturned": false
+  }
+}

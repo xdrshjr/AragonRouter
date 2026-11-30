@@ -1,0 +1,17 @@
+[Unit]
+Description=AragonRouter HA - replicate the primary database to the standby every 5 minutes
+Documentation=file:///opt/aragon-router/deploy/ha/README.md
+Requires=aragon-ha.service
+
+[Timer]
+# Five minutes is the RPO of this design. Shorter means more standby restarts
+# (the swap needs the unit stopped) for traffic nobody is serving; longer widens
+# the window of session/key rows a promoted standby would be missing.
+OnBootSec=2min
+OnUnitActiveSec=5min
+# Catch up after a suspend or a long outage instead of drifting forever.
+Persistent=true
+Unit=aragon-ha.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,373 @@
+{
+  "planned": 73,
+  "missing": [],
+  "unchanged": [],
+  "unexpected": [],
+  "files": [
+    {
+      "path": "src/shared/skill-install/types.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/shared/skill-install/state.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/shared/skill-install/commands.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/lib/skill-install/schema.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/lib/skill-install/validation.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/lib/skill-install/repository.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/lib/skill-install/key-lifecycle.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/lib/skill-install/maintenance.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/lib/skill-install/http.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/lib/db.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/lib/apikeys.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/instrumentation.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "scripts/rotate-encryption-key.mjs",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/app/api/me/skill-installs/route.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/app/api/me/skill-installs/[id]/route.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/app/api/skill/install/redeem/route.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/app/api/skill/install/complete/route.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/app/api/docs/runtime/route.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/shared/api-docs/runtime-source.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/shared/api-docs/types.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/lib/api-docs/artifacts.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/shared/api-docs/catalog.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/shared/api-docs/skill.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "public/api-docs/install.mjs",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/app/console/install/page.tsx",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/components/console/install/InstallWorkbench.tsx",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/components/console/install/use-skill-install.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/components/console/install/InstallCommandCard.tsx",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/components/console/install/InstallStatusCard.tsx",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/components/console/install/InstallHistory.tsx",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/components/console/api/skill-install.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/components/console/api/index.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/components/console/nav.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/components/console/docs/AgentSkillCard.tsx",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/i18n/messages/en/install.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/i18n/messages/zh-CN/install.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/i18n/messages/en/index.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/i18n/messages/zh-CN/index.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/i18n/messages/en/nav.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/i18n/messages/zh-CN/nav.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/i18n/messages/en/docs.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/i18n/messages/zh-CN/docs.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/unit/skill-install/repository.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/unit/skill-install/maintenance.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/unit/api-docs/connected-installer.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/unit/api-docs/runtime.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/unit/api-docs/installer.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/unit/api-docs/artifacts.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/unit/provider-credentials/rotate-key.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/ui/skill-install/workbench.test.tsx",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/ui/skill-install/commands.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/ui/skill-install/state.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/ui/skill-install/api.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/ui/api-docs/public-access.test.tsx",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/integration/skill-install.integration.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/integration/api-docs.integration.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "README.md",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": ".claude-index/index.md",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": ".claude-index/config.md",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/ui/airports-nav.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/ui/media/member-access.test.tsx",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/ui/tier-nav.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/ui/users-panel.test.tsx",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/ui/member-shell.test.tsx",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/ui/pages.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/users-admin-ui/airports-readme-contract.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/users-admin-ui/readme-contract.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "src/lib/media/assets/orphans.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/unit/toolchain.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/unit/airport-api/inventory.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/unit/media/api/admin-route-inventory.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/unit/model-tier/schema.test.ts",
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/unit/api-guard/route-guards.test.ts",
+      "exists": true,
+      "changed": true
+    }
+  ]
+}

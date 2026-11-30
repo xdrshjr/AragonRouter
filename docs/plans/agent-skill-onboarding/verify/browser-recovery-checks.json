@@ -1,0 +1,8 @@
+{
+  "revoked": true,
+  "doctorExit": 3,
+  "recovery": {
+    "posts": 1,
+    "activeDialog": false
+  }
+}

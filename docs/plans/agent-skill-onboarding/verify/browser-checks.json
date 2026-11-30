@@ -1,0 +1,12 @@
+{
+  "confirmed": {
+    "longKeyInDom": false,
+    "ticketInDom": false,
+    "generationDisabled": true
+  },
+  "deletes": 0,
+  "mobile": {
+    "width": 375,
+    "scroll": 375
+  }
+}

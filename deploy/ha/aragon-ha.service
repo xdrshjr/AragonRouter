@@ -1,0 +1,21 @@
+[Unit]
+# AragonRouter HA - push a snapshot of the primary database to the standby.
+# Runs on dev01 only. The standby never writes to the primary, so this unit has
+# no counterpart there.
+Description=AragonRouter HA - replicate the primary database to the standby (dev02)
+Documentation=file:///opt/aragon-router/deploy/ha/README.md
+After=network-online.target aragon-router.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/bin/bash /opt/aragon-router/deploy/ha/aragon-ha-sync.sh
+# A failing replication must not turn into a restart storm: the next timer tick
+# tries again, and the standby keeps serving the last snapshot it accepted.
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target

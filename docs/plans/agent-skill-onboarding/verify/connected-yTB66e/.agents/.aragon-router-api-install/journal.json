@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "installationId": "298c86806617ce0b2d989b5d22a368ed",
+  "target": "codex",
+  "stage": "stage-298c86806617ce0b2d989b5d22a368ed",
+  "backup": "backup-298c86806617ce0b2d989b5d22a368ed",
+  "phase": "promoted",
+  "artifacts": {
+    "skill": "0706792d320f370be360a7fb4e74a2a300e40d89f9ec31af15b23eccf8f3a63c",
+    "reference": "17f98101cb4485bdf08cf2c5f50f1d642e71ac6562fe21617f7cedcc98234955",
+    "runtime": "73712204bf05284bcd1eba3cc240bf2bfd7c6bcdad009ab945eff4794bf6d2fd",
+    "gitignore": "3cc0a0c622293c9ae41d04d6b66be375dfbe82ca1a00ffda5ddcabc53b49de48"
+  },
+  "oldArtifacts": null,
+  "hasCredentials": false
+}
