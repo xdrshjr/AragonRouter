@@ -1,0 +1,37 @@
+Generate ONE image and save it as landing-hero-v3.png in the current working directory (2560x1600, 16:10 landscape).
+Call the image generation tool directly; do not draw it with SVG, HTML, canvas or code.
+Do not create, read or modify any other file.
+
+Subject: a single large regular hexagonal slab of matte graphite standing upright, point-up (one vertex
+at the top, one at the bottom), seen straight on with a very slight three-quarter turn so that a
+narrow side face is visible on the right. The slab is thick, with softly bevelled edges.
+
+The inlay: at the exact centre of the front face sits a small circular machined junction inlaid with
+jade green. From this junction six thin jade-green light seams run straight to the six corners of the
+hexagon. All six outer edges of the front face are inlaid with the same jade-green light line, flush
+with the surface. One thin jade-green channel enters from the left edge of the frame at the height of
+the centre, runs horizontally and connects to the central junction. The hexagon and its inlay are the
+only objects.
+
+Style: cinematic studio product photograph of a precision-machined object, photoreal 3D render. The
+slab is near-black charcoal graphite with a fine matte texture and soft, narrow neutral-grey specular
+highlights along the bevels. Exactly two colour families in the whole image: neutral greys (charcoal
+to soft light grey) and one jade green, close to #3ecf8e. The jade lines glow softly and cast a faint
+green reflection on the dark floor.
+
+Light and mood: low-key, low overall exposure, a soft top-left key light and a faint neutral-grey rim
+light so the silhouette reads against the background. The jade green is the brightest and the only
+saturated element. Absolutely no blue, teal, cyan, orange, yellow, magenta or purple tint anywhere,
+including in the highlights and the background.
+
+Framing: the hexagon stands centred a little left of and above the frame centre and occupies about
+52 percent of the frame height; it is fully inside the frame. Leave at least 10 percent of pure
+uniform background on all four sides, corners included. The lower-right quarter of the frame must stay
+empty, uniform background. The background is a flat uniform #121212 with no vignette and no gradient.
+
+Absolutely forbidden: any text, letters, numbers, labels, arrows, icons, diagrams, captions,
+user-interface elements, logos, watermarks, borders, frames, grids, ruler marks, decorative
+particles, or a second object.
+
+In your final message, state the model you used, the exact file path you saved, and the image
+dimensions.

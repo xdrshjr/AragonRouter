@@ -8,16 +8,14 @@ Run it from the repo root:
 ------------------------------------------------------------------------------
 WHAT IT OWNS
 ------------------------------------------------------------------------------
-`public/landing/` holds eight bitmaps plus a credits file:
+`public/landing/` holds six bitmaps plus a credits file:
 
-    hero-rsi.png               1600x1000  <= 200 KB   dark plate, downsampled master
-    hero-rsi@2x.png            2400x1500  <= 380 KB   dark plate, 0.94x of the master
-    hero-rsi-on-light.png      1600x1000  <= 200 KB   light plate, same art
-    hero-rsi-on-light@2x.png   2400x1500  <= 380 KB   light plate, same art
+    hero-evolution.png         1536x960   <= 300 KB   rendered plate: graphite + jade 3D
+    rsi-forge.png              1600x800   <= 300 KB   rendered plate: the hexagon triptych
     rsi-loop.png               1200x800   <= 160 KB   dark plate
     rsi-loop-on-light.png      1200x800   <= 160 KB   light plate
-    closing-band.jpg           2400x900   <= 240 KB   a crop of the hero master
-    open-graph.jpg             1200x630   <= 180 KB   the hero master plus the brand mark
+    closing-band.jpg           2400x900   <= 240 KB   a crop of the retired flat hero master
+    open-graph.jpg             1200x630   <= 180 KB   that master plus the brand mark
     CREDITS.md                                        provenance (hand-written)
 
 The masters are committed, so this runs offline on a bare checkout - the same
@@ -40,6 +38,12 @@ same position. Dark neutrals (the graphite plates' `#3e3e3e` faces and their cas
 keep their distance from the background instead of their absolute value, so they stay
 low-contrast ink on white. Nothing is re-generated with the image model, so the two plates
 cannot drift apart.
+
+The two *rendered* plates have no light twin on purpose. A 3D render cannot be re-projected the
+way a flat drawing can (its background and its darkest shadows are the same colour, so "position
+on the ramp" stops meaning anything), and the page shows both of them inside a bordered dark
+stage that is identical in either theme - the same way a dark product photograph sits on a light
+page. `ThemedImage` therefore only ever serves the loop illustration.
 
 ------------------------------------------------------------------------------
 THE MASTER DOMAIN (pipeline order, and why it is fixed)
@@ -85,10 +89,12 @@ byte-identical to what is committed.
 DIRECTION OF THE SCALE (why the master is the big one)
 ------------------------------------------------------------------------------
 The brand pipeline has always gone "big master in, small published files out"
-(`design/README.md`): a 1254px master yields the 1024/512/256/64 plates. The landing page
-copies that: the AI master is 2560x1600, `hero-rsi@2x.png` is a 0.94x LANCZOS downsample of
-it (2400x1500) and the plain files are the smaller downsample. Enlarging a 1600px render to
-fake a `@2x` would spend the whole byte budget on interpolation noise.
+(`design/README.md`): a 1254px master yields the 1024/512/256/64 plates. The flat landing art
+copies that: the AI master is 2560x1600 and the published files are downsamples of it. Enlarging
+a 1600px render to fake a `@2x` would spend the whole byte budget on interpolation noise. The
+rendered masters are committed at the generator's *native* size (1586x992 and 1774x887), never
+at the larger size the prompt asked for: an upscale adds no detail and only obscures which pixels
+the model actually produced.
 
 ------------------------------------------------------------------------------
 THE ASSET CONTRACT (asserted here, and re-asserted independently by
@@ -111,6 +117,20 @@ the page. The residual risk - same-hue lettering - cannot be decided by a colour
 all; the 100%/400% human review in `docs/plans/landing-visual-refresh/verify/walkthrough.md`
 covers it.
 
+For the rendered plates (`hero-evolution.png`, `rsi-forge.png`) the colour rule is a *hue band*
+instead of a ramp, because a shaded object needs the whole grey range: every pixel is either
+grey (its channels differ by at most 6 levels, at any lightness - the graphite's highlights and
+shadows) or
+inside the jade band (hue 140..165 degrees, the brand green `#3ecf8e` sits at 153). The eight
+perimeter points are exactly `#121212` like every other plate: `flatten_field_soft` lays the
+render's grainy near-black field onto the page colour, fading back in above luma 18 so the
+slabs' darkest faces (24..29) keep their shading, and keeps every chromatic pixel whole. It is
+also what brings the hero plate from 520 KB to about 240 KB - the grain was most of the file.
+`render_rendered` enforces the band by
+projection - pixels of the green family are pulled into it and every other hue is drained to
+grey - so the assertion can only fail if the projection itself is broken. It cannot see a grey
+glyph; the human review is the only guard against lettering, as it always was.
+
 For the photograph-shaped files (`closing-band.jpg`, `open-graph.jpg`): exact size, JPEG,
 RGB and a byte budget, with no palette rule - one is a veil-covered band and the other is a
 share card, and neither is a palette projection. The closing band additionally has to keep
@@ -124,6 +144,7 @@ photograph rather than shipping a strip that reads as an empty black band.
 from __future__ import annotations
 
 import argparse
+import colorsys
 import math
 import sys
 from pathlib import Path
@@ -224,17 +245,49 @@ BAND_FALLBACK_MASTER = "unsplash-closing-band.jpg"
 # --- the assets -------------------------------------------------------------
 # (output name, master, target size, byte budget, plate)
 #   plate: "dark" / "light" -> projected and asserted against that palette;
+#          "rendered"      -> hue-band projection (`render_rendered`), no light twin;
 #          None            -> a photograph-shaped file: no palette rule.
+#
+# The flat hero master is no longer published as an illustration: the hero is a rendered plate
+# now, and the retired master survives only as the source of the closing band and the share
+# card, which is what keeps those two files byte-identical across this change.
+FLAT_HERO_MASTER = "landing-hero-v2.png"
 ASSETS = [
-    ("hero-rsi.png", "landing-hero-v2.png", (1600, 1000), 200 * 1024, "dark"),
-    ("hero-rsi@2x.png", "landing-hero-v2.png", (2400, 1500), 380 * 1024, "dark"),
-    ("hero-rsi-on-light.png", "landing-hero-v2.png", (1600, 1000), 200 * 1024, "light"),
-    ("hero-rsi-on-light@2x.png", "landing-hero-v2.png", (2400, 1500), 380 * 1024, "light"),
+    ("hero-evolution.png", "landing-hero-v3.png", (1536, 960), 300 * 1024, "rendered"),
+    ("rsi-forge.png", "landing-forge-v1.png", (1600, 800), 300 * 1024, "rendered"),
     ("rsi-loop.png", "landing-loop-v2.png", (1200, 800), 160 * 1024, "dark"),
     ("rsi-loop-on-light.png", "landing-loop-v2.png", (1200, 800), 160 * 1024, "light"),
-    (CLOSING_BAND, "landing-hero-v2.png", BAND_SIZE, 240 * 1024, None),
-    (OG_CARD, "landing-hero-v2.png", OG_SIZE, OG_BUDGET, None),
+    (CLOSING_BAND, FLAT_HERO_MASTER, BAND_SIZE, 240 * 1024, None),
+    (OG_CARD, FLAT_HERO_MASTER, OG_SIZE, OG_BUDGET, None),
 ]
+
+# --- the rendered plates ----------------------------------------------------
+# A rendered plate keeps the whole grey range (a shaded object needs it) and exactly one hue.
+RENDERED = "rendered"
+# Degrees. The brand green `#3ecf8e` has hue 153; this band is the only hue the page may show.
+RENDERED_HUE_BAND = (140.0, 165.0)
+# The narrower band the projection writes to, leaving room for 8-bit rounding on the way back to
+# RGB: a faint jade pixel can drift a few degrees once its channels are rounded.
+RENDERED_HUE_CLAMP = (147.0, 158.0)
+# Hues the projection may pull into the band: green, spring green and the teal side of cyan.
+RENDERED_GREEN_FAMILY = (95.0, 195.0)
+# A pixel whose channels differ by at most this many levels is grey, whatever its hue ratio says.
+# It is a spread and not an HSV saturation on purpose: near black, `(6, 7, 6)` is rounding noise
+# yet reads as saturation 0.14.
+RENDERED_NEUTRAL_CHROMA = 6
+# Below this chroma the projection does not keep a tint at all: too faint to survive rounding.
+RENDERED_JADE_MIN_CHROMA = 12
+# The field of a render (`flatten_field_soft`): luma at or below the first level becomes exactly
+# the page background, at or above the second the pixel is kept, and in between it fades back in.
+# Measured on both masters: the generator's grain spans 13..16 and the slabs' darkest lit faces
+# sit at 24..29, so the window has to be narrow - 26 (the first try) flattened the bottom half
+# of the hero hexagon and left the left piece of the triptych without a lower silhouette.
+RENDERED_FIELD_FLAT_LUMA = 18
+RENDERED_FIELD_KEEP_LUMA = 22
+# Blur on the keep-mask, in published pixels, so the field never meets the art on a contour.
+RENDERED_FIELD_SOFTNESS = 6
+# Widest luma range a neighbourhood may have and still count as grain for `smooth_rendered_texture`.
+RENDERED_TEXTURE_SPREAD = 48
 
 # PNG colour types we accept: 2 = truecolour RGB, 6 = truetruecolour + alpha.
 PNG_TRUECOLOUR = {2, 6}
@@ -322,12 +375,10 @@ def assert_palette(image: Image.Image, label: str, plate: str) -> None:
         )
 
 
-def assert_background_points(image: Image.Image, label: str, plate: str) -> None:
-    """Corners and edge midpoints must be exactly the plate background (seamless with the page)."""
-    rgb = image.convert("RGB")
-    background = PLATES[plate]["bg"]
-    width, height = rgb.size
-    points = {
+def perimeter_points(image: Image.Image) -> dict[str, tuple[int, int]]:
+    """The four corners and the four edge midpoints: where a seam between art and page would show."""
+    width, height = image.size
+    return {
         "top-left": (0, 0),
         "top-right": (width - 1, 0),
         "bottom-left": (0, height - 1),
@@ -337,13 +388,49 @@ def assert_background_points(image: Image.Image, label: str, plate: str) -> None
         "left-mid": (0, height // 2),
         "right-mid": (width - 1, height // 2),
     }
+
+
+def assert_background_points(image: Image.Image, label: str, plate: str) -> None:
+    """Corners and edge midpoints must be exactly the plate background (seamless with the page)."""
+    rgb = image.convert("RGB")
+    background = PLATES[plate]["bg"]
     wrong = {
         name: rgb.getpixel(xy)
-        for name, xy in points.items()
+        for name, xy in perimeter_points(rgb).items()
         if rgb.getpixel(xy) != background
     }
     if wrong:
         raise AssetError(f"{label}: background points not {background} -> {wrong}")
+
+
+def flatten_field_soft(image: Image.Image) -> Image.Image:
+    """Lay the near-black field of a rendered plate flat onto the page background, softly.
+
+    A generated render has no background, only a field: near-black grain that reads 13..16 where
+    the page is 18, and it is what made the plate cost 520 KB as a PNG - the grain is one or two
+    bits of entropy per pixel across most of the frame. Pixels at or below
+    `RENDERED_FIELD_FLAT_LUMA` become exactly `#121212`; between there and
+    `RENDERED_FIELD_KEEP_LUMA` the original fades back in, so a soft shadow or reflection still
+    rises smoothly out of the field instead of meeting it on a contour. The mask is blurred for
+    the same reason, and anything that carries chroma - the jade, its glow, its reflection - is
+    kept whole wherever it is.
+
+    This is `flatten_field` for a picture that has gradients. That one only paints the corner
+    blocks, which is right for flat art and wrong here: it left four faint rectangles.
+    """
+    weight = image.convert("L").point(
+        [
+            0 if level <= RENDERED_FIELD_FLAT_LUMA
+            else 255 if level >= RENDERED_FIELD_KEEP_LUMA
+            else round(255 * (level - RENDERED_FIELD_FLAT_LUMA) / (RENDERED_FIELD_KEEP_LUMA - RENDERED_FIELD_FLAT_LUMA))
+            for level in range(256)
+        ]
+    )
+    tinted = channel_spread(image).point(
+        binary(range(256), lambda level: level > RENDERED_NEUTRAL_CHROMA)
+    )
+    keep = ImageChops.lighter(weight, tinted).filter(ImageFilter.GaussianBlur(RENDERED_FIELD_SOFTNESS))
+    return Image.composite(image, Image.new("RGB", image.size, PLATES["dark"]["bg"]), keep)
 
 
 # --------------------------------------------------------------------------- #
@@ -800,6 +887,7 @@ def render_illustration(
         if flattened:
             print(f"    flattened {flattened} edge pixel(s) onto the master background")
         image = crop_to_art(image, ART_FILL)
+        assert_aspect_matches(image, size, output)
         image, textured = flatten_texture(image)
         if textured:
             print(f"    flattened {textured} textured pixel(s)")
@@ -811,6 +899,180 @@ def render_illustration(
         image, moved = project_onto_palette(image, plate)
         if moved:
             print(f"    repainted/projected {moved} pixel(s) onto the {plate} plate")
+    image.save(output, "PNG", optimize=True)
+
+
+def assert_aspect_matches(image: Image.Image, size: tuple[int, int], output: Path) -> None:
+    """The resample keeps neither axis honest, so the source ratio must already be the target's.
+
+    `image.resize(size)` does not preserve aspect: a 16:9 master published at 1600x800 would be
+    squashed by 11% with no error anywhere. The flat art crops to the drawing inside the
+    master's own ratio (hero 2560x1600 -> 1600x1000, loop 1440x960 -> 1200x800) and the rendered
+    masters arrive at the ratio they were generated at, so both paths can hold this line.
+    """
+    source_ratio = image.width / image.height
+    target_ratio = size[0] / size[1]
+    if abs(source_ratio - target_ratio) / target_ratio > 0.01:
+        raise AssetError(
+            f"{output.name}: source is {image.width}x{image.height} ({source_ratio:.3f}) but the "
+            f"published size is {size[0]}x{size[1]} ({target_ratio:.3f}); resampling would "
+            f"distort the shapes, so the master has to be generated at the published ratio"
+        )
+
+
+def hue_byte(degrees: float) -> int:
+    """A hue in degrees as Pillow stores it in the H channel of an `HSV` image (0..255)."""
+    return int(round(degrees * 255 / 360))
+
+
+def channel_spread(image: Image.Image) -> Image.Image:
+    """Per-pixel `max(channel) - min(channel)`: the chroma in byte levels, as an `L` image.
+
+    A pixel whose channels differ by at most `RENDERED_NEUTRAL_CHROMA` is grey however its hue
+    ratio reads. That matters near black, where `(6, 7, 6)` is rounding noise but has an HSV
+    saturation of 0.14 - which is why the rule is a spread in levels and not a saturation.
+    """
+    red, green, blue = image.convert("RGB").split()
+    highest = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+    lowest = ImageChops.darker(ImageChops.darker(red, green), blue)
+    return ImageChops.subtract(highest, lowest)
+
+
+def binary(levels: range, keep) -> list[int]:
+    """A lookup table that is 255 where `keep(level)` holds and 0 elsewhere."""
+    return [255 if keep(level) else 0 for level in levels]
+
+
+def project_rendered(image: Image.Image) -> tuple[Image.Image, int]:
+    """Drain every hue outside the jade band to grey and pull the green family into it.
+
+    Works on whole channels, never pixel by pixel: the three decisions (does the pixel carry
+    chroma, is its hue in the green family, is it therefore jade) are lookup tables on the H
+    channel and on the channel spread, combined with `ImageChops.multiply`. Pixels that are not
+    jade become *exactly* grey - Pillow's integer HSV conversion can leave the three channels one
+    level apart, so grey is written from the V channel directly rather than trusted to S = 0.
+    Returns the projected image and the number of visibly chromatic pixels it drained.
+    """
+    rgb = image.convert("RGB")
+    hue, saturation, value = rgb.convert("HSV").split()
+    chroma = channel_spread(rgb)
+    tinted = chroma.point(binary(range(256), lambda level: level >= RENDERED_JADE_MIN_CHROMA))
+    family_low, family_high = (hue_byte(degrees) for degrees in RENDERED_GREEN_FAMILY)
+    family = hue.point(
+        binary(range(256), lambda level: family_low <= level <= family_high)
+    )
+    clamp_low, clamp_high = (hue_byte(degrees) for degrees in RENDERED_HUE_CLAMP)
+    clamped = hue.point([min(max(level, clamp_low), clamp_high) for level in range(256)])
+    jade = ImageChops.multiply(tinted, family)
+    kept_hue = ImageChops.multiply(clamped, jade)
+    kept_saturation = ImageChops.multiply(saturation, jade)
+    visible = chroma.point(binary(range(256), lambda level: level > RENDERED_NEUTRAL_CHROMA))
+    drained = visible.histogram()[255] - jade.histogram()[255]
+    coloured = Image.merge("HSV", (kept_hue, kept_saturation, value)).convert("RGB")
+    grey = Image.merge("RGB", (value, value, value))
+    projected = Image.composite(grey, coloured, ImageChops.invert(jade))
+    return projected, drained
+
+
+def drain_stragglers(image: Image.Image) -> Image.Image:
+    """Grey out the few jade pixels whose 8-bit rounding landed them outside the band.
+
+    Hue is stored as three integers, so a faint jade pixel (chroma of a dozen levels) can move
+    a few degrees when it is rounded or blended. The clamp leaves room for that; this catches
+    the rest, so `assert_rendered_palette` is a check of the pipeline and not a coin toss. It
+    runs after `flatten_field_soft`, whose blurred mask blends jade with grey at the edges of a
+    glow - the last place such a pixel can appear.
+    """
+    raw = image.convert("RGB").tobytes()
+    out = bytearray(raw)
+    swept = 0
+    for index in range(0, len(raw), 3):
+        pixel = (raw[index], raw[index + 1], raw[index + 2])
+        if is_off_rendered_band(pixel):
+            level = int(round(relative_luminance(pixel)))
+            out[index:index + 3] = bytes((level, level, level))
+            swept += 1
+    if not swept:
+        return image
+    print(f"    drained {swept} jade pixel(s) whose rounding left the band")
+    return Image.frombytes("RGB", image.size, bytes(out))
+
+
+def smooth_rendered_texture(image: Image.Image) -> tuple[Image.Image, int]:
+    """Median the matte grain out of the shaded faces, and leave every edge where it was.
+
+    `texture_mask` already names the pixels whose neighbourhood is flat enough to be grain
+    rather than structure, and it is opened so that a stroke, a bevel or an antialiased edge is
+    never inside it. Two things differ from `flatten_texture`, and both are because this is a
+    shaded object rather than a flat plate: jade pixels are never averaged, and nothing is
+    snapped onto the flat art's grey ladder - a render needs its gradient, and that ladder's
+    ceiling sits far below a specular highlight. Measured on the two committed masters: the
+    field pass alone leaves the hero at 284 KB and the triptych at 337 KB; this brings them to
+    241 KB and 283 KB.
+    """
+    rgb = image.convert("RGB")
+    # A wider window than the flat art's: a shaded face is itself a gradient, and the grain sits
+    # on top of it. Steps wider than this - a silhouette, a bevel highlight, an inlaid line - are
+    # still left exactly as rendered.
+    mask = texture_mask(rgb, DESPECKLE_SIZE, RENDERED_TEXTURE_SPREAD)
+    if not mask.getbbox():
+        return rgb, 0
+    jade = channel_spread(rgb).point(
+        binary(range(256), lambda level: level > RENDERED_NEUTRAL_CHROMA)
+    )
+    mask = ImageChops.subtract(mask, jade)
+    covered = sum(1 for value in mask.tobytes() if value)
+    if not covered:
+        return rgb, 0
+    smoothed = rgb.filter(ImageFilter.MedianFilter(DESPECKLE_SIZE))
+    return Image.composite(smoothed, rgb, mask), covered
+
+
+def is_off_rendered_band(pixel: tuple[int, int, int]) -> bool:
+    """True when a pixel visibly carries chroma and its hue is not jade. `assets.test.ts` mirrors this."""
+    if max(pixel) - min(pixel) <= RENDERED_NEUTRAL_CHROMA:
+        return False
+    hue = colorsys.rgb_to_hsv(*(channel / 255 for channel in pixel))[0] * 360
+    return not RENDERED_HUE_BAND[0] <= hue <= RENDERED_HUE_BAND[1]
+
+
+def assert_rendered_palette(image: Image.Image, label: str) -> None:
+    """Every pixel is grey or jade; name the first offender so a regression is readable."""
+    raw = image.convert("RGB").tobytes()
+    off_band = 0
+    worst: tuple[int, int, int] | None = None
+    for index in range(0, len(raw), 3):
+        pixel = (raw[index], raw[index + 1], raw[index + 2])
+        if is_off_rendered_band(pixel):
+            off_band += 1
+            if worst is None:
+                worst = pixel
+    if off_band:
+        raise AssetError(
+            f"{label}: {off_band} pixel(s) outside the rendered palette (grey or hue "
+            f"{RENDERED_HUE_BAND[0]:.0f}..{RENDERED_HUE_BAND[1]:.0f}); first offender {worst}"
+        )
+
+
+def render_rendered(output: Path, master: Path, size: tuple[int, int]) -> None:
+    """Produce one rendered plate: resample the native render, project it, lay its field flat.
+
+    In that order, because each step assumes the last: the projection needs the resampled
+    resolution to decide what is chroma and what is rounding noise, and the field can only be
+    flattened once every pixel is either exactly grey or jade.
+    """
+    with Image.open(master) as source:
+        image = source.convert("RGB")
+    assert_aspect_matches(image, size, output)
+    image = image.resize(size, Image.LANCZOS)
+    image, drained = project_rendered(image)
+    if drained:
+        print(f"    drained {drained} chromatic pixel(s) outside the jade band to grey")
+    image = flatten_field_soft(image)
+    image, smoothed = smooth_rendered_texture(image)
+    if smoothed:
+        print(f"    smoothed {smoothed} grain pixel(s) inside the shaded faces")
+    image = drain_stragglers(image)
     image.save(output, "PNG", optimize=True)
 
 
@@ -939,7 +1201,7 @@ def render(
     size: tuple[int, int],
     plate: str | None,
 ) -> None:
-    """Produce one published file: the illustration pipeline, or a photolike composition."""
+    """Produce one published file: the flat pipeline, the rendered one, or a photo composition."""
     master = AI_DIR / master_name
     if not master.exists():
         raise AssetError(f"{output.name}: master {master} is missing")
@@ -947,6 +1209,8 @@ def render(
         render_closing_band(output, master)
     elif output.name == OG_CARD:
         build_og_card(output, master)
+    elif plate == RENDERED:
+        render_rendered(output, master, size)
     else:
         render_illustration(output, master, size, plate)  # type: ignore[arg-type]
 
@@ -968,7 +1232,10 @@ def verify(output: Path, size: tuple[int, int], budget: int, plate: str | None) 
                 raise AssetError(f"{label}: expected 8-bit JPEG, found mode {image.mode}")
         else:
             raise AssetError(f"{label}: unexpected format {image.format}")
-        if plate is not None:
+        if plate == RENDERED:
+            assert_background_points(image, label, "dark")
+            assert_rendered_palette(image, label)
+        elif plate is not None:
             assert_background_points(image, label, plate)
             assert_palette(image, label, plate)
         if label == CLOSING_BAND:

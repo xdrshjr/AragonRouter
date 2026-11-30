@@ -8,6 +8,8 @@ import {
   ScrollText,
   Server,
   Sparkles,
+  Wand2,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import type { MessageKey } from '@/i18n/types';
@@ -23,14 +25,14 @@ import type { MessageKey } from '@/i18n/types';
  *    characters in Chinese (`tests/ui/i18n-dictionary.test.ts`), so `2` / `6` / `3` / `1`
  *    cannot be keys. They live in {@link FACTS} instead, where a test can compare them
  *    with the code they describe.
- *  - Only the eighteen icons `src/components/console/nav.ts` already imports from
- *    `lucide-react@0.468` may be used: those names are the ones this repository has
- *    compiled against, so a stray icon cannot break the build.
+ *  - Only icons `src/components/console/nav.ts` already imports from `lucide-react@0.468`
+ *    may be used: those names are the ones this repository has compiled against, so a stray
+ *    icon cannot break the build (`tests/unit/landing/structure.test.ts` reads the list).
  */
 
 /** One anchor the header links to. The `id` is both the `href` target and the section id. */
 export interface LandingAnchor {
-  id: 'platform' | 'rsi' | 'quickstart';
+  id: 'benchmarks' | 'hexagon' | 'rsi' | 'platform' | 'quickstart';
   labelKey: MessageKey;
 }
 
@@ -104,6 +106,13 @@ export const CTA_HEADER =
   + 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 '
   + 'focus-visible:outline-brand';
 
+/** The heading every section opens with: one size, one weight, balanced wrapping. */
+export const SECTION_TITLE =
+  'text-balance text-3xl font-semibold tracking-tight lg:text-4xl';
+
+/** The paragraph under a section heading. */
+export const SECTION_LEAD = 'mt-4 max-w-[65ch] text-lg leading-7 text-muted';
+
 /** Routes the landing page links to; they exist, and the header and hero share them. */
 export const PATHS = {
   /** The member surface this page is about. */
@@ -114,9 +123,16 @@ export const PATHS = {
   signIn: '/login',
 } as const;
 
+/**
+ * The five anchors, in page order. The order is pinned by a test, and the page header shows
+ * exactly these: the story reads evidence (`benchmarks`), what is added (`hexagon`), how it
+ * happens (`rsi`), then the platform and the way in.
+ */
 export const ANCHORS: readonly LandingAnchor[] = [
-  { id: 'platform', labelKey: 'landing.nav.platform' },
+  { id: 'benchmarks', labelKey: 'landing.nav.benchmarks' },
+  { id: 'hexagon', labelKey: 'landing.nav.hexagon' },
   { id: 'rsi', labelKey: 'landing.nav.rsi' },
+  { id: 'platform', labelKey: 'landing.nav.platform' },
   { id: 'quickstart', labelKey: 'landing.nav.quickstart' },
 ];
 
@@ -192,6 +208,92 @@ export const RSI_PROMISES: readonly RsiPromise[] = [
   { id: 'onboard', labelKey: 'landing.rsi.trust.onboard' },
   { id: 'holdout', labelKey: 'landing.rsi.trust.holdout' },
 ];
+
+/** One edge of the capability hexagon. `base` / `boosted` are coverage levels, not scores. */
+export interface HexagonAxis {
+  id: 'generation' | 'memory' | 'experience' | 'reflection' | 'tools' | 'workflow';
+  icon: LucideIcon;
+  nameKey: MessageKey;
+  factKey: MessageKey;
+  /** 0..HEXAGON_SCALE_MAX. 1 = only what a bare model improvises in context. */
+  base: number;
+  /** 5 = the gateway provides it as a shipped mechanism. */
+  boosted: number;
+}
+
+/** The radar's ceiling. A coverage level, never a benchmark score. */
+export const HEXAGON_SCALE_MAX = 5;
+
+const UNAIDED = 1;
+const PROVIDED = 5;
+
+/**
+ * The six edges, each of which is a mechanism this repository ships - never an ability the
+ * gateway merely wishes it had. `generation` is the model's own and is the only edge that is
+ * full before the gateway touches it; the other five are what RSI Evolution adds.
+ */
+export const HEXAGON_AXES: readonly HexagonAxis[] = [
+  {
+    id: 'generation',
+    icon: Sparkles,
+    nameKey: 'landing.hexagon.edge.generation.name',
+    factKey: 'landing.hexagon.edge.generation.fact',
+    base: PROVIDED,
+    boosted: PROVIDED,
+  },
+  {
+    id: 'memory',
+    icon: BookOpen,
+    nameKey: 'landing.hexagon.edge.memory.name',
+    factKey: 'landing.hexagon.edge.memory.fact',
+    base: UNAIDED,
+    boosted: PROVIDED,
+  },
+  {
+    id: 'experience',
+    icon: Wand2,
+    nameKey: 'landing.hexagon.edge.experience.name',
+    factKey: 'landing.hexagon.edge.experience.fact',
+    base: UNAIDED,
+    boosted: PROVIDED,
+  },
+  {
+    id: 'reflection',
+    icon: BrainCircuit,
+    nameKey: 'landing.hexagon.edge.reflection.name',
+    factKey: 'landing.hexagon.edge.reflection.fact',
+    base: UNAIDED,
+    boosted: PROVIDED,
+  },
+  {
+    id: 'tools',
+    icon: Clapperboard,
+    nameKey: 'landing.hexagon.edge.tools.name',
+    factKey: 'landing.hexagon.edge.tools.fact',
+    base: UNAIDED,
+    boosted: PROVIDED,
+  },
+  {
+    id: 'workflow',
+    icon: Workflow,
+    nameKey: 'landing.hexagon.edge.workflow.name',
+    factKey: 'landing.hexagon.edge.workflow.fact',
+    base: UNAIDED,
+    boosted: PROVIDED,
+  },
+];
+
+/**
+ * Decorative product-UI motif on the hero stage (`aria-hidden`). Protocol strings and sample
+ * values, not copy: this is what the response header of a boosted request really carries
+ * (README §17.4), and it is the same in both languages.
+ */
+export const HERO_HUD = {
+  model: 'deepseek-flash',
+  applied: 'reflection; gene=2; memory=3',
+  status: '200 OK',
+  elapsed: '1.8 s',
+} as const;
 
 /**
  * The four numbers the page claims.

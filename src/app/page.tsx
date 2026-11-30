@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
+import { LandingBenchmarks } from '@/components/landing/LandingBenchmarks';
 import { LandingClosing } from '@/components/landing/LandingClosing';
 import { LandingFooter } from '@/components/landing/LandingFooter';
 import { LandingHeader } from '@/components/landing/LandingHeader';
+import { LandingHexagon } from '@/components/landing/LandingHexagon';
 import { LandingHero } from '@/components/landing/LandingHero';
 import { LandingPlatform } from '@/components/landing/LandingPlatform';
 import { LandingProof } from '@/components/landing/LandingProof';
@@ -16,6 +18,11 @@ import { getServerTranslator } from '@/i18n/server';
  * session probe. The language is resolved once here (`getServerTranslator`) and the
  * translator is passed down as a prop; passing a function between server components is
  * legal, and doing it once keeps "where does this sentence come from" answerable.
+ *
+ * The ten sections are ordered as one argument. Evidence first (`#benchmarks`), then what the
+ * evidence is made of (`#hexagon`), then how it happens (`#rsi`); only after that the rest of
+ * the platform, what can be counted in this repository, and the way in. `ANCHORS` in
+ * `landing-content.ts` lists the five anchored sections in this same order.
  *
  * Two omissions are deliberate:
  *
@@ -100,8 +107,10 @@ export default async function LandingPage(): Promise<React.ReactNode> {
       <LandingHeader t={t} />
       <main id="main">
         <LandingHero t={t} />
-        <LandingPlatform t={t} />
+        <LandingBenchmarks t={t} />
+        <LandingHexagon t={t} />
         <LandingRsi t={t} />
+        <LandingPlatform t={t} />
         <LandingProof t={t} />
         <LandingQuickStart t={t} />
         <LandingClosing t={t} />

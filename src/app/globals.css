@@ -255,6 +255,64 @@
   }
 }
 
+@layer components {
+  /*
+    Landing scroll reveal. `static` is the server-rendered state and the state every visitor
+    has without JavaScript: content is visible. An element is only ever `armed` while it sits
+    below the fold, so nothing the visitor is looking at can blink. Only opacity and transform
+    are animated, so the page never reflows.
+  */
+  .landing-reveal[data-reveal='armed'] {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+
+  .landing-reveal[data-reveal='shown'] {
+    opacity: 1;
+    transform: translateY(0);
+    transition:
+      opacity 520ms cubic-bezier(0.16, 1, 0.3, 1) var(--reveal-delay, 0ms),
+      transform 520ms cubic-bezier(0.16, 1, 0.3, 1) var(--reveal-delay, 0ms);
+    will-change: opacity, transform;
+  }
+
+  /*
+    Landing benchmark chart. The island sets `data-stage` on the chart root: 0 is the origin
+    (nothing has grown yet), 1 grows the connector from the stock marker to the evolved one,
+    2 fades in what the comparison is made against. `--row-delay` staggers the rows. The
+    durations mirror LINK_MS and STAGGER_MS in landing-motion.ts.
+  */
+  .landing-link {
+    transform-origin: left center;
+    transition: transform 700ms cubic-bezier(0.16, 1, 0.3, 1) var(--row-delay, 0ms);
+  }
+
+  /* The evolved marker pops as its connector arrives, not before it starts. */
+  .landing-own {
+    transition: opacity 240ms ease-out calc(560ms + var(--row-delay, 0ms));
+  }
+
+  .landing-late {
+    transition: opacity 300ms ease-out var(--row-delay, 0ms);
+  }
+
+  [data-stage='0'] .landing-link {
+    transform: scaleX(0);
+    transition: none;
+  }
+
+  [data-stage='0'] .landing-own {
+    opacity: 0;
+    transition: none;
+  }
+
+  [data-stage='0'] .landing-late,
+  [data-stage='1'] .landing-late {
+    opacity: 0;
+    transition: none;
+  }
+}
+
 @layer utilities {
   .text-balance {
     text-wrap: balance;

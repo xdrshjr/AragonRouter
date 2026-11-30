@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { CTA_PRIMARY, CTA_SECONDARY, PATHS } from '@/components/landing/landing-content';
+import { LandingReveal } from '@/components/landing/LandingReveal';
 import type { Translate } from '@/i18n/types';
 
 /**
@@ -29,10 +30,17 @@ import type { Translate } from '@/i18n/types';
  *  - `opacity-72` must be a value on Tailwind's default opacity scale (70 / 75 / 80 ...). An
  *    off-scale name emits no rule at all, so the veil became fully opaque and hid the
  *    photograph completely. `tests/unit/landing/structure.test.ts` now rejects both shapes.
+ *
+ * The reveal wraps the copy only. The image and the two scrims are siblings outside it, so a
+ * visitor without JavaScript sees the band exactly as rendered and nothing here depends on a
+ * `transform` being applied to a full-bleed element.
  */
 export function LandingClosing({ t }: { t: Translate }) {
   return (
-    <section aria-labelledby="closing-title" className="relative overflow-hidden border-t border-border">
+    <section
+      aria-labelledby="closing-title"
+      className="relative overflow-hidden border-t border-border"
+    >
       <img
         src="/landing/closing-band.jpg"
         width={2400}
@@ -45,23 +53,31 @@ export function LandingClosing({ t }: { t: Translate }) {
       <div aria-hidden="true" className="absolute inset-0 bg-bg opacity-70" />
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-[linear-gradient(180deg,var(--bg)_0%,transparent_22%,transparent_78%,var(--bg)_100%)]"
+        className="absolute inset-0
+          bg-[linear-gradient(180deg,var(--bg)_0%,transparent_22%,transparent_78%,var(--bg)_100%)]"
       />
-      <div className="relative mx-auto w-full max-w-console px-6 py-24 text-center lg:px-8 lg:py-32">
-        <h2 id="closing-title" className="text-balance text-2xl font-semibold tracking-tight">
-          {t('landing.closing.title')}
-        </h2>
-        <p className="mx-auto mt-4 max-w-[52ch] text-balance text-base leading-[26px] text-text">
-          {t('landing.closing.lead')}
-        </p>
-        <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-          <Link href={PATHS.console} className={CTA_PRIMARY}>
-            {t('landing.closing.cta')}
-          </Link>
-          <Link href={PATHS.docs} className={CTA_SECONDARY}>
-            {t('landing.closing.secondary')}
-          </Link>
-        </div>
+      <div
+        className="relative mx-auto w-full max-w-console px-6 py-24 text-center lg:px-8 lg:py-32"
+      >
+        <LandingReveal>
+          <h2
+            id="closing-title"
+            className="text-balance text-2xl font-semibold tracking-tight lg:text-3xl"
+          >
+            {t('landing.closing.title')}
+          </h2>
+          <p className="mx-auto mt-4 max-w-[52ch] text-balance text-base leading-[26px] text-text">
+            {t('landing.closing.lead')}
+          </p>
+          <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+            <Link href={PATHS.console} className={CTA_PRIMARY}>
+              {t('landing.closing.cta')}
+            </Link>
+            <Link href={PATHS.docs} className={CTA_SECONDARY}>
+              {t('landing.closing.secondary')}
+            </Link>
+          </div>
+        </LandingReveal>
       </div>
     </section>
   );

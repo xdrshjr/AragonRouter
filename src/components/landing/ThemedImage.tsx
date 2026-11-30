@@ -3,8 +3,8 @@ import type { ReactNode } from 'react';
 /**
  * One illustration, with a light-plate twin the CSS swaps in.
  *
- * The landing art is line work on a `#121212` field. Dropped unchanged onto a white page it
- * is a black rectangle floating in the layout - the exact defect `BrandMark` already solved
+ * The landing loop art is line work on a `#121212` field. Dropped unchanged onto a white page
+ * it is a black rectangle floating in the layout - the exact defect `BrandMark` already solved
  * for the logo with `brand-mark-on-light.png`, and this component follows that precedent.
  *
  * Both plates are rendered and CSS shows one, because the theme is a *class* on `<html>`
@@ -14,9 +14,10 @@ import type { ReactNode } from 'react';
  *
  * The cost is one extra render target per illustration, and it is paid on every visit:
  * `display: none` hides a plate from the layout and from assistive technology, but it does
- * **not** stop the browser from fetching it, so both files travel. They are small (the hero
- * pair is ~31 KB + ~33 KB) and the budgets in `tests/unit/landing/assets.test.ts` account
- * for both.
+ * **not** stop the browser from fetching it, so both files travel. They are small (the loop
+ * pair is ~81 KB + ~80 KB) and the budgets in `tests/unit/landing/assets.test.ts` account for
+ * both. The two rendered plates (`hero-evolution.png`, `rsi-forge.png`) do not come through
+ * here: a 3D render has no light twin and sits in a dark stage in either theme.
  */
 
 interface ThemedImageProps {
@@ -34,7 +35,7 @@ interface ThemedImageProps {
   readonly className?: string;
 }
 
-/** `/landing/hero-rsi.png` -> `/landing/hero-rsi-on-light.png`; `@2x` keeps its suffix. */
+/** `/landing/rsi-loop.png` -> `/landing/rsi-loop-on-light.png`; `@2x` keeps its suffix. */
 export function lightPlateSrc(src: string): string {
   const at2x = src.endsWith('@2x.png');
   const base = at2x ? src.slice(0, -'@2x.png'.length) : src.slice(0, -'.png'.length);

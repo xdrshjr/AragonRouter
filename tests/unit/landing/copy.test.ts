@@ -31,9 +31,9 @@ const KEYS = Object.keys(landingEn);
 const PAGE_SOURCE = [PAGE, ...landingFiles()].map(read).join('\n');
 
 describe('AC-113: the landing namespace budget and its shape', () => {
-  it('ships 83 keys, under the 88-key budget', () => {
-    expect(KEYS.length).toBe(83);
-    expect(KEYS.length).toBeLessThanOrEqual(88);
+  it('ships 125 keys, under the 140-key budget', () => {
+    expect(KEYS.length).toBe(125);
+    expect(KEYS.length).toBeLessThanOrEqual(140);
   });
 
   it('defines the same keys in both languages', () => {

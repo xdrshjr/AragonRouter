@@ -1,17 +1,21 @@
 /**
  * The marketing landing page at `/`: English copy.
  *
- * Every string here is rendered by a server component under `src/components/landing/`,
- * so this namespace is the only place the page's words live (`src/app/**` and
- * `src/components/**` may not contain copy - see `tests/ui/i18n-coverage.test.ts`).
+ * Every string here is rendered by a component under `src/components/landing/`, so this
+ * namespace is the only place the page's words live (`src/app/**` and `src/components/**` may
+ * not contain copy - see `tests/ui/i18n-coverage.test.ts`).
  *
  * Deliberately absent, because a dictionary value cannot carry them:
- *  - the four evidence numbers (2 / 6 / 3 / 1) - English and Chinese would be identical,
- *    and `i18n-dictionary.test.ts` rejects an untranslated value. They live in
- *    `src/components/landing/landing-content.ts` and are asserted against the code.
+ *  - the four evidence numbers (2 / 6 / 3 / 1) and the benchmark scores - English and Chinese
+ *    would be identical, and `i18n-dictionary.test.ts` rejects an untranslated value. They live
+ *    in `src/components/landing/` and are asserted against the code they describe;
+ *  - model and benchmark names (`deepseek-flash`, `SWE-bench Verified`) - proper nouns, same
+ *    reason. The two neutral rivals are translated, so they are the exception and live here.
  *  - the quickstart snippet - same reason, plus it is not prose.
  *
- * No `{placeholder}` is used: every sentence is a complete static rendering.
+ * The benchmark sentences take `{placeholders}` (see `formatMessage`): which headline, which
+ * badge and which method note the page shows is decided by the benchmark data, not by a person
+ * editing this file, so the sentences have to be complete with the values filled in.
  */
 export const landing = {
   // Metadata (the title goes through the root layout's `%s · AragonRouter` template).
@@ -22,27 +26,101 @@ export const landing = {
 
   // Header
   'landing.nav.label': 'Landing navigation',
-  'landing.nav.platform': 'Platform',
+  'landing.nav.benchmarks': 'Benchmarks',
+  'landing.nav.hexagon': 'Hexagon',
   'landing.nav.rsi': 'RSI Evolution',
+  'landing.nav.platform': 'Platform',
   'landing.nav.quickstart': 'Get started',
 
   // Hero
-  'landing.hero.chip': 'RSI Evolution · shipped',
   'landing.hero.title': 'RSI Evolution',
+  'landing.hero.headline': 'Turn your model into an all-rounder',
   'landing.hero.lead':
-    'AragonRouter is a single-process, self-hosted AI gateway. While you use it, it distils '
-    + 'each experience into genes and memories and carries them into your next request. '
-    + 'That is RSI Evolution.',
+    'AragonRouter is a single-process, self-hosted AI gateway. A model only generates tokens; '
+    + 'on every call the gateway adds memory, experience, reflection, tools and a process, and '
+    + 'the same model shows up with them on the next request. That is RSI Evolution.',
   'landing.hero.ctaPrimary': 'Open RSI Evolution',
   'landing.hero.ctaSecondary': 'Open the console',
   'landing.hero.note': 'Docs and install need no account. RSI Evolution does.',
+  'landing.hero.hud.caption': 'One boosted request',
   'landing.hero.imageAlt':
-    'Illustration: a graphite plate in three-quarter view; one jade-green channel enters from '
-    + 'the left, meets a circular machined junction, and splits into three channels, one of '
-    + 'which curves back into a milled well in the plate surface',
+    'Render: an upright hexagonal graphite slab with a jade junction at its centre, six jade '
+    + 'seams running to its corners, jade inlaid along all six edges, and one jade channel '
+    + 'entering from the left',
+
+  // Benchmarks: the evidence. Headline, badge and method note are chosen by the data.
+  'landing.benchmarks.title.matches': '{model} matches {reference} after evolution',
+  'landing.benchmarks.title.near': '{model} comes close to {reference} after evolution',
+  'landing.benchmarks.title.behind': '{model} on mainstream benchmarks, before and after',
+  'landing.benchmarks.lead':
+    'One model, the same suites: the stock score next to the score with RSI Evolution applied. '
+    + 'The vertical line marks the reference model.',
+  'landing.benchmarks.badge.measured': 'Measured data',
+  'landing.benchmarks.badge.illustrative': 'Illustrative data',
+  'landing.benchmarks.rival.a': 'Mainstream model A',
+  'landing.benchmarks.rival.b': 'Mainstream model B',
+  'landing.benchmarks.chart.caption':
+    'The axis is the score, from {min} to {max}. The vertical line is the score of {reference}; '
+    + 'the hollow dots are other mainstream models.',
+  'landing.benchmarks.legend.base': 'Stock model',
+  'landing.benchmarks.legend.ours': 'With RSI Evolution',
+  'landing.benchmarks.legend.reference': 'Reference',
+  'landing.benchmarks.legend.competitor': 'Other mainstream models',
+  'landing.benchmarks.row.gain': 'up {gain} pts',
+  'landing.benchmarks.replay': 'Replay the animation',
+  'landing.benchmarks.table.caption':
+    'Scores of each model on mainstream benchmarks; higher is better',
+  'landing.benchmarks.table.suite': 'Benchmark',
+  'landing.benchmarks.table.delta': 'vs reference',
+  'landing.benchmarks.method.title': 'Where these scores come from',
+  'landing.benchmarks.method.measured':
+    'Measured on {date} with {harness}, {samples} runs per suite.',
+  'landing.benchmarks.method.illustrative':
+    'The numbers on this page show how the comparison is laid out and are not measured results. '
+    + 'This note disappears by itself once measured data is recorded.',
+  'landing.benchmarks.trademark':
+    'Benchmark and third-party model names belong to their respective owners and are used only '
+    + 'to identify what is being compared.',
+  'landing.benchmarks.cta': 'Try it on your own upstreams',
+
+  // The hexagon: what a bare model has, and what the gateway adds on every call
+  'landing.hexagon.title': 'A model only generates tokens',
+  'landing.hexagon.lead':
+    'An LLM has one native ability: continuing the text. On every call the gateway adds the '
+    + 'other five sides - not a stronger model, but the same model showing up with memory, '
+    + 'experience, reflection, tools and a process.',
+  'landing.hexagon.edge.generation.name': 'Generation',
+  'landing.hexagon.edge.generation.fact': 'The model’s own: understanding and generating tokens.',
+  'landing.hexagon.edge.memory.name': 'Memory',
+  'landing.hexagon.edge.memory.fact':
+    'What you ask it to keep - and what it judges worth keeping - returns to the context by '
+    + 'relevance.',
+  'landing.hexagon.edge.experience.name': 'Experience',
+  'landing.hexagon.edge.experience.fact':
+    'Approaches that keep working become genes; platform skills arrive as cards on every call.',
+  'landing.hexagon.edge.reflection.name': 'Reflection',
+  'landing.hexagon.edge.reflection.fact':
+    'A fast model reviews the last turns, and the next one carries a course correction.',
+  'landing.hexagon.edge.tools.name': 'Tools',
+  'landing.hexagon.edge.tools.fact':
+    'Images, video, speech and asset search: the gateway tells the agent how to call them and '
+    + 'collect the result.',
+  'landing.hexagon.edge.workflow.name': 'Process',
+  'landing.hexagon.edge.workflow.fact':
+    'Graph workflows trigger on the task and walk a multi-step process through the conversation.',
+  'landing.hexagon.chart.label': 'Capability coverage',
+  'landing.hexagon.chart.caption':
+    'A coverage schematic: the area shows which mechanisms the gateway provides for the model, '
+    + 'not a performance score.',
+  'landing.hexagon.before': 'Tokens only',
+  'landing.hexagon.after': 'No weak side',
+  'landing.hexagon.illustration.alt':
+    'Triptych render: on the left a hexagonal graphite slab with a pale light line on a single '
+    + 'edge, in the middle the same slab with a jade junction and six short channels at its '
+    + 'centre, on the right the finished hexagon with jade inlaid along all six edges and '
+    + 'layered graphite plates on its face',
 
   // Platform: six capability cards
-  'landing.platform.eyebrow': 'Platform',
   'landing.platform.title': 'One gateway for every upstream you run',
   'landing.platform.lead':
     'Anthropic and OpenAI-compatible protocols, model routing, credential pools, airport '
@@ -74,7 +152,7 @@ export const landing = {
     + 'subscriptions speak the same schema.',
 
   // RSI Evolution: the loop and the four promises
-  'landing.rsi.eyebrow': 'RSI Evolution',
+  'landing.rsi.title': 'Every request arrives with what the last one taught',
   'landing.rsi.acronym': 'RSI stands for Recursive Self-Improvement',
   'landing.rsi.lead':
     'It is not another chat window. It stores what a model should know about you, then puts '
@@ -107,16 +185,16 @@ export const landing = {
     'Whether reflection helps is answered by a holdout comparison; the measurement '
     + 'aggregates per day and holds no content.',
   'landing.rsi.cta': 'Open RSI Evolution',
-  'landing.rsi.caption': 'Every step of the loop can be turned off, inspected and exported on its own.',
+  'landing.rsi.caption':
+    'Every step of the loop can be turned off, inspected and exported on its own.',
   'landing.rsi.imageAlt':
     'Illustration: four rounded graphite guide slots arranged in a ring, joined by one '
     + 'continuous jade-green band; the slot at the top right is raised above the others and '
     + 'outlined in green',
 
-  // Evidence
-  'landing.proof.eyebrow': 'Evidence',
-  'landing.proof.title': 'Not a concept deck — this already runs',
-  'landing.proof.lead': 'Every claim below can be counted in this repository.',
+  // Evidence: what can be counted in this repository
+  'landing.proof.title': 'Not a concept deck. This already runs.',
+  'landing.proof.lead': 'Every number below can be counted in this repository.',
   'landing.proof.facts.protocols': 'protocols',
   'landing.proof.facts.media': 'media capabilities',
   'landing.proof.facts.tiers': 'tiers',
@@ -127,7 +205,6 @@ export const landing = {
     'Console overview: request counts, error rate, average latency and a usage chart',
 
   // Get started
-  'landing.quickstart.eyebrow': 'Get started',
   'landing.quickstart.title': 'Three steps to your first request',
   'landing.quickstart.lead':
     'No SDK changes: if it speaks the Anthropic or OpenAI protocol, the gateway understands it.',

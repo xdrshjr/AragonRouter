@@ -110,7 +110,7 @@ compares it with the plate, failing below 90 % IoU — currently 98.8 %).
 | Script | Purpose |
 | --- | --- |
 | `build-brand-assets.py` | the pipeline above; the only writer of shipped assets |
-| `build-landing-assets.py` | the landing-page images (`public/landing/*`): six illustrations, a cropped closing band and the share card, all from the two AI masters |
+| `build-landing-assets.py` | the landing-page images (`public/landing/*`): two rendered plates (hue-band contract), two flat loop plates (ramp contract), a cropped closing band and the share card - six bitmaps from four committed masters |
 | `ai-logo.py` | channel 2: MaaS `qwen-image-3.0-pro` candidate generation |
 | `probe-maas.py` | one-off probe that established the MaaS route and payload shape |
 | `score-logos.py` | ranks candidate masters on coverage, solidity, symmetry, centring, margins, palette fit |
@@ -126,15 +126,14 @@ without an image viewer or a new dependency.
 
 ## Landing-page assets
 
-`public/landing/` holds the only images the landing page at `/` renders. They come from two
-masters, both committed with their prompts, so a bare offline checkout rebuilds every one of
+`public/landing/` holds the only images the landing page at `/` renders. They come from four
+masters, each committed with its prompt, so a bare offline checkout rebuilds every one of
 them:
 
 | Shipped file | Size | Source |
 | --- | --- | --- |
-| `public/landing/hero-rsi.png` | 1600×1000 | `design/ai/landing-hero-v2.png` (2560×1600) → flatten, crop, despeckle, LANCZOS downsample |
-| `public/landing/hero-rsi@2x.png` | 2400×1500 | the same chain at a **0.94× downsample** of the master (never upscaled) |
-| `public/landing/hero-rsi-on-light.png` (`@2x`) | as above | the same art re-projected onto the light palette |
+| `public/landing/hero-evolution.png` | 1536×960 | `design/ai/landing-hero-v3.png` (1586×992) → resample, project onto the grey-or-jade hue band, flatten the grainy field, median the residual grain |
+| `public/landing/rsi-forge.png` | 1600×800 | `design/ai/landing-forge-v1.png` (1774×887) → the same chain, for the three-hexagon triptych |
 | `public/landing/rsi-loop.png` | 1200×800 | `design/ai/landing-loop-v2.png` (1440×960) → crop, despeckle, downsample |
 | `public/landing/rsi-loop-on-light.png` | 1200×800 | the same diagram re-projected onto the light palette |
 | `public/landing/closing-band.jpg` | 2400×900 | **cropped, not resized**, out of `landing-hero-v2.png`: a fraction-based 2400×900 window → JPEG q82 |
@@ -148,7 +147,7 @@ whose neighbourhood is already flat. The generator shades the plates with a sand
 the brief forbade; left in, the hero costs 246 KB at 1600×1000 against a 200 KB budget, and the
 light plate's `NEUTRAL_INK_GAIN` multiplies every one-level wobble by 3.1 into visible mottling.
 Neither pass can move a pixel that carries hue, and both are the identity on the previous
-masters - which is the check that keeps them honest: rebuilding the six illustrations from
+masters - which is the check that keeps them honest: rebuilding the two loop plates from
 `landing-hero.png` / `landing-loop.png` still produces byte-identical files.
 
 The ink clamp is deliberately narrow. `compress_ink` only touches **neutral** pixels, against

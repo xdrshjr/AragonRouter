@@ -1,0 +1,39 @@
+Generate ONE image and save it as landing-forge-v1.png in the current working directory (2560x1280, 2:1 landscape).
+Call the image generation tool directly; do not draw it with SVG, HTML, canvas or code.
+Do not create, read or modify any other file.
+
+Subject: three regular hexagonal slabs of matte graphite standing upright, point-up, arranged in one
+horizontal row from left to right, evenly spaced, each one centred in its own third of the frame, all
+seen straight on with a very slight three-quarter turn. They are the same object in three stages:
+
+  Left, the bare piece: plain near-black graphite, completely dark except for ONE edge (its
+  upper-left edge), which carries a thin inlaid line of soft pale-white light.
+  Centre, being charged: a small circular machined junction inlaid with jade green sits at the centre
+  of its front face, and six short jade-green channels radiate from it toward the six corners, ending
+  well before the edges. Its outer edges are still dark.
+  Right, the finished piece: all six outer edges are inlaid with bright jade-green light, its front
+  face is built from layered, overlapping graphite armour plates with crisply bevelled edges, and the
+  jade junction sits at its centre. It stands a little taller and brighter than the other two.
+
+Style: cinematic studio product photograph of precision-machined objects, photoreal 3D render. The
+slabs are near-black charcoal graphite with a fine matte texture and soft, narrow neutral-grey
+specular highlights along the bevels. Exactly two colour families in the whole image: neutral greys
+(charcoal to soft light grey) and one jade green, close to #3ecf8e, plus the single pale-white line
+on the left piece. The jade lines glow softly and cast faint green reflections on the dark floor.
+
+Light and mood: low-key, low overall exposure, a soft top-left key light and a faint neutral-grey rim
+light so each silhouette reads against the background. The jade green is the brightest and the only
+saturated element. Absolutely no blue, teal, cyan, orange, yellow, magenta or purple tint anywhere,
+including in the highlights and the background.
+
+Framing: each hexagon occupies about 62 percent of the frame height and is fully inside the frame.
+Leave at least 10 percent of pure uniform background on all four sides, corners included. The
+background is a flat uniform #121212 with no vignette and no gradient. Do not add connecting lines,
+arrows, paths or symbols between the three objects.
+
+Absolutely forbidden: any text, letters, numbers, labels, arrows, icons, diagrams, captions,
+user-interface elements, logos, watermarks, borders, frames, grids, ruler marks, decorative
+particles, or any object other than the three hexagons.
+
+In your final message, state the model you used, the exact file path you saved, and the image
+dimensions.

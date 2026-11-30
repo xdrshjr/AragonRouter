@@ -10,10 +10,8 @@ Regenerate the bitmaps offline with `python design/build-landing-assets.py`
 
 | File | Master | How it is produced |
 | --- | --- | --- |
-| `hero-rsi.png` (1600×1000) | `design/ai/landing-hero-v2.png` (2560×1600) | flatten → crop to the art → despeckle → LANCZOS downsample → ink clamp → projected onto the `#121212`→`#3ecf8e` ramp |
-| `hero-rsi@2x.png` (2400×1500) | same | the same chain at a **0.94× downsample** of the master (2560→2400) — never upscaled |
-| `hero-rsi-on-light.png` (1600×1000) | same | the same art re-projected onto `#ffffff`→`#0a7448` (light plate, see below) |
-| `hero-rsi-on-light@2x.png` (2400×1500) | same | the light plate at the same 0.94× step |
+| `hero-evolution.png` (1536×960) | `design/ai/landing-hero-v3.png` (1586×992) | rendered plate: resample to the published size, project onto the grey-or-jade hue band, lay the grainy field flat, median the residual grain on flat grey faces, sweep the few pixels rounding left outside the band |
+| `rsi-forge.png` (1600×800) | `design/ai/landing-forge-v1.png` (1774×887) | the same chain, for the three-hexagon triptych |
 | `rsi-loop.png` (1200×800) | `design/ai/landing-loop-v2.png` (1440×960) | crop to the art, despeckle, downsample, palette asserted |
 | `rsi-loop-on-light.png` (1200×800) | same | the same diagram re-projected onto the light plate |
 | `closing-band.jpg` (2400×900) | `design/ai/landing-hero-v2.png` | **crop, no resize**: `band_box()` cuts 2400×900 straight out of the dark plate, JPEG quality 82. Actual box `(80, 350, 2480, 1250)`; composited under the section's `opacity-70` veil it measures p95 42.9 / p99 62.7 (floors 38 / 60) |
@@ -25,6 +23,44 @@ on a white page, unchanged, it reads as a black rectangle floating in the layout
 masters, never a second generation, so the two plates cannot drift apart. `ThemedImage`
 renders both and CSS shows one (the theme is a class on `<html>`, so neither `<picture>`
 nor the server can choose) — which means both files are fetched, not swapped on demand.
+
+## The rendered plates (2026-11-30)
+
+`hero-evolution.png` and `rsi-forge.png` are 3D renders, not flat drawings, and they follow a
+different colour contract because of it: every pixel is either **grey** (its RGB channels differ
+by at most 6 levels, at any lightness - the graphite's highlights and shadows live here) or inside
+the **jade hue band** (140-165 degrees; the brand green `#3ecf8e` sits at 153). The flat art's
+"on the `#121212` -> `#3ecf8e` ramp" rule would be meaningless here, since a shaded object's
+darkest faces are the same colour as its background.
+
+Both were generated with the codex CLI's built-in image tool, one image per prompt, and the
+prompts are committed next to the masters (`design/ai/landing-hero-v3.txt`,
+`design/ai/landing-forge-v1.txt`). The tool reported itself only as "OpenAI ImageGen" and did not
+expose a model version, so none is claimed here. The masters are the **native renders**
+(1586x992 and 1774x887) and not the 2560-wide size the prompt asked for: upscaling adds no detail
+and would only obscure which pixels the model actually produced.
+
+- **Brief**: "graphite and jade" - near-black graphite carrying the volume, one jade green
+  (`#3ecf8e`) carrying the meaning. Cinematic studio product render, exactly two colour families,
+  no blue/teal/orange tint anywhere.
+- **Hero**: one upright hexagonal slab with a jade junction at its centre, six jade seams running
+  to the corners, jade inlaid along all six edges, and one channel entering from the left. The
+  lower-right quarter is left empty for the page's HUD card.
+- **Triptych**: the same object three times - one pale line on a single edge, then being charged
+  through a jade junction and six short channels, then finished with all six edges lit and
+  layered graphite armour plates. No arrows or connectors between the three: the labels under the
+  figure are HTML, so they can be translated and read aloud.
+- **No text, no lettering, no logo** in either image: the copy comes from the i18n dictionaries,
+  and a coloured glyph would fail the hue-band assertion anyway. A *grey* glyph cannot be caught
+  by a colour rule at all, which is what the human review in
+  `docs/plans/landing-benchmark-rsi-redesign/verify/walkthrough.md` is for.
+- **What the pipeline changes, and why it is allowed to**: a raw render costs about 520 KB at the
+  published size, almost all of it matte grain across the near-black field. Two passes bring it to
+  241 KB and 283 KB: `flatten_field_soft` lays the grainy field onto the page colour (luma <= 18
+  flat, >= 22 kept, fading between, every chromatic pixel preserved), and
+  `smooth_rendered_texture` medians the residual grain on flat grey faces only. Neither pass can
+  move jade or an edge. Palette quantisation barely helped (the entropy is spatial noise) and JPEG
+  reached about 60 KB but cannot be re-verified in Node, so the files stay PNG.
 
 ## The illustrations (2026-11 refresh)
 
@@ -54,12 +90,16 @@ expose an underlying model version - which is why no version number is claimed h
 
 ## Retired assets
 
-`design/ai/landing-hero.png` and `design/ai/landing-loop.png` are the previous masters (thin
-line work on `#121212`, 5.14% and 3.12% non-background pixels). They are **no longer used by
-the published files** and are kept for one reason: they are the fixtures for the AC-16
-identity check — rebuilding the six illustrations from them with the current pipeline must
-produce byte-identical output, which is what proves the ink clamp only ever touches neutral
-pixels.
+`hero-rsi.png`, `hero-rsi@2x.png`, `hero-rsi-on-light.png` and `hero-rsi-on-light@2x.png` are
+**retired from the build** as of 2026-11-30: the hero is a rendered plate now. Their master,
+`design/ai/landing-hero-v2.png`, stays in the repository because it is still the source of the
+closing band and the share card, and because rebuilding those two files from it must stay
+byte-identical (sha256 `f0e41fee…` and `6a7931b4…` before and after this change).
+
+`design/ai/landing-hero.png` and `design/ai/landing-loop.png` are the older masters (thin line
+work on `#121212`). They are fixtures for the identity check: rebuilding the two loop plates from
+them with the current pipeline must produce byte-identical output, which is what proves the ink
+clamp only ever touches neutral pixels.
 
 `design/ai/unsplash-closing-band.jpg` and the published `closing-band.jpg` it used to produce
 are **retired from the build**: the closing band is now a crop of the hero master, so the

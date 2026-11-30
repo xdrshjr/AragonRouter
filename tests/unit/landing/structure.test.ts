@@ -1,6 +1,7 @@
 /**
- * The landing page's structural contract: server-only, no `/api/` beyond the one snippet,
- * one `h1`, anchors that exist, links that resolve, and CTAs that are 44 px.
+ * The landing page's structural contract: server-only apart from three named islands, no
+ * `/api/` beyond the one snippet, one `h1`, anchors that exist, links that resolve, CTAs that
+ * are 44 px, and motion that cannot hide content.
  *
  * Every assertion reads source text. That is the same technique `tests/unit/toolchain.ts`,
  * `tests/ui/pages.test.ts` and `tests/ui/i18n-coverage.test.ts` already use, and it keeps
@@ -16,12 +17,21 @@ import {
   CTA_PRIMARY,
   CTA_SECONDARY,
   FOOTER_LINKS,
+  HEXAGON_AXES,
+  HEXAGON_SCALE_MAX,
   PATHS,
 } from '@/components/landing/landing-content';
 import { NAV_ITEMS } from '@/components/console/nav';
 
 const root = process.cwd();
 const LANDING_DIR = 'src/components/landing';
+
+/** The three client islands of the 2026-11 redesign, and nothing else may be one. */
+const CLIENT_ISLANDS = [
+  'LandingBenchmarkChart.tsx',
+  'LandingHexagonChart.tsx',
+  'LandingReveal.tsx',
+];
 
 /** Every `.ts`/`.tsx` file under a directory, as repo-relative paths. */
 function sourceFiles(relativeDir: string): string[] {
@@ -37,20 +47,34 @@ const PAGE = 'src/app/page.tsx';
 
 /** The rendered source of the whole page: the page file plus every landing component. */
 function pageSource(): string {
-  return [PAGE, ...LANDING_FILES].map((file) => fs.readFileSync(path.join(root, file), 'utf8')).join('\n');
+  return [PAGE, ...LANDING_FILES]
+    .map((file) => fs.readFileSync(path.join(root, file), 'utf8'))
+    .join('\n');
 }
 
 function read(file: string): string {
   return fs.readFileSync(path.join(root, file), 'utf8');
 }
 
-describe('AC-107: the page is server-rendered, with one client island', () => {
-  it('marks neither the page nor a landing component as a client component', () => {
-    const clients = [PAGE, ...LANDING_FILES].filter((file) => read(file).includes("'use client'"));
-    expect(clients).toEqual([]);
+/** The source with its comments removed: block, line and JSX comments alike. */
+function withoutComments(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('//'))
+    .join('\n');
+}
+
+describe('AC-140 (was AC-107): the page is server-rendered, apart from three named islands', () => {
+  it('marks exactly the three motion islands as client components, never the page', () => {
+    const clients = [PAGE, ...LANDING_FILES]
+      .filter((file) => read(file).includes("'use client'"))
+      .map((file) => path.basename(file))
+      .sort();
+    expect(clients).toEqual(CLIENT_ISLANDS);
   });
 
-  it('imports exactly one client component, and it is CopyButton', () => {
+  it('imports exactly four client modules: CopyButton and the three islands', () => {
     // Ask each imported module whether it is a client component, rather than trusting a
     // name list: a new `'use client'` import shows up whichever file it comes from.
     const clientModules = new Set<string>();
@@ -64,7 +88,16 @@ describe('AC-107: the page is server-rendered, with one client island', () => {
         if (read(hit).includes("'use client'")) clientModules.add(path.basename(hit));
       }
     }
-    expect([...clientModules]).toEqual(['CopyButton.tsx']);
+    expect([...clientModules].sort()).toEqual(['CopyButton.tsx', ...CLIENT_ISLANDS].sort());
+  });
+
+  it('keeps the shared motion hook out of the server tree', () => {
+    // It carries React state; only the islands may import it, so it never reaches a server
+    // component and never ships to the client twice.
+    const importers = LANDING_FILES.filter((file) =>
+      read(file).includes("'@/components/landing/use-landing-motion'"),
+    );
+    expect(importers.map((file) => path.basename(file)).sort()).toEqual(CLIENT_ISLANDS);
   });
 });
 
@@ -104,6 +137,8 @@ describe('AC-109: heading order', () => {
 
   it('gives every non-hero section its own h2', () => {
     const roles: Record<string, string> = {
+      'LandingBenchmarks.tsx': 'benchmarks',
+      'LandingHexagon.tsx': 'hexagon',
       'LandingPlatform.tsx': 'platform',
       'LandingRsi.tsx': 'rsi',
       'LandingProof.tsx': 'proof',
@@ -159,30 +194,43 @@ describe('the brand lockup goes home', () => {
     expect(header).not.toContain('aria-label="AragonRouter"');
   });
 
-  it('keeps the anchors on screen below md and compensates the taller header', () => {
-    // The three anchors used to be `hidden md:flex`, so a phone visitor had no in-page
-    // navigation at all. They are now the header's second row, and every sticky section has
-    // to leave room for that extra row when a jump link lands on it.
+  it('keeps the anchors on screen at every width and compensates the taller header', () => {
+    // The anchors are the header's second row below `xl` (five of them no longer fit on one
+    // line beside the brand, the two public links and the call to action), so every anchored
+    // section has to leave room for that row when a jump link lands on it.
     const header = read(`${LANDING_DIR}/LandingHeader.tsx`);
     expect(header).toContain('order-last flex w-full gap-6 overflow-x-auto');
     expect(header).not.toContain('hidden md:flex');
-    for (const file of ['LandingPlatform.tsx', 'LandingRsi.tsx', 'LandingQuickStart.tsx']) {
+    expect(header).not.toContain('hidden xl:flex');
+    for (const file of [
+      'LandingBenchmarks.tsx',
+      'LandingHexagon.tsx',
+      'LandingPlatform.tsx',
+      'LandingRsi.tsx',
+      'LandingQuickStart.tsx',
+    ]) {
       expect(read(`${LANDING_DIR}/${file}`), file).toContain('scroll-mt-28');
     }
   });
 });
 
-describe('AC-110: the header anchors are the section ids', () => {
+describe('AC-110 / AC-143: the header anchors are the section ids, in page order', () => {
   it('renders one section per declared anchor, with that id', () => {
     const source = pageSource();
     for (const anchor of ANCHORS) {
       expect(source, anchor.id).toContain(`id="${anchor.id}"`);
-      expect(source, anchor.id).toContain(`href={\`#\${anchor.id}\`}`);
+      expect(source, anchor.id).toContain('href={`#${anchor.id}`}');
     }
   });
 
-  it('declares the three anchors the header shows', () => {
-    expect(ANCHORS.map((anchor) => anchor.id)).toEqual(['platform', 'rsi', 'quickstart']);
+  it('declares the five anchors the header shows, in the order the page tells its story', () => {
+    expect(ANCHORS.map((anchor) => anchor.id)).toEqual([
+      'benchmarks',
+      'hexagon',
+      'rsi',
+      'platform',
+      'quickstart',
+    ]);
   });
 });
 
@@ -190,7 +238,13 @@ describe('AC-111: every link resolves to a real route', () => {
   const navHrefs = new Set(NAV_ITEMS.map((item) => item.href));
 
   it('links only to console routes and /login', () => {
-    const internal = new Set<string>([PATHS.console, PATHS.rsi, PATHS.docs, PATHS.install, PATHS.signIn]);
+    const internal = new Set<string>([
+      PATHS.console,
+      PATHS.rsi,
+      PATHS.docs,
+      PATHS.install,
+      PATHS.signIn,
+    ]);
     for (const href of internal) {
       const known = href === PATHS.signIn || navHrefs.has(href);
       expect(known, href).toBe(true);
@@ -234,7 +288,7 @@ describe('AC-112: no third-party URL in the shipped source', () => {
   });
 });
 
-describe('AC-119: icons come from the eighteen names the console already compiles', () => {
+describe('AC-119: icons come from the names the console already compiles', () => {
   const NAV_ICONS = new Set(
     [...read('src/components/console/nav.ts').matchAll(/^\s{2}([A-Z][A-Za-z0-9]+),$/gm)].map(
       (match) => match[1],
@@ -248,8 +302,7 @@ describe('AC-119: icons come from the eighteen names the console already compile
       for (const match of source.matchAll(/import\s*\{([^}]+)\}\s*from\s*'lucide-react'/g)) {
         for (const raw of (match[1] ?? '').split(',')) {
           const name = raw.trim().replace(/^type\s+/, '');
-          if (!name || name === 'type LucideIcon') continue;
-          if (name === 'LucideIcon') continue;
+          if (!name || name === 'LucideIcon') continue;
           if (!NAV_ICONS.has(name)) offenders.push(`${file}: ${name}`);
         }
       }
@@ -262,7 +315,7 @@ describe('AC-119: icons come from the eighteen names the console already compile
       const source = read(file);
       for (const match of source.matchAll(/<(?!Icon\b)([A-Z][A-Za-z]+)\s+size=/g)) {
         const name = match[1];
-        if (!NAV_ICONS.has(name)) continue;
+        if (!name || !NAV_ICONS.has(name)) continue;
         const tag = source.slice(match.index, source.indexOf('/>', match.index));
         expect(tag, `${file}: ${name}`).toContain('strokeWidth={1.75}');
         expect(tag, `${file}: ${name}`).toContain('aria-hidden="true"');
@@ -271,27 +324,44 @@ describe('AC-119: icons come from the eighteen names the console already compile
   });
 });
 
-describe('AC-121: one fade-in, no other animation', () => {
-  it('uses animate-fade-in exactly once, in the hero', () => {
-    const occurrences = LANDING_FILES.flatMap((file) =>
-      [...read(file).matchAll(/animate-fade-in/g)].map(() => file),
+describe("AC-121': motion is a whitelist, and the hero is the only ambient movement", () => {
+  const ALLOWED = ['animate-breathe', 'animate-fade-in', 'animate-rise-in'];
+
+  it('uses only the three permitted animate-* classes', () => {
+    const used = new Set(
+      LANDING_FILES.flatMap((file) =>
+        [...read(file).matchAll(/\banimate-[a-z-]+/g)].map((match) => match[0]),
+      ),
     );
-    expect(occurrences).toEqual([`${LANDING_DIR}/LandingHero.tsx`]);
+    expect([...used].sort()).toEqual(ALLOWED);
   });
 
-  it('adds no other animate-* class anywhere in the landing directory', () => {
-    const offenders = LANDING_FILES.filter((file) => {
-      const source = read(file);
-      const animations = [...source.matchAll(/\banimate-[a-z-]+/g)].map((match) => match[0]);
-      return animations.some((name) => name !== 'animate-fade-in');
-    });
-    expect(offenders).toEqual([]);
+  it('keeps every one of them in the hero: nothing else on the page moves on its own', () => {
+    const movers = LANDING_FILES.filter((file) =>
+      /animate-(fade-in|rise-in|breathe)\b/.test(read(file)),
+    );
+    expect(movers).toEqual([`${LANDING_DIR}/LandingHero.tsx`]);
   });
 
-  it('adds no keyframes to globals.css', () => {
-    // The stylesheet is out of scope for this round: the tailwind config already ships
-    // `fade-in`, and the global reduced-motion rule zeroes it.
-    expect(read('src/app/globals.css')).not.toContain('@keyframes');
+  it('fades the largest element without moving it', () => {
+    // A displacement on the `h1` or the stage delays the largest contentful paint and shifts
+    // layout; only the smaller copy is allowed to rise.
+    const hero = read(`${LANDING_DIR}/LandingHero.tsx`);
+    const h1 = hero.slice(hero.indexOf('<h1'), hero.indexOf('</h1>'));
+    expect(h1).toContain('animate-fade-in');
+    expect(h1).not.toContain('animate-rise-in');
+  });
+
+  it('writes no keyframes to globals.css and declares both it uses in the Tailwind config', () => {
+    // Tailwind 3 only emits a keyframe when some page uses its `animate-*` class, so the
+    // console's stylesheet does not grow by a byte.
+    const css = read('src/app/globals.css');
+    expect(css).not.toContain('@keyframes');
+    const config = read('tailwind.config.ts');
+    expect(config).toContain("'rise-in': {");
+    expect(config).toContain('breathe: {');
+    expect(config).toContain("'rise-in': 'rise-in 520ms");
+    expect(config).toContain("breathe: 'breathe 6000ms");
   });
 });
 
@@ -312,6 +382,8 @@ describe('AC-123: in-page CTAs are 44 px, the header CTA is 36 px', () => {
       )].length;
     expect(count('LandingHero.tsx', 'CTA_PRIMARY')).toBe(1);
     expect(count('LandingHero.tsx', 'CTA_SECONDARY')).toBe(1);
+    expect(count('LandingBenchmarks.tsx', 'CTA_SECONDARY')).toBe(1);
+    expect(count('LandingBenchmarks.tsx', 'CTA_PRIMARY')).toBe(0);
     expect(count('LandingRsi.tsx', 'CTA_PRIMARY')).toBe(1);
     expect(count('LandingClosing.tsx', 'CTA_PRIMARY')).toBe(1);
     expect(count('LandingClosing.tsx', 'CTA_SECONDARY')).toBe(1);
@@ -371,20 +443,7 @@ describe('AC-122: token colours and opacity are used in the form the browser hon
   it('never puts an alpha modifier on a token colour', () => {
     const offenders: string[] = [];
     for (const file of LANDING_FILES) {
-      let inBlockComment = false;
-      for (const line of read(file).split('\n')) {
-        // JSX comments open with `{/*`, so the leading braces are stripped before the test.
-        const trimmed = line.trimStart().replace(/^\{+/, '');
-        // The doc comments name the broken shape on purpose; only code is checked.
-        if (inBlockComment) {
-          if (trimmed.includes('*/')) inBlockComment = false;
-          continue;
-        }
-        if (trimmed.startsWith('/*')) {
-          if (!trimmed.includes('*/')) inBlockComment = true;
-          continue;
-        }
-        if (trimmed.startsWith('*') || trimmed.startsWith('//')) continue;
+      for (const line of withoutComments(read(file)).split('\n')) {
         for (const match of line.matchAll(new RegExp(TOKEN_WITH_ALPHA, 'g'))) {
           offenders.push(`${file}: ${match[0]}`);
         }
@@ -436,5 +495,101 @@ describe('AC-125: nothing forces a width wider than 320 px', () => {
   it('keeps the console container width and the standard gutters', () => {
     expect(read('tailwind.config.ts')).toContain("console: '1200px'");
     expect(read(`${LANDING_DIR}/LandingHero.tsx`)).toContain('max-w-console');
+  });
+
+  it('scrolls wide furniture sideways instead of widening the page', () => {
+    const benchmarks = read(`${LANDING_DIR}/LandingBenchmarks.tsx`);
+    expect(benchmarks).toContain('overflow-x-auto');
+    // rem, not px: the table is wider than a phone on purpose, and its wrapper scrolls.
+    expect(benchmarks).toContain('min-w-[40rem]');
+  });
+});
+
+describe('AC-144: no literal colour in the landing source', () => {
+  it('paints everything from tokens, including the SVG and the inline styles', () => {
+    const offenders = LANDING_FILES.filter((file) =>
+      /#[0-9a-fA-F]{3,8}\b/.test(withoutComments(read(file))),
+    );
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe('AC-136 (the data half): the hexagon has six edges, each a shipped mechanism', () => {
+  it('lists six distinct edges inside the radar scale', () => {
+    expect(HEXAGON_AXES).toHaveLength(6);
+    expect(new Set(HEXAGON_AXES.map((axis) => axis.id)).size).toBe(6);
+    for (const axis of HEXAGON_AXES) {
+      for (const level of [axis.base, axis.boosted]) {
+        expect(level, axis.id).toBeGreaterThanOrEqual(0);
+        expect(level, axis.id).toBeLessThanOrEqual(HEXAGON_SCALE_MAX);
+      }
+    }
+  });
+
+  it('is full on generation before the gateway touches it, and on nothing else', () => {
+    for (const axis of HEXAGON_AXES) {
+      if (axis.id === 'generation') {
+        expect(axis.base).toBe(HEXAGON_SCALE_MAX);
+        continue;
+      }
+      expect(axis.base, axis.id).toBe(1);
+      expect(axis.boosted, axis.id).toBe(HEXAGON_SCALE_MAX);
+    }
+  });
+});
+
+describe('AC-135 / AC-138: the motion that hides content is bounded on every side', () => {
+  it('starts the chart one frame after it is rewound, from named constants', () => {
+    const chart = read(`${LANDING_DIR}/LandingBenchmarkChart.tsx`);
+    expect(chart).toContain('STAGE_ONE_AFTER_MS = 30');
+    expect(chart).toContain('LINK_MS + STAGGER_MS');
+    expect(chart).toContain('useState<Stage>(SETTLED)');
+    expect(chart).toContain('data-stage={stage}');
+  });
+
+  it('arms a reveal only after the three promises that protect visible content', () => {
+    const hook = read(`${LANDING_DIR}/use-landing-motion.ts`);
+    const arm = hook.indexOf('setArmed(true)');
+    expect(arm).toBeGreaterThan(-1);
+    expect(hook.indexOf("typeof IntersectionObserver === 'undefined'")).toBeLessThan(arm);
+    expect(hook.indexOf('prefersReducedMotion(window)')).toBeLessThan(arm);
+    expect(hook.indexOf('window.innerHeight * ENTRANCE_LINE_RATIO')).toBeLessThan(arm);
+    expect(hook).toContain('observer.disconnect()');
+    // The count-up is skipped outright under reduced motion rather than frozen at zero.
+    expect(hook).toContain('if (!running || prefersReducedMotion(window)) return;');
+  });
+
+  it('writes the two reveal states and the three chart stages into globals.css', () => {
+    const css = read('src/app/globals.css');
+    expect(css).toContain(".landing-reveal[data-reveal='armed']");
+    expect(css).toContain(".landing-reveal[data-reveal='shown']");
+    expect(css).toContain("[data-stage='0'] .landing-link");
+    expect(css).toContain("[data-stage='0'] .landing-own");
+    expect(css).toContain("[data-stage='1'] .landing-late");
+  });
+
+  it('keeps the stylesheet durations equal to the TypeScript constants', () => {
+    const motion = read(`${LANDING_DIR}/landing-motion.ts`);
+    const reveal = motion.match(/REVEAL_MS = (\d+);/)?.[1];
+    const link = motion.match(/LINK_MS = (\d+);/)?.[1];
+    const css = read('src/app/globals.css');
+    expect(reveal).toBeDefined();
+    expect(link).toBeDefined();
+    expect(css).toContain(`opacity ${reveal}ms cubic-bezier(0.16, 1, 0.3, 1)`);
+    expect(css).toContain(`transform ${reveal}ms cubic-bezier(0.16, 1, 0.3, 1)`);
+    expect(css).toContain(`transition: transform ${link}ms cubic-bezier(0.16, 1, 0.3, 1)`);
+  });
+});
+
+describe('the page is not dressed in template chrome', () => {
+  it('has no section eyebrow labels and numbers only what is really a sequence', () => {
+    // An eyebrow above every heading restates what the header anchor already says, and
+    // `01`..`06` in front of a set of cards claims an order that does not exist.
+    const eyebrows = LANDING_FILES.filter((file) => read(file).includes('.eyebrow'));
+    expect(eyebrows).toEqual([]);
+    const numbered = LANDING_FILES.filter((file) => read(file).includes('padStart'));
+    expect(numbered.map((file) => path.basename(file))).toEqual(['LandingRsi.tsx']);
+    const sequences = LANDING_FILES.filter((file) => /<ol[\s>]/.test(read(file)));
+    for (const file of numbered) expect(sequences, file).toContain(file);
   });
 });

@@ -4,16 +4,22 @@ import { ANCHORS, CTA_HEADER, PATHS } from '@/components/landing/landing-content
 import type { Translate } from '@/i18n/types';
 
 /**
- * The landing page header: brand, three anchors, the two public pages, one CTA.
+ * The landing page header: brand, five anchors, the two public pages, one CTA.
  *
- * No hamburger and no drawer. A three-item anchor list does not justify a client component
+ * No hamburger and no drawer. A five-item anchor list does not justify a client component
  * with its own focus trap, and the visitor's real first action on a narrow screen is the call
- * to action - which stays visible at every width. Below `md` the anchors therefore become a
+ * to action - which stays visible at every width. Below `xl` the anchors therefore become a
  * second row that scrolls sideways (`order-last w-full overflow-x-auto`) instead of vanishing:
  * a phone visitor used to get no in-page navigation at all, and "the whole section list is
  * hidden" is not a responsive design, it is a missing feature.
  *
- * One `<nav>` and not two: the same three links rendered twice - once for the row, once for a
+ * The row merges into the main line at `xl` (1280px) and not at `md`: with five anchors the
+ * single line needs about 1014px once the brand, the two public links and the call to action
+ * are counted, and a line 10px from wrapping wraps the moment a translation runs a word long.
+ * The price is a two-row header between 768px and 1279px, traded for keeping both public pages
+ * reachable at every width.
+ *
+ * One `<nav>` and not two: the same links rendered twice - once for the row, once for a
  * drawer - would be announced as two landmarks with the same name.
  *
  * The CTA is a `Link` carrying {@link CTA_HEADER} (36 px, the console topbar's height), not
@@ -31,7 +37,10 @@ export function LandingHeader({ t }: { t: Translate }) {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-bg opacity-80 backdrop-blur"
       />
-      <div className="relative mx-auto flex w-full max-w-console flex-wrap items-center gap-x-2 gap-y-1 px-4 py-3 sm:gap-x-4 sm:px-6 lg:px-8">
+      <div
+        className="relative mx-auto flex w-full max-w-console flex-wrap items-center gap-x-2 gap-y-1
+          px-4 py-3 sm:gap-x-4 sm:px-6 lg:px-8"
+      >
         <Link
           href="/"
           aria-label={t('shell.brand.home')}
@@ -45,7 +54,7 @@ export function LandingHeader({ t }: { t: Translate }) {
         <nav
           aria-label={t('landing.nav.label')}
           className="order-last flex w-full gap-6 overflow-x-auto pb-3 text-sm
-            md:order-none md:w-auto md:items-center md:pb-0"
+            xl:order-none xl:w-auto xl:items-center xl:pb-0"
         >
           {ANCHORS.map((anchor) => (
             <a
@@ -62,13 +71,15 @@ export function LandingHeader({ t }: { t: Translate }) {
         <div className="ml-auto flex items-center gap-3">
           <Link
             href={PATHS.docs}
-            className="hidden text-sm text-muted transition-colors duration-150 ease-console hover:text-text sm:inline"
+            className="hidden text-sm text-muted transition-colors duration-150 ease-console
+              hover:text-text sm:inline"
           >
             {t('landing.footer.docs')}
           </Link>
           <Link
             href={PATHS.install}
-            className="hidden text-sm text-muted transition-colors duration-150 ease-console hover:text-text lg:inline"
+            className="hidden text-sm text-muted transition-colors duration-150 ease-console
+              hover:text-text lg:inline"
           >
             {t('landing.footer.install')}
           </Link>

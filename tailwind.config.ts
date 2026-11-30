@@ -119,8 +119,20 @@ const config: Config = {
       },
       transitionTimingFunction: {
         console: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        // Landing reveals and chart growth: fast start, soft landing.
+        reveal: 'cubic-bezier(0.16, 1, 0.3, 1)',
       },
       keyframes: {
+        // Landing only. Keyframes live here and never in globals.css, so the console's
+        // stylesheet only pays for the ones a page actually uses.
+        'rise-in': {
+          from: { opacity: '0', transform: 'translateY(12px)' },
+          to: { opacity: '1', transform: 'translateY(0)' },
+        },
+        breathe: {
+          '0%, 100%': { opacity: '0.55', transform: 'scale(0.96)' },
+          '50%': { opacity: '1', transform: 'scale(1.04)' },
+        },
         'fade-in': {
           from: { opacity: '0' },
           to: { opacity: '1' },
@@ -148,6 +160,8 @@ const config: Config = {
         'scale-in': 'scale-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both',
         'slide-in-right': 'slide-in-right 220ms cubic-bezier(0.22, 1, 0.36, 1) both',
         shimmer: 'shimmer 1.4s ease-in-out infinite',
+        'rise-in': 'rise-in 520ms cubic-bezier(0.16, 1, 0.3, 1) both',
+        breathe: 'breathe 6000ms ease-in-out infinite',
       },
     },
   },

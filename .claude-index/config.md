@@ -33,15 +33,17 @@
 - Backend: Next.js Route Handlers（Node.js runtime，单进程）+ node:sqlite（SQLite，无外部数据库）
 - Language: TypeScript（strict）+ PowerShell 5.1+（`scripts/` 3 个入口脚本 + `scripts/lib/` 3 个库文件）+ Python 3（`design/` 图标流水线 8 个脚本）
 - Test: Vitest 2（三套独立配置：根 `vitest.config.ts` / `tests/ui/vitest.config.ts` / `tests/integration/vitest.config.ts`）
+- 图工作流（C-GRAPH）：`src/lib/agent/graph/` 32 个模块 / 8 张表 / 26 个路由，窄 barrel 只导出纯函数与类型（README §21）
+- 请求取证（C-TRACE）：`src/lib/trace/` 10 个模块 / 3 张表（无外键）/ 6 个路由，采集全程 fail-open（README §22）
 - Runtime Requirement: Node.js >= 22.5（`node:sqlite` 内置模块）
 - 领域模型: 三角色（guest / member / admin）+ 数据库行会话（`user_sessions`）+ 三档模型授权（basic / standard / premium，`model_tier_grants`）+ AI 媒体能力面（6 个能力 → 上游实例 → 凭证，三档能力矩阵 `capability_tier_grants`，日配额 `capability_quotas`，异步任务 `media_jobs`，资产库 `media_assets`）
 
 ## Index Settings
-- Generated: 2026-11-17（AI 多媒体能力面一期重建后重新生成：32 张表 / 100 个路由处理器 / 12 个导航项）
+- Generated: 2026-11-29（第四轮重新生成：69 张表 / 238 个路由处理器；新增图工作流 C-GRAPH 与请求取证 C-TRACE 两套子系统入库）
 - Project Root: F:\TMP-PROJECTS\aragon-router
 - Index Version: 1.0
 - Environments Configured: No
-- Project Size: 中大型（约 1010 个文本文件，含 ts / tsx / mjs / ps1 / py / json / md / sh，排除运行期目录；详细索引覆盖 src/lib · src/app · src/components · src/i18n，测试按目录概要登记）
+- Project Size: 大型（2585 个文本文件，含 ts / tsx / mjs / ps1 / py / json / md / sh，排除运行期目录；源码 src/lib 427 · src/app 270 · src/components 548 · src/i18n 52，测试 645；详细索引覆盖 src/lib · src/app · src/components · src/i18n · src/shared，测试按目录概要登记）
 
 ## Clean Code Settings
 - Enabled: Yes
@@ -52,7 +54,8 @@
 - MAX_CYCLOMATIC: 10
 - MAX_LINE_LENGTH: 100
 - MAX_NESTING_DEPTH: 4
-- Languages Applied: TypeScript（占源文件 > 90%，远超 10% 门槛）。PowerShell 仅 6 个脚本、Python 仅 8 个 `design/` 脚本，均 < 10%，不参与 override；语言表 TypeScript 行与 strict preset 取最小值后数值不变。
+- Languages Applied: TypeScript（1508 个 .ts + 461 个 .tsx，占源码 > 90%，远超 10% 门槛）。PowerShell 8 个 / Python 9 个 `design/` 脚本，均 < 10%，不参与 override；语言表 TypeScript 行与 strict preset 取最小值后数值不变（1000 / 60 / 5 / 100）。
+- Last Rendered: 2026-11-29（模板 `cleancode-template.md` v1.1.0 重新渲染；无 `{{placeholder}}` 残留，markers 仍为 `v1.1.0`）
 
 ## 超阈值文件处置登记
 
@@ -60,7 +63,7 @@
 登记人：refactor-split 工作包（2026-10-29），docs-sync 工作包补登测试文件并统一计数口径（同日，评审 rev1）。
 阈值本身**未调整**。
 
-**计数口径（全文档唯一）**：行数 = **换行符个数**，即 `wc -l` 等价口径（`split('\n').length - 1`；只有末行不带换行符时才 +1）。本仓库所有登记过的行数都按这一口径：`README.md` 3483 行、下表 `tests/**` 各行、`scripts/lib/dev-common.ps1` 1416 行都是换行符个数。评审 rev1 指出过本表混用了 `split('\n').length`（拆分后的 13 个源文件行各多 1 行），现已全部改回换行符口径；`tests/users-admin-ui/readme-contract.test.ts` 会按同一口径复算本文件的每一处登记，混用或过期即红。
+**计数口径（全文档唯一）**：行数 = **换行符个数**，即 `wc -l` 等价口径（`split('\n').length - 1`；只有末行不带换行符时才 +1）。本仓库所有登记过的行数都按这一口径：`README.md` 3475 行、下表 `tests/**` 各行、`scripts/lib/dev-common.ps1` 1416 行都是换行符个数。评审 rev1 指出过本表混用了 `split('\n').length`（拆分后的 13 个源文件行各多 1 行），现已全部改回换行符口径；`tests/users-admin-ui/readme-contract.test.ts` 会按同一口径复算本文件的每一处登记，混用或过期即红。
 
 | 文件（拆分前） | 实测行数 | 处置 | 拆分后位置 | 拆分后最大文件 |
 |---|---|---|---|---|
@@ -109,3 +112,18 @@
   `keys` / `logs` / `media` / `models` / `sessions` / `usage`，没有 `/session` 端点，媒体 Studio 的
   `capability` scope（`/api/v1/**`）同样没有，因此对所有现存端点的运行时行为完全不变；但若将来新增
   `POST /api/me/session`，该分支会改为触发会话过期信号，届时须复核本行。
+
+## CLAUDE.md Budget
+
+- Measured: 3210 chars / 6424 bytes / 96 lines / 2 units（2026-11-29 自测：`string.length`，不含 CR）
+- Tier: lean（lean <= 40000 < watch <= 60000 < over）
+- Compaction: Enabled（未被 `Compaction: Disabled` 关闭）
+- Compaction Run: 未执行 —— lean 层按要求只维护两个受管小节，正文一字未改；`over` 层的 12 单元/门禁流程本轮不适用
+- 说明：受管小节之外的正文保持原样；下次若总长超过 40000，先按 Step 6b 排序再压缩，并把原文逐字落到 `.claude-index/notes/<slug>.md`
+
+## 本轮（2026-11-29）索引更新登记
+
+- 新增 Feature Map 两节：图工作流（C-GRAPH）与请求取证（C-TRACE），含触发/推进链路、预算口径、不变量与路由清单。
+- 新增 File Index 三节：`src/lib/agent/graph/`（32 个模块）、`src/lib/trace/`（10 个模块）、`src/components/landing/`（10 个文件）与 `src/shared/`（22 个文件）。
+- 体量快照按 2026-11-29 实测更新：238 个路由处理器 / 69 张表 / 2585 个文本文件。
+- 超阈值文件无新增：本轮最大源文件为 `src/lib/agent/skills/service.ts`（973 行）与 `src/lib/db.ts`（965 行），仍在 1000 行硬上限内；两个观察对象（`db.ts` / `types.ts`）仍未越线。

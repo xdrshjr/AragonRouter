@@ -29,22 +29,35 @@ describe('AC-106: the site root serves the landing page', () => {
     expect(source).toMatch(/export async function generateMetadata\b/);
   });
 
-  it('composes the eight landing components in one page file', () => {
+  it('composes the ten landing components in one page file, in the order the story reads', () => {
     const source = read('src/app/page.tsx');
-    for (const component of [
+    // Header and footer bracket the page; the eight sections in between are one argument:
+    // evidence (`benchmarks`), what it is made of (`hexagon`), how it happens (`rsi`), then
+    // the platform, what can be counted, the way in, and the close.
+    const order = [
       'LandingHeader',
       'LandingHero',
-      'LandingPlatform',
+      'LandingBenchmarks',
+      'LandingHexagon',
       'LandingRsi',
+      'LandingPlatform',
       'LandingProof',
       'LandingQuickStart',
       'LandingClosing',
-    ]) {
-      expect(source, component).toContain(`<${component} t={t} />`);
+    ];
+    let previous = -1;
+    for (const component of order) {
+      const tag = `<${component} t={t} />`;
+      expect(source, component).toContain(tag);
+      const position = source.indexOf(tag);
+      expect(position, `${component} follows the one before it`).toBeGreaterThan(previous);
+      previous = position;
     }
     // The footer additionally needs the resolved locale: its language switch has to know
     // which of the two is already active.
     expect(source).toContain('<LandingFooter t={t} locale={locale} />');
+    // Ten components, and no eleventh smuggled in without this list knowing.
+    expect(source.match(/<Landing[A-Za-z]+ t=\{t\} \/>/g)).toHaveLength(order.length);
   });
 });
 
