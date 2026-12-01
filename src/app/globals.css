@@ -311,6 +311,46 @@
     opacity: 0;
     transition: none;
   }
+
+  /*
+    Landing hero: two decorative overlays. These classes supply *paint only*; the motion is the
+    `seam-sweep` and `plate-glint` keyframes in tailwind.config.ts, which animate opacity (and, for
+    the sweep, a translateY) inside `aria-hidden`, `absolute inset-0` layers that own no layout box.
+
+    A layer needs something to be opaque *about*. An `animate-*` class on an element with no
+    background animates the opacity of nothing and stays invisible - which is what `plate-glint`
+    did before this rule existed. `structure.test.ts` (AC-161) now asserts that every overlay class
+    it permits has a paint rule here, so the two cannot drift apart again.
+
+    `--brand-soft` rather than a literal colour, like every other gradient on this page: the palette
+    is two themes deep and a hex value here would be wrong in one of them (and forbidden by AC-144).
+  */
+  .animate-seam-sweep {
+    background: linear-gradient(
+      180deg,
+      transparent 0%,
+      var(--brand-soft) 45%,
+      transparent 100%
+    );
+    opacity: 0;
+    mix-blend-mode: screen;
+  }
+
+  /*
+    The specular pass. Narrower than the charge above on purpose: a wide gradient reads as a
+    wash across the whole frame, while a band this tight reads as light travelling over the
+    plate seams. It never moves - only its opacity does - so it cannot shimmer the floor.
+  */
+  .animate-plate-glint {
+    background: linear-gradient(
+      100deg,
+      transparent 38%,
+      var(--brand-soft) 50%,
+      transparent 62%
+    );
+    opacity: 0;
+    mix-blend-mode: screen;
+  }
 }
 
 @layer utilities {
@@ -352,6 +392,12 @@
   *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
+    /*
+      Delay is a dimension of its own: a zeroed duration does not skip it, and an animation with
+      `both` fill shows its 0% frame while it waits. Landing animations that stagger (ignite at
+      0/140/280ms, plate-glint at 2000ms) would otherwise freeze half-done in this mode.
+    */
+    animation-delay: 0.001ms !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }

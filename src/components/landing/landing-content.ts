@@ -59,6 +59,30 @@ export interface RsiPromise {
   labelKey: MessageKey;
 }
 
+/** One beat of the warrior triptych on `#hexagon`. */
+export interface WarriorStage {
+  stage: 'bare' | 'powered' | 'armored';
+  labelKey: MessageKey;
+  /** Emphasised in the caption row: the two ends of the transformation. */
+  emphasis: 'none' | 'end';
+  /** Ignition stagger, authored here so the timing is one constant, not three literals. */
+  delayMs: 0 | 140 | 280;
+}
+
+/**
+ * The three beats of the warrior triptych, in reading order.
+ *
+ * The bitmap is one machine in three states, so the same subject repeats: `stage` is what changes,
+ * not the robot. `labelKey` points at copy - the image itself carries no lettering, which is why
+ * the captions can be translated and read aloud. The order is pinned by
+ * `tests/unit/landing/structure.test.ts` (AC-162), so the picture and the words cannot drift apart.
+ */
+export const WARRIOR_STAGES: readonly WarriorStage[] = [
+  { stage: 'bare', labelKey: 'landing.hexagon.before', emphasis: 'end', delayMs: 0 },
+  { stage: 'powered', labelKey: 'landing.hexagon.stage.powered', emphasis: 'none', delayMs: 140 },
+  { stage: 'armored', labelKey: 'landing.hexagon.after', emphasis: 'end', delayMs: 280 },
+];
+
 /** A number the page claims; asserted against the code it describes. */
 export interface LandingFact {
   id: 'protocols' | 'media' | 'tiers' | 'process';

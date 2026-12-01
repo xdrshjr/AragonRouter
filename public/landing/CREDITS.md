@@ -10,8 +10,8 @@ Regenerate the bitmaps offline with `python design/build-landing-assets.py`
 
 | File | Master | How it is produced |
 | --- | --- | --- |
-| `hero-evolution.png` (1536×960) | `design/ai/landing-hero-v3.png` (1586×992) | rendered plate: resample to the published size, project onto the grey-or-jade hue band, lay the grainy field flat, median the residual grain on flat grey faces, sweep the few pixels rounding left outside the band |
-| `rsi-forge.png` (1600×800) | `design/ai/landing-forge-v1.png` (1774×887) | the same chain, for the three-hexagon triptych |
+| `hero-evolution.png` (1536×960) | `design/ai/landing-warrior-hero-v1.png` (1586×992) | rendered plate: resample to the published size, project onto the grey-or-jade hue band, lay the grainy field flat, median the residual grain on flat grey faces, sweep the few pixels rounding left outside the band |
+| `rsi-forge.png` (1600×800) | `design/ai/landing-warrior-forge-v1.png` (1774×887) | the same chain, for the three-beat robot triptych |
 | `rsi-loop.png` (1200×800) | `design/ai/landing-loop-v2.png` (1440×960) | crop to the art, despeckle, downsample, palette asserted |
 | `rsi-loop-on-light.png` (1200×800) | same | the same diagram re-projected onto the light plate |
 | `closing-band.jpg` (2400×900) | `design/ai/landing-hero-v2.png` | **crop, no resize**: `band_box()` cuts 2400×900 straight out of the dark plate, JPEG quality 82. Actual box `(80, 350, 2480, 1250)`; composited under the section's `opacity-70` veil it measures p95 42.9 / p99 62.7 (floors 38 / 60) |
@@ -34,29 +34,36 @@ the **jade hue band** (140-165 degrees; the brand green `#3ecf8e` sits at 153). 
 darkest faces are the same colour as its background.
 
 Both were generated with the codex CLI's built-in image tool, one image per prompt, and the
-prompts are committed next to the masters (`design/ai/landing-hero-v3.txt`,
-`design/ai/landing-forge-v1.txt`). The tool reported itself only as "OpenAI ImageGen" and did not
-expose a model version, so none is claimed here. The masters are the **native renders**
-(1586x992 and 1774x887) and not the 2560-wide size the prompt asked for: upscaling adds no detail
-and would only obscure which pixels the model actually produced.
+prompts are committed next to the masters (`design/ai/landing-warrior-hero-v1.txt`,
+`design/ai/landing-warrior-forge-v1.txt`). The tool reported itself only as "OpenAI ImageGen"
+and did not expose a model version, so none is claimed here. The masters are the **native
+renders** (1586x992 and 1774x887) and not the 2560-wide size the prompt asked for: upscaling
+adds no detail and would only obscure which pixels the model actually produced.
 
 - **Brief**: "graphite and jade" - near-black graphite carrying the volume, one jade green
   (`#3ecf8e`) carrying the meaning. Cinematic studio product render, exactly two colour families,
   no blue/teal/orange tint anywhere.
-- **Hero**: one upright hexagonal slab with a jade junction at its centre, six jade seams running
-  to the corners, jade inlaid along all six edges, and one channel entering from the left. The
-  lower-right quarter is left empty for the page's HUD card.
-- **Triptych**: the same object three times - one pale line on a single edge, then being charged
-  through a jade junction and six short channels, then finished with all six edges lit and
-  layered graphite armour plates. No arrows or connectors between the three: the labels under the
-  figure are HTML, so they can be translated and read aloud.
+- **A restatement, not a copy (2026-11 warrior round)**: the reference image the brief pointed at
+  (`public/candidates/*.png`) is blue-violet with warm yellow highlights, which this directory's
+  hue-band contract rejects pixel by pixel. The *semantics* were carried over instead of the
+  palette: a plain machine, a machine being charged, a machine fully armed - expressed in pale
+  ceramic grey and jade. That is why these pictures read as a different colourway of the same idea
+  rather than as a trace of the reference.
+- **Hero**: one chunky blocky robot warrior in three-quarter view - pale ceramic plates over a
+  graphite body, six lit jade plate seams, a hexagonal shield on the right forearm and a short
+  blade held low. The lower-right quarter is left empty for the page's HUD card.
+- **Triptych**: the same robot three times - a stock body with one lit chest seam, then being
+  charged on a hexagonal floor socket while a jade column feeds it, then six plates closed with
+  all six seams lit, shield and blade. No arrows or connectors between the three: the labels under
+  the figure are HTML, so they can be translated and read aloud. Six plates against six capability
+  edges is deliberate - the picture and the radar in `#hexagon` make the same claim.
 - **No text, no lettering, no logo** in either image: the copy comes from the i18n dictionaries,
   and a coloured glyph would fail the hue-band assertion anyway. A *grey* glyph cannot be caught
   by a colour rule at all, which is what the human review in
-  `docs/plans/landing-benchmark-rsi-redesign/verify/walkthrough.md` is for.
+  `docs/plans/landing-warrior-transformation/verify/walkthrough.md` is for.
 - **What the pipeline changes, and why it is allowed to**: a raw render costs about 520 KB at the
   published size, almost all of it matte grain across the near-black field. Two passes bring it to
-  241 KB and 283 KB: `flatten_field_soft` lays the grainy field onto the page colour (luma <= 18
+  224 KB and 238 KB: `flatten_field_soft` lays the grainy field onto the page colour (luma <= 18
   flat, >= 22 kept, fading between, every chromatic pixel preserved), and
   `smooth_rendered_texture` medians the residual grain on flat grey faces only. Neither pass can
   move jade or an edge. Palette quantisation barely helped (the entropy is spatial noise) and JPEG

@@ -3,6 +3,7 @@ import {
   HEXAGON_AXES,
   SECTION_LEAD,
   SECTION_TITLE,
+  WARRIOR_STAGES,
   type HexagonAxis,
 } from '@/components/landing/landing-content';
 import { LandingHexagonChart } from '@/components/landing/LandingHexagonChart';
@@ -12,14 +13,16 @@ import type { Translate } from '@/i18n/types';
 /**
  * `#hexagon`: what a bare model has, and what the gateway adds on every call.
  *
- * Three beats, in this order. The rendered triptych says it in one glance - one lit edge, then
- * being charged, then all six. The radar says it as a shape: the stock model is a single spike
- * (generation only), the evolved one is the whole hexagon. The list then names each edge and
- * ties it to a mechanism this repository ships; an edge the gateway does not provide would be
- * the one unforgivable thing to draw here.
+ * Three beats, in this order. The rendered triptych says it in one glance - one lit seam, then a
+ * machine being charged, then all six seams lit and armoured. The radar says it as a shape: the
+ * stock model is a single spike (generation only), the evolved one is the whole hexagon. The list
+ * then names each edge and ties it to a mechanism this repository ships; an edge the gateway does
+ * not provide would be the one unforgivable thing to draw here.
  *
- * The labels under the triptych are HTML, not part of the bitmap: they can be translated, read
- * by a screen reader and checked by a test, and the image stays free of lettering.
+ * The captions under the triptych are HTML, not part of the bitmap: they can be translated, read
+ * by a screen reader and checked by a test, and the image stays free of lettering. They are
+ * rendered from {@link WARRIOR_STAGES} rather than written out three times, so the stagger, the
+ * emphasis and the order are one fact instead of three that can drift.
  */
 
 function Triptych({ t }: { t: Translate }): ReactNode {
@@ -38,10 +41,22 @@ function Triptych({ t }: { t: Translate }): ReactNode {
       </div>
       <figcaption>
         <ul className="mt-4 grid grid-cols-3 gap-3 text-center text-xs leading-[18px]">
-          <li className="text-muted">{t('landing.hexagon.before')}</li>
-          <li className="text-muted">{t('landing.benchmarks.legend.ours')}</li>
-          <li className="font-medium text-text">{t('landing.hexagon.after')}</li>
+          {WARRIOR_STAGES.map((beat) => (
+            <li
+              key={beat.stage}
+              // Staggered by 140ms so the eye finishes one caption before the next lights up. The
+              // delay is an inline style, not `[animation-delay:...]`: Tailwind reads class names
+              // out of source text, so an interpolated arbitrary value emits no CSS at all.
+              style={{ animationDelay: `${beat.delayMs}ms` }}
+              className={`animate-ignite text-muted${
+                beat.emphasis === 'end' ? ' font-medium text-text' : ''
+              }`}
+            >
+              {t(beat.labelKey)}
+            </li>
+          ))}
         </ul>
+        <p className="mt-3 text-center text-xs text-muted">{t('landing.hexagon.seams')}</p>
       </figcaption>
     </figure>
   );

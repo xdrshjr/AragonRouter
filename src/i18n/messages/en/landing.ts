@@ -5,6 +5,10 @@
  * namespace is the only place the page's words live (`src/app/**` and `src/components/**` may
  * not contain copy - see `tests/ui/i18n-coverage.test.ts`).
  *
+ * This round takes the namespace from 125 to 129 keys: 19 existing values rewritten and 4 keys
+ * added. Every added key has a real render site, because `tests/unit/landing/copy.test.ts` fails
+ * on a key that no component names.
+ *
  * Deliberately absent, because a dictionary value cannot carry them:
  *  - the four evidence numbers (2 / 6 / 3 / 1) and the benchmark scores - English and Chinese
  *    would be identical, and `i18n-dictionary.test.ts` rejects an untranslated value. They live
@@ -21,8 +25,8 @@ export const landing = {
   // Metadata (the title goes through the root layout's `%s · AragonRouter` template).
   'landing.meta.title': 'RSI Evolution',
   'landing.meta.description':
-    'A self-hosted AI gateway: dual-protocol relay, model routing, credential pools and egress — '
-    + 'distilling each experience into genes and memories for the next request.',
+    'A self-hosted AI gateway: dual-protocol relay, model routing, credential pools and egress. '
+    + 'What each call taught is recorded and carried into the next request.',
 
   // Header
   'landing.nav.label': 'Landing navigation',
@@ -34,27 +38,28 @@ export const landing = {
 
   // Hero
   'landing.hero.title': 'RSI Evolution',
-  'landing.hero.headline': 'Turn your model into an all-rounder',
+  'landing.hero.headline': 'Turn one model into a whole crew',
   'landing.hero.lead':
-    'AragonRouter is a single-process, self-hosted AI gateway. A model only generates tokens; '
-    + 'on every call the gateway adds memory, experience, reflection, tools and a process, and '
-    + 'the same model shows up with them on the next request. That is RSI Evolution.',
+    'AragonRouter is a self-hosted AI gateway. A model knows how to continue text; on every call '
+    + 'the gateway adds memory, experience, reflection, tools and a process, and the same model '
+    + 'shows up with them next time.',
   'landing.hero.ctaPrimary': 'Open RSI Evolution',
   'landing.hero.ctaSecondary': 'Open the console',
   'landing.hero.note': 'Docs and install need no account. RSI Evolution does.',
   'landing.hero.hud.caption': 'One boosted request',
   'landing.hero.imageAlt':
-    'Render: an upright hexagonal graphite slab with a jade junction at its centre, six jade '
-    + 'seams running to its corners, jade inlaid along all six edges, and one jade channel '
-    + 'entering from the left',
+    'Illustration: an armoured blocky robot on graphite, light-grey ceramic plates over its body, '
+    + 'six plate seams lit jade, a hexagonal shield on its right arm',
+  'landing.hero.figure.caption': 'An illustration, not a screenshot',
+  'landing.hero.legend.armor': 'Six seams, six capabilities',
 
   // Benchmarks: the evidence. Headline, badge and method note are chosen by the data.
   'landing.benchmarks.title.matches': '{model} matches {reference} after evolution',
   'landing.benchmarks.title.near': '{model} comes close to {reference} after evolution',
   'landing.benchmarks.title.behind': '{model} on mainstream benchmarks, before and after',
   'landing.benchmarks.lead':
-    'One model, the same suites: the stock score next to the score with RSI Evolution applied. '
-    + 'The vertical line marks the reference model.',
+    'One model, one set of suites. Left is the stock score, right is the score with RSI Evolution, '
+    + 'and the vertical line is the reference model.',
   'landing.benchmarks.badge.measured': 'Measured data',
   'landing.benchmarks.badge.illustrative': 'Illustrative data',
   'landing.benchmarks.rival.a': 'Mainstream model A',
@@ -76,24 +81,24 @@ export const landing = {
   'landing.benchmarks.method.measured':
     'Measured on {date} with {harness}, {samples} runs per suite.',
   'landing.benchmarks.method.illustrative':
-    'The numbers on this page show how the comparison is laid out and are not measured results. '
-    + 'This note disappears by itself once measured data is recorded.',
+    'The numbers here show the layout, not a measured run; this note disappears by itself once '
+    + 'measured data is recorded.',
   'landing.benchmarks.trademark':
     'Benchmark and third-party model names belong to their respective owners and are used only '
     + 'to identify what is being compared.',
   'landing.benchmarks.cta': 'Try it on your own upstreams',
 
   // The hexagon: what a bare model has, and what the gateway adds on every call
-  'landing.hexagon.title': 'A model only generates tokens',
+  'landing.hexagon.title': 'It only knew how to generate tokens',
   'landing.hexagon.lead':
-    'An LLM has one native ability: continuing the text. On every call the gateway adds the '
-    + 'other five sides - not a stronger model, but the same model showing up with memory, '
-    + 'experience, reflection, tools and a process.',
+    'An LLM has exactly one native ability: continuing the text. The gateway does not swap the '
+    + 'model; it adds the other five sides on every call, so the same machine shows up with '
+    + 'memory, experience, reflection, tools and a process.',
   'landing.hexagon.edge.generation.name': 'Generation',
-  'landing.hexagon.edge.generation.fact': 'The model’s own: understanding and generating tokens.',
+  'landing.hexagon.edge.generation.fact': 'The model’s own: read the text, continue the text.',
   'landing.hexagon.edge.memory.name': 'Memory',
   'landing.hexagon.edge.memory.fact':
-    'What you ask it to keep - and what it judges worth keeping - returns to the context by '
+    'What you asked it to keep, and what it judged worth keeping, returns to the context by '
     + 'relevance.',
   'landing.hexagon.edge.experience.name': 'Experience',
   'landing.hexagon.edge.experience.fact':
@@ -110,21 +115,22 @@ export const landing = {
     'Graph workflows trigger on the task and walk a multi-step process through the conversation.',
   'landing.hexagon.chart.label': 'Capability coverage',
   'landing.hexagon.chart.caption':
-    'A coverage schematic: the area shows which mechanisms the gateway provides for the model, '
-    + 'not a performance score.',
-  'landing.hexagon.before': 'Tokens only',
-  'landing.hexagon.after': 'No weak side',
+    'A coverage schematic: the area shows which mechanisms the gateway provides, not a '
+    + 'performance score.',
+  'landing.hexagon.before': 'Stock model',
+  'landing.hexagon.stage.powered': 'Charging',
+  'landing.hexagon.after': 'Fully armed',
+  'landing.hexagon.seams': 'Six armour plates, six capability edges',
   'landing.hexagon.illustration.alt':
-    'Triptych render: on the left a hexagonal graphite slab with a pale light line on a single '
-    + 'edge, in the middle the same slab with a jade junction and six short channels at its '
-    + 'centre, on the right the finished hexagon with jade inlaid along all six edges and '
-    + 'layered graphite plates on its face',
+    'Illustration: the same robot in three states - on the left a matte bare body with one lit '
+    + 'seam, in the middle standing on a hexagonal socket while a column of light feeds it, on the '
+    + 'right with six plates closed, all six seams lit, shield and blade',
 
   // Platform: six capability cards
   'landing.platform.title': 'One gateway for every upstream you run',
   'landing.platform.lead':
     'Anthropic and OpenAI-compatible protocols, model routing, credential pools, airport '
-    + 'egress, media capabilities and billing — all in one process, with the data staying '
+    + 'egress, media capabilities and billing, all in one process, with the data staying '
     + 'on your machine.',
   'landing.platform.items.gateway.title': 'Dual-protocol relay',
   'landing.platform.items.gateway.body':
@@ -137,7 +143,7 @@ export const landing = {
   'landing.platform.items.pool.title': 'Credential pools and health',
   'landing.platform.items.pool.body':
     'Upstream keys are encrypted at rest and listed as masked hints; failures count toward '
-    + 'cooldowns, and every state change is visible to administrators.',
+    + 'cooldowns, and every state change leaves a trace.',
   'landing.platform.items.egress.title': 'Airport egress',
   'landing.platform.items.egress.body':
     'Subscription sync and node health probes. Direct by default; when the pool is empty it '
@@ -155,11 +161,11 @@ export const landing = {
   'landing.rsi.title': 'Every request arrives with what the last one taught',
   'landing.rsi.acronym': 'RSI stands for Recursive Self-Improvement',
   'landing.rsi.lead':
-    'It is not another chat window. It stores what a model should know about you, then puts '
-    + 'it back into the model’s own context at the right moment.',
+    'Not fine-tuning, and not a different model. It records what worked on each call and hands '
+    + 'it back on the next one.',
   'landing.rsi.steps.remember.title': 'Remember',
   'landing.rsi.steps.remember.body':
-    'What you ask it to keep - and what it judges worth keeping - lands in your own memory '
+    'What you ask it to keep, and what it judges worth keeping, lands in your own memory '
     + 'table: pinnable, exportable, deletable.',
   'landing.rsi.steps.gene.title': 'Distil into genes',
   'landing.rsi.steps.gene.body':
@@ -222,7 +228,7 @@ export const landing = {
   'landing.quickstart.install': 'Let an agent install itself',
 
   // Closing call to action
-  'landing.closing.title': 'Start your first evolution',
+  'landing.closing.title': 'Point it at your own upstreams and see what it becomes',
   'landing.closing.lead':
     'One process, one database file, your own upstream credentials. Deploy it to your '
     + 'machine and let it start learning.',

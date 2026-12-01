@@ -10,19 +10,27 @@ import type { Translate } from '@/i18n/types';
  * already the console's own one-liner; writing a second one here is how a marketing page starts
  * disagreeing with the product it advertises.
  *
- * The stage is a dark, bordered window holding the rendered hexagon. It is the same picture in
+ * The stage is a dark, bordered window holding the rendered warrior. It is the same picture in
  * both themes, the way a dark product photograph sits on a light page: a 3D render cannot be
  * re-projected onto a light plate (its background and its darkest shadows are the same colour),
  * and the border is what turns it from "a black rectangle floating in the layout" into an
- * exhibit. The soft radial behind it breathes - the one ambient motion on the page - and the
- * HUD in its corner is a piece of product UI: what the response header of a boosted request
- * carries, which is a protocol string and not a performance claim.
+ * exhibit. The soft radial behind it breathes - the ambient motion on the page - and the HUD in
+ * its corner is a piece of product UI: what the response header of a boosted request carries,
+ * which is a protocol string and not a performance claim.
  *
- * The load sequence is CSS only: the headline and the stage fade (no displacement on the
- * largest element, so nothing layout-shifts), the rest rises in 60ms steps. There is no chip
- * and no stat pill: while the benchmark numbers are not measured there is no number that
- * belongs above the fold, and once they are measured they belong in `#benchmarks` next to the
- * badge that says so.
+ * The figure carries an argument the old abstract plate could not: one machine, armoured, six lit
+ * plate seams, a hexagonal shield. Six plates over six capability edges is the same claim the radar
+ * in `#hexagon` makes, so the picture and the chart say one thing instead of two. The caption
+ * under it is where the honesty lives - it says outright that this is an illustration and not a
+ * screenshot, and it names what the two ends of the comparison are.
+ *
+ * The load sequence is CSS only: the headline and the stage fade (no displacement on the largest
+ * element, so nothing layout-shifts), the rest rises in 60ms steps. Both decorative overlays are
+ * `absolute inset-0` layers on `aria-hidden` elements, so they sit inside the frame without ever
+ * touching a layout box - a `transform` on a layer repaints, it does not reflow. There is no chip
+ * and no stat pill: while the benchmark numbers are not measured there is no number that belongs
+ * above the fold, and once they are measured they belong in `#benchmarks` next to the badge that
+ * says so.
  *
  * `.dot-grid` appears only here and in the closing band - a texture on every section would turn
  * the page into noise.
@@ -82,6 +90,12 @@ export function LandingHero({ t }: { t: Translate }) {
               bg-[radial-gradient(50%_50%_at_50%_50%,var(--brand-soft),transparent_70%)]"
           />
           <div className="relative overflow-hidden rounded-card border border-border shadow-pop">
+            {/* A single jade charge sweeping the armour, once, on load. Decorative: the figure
+                reads without it, and the reduced-motion rule collapses it to nothing. */}
+            <div
+              aria-hidden="true"
+              className="animate-seam-sweep pointer-events-none absolute inset-0"
+            />
             <img
               src="/landing/hero-evolution.png"
               width={1536}
@@ -91,6 +105,12 @@ export function LandingHero({ t }: { t: Translate }) {
               decoding="async"
               alt={t('landing.hero.imageAlt')}
               className="block w-full"
+            />
+            {/* A slow specular pass over the armour seams: two cycles, then it stops. Same rules
+                as the sweep above - a layer, not a box. */}
+            <div
+              aria-hidden="true"
+              className="animate-plate-glint pointer-events-none absolute inset-0"
             />
             {/* Product-UI motif, not copy and not a claim: the header a boosted response
                 carries. */}
@@ -116,6 +136,19 @@ export function LandingHero({ t }: { t: Translate }) {
               </p>
             </div>
           </div>
+          <figcaption className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+            {/* The disclosure comes first: it is the sentence this picture owes the reader. */}
+            <span className="text-muted">{t('landing.hero.figure.caption')}</span>
+            <span className="flex items-center gap-1.5 text-muted">
+              <span aria-hidden="true" className="h-2 w-2 rounded-sm bg-muted" />
+              {t('landing.benchmarks.legend.base')}
+            </span>
+            <span className="flex items-center gap-1.5 font-medium text-text">
+              <span aria-hidden="true" className="h-2 w-2 rounded-sm bg-brand" />
+              {t('landing.benchmarks.legend.ours')}
+            </span>
+            <span className="text-muted">{t('landing.hero.legend.armor')}</span>
+          </figcaption>
         </figure>
       </div>
     </section>

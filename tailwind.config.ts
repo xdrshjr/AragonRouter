@@ -154,6 +154,24 @@ const config: Config = {
           '50%': { opacity: '0.75' },
           '100%': { opacity: '0.35' },
         },
+        // Armour charge: a one-shot jade sweep across the hero figure. The displacement
+        // lives inside an `aria-hidden` overlay, so it moves a layer and never a layout box.
+        'seam-sweep': {
+          '0%': { opacity: '0', transform: 'translateY(-18%)' },
+          '35%': { opacity: '0.55' },
+          '100%': { opacity: '0', transform: 'translateY(18%)' },
+        },
+        // Staged ignition of the three captions under the triptych.
+        ignite: {
+          '0%': { opacity: '0.25' },
+          '60%': { opacity: '1' },
+          '100%': { opacity: '1' },
+        },
+        // Two specular passes over the armour plate seams, then it stops for good.
+        'plate-glint': {
+          '0%, 100%': { opacity: '0' },
+          '50%': { opacity: '0.35' },
+        },
       },
       animation: {
         'fade-in': 'fade-in 160ms ease-out both',
@@ -162,6 +180,9 @@ const config: Config = {
         shimmer: 'shimmer 1.4s ease-in-out infinite',
         'rise-in': 'rise-in 520ms cubic-bezier(0.16, 1, 0.3, 1) both',
         breathe: 'breathe 6000ms ease-in-out infinite',
+        'seam-sweep': 'seam-sweep 1800ms cubic-bezier(0.16, 1, 0.3, 1) 240ms 1 both',
+        ignite: 'ignite 620ms cubic-bezier(0.16, 1, 0.3, 1) both',
+        'plate-glint': 'plate-glint 5200ms ease-in-out 2000ms 2 both',
       },
     },
   },

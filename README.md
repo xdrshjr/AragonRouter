@@ -2790,14 +2790,14 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 | 新增 `#benchmarks`（基准对比） | `LandingBenchmarks.tsx` + `landing-benchmark*.ts` + `LandingBenchmarkChart.tsx` | 五套主流基准上「同一个模型进化前 vs 进化后 + 参照模型 + 其他主流模型」；一张哑铃图 + 一张精确分数表 |
 | 新增 `#hexagon`（六边形战士） | `LandingHexagon.tsx` + `LandingHexagonChart.tsx` | 三联渲染图 + 能力覆盖雷达 + 六条边（每条都对应仓库里已发布的机制） |
 | **基准数字受出处闸门约束** | `landing-benchmark-view.ts` | 标题里的「追平 / 接近 / 对标」由数据算出来；没有实测记录时**无条件**显示「示意数据」徽标与说明；首屏不出现任何未实测数字 |
-| 首屏重做 | `LandingHero.tsx` + `public/landing/hero-evolution.png` | 新 `h1`「把你的模型，进化成六边形战士」、深色舞台、HUD 小卡、入场序列；取消状态芯片与统计胶囊 |
+| 首屏重做 | `LandingHero.tsx` + `public/landing/hero-evolution.png` | 新 `h1`「把一个模型，接成一支队伍」、装甲方块机器人主视觉、深色舞台、HUD 小卡、入场序列；图下新增对照图注（原始模型 / RSI进化加持）与一句诚实性披露「示意图，不是效果截图」 |
 | 动效系统 | `tailwind.config.ts` + `globals.css` + `landing-motion.ts` | 关键帧只住在 Tailwind 配置里；滚动揭示、连线生长、数字计数、雷达展开；无 JS 与减弱动效下都是终态 |
 | 三个客户端孤岛 | `LandingReveal.tsx` / `LandingBenchmarkChart.tsx` / `LandingHexagonChart.tsx` | 加上既有的 `CopyButton`，全页 4 个客户端模块；`/` 的 First Load JS 从 274 kB 升到 280 kB（+6 kB） |
 | 去模板味 | 五个既有 section + 两个新区块 | 删掉每节标题上方的大写小标签、平台卡的 `01`–`06` 编号；六条能力边改为发丝线分隔的列表 |
 | 锚点从 3 个变 5 个 | `landing-content.ts` / `LandingHeader.tsx` | 顺序 `benchmarks → hexagon → rsi → platform → quickstart`；锚点行并入主行的断点从 `md` 推迟到 `xl` |
-| 两张渲染图 | `public/landing/{hero-evolution,rsi-forge}.png` + `design/ai/landing-{hero-v3,forge-v1}.{txt,png}` | codex CLI 内置生图工具生成；走新的「色相带」契约（见 19.3） |
+| 两张渲染图 | `public/landing/{hero-evolution,rsi-forge}.png` + `design/ai/landing-warrior-{hero,forge}-v1.{txt,png}` | codex CLI 内置生图工具生成；走「色相带」契约（见 19.3）。本轮把抽象几何换成角色化机器人：首屏一台成甲战士，三联图是「素体 → 通电 → 成甲」三段同一台机器 |
 | 四个扁平首屏板退役 | `public/landing/hero-rsi*.png` | 收尾带与分享卡继续从 `landing-hero-v2.png` 裁切，逐字节未变 |
-| 双语字典 | `src/i18n/messages/{en,zh-CN}/landing.ts` | `landing` 命名空间 83 → **125 键**；四个 `eyebrow` 键下线 |
+| 双语字典 | `src/i18n/messages/{en,zh-CN}/landing.ts` | `landing` 命名空间 83 → 125 → **129 键**（本轮改写既有值 19 条英文 / 23 条中文、新增 4 条，每条新键都有真实渲染点）；四个 `eyebrow` 键已下线 |
 
 **为什么基准区要受闸门约束**：仓库里没有任何实测基准记录。与其编一组数字印在页面上，不如让
 组件**没有能力**把「示意」说成「实测」——标题、徽标、出处说明三个键都由
@@ -2816,7 +2816,7 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 | **四个**客户端模块 | `CopyButton`（既有）+ `LandingReveal` / `LandingBenchmarkChart` / `LandingHexagonChart`（本轮新增）；其余组件全是服务端组件，结构测试逐名钉死 |
 | 服务端渲染的就是终态 | 孤岛的初始 state 就是动画结束态（`data-stage="2"`、`data-reveal="static"`、雷达是完整六边形）；无 JS 的访客与爬虫拿到完整内容 |
 | 视觉不另起一套 | 只用 `globals.css` 的 C10 令牌与 `tailwind.config.ts` 的映射：`max-w-console`(1200px)、`rounded-card`(8px)、`--brand`(#3ecf8e)；不新增颜色令牌 |
-| 动效只有三种 | `animate-fade-in` / `animate-rise-in` / `animate-breathe`，且**只出现在首屏**；关键帧只在 `tailwind.config.ts`，`globals.css` 仍然没有 `@keyframes` |
+| 动效是一张白名单，共六种 | `animate-fade-in` / `animate-rise-in` / `animate-breathe` / `animate-seam-sweep` / `animate-plate-glint`（首屏）+ `animate-ignite`（`#hexagon` 三段标签）。每个类只许出现在 `structure.test.ts` 的 `OWNER` 表指定的那一个文件里，双向校验；关键帧只在 `tailwind.config.ts`，`globals.css` 仍然没有 `@keyframes` |
 | 无 JS 可读 | 滚动揭示只在元素位于首屏之下时才 arm，且减弱动效下永不 arm；图表与雷达的入场在减弱动效下不播 |
 | 图片不用 `next/image` | 沿用 `BrandMark` 的先例：全部显式写 `width`/`height`，只有首屏是 `loading="eager"` |
 | 窄屏不丢导航 | 五个锚点在任何宽度都在页头第二行（可横向滚动）；320px 下 `scrollWidth == clientWidth`（走查实测，见 walkthrough C-6 修掉的溢出） |
@@ -2830,14 +2830,14 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 
 | 文件 | 尺寸 | 预算 | 实测 | 契约 |
 | --- | --- | --- | --- | --- |
-| `public/landing/hero-evolution.png` | 1536×960 | ≤ 300 KB | **241 KB** | 灰或翡翠色相带 |
-| `public/landing/rsi-forge.png` | 1600×800 | ≤ 300 KB | **283 KB** | 同上 |
+| `public/landing/hero-evolution.png` | 1536×960 | ≤ 300 KB | **224 KB** | 灰或翡翠色相带 |
+| `public/landing/rsi-forge.png` | 1600×800 | ≤ 300 KB | **238 KB** | 同上 |
 | `public/landing/rsi-loop.png` | 1200×800 | ≤ 160 KB | 81 KB | 色线 / 有界中性色 |
 | `public/landing/rsi-loop-on-light.png` | 1200×800 | ≤ 160 KB | 80 KB | 同上（浅色板） |
 | `public/landing/closing-band.jpg` | 2400×900 | ≤ 240 KB | 59 KB | 无（照片带） |
 | `public/landing/open-graph.jpg` | 1200×630 | ≤ 180 KB | 27 KB | 无（分享卡） |
 
-六个位图合计约 **771 KB**（预算表在 `tests/unit/landing/assets.test.ts`，遍历累加，新加的图自动
+六个位图合计约 **710 KB**（726,535 字节；预算表在 `tests/unit/landing/assets.test.ts`，遍历累加，新加的图自动
 计入；同时逐名核对「磁盘上的位图集合 == 预算表的键集合」，孤儿文件会红）。
 
 **两种颜色契约，因为它们回答两个不同的问题**：
@@ -2862,7 +2862,8 @@ JPEG 只有约 60 KB 但 Node 侧无法独立复算色相带（色带边缘的�
 
 **渲染图不出 `@2x`、不做浅色板**：3D 渲染无法像平面图那样重投影（底色与最暗的阴影同色），页面
 把两张图都放在**深浅主题共用的深色舞台**里——就像一张深色产品照放在浅色页面上。母版提交的是生图
-工具的**原生渲染**（1586×992 / 1774×887），不是提示词里要求的 2560 宽：放大不增加细节，只会掩盖
+工具的**原生渲染**（当前一对：`landing-warrior-hero-v1.png` 1586×992、`landing-warrior-forge-v1.png`
+1774×887），不是提示词里要求的 2560 宽：放大不增加细节，只会掩盖
 哪些像素是模型真正画出来的。
 
 **保留项的恒等性**：收尾带与分享卡继续从 `landing-hero-v2.png` 裁切，重建后 sha256 与改动前

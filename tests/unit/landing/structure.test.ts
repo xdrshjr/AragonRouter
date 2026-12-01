@@ -20,6 +20,7 @@ import {
   HEXAGON_AXES,
   HEXAGON_SCALE_MAX,
   PATHS,
+  WARRIOR_STAGES,
 } from '@/components/landing/landing-content';
 import { NAV_ITEMS } from '@/components/console/nav';
 
@@ -324,10 +325,31 @@ describe('AC-119: icons come from the names the console already compiles', () =>
   });
 });
 
-describe("AC-121': motion is a whitelist, and the hero is the only ambient movement", () => {
-  const ALLOWED = ['animate-breathe', 'animate-fade-in', 'animate-rise-in'];
+describe("AC-153: motion is a whitelist, and every class has exactly one owner", () => {
+  const ALLOWED = [
+    'animate-breathe',
+    'animate-fade-in',
+    'animate-ignite',
+    'animate-plate-glint',
+    'animate-rise-in',
+    'animate-seam-sweep',
+  ];
 
-  it('uses only the three permitted animate-* classes', () => {
+  /**
+   * Which file may use each class. `animate-ignite` moved the whitelist beyond the hero on
+   * purpose: the triptych captions light up in sequence, and that is part of the figure's
+   * argument rather than decoration. Everything else stays in the hero.
+   */
+  const OWNER: Record<string, string> = {
+    'animate-breathe': 'LandingHero.tsx',
+    'animate-fade-in': 'LandingHero.tsx',
+    'animate-ignite': 'LandingHexagon.tsx',
+    'animate-plate-glint': 'LandingHero.tsx',
+    'animate-rise-in': 'LandingHero.tsx',
+    'animate-seam-sweep': 'LandingHero.tsx',
+  };
+
+  it('uses only the six permitted animate-* classes', () => {
     const used = new Set(
       LANDING_FILES.flatMap((file) =>
         [...read(file).matchAll(/\banimate-[a-z-]+/g)].map((match) => match[0]),
@@ -336,11 +358,17 @@ describe("AC-121': motion is a whitelist, and the hero is the only ambient movem
     expect([...used].sort()).toEqual(ALLOWED);
   });
 
-  it('keeps every one of them in the hero: nothing else on the page moves on its own', () => {
-    const movers = LANDING_FILES.filter((file) =>
-      /animate-(fade-in|rise-in|breathe)\b/.test(read(file)),
-    );
-    expect(movers).toEqual([`${LANDING_DIR}/LandingHero.tsx`]);
+  it('puts every animate-* class in the one file that owns it', () => {
+    // Derived from OWNER rather than written as one regex over the old three names: a regex
+    // stops covering the classes added after it was written, and then a new animation can be
+    // pasted onto any component without this suite noticing.
+    expect(Object.keys(OWNER).sort()).toEqual(ALLOWED);
+    for (const className of ALLOWED) {
+      const owners = LANDING_FILES.filter((file) =>
+        new RegExp(`\\b${className}\\b`).test(read(file)),
+      );
+      expect(owners, className).toEqual([`${LANDING_DIR}/${OWNER[className]}`]);
+    }
   });
 
   it('fades the largest element without moving it', () => {
@@ -352,7 +380,7 @@ describe("AC-121': motion is a whitelist, and the hero is the only ambient movem
     expect(h1).not.toContain('animate-rise-in');
   });
 
-  it('writes no keyframes to globals.css and declares both it uses in the Tailwind config', () => {
+  it('declares every keyframe it uses in the Tailwind config, none in globals.css', () => {
     // Tailwind 3 only emits a keyframe when some page uses its `animate-*` class, so the
     // console's stylesheet does not grow by a byte.
     const css = read('src/app/globals.css');
@@ -360,8 +388,100 @@ describe("AC-121': motion is a whitelist, and the hero is the only ambient movem
     const config = read('tailwind.config.ts');
     expect(config).toContain("'rise-in': {");
     expect(config).toContain('breathe: {');
+    expect(config).toContain("'seam-sweep': {");
+    expect(config).toContain('ignite: {');
+    expect(config).toContain("'plate-glint': {");
     expect(config).toContain("'rise-in': 'rise-in 520ms");
     expect(config).toContain("breathe: 'breathe 6000ms");
+    expect(config).toContain("'seam-sweep': 'seam-sweep 1800ms");
+    expect(config).toContain("ignite: 'ignite 620ms");
+    expect(config).toContain("'plate-glint': 'plate-glint 5200ms");
+  });
+});
+
+describe('AC-161: the decorative overlays never touch a layout box', () => {
+  /**
+   * The hero carries two full-bleed overlays: the armour charge (`seam-sweep`) and the specular
+   * pass (`plate-glint`). Both are allowed to carry a `transform`, which is otherwise reserved
+   * for elements that cannot cause reflow - the rule only holds while they stay out of layout,
+   * so `absolute inset-0` plus `pointer-events-none` is what makes the animation legal.
+   */
+  const LAYOUT_UTILITY = new RegExp(
+    String.raw`\b(?:w|h|min-w|min-h|max-w|max-h)-`   // any width or height utility
+      + String.raw`|\b[pm][trblxy]?-`               // padding / margin
+      + String.raw`|\bflex\b|\bgrid\b|\bstatic\b|\brelative\b`,
+  );
+
+  /** The `className` string of the JSX element whose class list contains `needle`. */
+  function overlayTag(source: string, needle: string): string {
+    const at = source.indexOf(needle);
+    const opening = source.lastIndexOf('<div', at);
+    return source.slice(opening, source.indexOf('>', source.indexOf('className', opening)) + 1);
+  }
+
+  it('marks both overlays aria-hidden, pointer-events-none and absolute inset-0', () => {
+    const hero = read(`${LANDING_DIR}/LandingHero.tsx`);
+    for (const overlay of ['animate-seam-sweep', 'animate-plate-glint']) {
+      expect(hero.indexOf(overlay), overlay).toBeGreaterThan(-1);
+      const tag = overlayTag(hero, overlay);
+      expect(tag, overlay).toContain('aria-hidden="true"');
+      expect(tag, overlay).toContain('pointer-events-none');
+      expect(tag, overlay).toContain('absolute inset-0');
+      expect(tag, overlay).not.toMatch(LAYOUT_UTILITY);
+    }
+  });
+
+  it('keeps every transform inside the Tailwind keyframes, never inline', () => {
+    for (const file of LANDING_FILES) {
+      const source = withoutComments(read(file));
+      // A `translate`/`scale`/`rotate` in the JSX would move a real box, or duplicate what the
+      // keyframes already do where the reduced-motion rule cannot reach it.
+      expect(source, file).not.toMatch(/\btransform:/);
+      expect(source, file).not.toMatch(/\btranslate[XY]?\(/);
+    }
+  });
+
+  it('gives every overlay class a paint rule, so the animation is not a no-op', () => {
+    // `seam-sweep` and `plate-glint` both animate opacity and nothing else. An empty element with
+    // no background therefore fades in and out invisibly: the markup, the keyframes and AC-161 all
+    // stay green while the visitor sees nothing. The paint lives in `globals.css` because the
+    // gradient needs a theme token, so this is the one place that can prove the two halves meet.
+    const css = read('src/app/globals.css');
+    for (const overlay of ['animate-seam-sweep', 'animate-plate-glint']) {
+      const rule = css.slice(css.indexOf(`.${overlay} {`));
+      expect(css, overlay).toContain(`.${overlay} {`);
+      expect(rule.slice(0, rule.indexOf('}')), overlay).toContain('background:');
+    }
+  });
+});
+
+describe('AC-162: WARRIOR_STAGES drives the triptych, and its order is pinned', () => {
+  it('renders the three captions from the constant, not from three hand-written list items', () => {
+    const hexagon = read(`${LANDING_DIR}/LandingHexagon.tsx`);
+    expect(hexagon).toContain('WARRIOR_STAGES.map(');
+    // Exactly one `<li>` in the triptych: the one the map returns.
+    const caption = hexagon.slice(
+      hexagon.indexOf('<figcaption>'),
+      hexagon.indexOf('</figcaption>'),
+    );
+    expect([...caption.matchAll(/<li\b/g)]).toHaveLength(1);
+  });
+
+  it('declares the three beats in reading order with distinct copy keys', () => {
+    expect(WARRIOR_STAGES).toHaveLength(3);
+    expect(WARRIOR_STAGES.map((beat) => beat.stage)).toEqual(['bare', 'powered', 'armored']);
+    expect(WARRIOR_STAGES.map((beat) => beat.labelKey)).toEqual([
+      'landing.hexagon.before',
+      'landing.hexagon.stage.powered',
+      'landing.hexagon.after',
+    ]);
+    expect(new Set(WARRIOR_STAGES.map((beat) => beat.labelKey)).size).toBe(3);
+  });
+
+  it('staggers the ignition and emphasises only the two ends', () => {
+    expect(WARRIOR_STAGES.map((beat) => beat.delayMs)).toEqual([0, 140, 280]);
+    expect(WARRIOR_STAGES.filter((beat) => beat.emphasis === 'end').map((beat) => beat.stage))
+      .toEqual(['bare', 'armored']);
   });
 });
 

@@ -149,8 +149,8 @@ describe('AC-120: the shipped bitmaps', () => {
     // The masters are committed at the generator's native size. Upscaling one to fake
     // resolution would spend the byte budget on interpolation noise.
     for (const [published, master] of [
-      ['hero-evolution.png', 'landing-hero-v3.png'],
-      ['rsi-forge.png', 'landing-forge-v1.png'],
+      ['hero-evolution.png', 'landing-warrior-hero-v1.png'],
+      ['rsi-forge.png', 'landing-warrior-forge-v1.png'],
     ] as const) {
       const source = readPngHeader(fs.readFileSync(path.join(root, 'design/ai', master)));
       const shipped = readPngHeader(file(published));

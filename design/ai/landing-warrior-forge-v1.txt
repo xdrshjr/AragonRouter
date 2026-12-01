@@ -1,0 +1,64 @@
+Generate ONE image and save it as design/ai/landing-warrior-forge-v4.png in the current working
+directory.
+Call the image generation tool directly; do not draw it with SVG, HTML, canvas or code.
+Do not create, read or modify any other file.
+
+IMPORTANT - do not resize. Save the image generation tool's own output exactly as it comes out,
+byte for byte, under that filename. Do NOT crop, upscale, letterbox, pad or resample it. Whatever
+native resolution the tool returns is the file we ship. If you must move it out of the tool's
+output folder, use a plain copy.
+
+Aspect: wide landscape, roughly 2:1.
+
+Subject: THREE instances of the SAME compact, chunky blocky robot on one shared baseline, in one
+single wide frame, left to right, all three standing three-quarter view and facing the viewer, all
+three in the same pose. It is clearly a ROBOT, not a human: rounded-square silhouette, short stubby
+limbs, a small rounded-square head block with one narrow horizontal visor slit, no face, no skin,
+no fingers, no human proportions.
+
+LEFT instance - the stock machine. Flat matte LIGHT-GREY ceramic shell on a near-black graphite
+body, no shoulder armour, no shield, no blade, no plinth. Its single lit element is ONE vertical
+jade seam down the centre of its chest; every other seam is dark. Smallest volume, lowest contrast.
+
+MIDDLE instance - the machine being charged. The same robot and pose, standing on a sunken REGULAR
+HEXAGON socket machined into the floor: a hexagonal recess with a small circular jade junction at
+its centre and six short jade channels running into the six corners. A straight vertical column of
+jade light rises from the socket into the robot's chest, and the top of the column splits into six
+short jade rays. The chest plates are still open at the centre, showing the dark body inside.
+
+RIGHT instance - the fully armed machine. The same robot and pose, with six large interlocking flat
+LIGHT-GREY ceramic armour plates closed over the torso, and ALL SIX seams glowing jade, unbroken
+and bright. A small flat hexagonal shield on its right forearm, a short straight blade held low in
+its left hand. Largest volume, highest contrast, faint jade reflection on the floor.
+
+Shading - this is the most important direction in this brief: keep the render FLAT and LOW
+CONTRAST on large surfaces. Each ceramic plate should read as ONE broad soft tone with a single
+soft edge highlight, not as a glossy gradient. Avoid glossy highlights, avoid strong specular
+sweeps, avoid tight rim lights, avoid deep ambient occlusion shading, avoid any soft airbrushed
+gradient blooming across a large face. Think flat-shaded stylised render / clean vector-like 3D,
+hard matte surfaces, even diffuse light, thin crisp line accents. Large areas of nearly uniform
+grey are correct and wanted.
+
+Material: exactly THREE colour families in the whole image - neutral greys (charcoal to soft light
+grey), one jade green close to #3ecf8e used only as thin light seams, the visor, the charging
+column and thin edge rims, and the flat background. Jade is the brightest and only saturated
+element.
+
+Framing: the three robots evenly spaced across the frame, each about 60 percent of the frame
+height, each fully inside the frame. At least 10 percent of pure uniform background on all four
+sides, corners included, and at least 8 percent of pure uniform background between any two
+instances - the three must never touch or overlap.
+
+Background: flat uniform #121212 everywhere, no vignette, no gradient, no glow spill, no floor
+line, no horizon, no contact shadows on the background. The background must be the SAME single
+value in every part of the frame.
+
+Absolutely forbidden: any text, letters, numbers, labels, arrows, icons, captions, callouts,
+user-interface elements, logos, watermarks, borders, grids, ruler marks, particles, connector lines
+between the three instances, a fourth figure or any object. No blue, teal, cyan, violet, magenta,
+purple, orange, yellow, gold or warm tint anywhere, including highlights and reflections. No gloss
+plastic shine, no chrome, no rust, no wear, no smoke, no sparks, no lens flare, no bloom haze, no
+film grain, no noise texture.
+
+In your final message, state the exact native pixel dimensions of the file you saved, and confirm
+that no resizing was performed.

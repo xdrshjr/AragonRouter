@@ -10,8 +10,8 @@ WHAT IT OWNS
 ------------------------------------------------------------------------------
 `public/landing/` holds six bitmaps plus a credits file:
 
-    hero-evolution.png         1536x960   <= 300 KB   rendered plate: graphite + jade 3D
-    rsi-forge.png              1600x800   <= 300 KB   rendered plate: the hexagon triptych
+    hero-evolution.png         1536x960   <= 300 KB   rendered plate: armoured robot warrior
+    rsi-forge.png              1600x800   <= 300 KB   rendered plate: the three-beat robot
     rsi-loop.png               1200x800   <= 160 KB   dark plate
     rsi-loop-on-light.png      1200x800   <= 160 KB   light plate
     closing-band.jpg           2400x900   <= 240 KB   a crop of the retired flat hero master
@@ -92,9 +92,10 @@ The brand pipeline has always gone "big master in, small published files out"
 (`design/README.md`): a 1254px master yields the 1024/512/256/64 plates. The flat landing art
 copies that: the AI master is 2560x1600 and the published files are downsamples of it. Enlarging
 a 1600px render to fake a `@2x` would spend the whole byte budget on interpolation noise. The
-rendered masters are committed at the generator's *native* size (1586x992 and 1774x887), never
-at the larger size the prompt asked for: an upscale adds no detail and only obscures which pixels
-the model actually produced.
+rendered masters are committed at the generator's *native* size, never
+at the larger size the prompt asked for: the current pair, `landing-warrior-hero-v1.png` and
+`landing-warrior-forge-v1.png`, are 1586x992 and 1774x887 as the generator returned them.
+Upscaling adds no detail and would only obscure which pixels the model actually produced.
 
 ------------------------------------------------------------------------------
 THE ASSET CONTRACT (asserted here, and re-asserted independently by
@@ -253,8 +254,8 @@ BAND_FALLBACK_MASTER = "unsplash-closing-band.jpg"
 # card, which is what keeps those two files byte-identical across this change.
 FLAT_HERO_MASTER = "landing-hero-v2.png"
 ASSETS = [
-    ("hero-evolution.png", "landing-hero-v3.png", (1536, 960), 300 * 1024, "rendered"),
-    ("rsi-forge.png", "landing-forge-v1.png", (1600, 800), 300 * 1024, "rendered"),
+    ("hero-evolution.png", "landing-warrior-hero-v1.png", (1536, 960), 300 * 1024, "rendered"),
+    ("rsi-forge.png", "landing-warrior-forge-v1.png", (1600, 800), 300 * 1024, "rendered"),
     ("rsi-loop.png", "landing-loop-v2.png", (1200, 800), 160 * 1024, "dark"),
     ("rsi-loop-on-light.png", "landing-loop-v2.png", (1200, 800), 160 * 1024, "light"),
     (CLOSING_BAND, FLAT_HERO_MASTER, BAND_SIZE, 240 * 1024, None),
