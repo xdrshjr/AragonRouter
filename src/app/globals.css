@@ -351,6 +351,31 @@
     opacity: 0;
     mix-blend-mode: screen;
   }
+
+  /*
+    The hero's ambient light: two layers behind the headline, painted from `--brand-soft` and
+    nothing else. They animate opacity and transform only, so they never reflow, and they are
+    plain `normal` composites on purpose.
+
+    No `mix-blend-mode: screen` here, unlike the two plate overlays above. Those sit on a dark
+    illustration, where `screen` is the right additive blend; these sit on the *page* background,
+    and the light theme's `--bg` is `#ffffff`. `screen`'s formula is `1-(1-a)(1-b)`, which at
+    `b = 1` is 1 for every foreground - so a screened aura is mathematically invisible on white
+    and the effect would silently disappear in exactly one of the two themes.
+
+    Each rule also declares a base `opacity` equal to its animation's terminal frame. That is the
+    fallback for the case the reduced-motion query cannot reach: a browser or extension that
+    disables the animation outright.
+  */
+  .hero-aura {
+    background: radial-gradient(46% 42% at 28% 38%, var(--brand-soft), transparent 72%);
+    opacity: 0.35;
+  }
+
+  .hero-aura-drift {
+    background: radial-gradient(58% 50% at 62% 62%, var(--brand-soft), transparent 76%);
+    opacity: 0.3;
+  }
 }
 
 @layer utilities {

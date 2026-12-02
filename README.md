@@ -322,8 +322,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\stop-dev.ps1
 │       └── model-routes/                       validation / repository / crud / state / selection +
 │                                               只做重导出的 index.ts（对外仍是 @/lib/model-routes）
 ├── public/
-│   ├── landing/                                落地页图片（hero-evolution.png / rsi-forge.png /
-│   │                                           rsi-loop.png / closing-band.jpg + CREDITS.md）
+│   ├── landing/                                落地页图片（八张 alpha 板：hero-evolution / rsi-forge /
+│   │                                           rsi-loop 各带 -on-light 双板，closing-band.png +
+│   │                                           open-graph.jpg，与 CREDITS.md）
 │   ├── brand-mark.png                          512×512 品牌母版（页面内使用）
 │   ├── brand/                                  多尺寸位图与矢量品牌资产（由 design/ 流水线生成）
 │   │   ├── brand-mark-1024.png · -256.png · -64.png
@@ -2830,45 +2831,72 @@ curl -s -X DELETE -H "x-api-key: $KEY" http://localhost:3000/api/v1/media/assets
 
 | 文件 | 尺寸 | 预算 | 实测 | 契约 |
 | --- | --- | --- | --- | --- |
-| `public/landing/hero-evolution.png` | 1536×960 | ≤ 300 KB | **224 KB** | 灰或翡翠色相带 |
-| `public/landing/rsi-forge.png` | 1600×800 | ≤ 300 KB | **238 KB** | 同上 |
-| `public/landing/rsi-loop.png` | 1200×800 | ≤ 160 KB | 81 KB | 色线 / 有界中性色 |
-| `public/landing/rsi-loop-on-light.png` | 1200×800 | ≤ 160 KB | 80 KB | 同上（浅色板） |
-| `public/landing/closing-band.jpg` | 2400×900 | ≤ 240 KB | 59 KB | 无（照片带） |
-| `public/landing/open-graph.jpg` | 1200×630 | ≤ 180 KB | 27 KB | 无（分享卡） |
+| `public/landing/hero-evolution.png` | 1440×900 | ≤ 220 KB | **215 KB** | alpha 板（A1–A7） |
+| `public/landing/hero-evolution-on-light.png` | 1440×900 | ≤ 220 KB | **200 KB** | 同上（浅色板） |
+| `public/landing/rsi-forge.png` | 1600×800 | ≤ 230 KB | **220 KB** | 同上 |
+| `public/landing/rsi-forge-on-light.png` | 1600×800 | ≤ 230 KB | **195 KB** | 同上（浅色板） |
+| `public/landing/rsi-loop.png` | 1200×800 | ≤ 110 KB | 43 KB | 同上 |
+| `public/landing/rsi-loop-on-light.png` | 1200×800 | ≤ 110 KB | 37 KB | 同上（浅色板） |
+| `public/landing/closing-band.png` | 2048×768 | ≤ 200 KB | 73 KB | 同上（柔光带，两主题共用） |
+| `public/landing/open-graph.jpg` | 1200×630 | ≤ 180 KB | 33 KB | 无（分享卡，故意不透明） |
 
-六个位图合计约 **710 KB**（726,535 字节；预算表在 `tests/unit/landing/assets.test.ts`，遍历累加，新加的图自动
-计入；同时逐名核对「磁盘上的位图集合 == 预算表的键集合」，孤儿文件会红）。
+八个位图合计约 **1016 KB**（1,040,560 字节，上限 1.5 MB）；首屏两张 eager 板单独钉住
+≤ 480 KB（`215 + 200 = 415 KB`）——两张都会下载（CSS 选一张，不是按需换），
+把这个事实写成预算比假装不存在诚实。预算表在 `tests/unit/landing/assets.test.ts`，遍历累加，新加的图
+自动计入；同时逐名核对「磁盘上的位图集合 == 预算表的键集合」，孤儿文件会红。
 
-**两种颜色契约，因为它们回答两个不同的问题**：
+**一套 alpha 板契约（A1–A7），取代原来两套颜色契约**：
 
-- **扁平插画**（`rsi-loop*`）沿用上一轮的「色线」契约：每个像素要么落在 `#121212 → #3ecf8e`
-  色线上（容差 12），要么是一只**有界**的中性色（深板 `#121212`…`#727272`）。它本来就是双色
-  平面构成，所以这条规则既严格又可达。
-- **渲染图**（`hero-evolution` / `rsi-forge`）用「色相带 + 通道极差」：3D 渲染的阴影与底色同色，
-  "色线上的位置"不再有意义，但**色相**仍然有意义——每个像素要么是灰（RGB 三通道极差 ≤ 6，
-  任意明度：石墨的高光与阴影都在这里），要么落在翡翠色相带（色相 140°–165°，品牌绿 `#3ecf8e`
-  在 153°）。用极差而不是 HSV 饱和度，是因为近黑处 `(6, 7, 6)` 是舍入噪声却读作饱和度 0.14。
+八张（`open-graph.jpg` 除外）都是 `colour type 6` 的 PNG，且**场（field）严格透明**：八个周界探针
+alpha 必须为 0（A2），`alpha == 0` 的像素 RGB 必须是 `(0,0,0)`（A3）。于是插画天然落在 `--bg` 上——
+深色主题是 `#121212`，浅色主题是 `#ffffff`——两种主题**都不再需要深色舞台**。这是本轮的核心改动：
+把黑场从**像素**里删掉，而不是继续用 CSS 盖住它。
+
+- **A4**：`alpha ≥ 32` 的像素要么是灰（三通道极差 ≤ 6）且 `max ≤ 0x72`，要么色相落在 140°–165°。
+  上限 `0x72` 是「一块板在两种背景上都读得出来」的机器表述：`#727272` 在白底是 4.6:1、在 `#121212`
+  上是 3.9:1，而近白高光（`0xE0+`）在白底上会彻底消失。
+- **为什么阈值是 `alpha ≥ 32`**：1.5px 羽化必然在主体边缘产出「主体色 × 场色」的混合像素，其色相
+  不确定、`max` 也可能略高于 `0x72`。对全部 `alpha > 0` 判定，任何**诚实**输出都会在第一条羽化边
+  就抛 `AssetError`。A2/A3 仍然覆盖全部像素——透明区干不干净不受这件事影响。
+- **A5/A6 逐资产给区间**（`ASSET_BOUNDS`）：收尾带是大量留白的柔光带、回路图是稀疏线稿，一套全局
+  阈值会把它们判死。
+- **A7**：深色板翡翠 `max ≥ 0xA0`，浅色板翡翠 `max ≤ 0x50`。`#3ecf8e` 在白底只有 1.9:1，浅色板必须
+  换成浅色主题的 `--brand`（`#0a7448`，5.83:1）。
+- **两个 0x7x 常数不能混**：`0x72` 是调色板上限（A4），`INK_CEILING = 0x70` 是 `clamp_ink_neutral`
+  的钳制目标，差的 2 个字节是留给 LANCZOS 重采样涟漪的余量。
+
+**浅色板只换翡翠，不是第二次生成**：alpha 与每个灰像素原样复制（`0x72` 上限让它们天然是「深墨画在
+白纸上」），只有翡翠被重映射到色相 155、值 0x30–0x50。两张板因此不可能漂移，A7 也可断言。
 
 两条规则都由 `design/build-landing-assets.py` 在写盘时断言，并由 `assets.test.ts` 在 Node 里
 **独立**再验一遍（含一个「守卫没有睡着」的反例：饱和红/青必须被判失败）。
 
-**渲染图为什么要两步压熵**：母版从生图工具出来就是 520 KB 级别（石墨的哑光颗粒是熵的大头）。
-`flatten_field_soft` 先把近黑颗粒场软压成页面底色（亮度 ≤18 压平、≥22 保留、之间渐变，带彩像素
-一律保留；阈值是量出来的：颗粒在 13–16，石墨板最暗的面在 24–29——第一版取 26 把首屏六边形
-的下半张脸压没了），再由 `smooth_rendered_texture` 把灰面上的残余颗粒做选择性中值（只动邻域本来
-就平的像素，翡翠与任何边缘不动）。两步之后 241 / 283 KB。量化调色板几乎无效（熵在空间噪声里），
-JPEG 只有约 60 KB 但 Node 侧无法独立复算色相带（色带边缘的振铃会越界），所以保留 PNG。
+**渲染图为什么要四步压熵**：alpha 板要为「渐变的面」付两次钱（RGB 一次，羽化过的 alpha 一次）。
+`knockout_dark_field` 先把近黑场变成 alpha（亮度 ≤18 → alpha 0、≥22 保留、之间羽化；阈值是量出来的：
+颗粒在 13–16，石墨板最暗的面在 24–29——第一版取 26 把首屏六边形的下半张脸压没了），
+`smooth_rendered_texture` 再把灰面上的残余颗粒做选择性中值。之后两步纯粹是体积，都记在
+`docs/plans/landing-artwork-polish/spec.md` 的实施缺陷章节（D-2 / D-3）：
 
-**渲染图不出 `@2x`、不做浅色板**：3D 渲染无法像平面图那样重投影（底色与最暗的阴影同色），页面
-把两张图都放在**深浅主题共用的深色舞台**里——就像一张深色产品照放在浅色页面上。母版提交的是生图
-工具的**原生渲染**（当前一对：`landing-warrior-hero-v1.png` 1586×992、`landing-warrior-forge-v1.png`
-1774×887），不是提示词里要求的 2560 宽：放大不增加细节，只会掩盖
+- `quantise_render_neutrals(step=4)`：中性面落到 4 级灰阶梯。实测三联图 236 → 217 KB（预算 230）、
+  首屏 227 → 214 KB（预算 220）。翡翠不动（极差把它挡在中性分支外），alpha 原样，且只向下取整，
+  所以阶梯不可能把中性色推过 `INK_CEILING`。
+- `quantise_alpha_ramp(step=8)`：把羽化出的 alpha 斜坡量化到 8 级，`0`/`255` 两端保持精确。每张约省
+  13 KB，中间每一级是 3% 覆盖度，看不出边。
+
+JPEG 从来不是这些文件的选项：它不能带 alpha，而把 alpha 板转成 JPEG 再测必然引入 A4 拒绝的振铃。
+
+**渲染图也出浅色板**：上一轮的理由是「3D 渲染无法重投影，所以放在深浅共用的深色舞台里」。黑场从
+像素里删掉之后，那个舞台没有了，两条板也就必须都出——现在浅色板只换翡翠一种颜色，不再是整块重投影。
+母版提交的是生图工具的**原生渲染**（`landing-warrior-hero-v1.png` 1586×992、
+`landing-warrior-forge-v1.png` 1774×887），不是提示词里要求的 2560 宽：放大不增加细节，只会掩盖
 哪些像素是模型真正画出来的。
 
-**保留项的恒等性**：收尾带与分享卡继续从 `landing-hero-v2.png` 裁切，重建后 sha256 与改动前
-逐字节相同（`f0e41fee…` / `6a7931b4…`），两个 `rsi-loop` 板也相同（`d2d3bdd1…` /
-`ab705d64…`）。这是上一轮 AC-16 立下的规矩：流水线对没换过的母版必须是恒等的。
+**两张新母版（本轮重绘）**：`design/ai/landing-loop-v3.png`（1440×960，`#rsi` 回路图，纯白场四槽
+环形 + 单条翡翠缎带 + 右上抬起描边）与 `design/ai/landing-ribbon-v1.png`（2048×768，收尾柔光带）。
+提示词全文提交在 `design/ai/*.txt`。收尾带的发布尺寸就等于母版原生尺寸，**没有放大**：生图工具自己
+产出的 2400×900 是它把 2048×768 放大后的件，已丢弃（design AC-170 / Q-1：母版永不放大）。
+
+**`closing-band.jpg` 已删除**：收尾带是 alpha PNG，保留两份会让一个区块付双倍流量。
 
 ### 19.4 不做什么（以及为什么）
 
@@ -2878,7 +2906,8 @@ JPEG 只有约 60 KB 但 Node 侧无法独立复算色相带（色带边缘的�
 - **不加 REST / WebSocket / CLI 接口**：落地页唯一的服务端入口是页脚语言的 Server Action。
 - **不做 JSON-LD 结构化数据**：`SoftwareApplication` 之类要求**绝对 URL**，而本项目是自托管、单实例、没有已知对外域名。
 - **不做滚动进度条、视差、打字机、轮播、页头滚动态、飘浮粒子**：它们不解释任何产品机制。每一种留下的动效都对应一个机制——连线生长是「进化增益」，多边形展开是「能力覆盖」，依次浮现是「回路」。
-- **不把未实测的数字放到首屏**：基准数字只在 `#benchmarks`，且紧挨着说它是示意还是实测的那枚徽标。
+- **不把未实测的数字放到首屏**：基准数字只在 `#benchmarks`，坐标轴下方一枚四字出处短标签
+  （「参考值」/「实测值」）说明它们从哪来，且这个标签由数据决定、组件关不掉。
 - **第三方模型只用文字名称**，不用厂商 logo，并配商标说明（`landing.benchmarks.trademark`）。
 
 ### 19.5 验收与回滚

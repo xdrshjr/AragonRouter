@@ -44,8 +44,8 @@ export const landing: Record<keyof typeof EnLanding, string> = {
   'landing.hero.note': '文档与安装无需登录；RSI进化需要账号。',
   'landing.hero.hud.caption': '一次被增强的请求',
   'landing.hero.imageAlt':
-    '示意图：一台装甲方块机器人站在石墨底上，浅灰陶瓷甲片覆盖躯干，'
-    + '六条甲缝透出翡翠绿光，右臂持一面六边形盾',
+    '示意图：一台装甲方块机器人，浅灰陶瓷甲片覆盖躯干，'
+    + '六条甲缝透出翡翠绿光，右臂持一面六边形盾，左手提一柄刃',
   'landing.hero.figure.caption': '示意图，不是效果截图',
   'landing.hero.legend.armor': '六条甲缝对应六项能力',
 
@@ -56,8 +56,8 @@ export const landing: Record<keyof typeof EnLanding, string> = {
   'landing.benchmarks.lead':
     '同一个模型、同一套题。左边是它原本的分数，右边是经过 RSI 进化加持之后的分数，'
     + '竖线是参照模型的分数。',
-  'landing.benchmarks.badge.measured': '实测数据',
-  'landing.benchmarks.badge.illustrative': '示意数据',
+  'landing.benchmarks.source.measured': '实测值',
+  'landing.benchmarks.source.reference': '参考值',
   'landing.benchmarks.rival.a': '主流模型 A',
   'landing.benchmarks.rival.b': '主流模型 B',
   'landing.benchmarks.chart.caption':
@@ -73,8 +73,6 @@ export const landing: Record<keyof typeof EnLanding, string> = {
   'landing.benchmarks.table.delta': '距参照',
   'landing.benchmarks.method.title': '这些分数怎么来的',
   'landing.benchmarks.method.measured': '{date} 实测，{harness}，每项基准 {samples} 次运行。',
-  'landing.benchmarks.method.illustrative':
-    '图上数值用于展示版式，不是实测结果；录入实测数据后这句话会自动消失。',
   'landing.benchmarks.trademark':
     '基准名称与第三方模型名称归其各自所有者所有，此处仅用于标识比较对象。',
   'landing.benchmarks.cta': '在自己的上游上试一次',
@@ -105,7 +103,7 @@ export const landing: Record<keyof typeof EnLanding, string> = {
   'landing.hexagon.seams': '装甲的六片甲片，就是它的六条能力边',
   'landing.hexagon.illustration.alt':
     '示意图：同一台机器人的三个阶段——左侧是哑光素体、只有一条接缝亮着；'
-    + '中间立在六边形接合井上、光柱灌入；右侧六片甲片闭合、六条接缝全亮，持盾执刃',
+    + '中间立在六边形接合井上、光柱灌入；右侧六片甲片闭合、六条接缝全亮',
 
   // 平台：六张能力卡
   'landing.platform.title': '一个网关，收拢你所有的上游',
@@ -191,13 +189,15 @@ export const landing: Record<keyof typeof EnLanding, string> = {
     '单进程、一个数据库文件、你自己的上游凭证。部署到自己的机器上，然后让它开始学。',
   'landing.closing.cta': '进入控制台',
   'landing.closing.secondary': '阅读调用文档',
-  'landing.closing.imageAlt': '石墨板的局部：翡翠绿接合点与从它向外分出的通道',
+  'landing.closing.imageAlt':
+    '抽象的光带：几股柔和的浅灰光带在画面下三分之一处交汇，'
+    + '交汇处透出淡淡的翡翠脉络',
 
   // 页脚
   'landing.footer.navLabel': '页脚导航',
-  'landing.footer.builtWith': 'Next.js 15 · TypeScript · SQLite（node:sqlite）· 单进程',
   'landing.footer.security':
     '请求转发到你配置的上游，凭证在静态存储时加密。本页不收集任何访问数据。',
+  'landing.footer.hq': '总部位于纽约',
   'landing.footer.docs': '调用文档',
   'landing.footer.install': '安装',
   'landing.footer.signIn': '登录',

@@ -19,19 +19,20 @@ import type { Translate } from '@/i18n/types';
 /**
  * `#benchmarks`: the evidence, and the one section whose sentences are chosen by data.
  *
- * `buildBenchmarkSection` decides which headline the scores support, whether the badge reads
- * "measured" or "illustrative", and which method note goes under the chart. This component
- * renders `section.titleKey`, `section.badgeKey` and `section.methodKey` and names none of them
- * itself, so there is no `if` in here that could hide the disclosure -
- * `tests/unit/landing/benchmarks.test.ts` fails if one appears. `section.measured` only chooses
- * the badge's colour.
+ * `buildBenchmarkSection` decides which headline the scores support, what the axis's provenance
+ * label says ("reference values" or "measured"), and which method note goes under the chart.
+ * This component renders `section.sourceKey`, `section.methodKey` and `section.titleKey` and
+ * names none of them itself, so there is no `if` in here that could hide the provenance -
+ * `tests/unit/landing/benchmarks.test.ts` fails if one appears.
+ *
+ * The label is a statement of where the numbers come from, not a warning about them: it sits
+ * under the axis as four characters, unconditional, and the long "these numbers only show the
+ * layout" sentence is gone. What it replaced was an apology; what stayed is the fact that these
+ * are not this product's own measurements, and it is still decided by the data.
  *
  * The chart above is a drawing of the table below. The table is the accessible copy: real
  * cells, one per score, with the signed distance to the reference under the evolved column.
  */
-
-const MEASURED_BADGE = 'bg-brand text-on-brand';
-const ILLUSTRATIVE_BADGE = 'border border-border-strong bg-surface-2 text-muted';
 
 function ScoreTable({ table }: { table: BenchmarkTableView }): ReactNode {
   return (
@@ -99,25 +100,18 @@ export function LandingBenchmarks({ t }: { t: Translate }): ReactNode {
     >
       <div className="mx-auto w-full max-w-console px-6 py-24 lg:px-8 lg:py-32">
         <LandingReveal>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-            <h2 id="benchmarks-title" className={SECTION_TITLE}>
-              {t(section.titleKey, section.titleParams)}
-            </h2>
-            <span
-              className={cn(
-                'rounded-sm px-2 py-0.5 text-xs font-medium',
-                section.measured ? MEASURED_BADGE : ILLUSTRATIVE_BADGE,
-              )}
-            >
-              {t(section.badgeKey)}
-            </span>
-          </div>
+          <h2 id="benchmarks-title" className={SECTION_TITLE}>
+            {t(section.titleKey, section.titleParams)}
+          </h2>
           <p className={SECTION_LEAD}>{t('landing.benchmarks.lead')}</p>
         </LandingReveal>
 
         <LandingReveal delay={90}>
           <div className="mt-10 rounded-card border border-border bg-surface p-4 sm:p-6">
             <LandingBenchmarkChart view={section.chart} />
+            {/* The provenance label sits under the drawing: four characters saying where the
+                numbers come from, always rendered, decided by the view model. */}
+            <p className="mt-1 text-2xs text-muted">{t(section.sourceKey)}</p>
             <ScoreTable table={section.table} />
           </div>
         </LandingReveal>
@@ -125,7 +119,11 @@ export function LandingBenchmarks({ t }: { t: Translate }): ReactNode {
         <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="max-w-[72ch] text-xs leading-[18px] text-muted">
             <p className="font-medium text-text">{t('landing.benchmarks.method.title')}</p>
-            <p className="mt-1">{t(section.methodKey, section.methodParams)}</p>
+            {/* Only a measured round has a measured note; an unmeasured one says just where the
+                numbers came from, above. */}
+            {section.methodKey !== null ? (
+              <p className="mt-1">{t(section.methodKey, section.methodParams ?? {})}</p>
+            ) : null}
             <p className="mt-2">{t('landing.benchmarks.trademark')}</p>
           </div>
           <Link href={PATHS.console} className={CTA_SECONDARY}>

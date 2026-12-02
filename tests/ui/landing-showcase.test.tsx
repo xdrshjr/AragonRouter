@@ -12,6 +12,7 @@ import { buildBenchmarkSection } from '@/components/landing/landing-benchmark-vi
 import { HEXAGON_AXES } from '@/components/landing/landing-content';
 import { radarPoints } from '@/components/landing/landing-motion';
 import { LandingBenchmarkChart } from '@/components/landing/LandingBenchmarkChart';
+import { LandingBenchmarks } from '@/components/landing/LandingBenchmarks';
 import { LandingHexagonChart } from '@/components/landing/LandingHexagonChart';
 import { LandingReveal } from '@/components/landing/LandingReveal';
 import { createTranslator } from '@/i18n/translate';
@@ -119,5 +120,33 @@ describe('AC-138: the scroll reveal is plain visible content before hydration', 
     expect(markup).not.toContain('armed');
     expect(markup).toContain('--reveal-delay:120ms');
     expect(markup).toContain('<p>content</p>');
+  });
+});
+
+describe('AC-186 / AC-187: the provenance label ships, the capsule does not', () => {
+  // The whole benchmarks section, as the server sends it: the label under the axis is what
+  // replaced the "these numbers only show the layout" apology and its badge. Both are decided
+  // by the view model, so this renders the real section rather than a stand-in.
+  const markup = renderToStaticMarkup(<LandingBenchmarks t={t} />);
+
+  it('prints the provenance label once and never the retired wording', () => {
+    expect(count(markup, 'Reference values')).toBe(1);
+    for (const retired of ['示意数据', 'Illustrative data', 'show the layout']) {
+      expect(markup, retired).not.toContain(retired);
+    }
+  });
+
+  it('draws no capsule badge beside the heading', () => {
+    // The exact class set the badge used. A pill anywhere in this section means it came back.
+    expect(markup).not.toContain('rounded-sm px-2 py-0.5');
+  });
+
+  it('puts the label after the drawing and before the table', () => {
+    const chart = markup.indexOf('data-chart="benchmarks"');
+    const label = markup.indexOf('Reference values');
+    const table = markup.indexOf('<table');
+    expect(chart).toBeGreaterThan(-1);
+    expect(label).toBeGreaterThan(chart);
+    expect(table).toBeGreaterThan(label);
   });
 });

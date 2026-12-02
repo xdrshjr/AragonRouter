@@ -56,7 +56,7 @@ export function LandingProof({ t }: { t: Translate }) {
         <LandingReveal delay={180}>
           <figure className="mx-auto mt-10 max-w-[960px]">
             <div
-              className="overflow-hidden rounded-card border border-border bg-surface shadow-pop"
+              className="overflow-hidden rounded-card border border-border bg-surface"
             >
               <div
                 aria-hidden="true"

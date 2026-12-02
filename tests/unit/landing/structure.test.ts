@@ -327,6 +327,8 @@ describe('AC-119: icons come from the names the console already compiles', () =>
 
 describe("AC-153: motion is a whitelist, and every class has exactly one owner", () => {
   const ALLOWED = [
+    'animate-aura-breathe',
+    'animate-aura-drift',
     'animate-breathe',
     'animate-fade-in',
     'animate-ignite',
@@ -341,6 +343,8 @@ describe("AC-153: motion is a whitelist, and every class has exactly one owner",
    * argument rather than decoration. Everything else stays in the hero.
    */
   const OWNER: Record<string, string> = {
+    'animate-aura-breathe': 'LandingHero.tsx',
+    'animate-aura-drift': 'LandingHero.tsx',
     'animate-breathe': 'LandingHero.tsx',
     'animate-fade-in': 'LandingHero.tsx',
     'animate-ignite': 'LandingHexagon.tsx',
@@ -349,7 +353,7 @@ describe("AC-153: motion is a whitelist, and every class has exactly one owner",
     'animate-seam-sweep': 'LandingHero.tsx',
   };
 
-  it('uses only the six permitted animate-* classes', () => {
+  it('uses only the eight permitted animate-* classes', () => {
     const used = new Set(
       LANDING_FILES.flatMap((file) =>
         [...read(file).matchAll(/\banimate-[a-z-]+/g)].map((match) => match[0]),
@@ -391,11 +395,44 @@ describe("AC-153: motion is a whitelist, and every class has exactly one owner",
     expect(config).toContain("'seam-sweep': {");
     expect(config).toContain('ignite: {');
     expect(config).toContain("'plate-glint': {");
+    expect(config).toContain("'aura-breathe': {");
+    expect(config).toContain("'aura-drift': {");
     expect(config).toContain("'rise-in': 'rise-in 520ms");
     expect(config).toContain("breathe: 'breathe 6000ms");
     expect(config).toContain("'seam-sweep': 'seam-sweep 1800ms");
     expect(config).toContain("ignite: 'ignite 620ms");
     expect(config).toContain("'plate-glint': 'plate-glint 5200ms");
+  });
+
+  it('pins the ambient layers: coprime periods, and `both` on each shorthand', () => {
+    // 10s and 18s share no factor but 2, so the pair's combined envelope only repeats every 90s
+    // - that is what makes it read as breathing instead of pulsing, and it is a property of the
+    // numbers rather than of the comment above them.
+    const config = read('tailwind.config.ts');
+    expect(config).toContain("'aura-breathe': 'aura-breathe 10000ms ease-in-out infinite both'");
+    expect(config).toContain("'aura-drift': 'aura-drift 18000ms ease-in-out infinite both'");
+    const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+    const lcm = (10000 * 18000) / gcd(10000, 18000);
+    expect(lcm).toBe(90_000);
+  });
+
+  it('keeps the aura paint rules free of mix-blend-mode and gives each a fallback opacity', () => {
+    // `screen` is `1-(1-a)(1-b)`, which on the light theme's pure-white `--bg` is white for every
+    // foreground: the ambient light would be invisible in exactly one theme, and no assertion
+    // above would notice. The fallback `opacity` is the terminal frame for a browser that
+    // disables the animation outright.
+    const css = read('src/app/globals.css');
+    for (const [className, opacity] of [
+      ['hero-aura', '0.35'],
+      ['hero-aura-drift', '0.3'],
+    ] as const) {
+      const rule = css.slice(css.indexOf(`.${className} {`));
+      const body = rule.slice(0, rule.indexOf('}'));
+      expect(body, className).toContain('background:');
+      expect(body, className).toContain('var(--brand-soft)');
+      expect(body, className).toContain(`opacity: ${opacity};`);
+      expect(body, className).not.toContain('mix-blend-mode');
+    }
   });
 });
 
@@ -419,9 +456,14 @@ describe('AC-161: the decorative overlays never touch a layout box', () => {
     return source.slice(opening, source.indexOf('>', source.indexOf('className', opening)) + 1);
   }
 
-  it('marks both overlays aria-hidden, pointer-events-none and absolute inset-0', () => {
+  it('marks every overlay aria-hidden, pointer-events-none and absolute inset-0', () => {
     const hero = read(`${LANDING_DIR}/LandingHero.tsx`);
-    for (const overlay of ['animate-seam-sweep', 'animate-plate-glint']) {
+    for (const overlay of [
+      'animate-seam-sweep',
+      'animate-plate-glint',
+      'animate-aura-breathe',
+      'animate-aura-drift',
+    ]) {
       expect(hero.indexOf(overlay), overlay).toBeGreaterThan(-1);
       const tag = overlayTag(hero, overlay);
       expect(tag, overlay).toContain('aria-hidden="true"');
@@ -446,12 +488,28 @@ describe('AC-161: the decorative overlays never touch a layout box', () => {
     // no background therefore fades in and out invisibly: the markup, the keyframes and AC-161 all
     // stay green while the visitor sees nothing. The paint lives in `globals.css` because the
     // gradient needs a theme token, so this is the one place that can prove the two halves meet.
+    // The ambient layers are painted by `.hero-aura` / `.hero-aura-drift` rather than by a class
+    // named after their animation, so the rule name and the `animate-*` name differ here.
     const css = read('src/app/globals.css');
-    for (const overlay of ['animate-seam-sweep', 'animate-plate-glint']) {
-      const rule = css.slice(css.indexOf(`.${overlay} {`));
-      expect(css, overlay).toContain(`.${overlay} {`);
-      expect(rule.slice(0, rule.indexOf('}')), overlay).toContain('background:');
+    for (const [overlay, rule] of [
+      ['animate-seam-sweep', 'animate-seam-sweep'],
+      ['animate-plate-glint', 'animate-plate-glint'],
+      ['hero-aura', 'hero-aura'],
+      ['hero-aura-drift', 'hero-aura-drift'],
+    ]) {
+      expect(css, overlay).toContain(`.${rule} {`);
+      const body = css.slice(css.indexOf(`.${rule} {`));
+      expect(body.slice(0, body.indexOf('}')), overlay).toContain('background:');
     }
+  });
+
+  it('gives both ambient layers a positioned host and a stacking context', () => {
+    // Without `relative` the `absolute inset-0` layers resolve against the whole hero grid and
+    // the light washes over the illustration; without `isolate` a negative z-index sinks behind
+    // the page background and both layers disappear.
+    const hero = read(`${LANDING_DIR}/LandingHero.tsx`);
+    expect(hero).toContain('className="relative isolate"');
+    expect(hero).toContain('-z-10');
   });
 });
 
@@ -587,8 +645,12 @@ describe('AC-122: token colours and opacity are used in the form the browser hon
 
   it('keeps the closing band readable: a veil, an edge fade and a text-colour lead', () => {
     const source = read(`${LANDING_DIR}/LandingClosing.tsx`);
-    expect(source).toContain('bg-bg opacity-70');
-    expect(source).toContain('linear-gradient(180deg,var(--bg)');
+    // The band is an alpha plate now, so the veil is 50 and the edge fade is a mask.
+    expect(source).toContain('bg-bg opacity-50');
+    expect(source).toContain('[mask-image:linear-gradient(180deg');
+    // The old standalone `var(--bg)` gradient layer is deleted: it faded the same two edges the
+    // mask already fades, and stacking both pinched the band into a thin strip (design P2-4).
+    expect(source).not.toContain('linear-gradient(180deg,var(--bg)');
     // `text-muted` on a lit photograph is ~2.4:1, so this one paragraph uses `text-text`.
     expect(source).toContain('leading-[26px] text-text');
   });

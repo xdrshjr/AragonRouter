@@ -117,7 +117,7 @@ export function LandingRsi({ t }: { t: Translate }) {
             height={800}
             loading="lazy"
             alt={t('landing.rsi.imageAlt')}
-            className="w-full rounded-card border border-border"
+            className="w-full"
           />
           <figcaption className="mt-3 text-xs leading-[18px] text-muted">
             {t('landing.rsi.caption')}

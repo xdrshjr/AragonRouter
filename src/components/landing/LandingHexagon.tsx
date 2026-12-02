@@ -8,6 +8,7 @@ import {
 } from '@/components/landing/landing-content';
 import { LandingHexagonChart } from '@/components/landing/LandingHexagonChart';
 import { LandingReveal } from '@/components/landing/LandingReveal';
+import { ThemedImage } from '@/components/landing/ThemedImage';
 import type { Translate } from '@/i18n/types';
 
 /**
@@ -28,17 +29,15 @@ import type { Translate } from '@/i18n/types';
 function Triptych({ t }: { t: Translate }): ReactNode {
   return (
     <figure className="mx-auto mt-12 max-w-[1100px]">
-      <div className="overflow-hidden rounded-card border border-border bg-surface shadow-pop">
-        <img
-          src="/landing/rsi-forge.png"
-          width={1600}
-          height={800}
-          loading="lazy"
-          decoding="async"
-          alt={t('landing.hexagon.illustration.alt')}
-          className="block w-full"
-        />
-      </div>
+      {/* An alpha plate on `--bg`: no frame, no shadow, no backdrop. See `ThemedImage`. */}
+      <ThemedImage
+        src="/landing/rsi-forge.png"
+        width={1600}
+        height={800}
+        loading="lazy"
+        alt={t('landing.hexagon.illustration.alt')}
+        className="w-full"
+      />
       <figcaption>
         <ul className="mt-4 grid grid-cols-3 gap-3 text-center text-xs leading-[18px]">
           {WARRIOR_STAGES.map((beat) => (

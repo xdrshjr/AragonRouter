@@ -355,6 +355,19 @@ export const QUICKSTART_SNIPPET = [
   '       "messages":[{"role":"user","content":"hello"}]}\'',
 ].join('\n');
 
+/**
+ * The company signature in the footer.
+ *
+ * A proper noun, so it does not go through the dictionary: both languages spell it the same and
+ * `tests/ui/i18n-dictionary.test.ts` rejects a value that does not differ between them. The
+ * sentence around it (`landing.footer.hq`) is translatable and does live in the dictionary.
+ */
+export const COMPANY = {
+  name: 'Aragon AI Team',
+  /** ISO 3166 subdivision, for the `<address>`-shaped semantics and future structured data. */
+  region: 'New York, United States',
+} as const;
+
 export const FOOTER_LINKS: readonly LandingLink[] = [
   { href: PATHS.docs, labelKey: 'landing.footer.docs' },
   { href: PATHS.install, labelKey: 'landing.footer.install' },

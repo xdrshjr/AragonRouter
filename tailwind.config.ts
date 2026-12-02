@@ -172,6 +172,18 @@ const config: Config = {
           '0%, 100%': { opacity: '0' },
           '50%': { opacity: '0.35' },
         },
+        // The hero's ambient light: two layers whose periods are coprime (10s and 18s), so the
+        // combined envelope only repeats every 90s and reads as breathing rather than pulsing.
+        // Each ends on the same opacity its paint rule declares, which is what turns the
+        // reduced-motion terminal state into a soft light instead of a washed-out headline.
+        'aura-breathe': {
+          '0%, 100%': { opacity: '0.35', transform: 'scale(0.92)' },
+          '50%': { opacity: '0.75', transform: 'scale(1.06)' },
+        },
+        'aura-drift': {
+          '0%, 100%': { opacity: '0.30', transform: 'translateX(-3%)' },
+          '50%': { opacity: '0.55', transform: 'translateX(3%)' },
+        },
       },
       animation: {
         'fade-in': 'fade-in 160ms ease-out both',
@@ -183,6 +195,11 @@ const config: Config = {
         'seam-sweep': 'seam-sweep 1800ms cubic-bezier(0.16, 1, 0.3, 1) 240ms 1 both',
         ignite: 'ignite 620ms cubic-bezier(0.16, 1, 0.3, 1) both',
         'plate-glint': 'plate-glint 5200ms ease-in-out 2000ms 2 both',
+        // `both` is required, not stylistic. The reduced-motion rule collapses the duration to
+        // 0.001ms and the iteration count to 1, so the animation runs to its end and stops;
+        // with `fill-mode: none` the layer would fall back to whatever its paint rule declares.
+        'aura-breathe': 'aura-breathe 10000ms ease-in-out infinite both',
+        'aura-drift': 'aura-drift 18000ms ease-in-out infinite both',
       },
     },
   },

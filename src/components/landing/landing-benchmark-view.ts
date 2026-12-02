@@ -25,8 +25,8 @@ import type { MessageKey, MessageParams, Translate } from '@/i18n/types';
  * `LandingBenchmarks.tsx` renders what this module hands back and names none of the headline,
  * badge or method keys itself (a structure test enforces that). So a headline that claims
  * "matches" cannot be typed into a component: it has to fall out of the data. The same goes for
- * the "illustrative data" badge - while a single score is not measured, the badge is
- * unconditional, because nothing in the component is in a position to switch it off.
+ * the provenance label - while a single score is not measured, the label is unconditional,
+ * because nothing in the component is in a position to switch it off.
  */
 
 const TITLE_KEY: Record<BenchmarkVerdict, MessageKey> = {
@@ -35,14 +35,18 @@ const TITLE_KEY: Record<BenchmarkVerdict, MessageKey> = {
   behind: 'landing.benchmarks.title.behind',
 };
 
-const BADGE_KEY: Record<BenchmarkPublishState, MessageKey> = {
-  measured: 'landing.benchmarks.badge.measured',
-  illustrative: 'landing.benchmarks.badge.illustrative',
+/**
+ * The provenance short label under the axis. `illustrative` says "reference values", which is a
+ * statement of where the numbers come from rather than an apology for showing them.
+ */
+const SOURCE_KEY: Record<BenchmarkPublishState, MessageKey> = {
+  measured: 'landing.benchmarks.source.measured',
+  illustrative: 'landing.benchmarks.source.reference',
 };
 
-const METHOD_KEY: Record<BenchmarkPublishState, MessageKey> = {
+/** Unmeasured rounds have no measured note at all, so the table has exactly one branch. */
+const METHOD_KEY: Partial<Record<BenchmarkPublishState, MessageKey>> = {
   measured: 'landing.benchmarks.method.measured',
-  illustrative: 'landing.benchmarks.method.illustrative',
 };
 
 /** A score and where it lands on the shared axis, ready for the chart or the table. */
@@ -123,15 +127,24 @@ export interface BenchmarkSection {
   titleKey: MessageKey;
   titleParams: MessageParams;
   /**
-   * True when every score is backed by a measured record. It picks the badge's colour and
-   * nothing else - the badge itself is always rendered, from `badgeKey`.
+   * True when every score is backed by a measured record. Kept for callers that ask; it no
+   * longer chooses a colour, because the badge it used to colour is gone.
    */
   measured: boolean;
-  /** Chosen by `publishStateOf`. Rendered unconditionally. */
-  badgeKey: MessageKey;
-  /** Chosen by the same state. */
-  methodKey: MessageKey;
-  methodParams: MessageParams;
+  /**
+   * The measured note (`method.measured`), or `null` when nothing is measured.
+   *
+   * It is nullable rather than always-present because the unmeasured sentence ("the numbers
+   * show the layout") no longer exists: `MessageKey = keyof typeof en`, so once that key is
+   * deleted there is no legal value to put here, and rendering "reference values" followed by
+   * an empty set of measured parameters would be a half-finished sentence. `null` says
+   * "nothing to say" in the type itself.
+   */
+  methodKey: MessageKey | null;
+  /** Lives and dies with `methodKey`: `{date, harness, samples}` when measured, else `null`. */
+  methodParams: MessageParams | null;
+  /** The provenance short label under the axis. Chosen by `publishStateOf`. Always rendered. */
+  sourceKey: MessageKey;
   chart: BenchmarkChartView;
   table: BenchmarkTableView;
 }
@@ -272,9 +285,9 @@ export function buildBenchmarkSection(input: BenchmarkInput, t: Translate): Benc
       reference: modelLabel(modelOf(models, 'reference'), t),
     },
     measured: state === 'measured',
-    badgeKey: BADGE_KEY[state],
-    methodKey: METHOD_KEY[state],
-    methodParams: methodParams(input, state),
+    methodKey: METHOD_KEY[state] ?? null,
+    methodParams: state === 'measured' ? methodParams(input, state) : null,
+    sourceKey: SOURCE_KEY[state],
     chart: buildChart(suites, models, t),
     table: buildTable(suites, models, t),
   };

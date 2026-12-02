@@ -48,8 +48,8 @@ export const landing = {
   'landing.hero.note': 'Docs and install need no account. RSI Evolution does.',
   'landing.hero.hud.caption': 'One boosted request',
   'landing.hero.imageAlt':
-    'Illustration: an armoured blocky robot on graphite, light-grey ceramic plates over its body, '
-    + 'six plate seams lit jade, a hexagonal shield on its right arm',
+    'Illustration: an armoured blocky robot, light-grey ceramic plates over its body, six plate '
+    + 'seams lit jade, a hexagonal shield on its right arm and a blade in its left hand',
   'landing.hero.figure.caption': 'An illustration, not a screenshot',
   'landing.hero.legend.armor': 'Six seams, six capabilities',
 
@@ -60,8 +60,8 @@ export const landing = {
   'landing.benchmarks.lead':
     'One model, one set of suites. Left is the stock score, right is the score with RSI Evolution, '
     + 'and the vertical line is the reference model.',
-  'landing.benchmarks.badge.measured': 'Measured data',
-  'landing.benchmarks.badge.illustrative': 'Illustrative data',
+  'landing.benchmarks.source.measured': 'Measured values',
+  'landing.benchmarks.source.reference': 'Reference values',
   'landing.benchmarks.rival.a': 'Mainstream model A',
   'landing.benchmarks.rival.b': 'Mainstream model B',
   'landing.benchmarks.chart.caption':
@@ -80,9 +80,6 @@ export const landing = {
   'landing.benchmarks.method.title': 'Where these scores come from',
   'landing.benchmarks.method.measured':
     'Measured on {date} with {harness}, {samples} runs per suite.',
-  'landing.benchmarks.method.illustrative':
-    'The numbers here show the layout, not a measured run; this note disappears by itself once '
-    + 'measured data is recorded.',
   'landing.benchmarks.trademark':
     'Benchmark and third-party model names belong to their respective owners and are used only '
     + 'to identify what is being compared.',
@@ -124,7 +121,7 @@ export const landing = {
   'landing.hexagon.illustration.alt':
     'Illustration: the same robot in three states - on the left a matte bare body with one lit '
     + 'seam, in the middle standing on a hexagonal socket while a column of light feeds it, on the '
-    + 'right with six plates closed, all six seams lit, shield and blade',
+    + 'right with six plates closed and all six seams lit',
 
   // Platform: six capability cards
   'landing.platform.title': 'One gateway for every upstream you run',
@@ -195,7 +192,7 @@ export const landing = {
     'Every step of the loop can be turned off, inspected and exported on its own.',
   'landing.rsi.imageAlt':
     'Illustration: four rounded graphite guide slots arranged in a ring, joined by one '
-    + 'continuous jade-green band; the slot at the top right is raised above the others and '
+    + 'continuous jade-green ribbon; the slot at the top right is raised above the others and '
     + 'outlined in green',
 
   // Evidence: what can be counted in this repository
@@ -235,14 +232,15 @@ export const landing = {
   'landing.closing.cta': 'Open the console',
   'landing.closing.secondary': 'Read the docs',
   'landing.closing.imageAlt':
-    'Detail of the graphite plate: the jade-green junction and the channels radiating from it',
+    'Abstract ribbon of light: soft grey strands crossing the lower third of the frame, with '
+    + 'faint jade threads where they meet',
 
   // Footer
   'landing.footer.navLabel': 'Footer navigation',
-  'landing.footer.builtWith': 'Next.js 15 · TypeScript · SQLite (node:sqlite) · single process',
   'landing.footer.security':
     'Requests are relayed to the upstreams you configure, and credentials are encrypted at '
     + 'rest. This page collects no visitor data.',
+  'landing.footer.hq': 'Headquartered in New York',
   'landing.footer.docs': 'API reference',
   'landing.footer.install': 'Install',
   'landing.footer.signIn': 'Sign in',

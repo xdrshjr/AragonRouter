@@ -248,10 +248,14 @@ describe('AC-131: the headline is computed, not written', () => {
   });
 });
 
+/**
+ * The three provenance keys. They may only be *named* by the view model: a component that spells
+ * one out could switch the label itself, which is exactly the thing this mechanism forbids. The
+ * unmeasured badge and its apology sentence are gone, so the list shrank from four to three.
+ */
 const DISCLOSURE_KEYS = [
-  'landing.benchmarks.badge.illustrative',
-  'landing.benchmarks.method.illustrative',
-  'landing.benchmarks.badge.measured',
+  'landing.benchmarks.source.reference',
+  'landing.benchmarks.source.measured',
   'landing.benchmarks.method.measured',
 ];
 
@@ -260,18 +264,19 @@ function landingSource(name: string): string {
 }
 
 describe('AC-132: the disclosure cannot be bypassed by the component', () => {
-  it('hands the section the illustrative pair, and the measured pair once measured', () => {
+  it('hands the section the reference label, and the measured pair once measured', () => {
     const sample = buildBenchmarkSection(BENCHMARK_INPUT, t);
-    expect(sample.badgeKey).toBe('landing.benchmarks.badge.illustrative');
-    expect(sample.methodKey).toBe('landing.benchmarks.method.illustrative');
-    expect(sample.methodParams).toEqual({});
+    expect(sample.sourceKey).toBe('landing.benchmarks.source.reference');
+    // Nothing is measured, so there is no measured note at all - not an empty one.
+    expect(sample.methodKey).toBeNull();
+    expect(sample.methodParams).toBeNull();
     expect(sample.measured).toBe(false);
     expect(sample.titleKey).toBe('landing.benchmarks.title.near');
     expect(sample.titleParams).toEqual({ model: 'deepseek-flash', reference: 'Claude Opus 5.5' });
 
     const measured = buildBenchmarkSection(citing(BENCHMARK_INPUT, MEASURED), t);
     expect(measured.measured).toBe(true);
-    expect(measured.badgeKey).toBe('landing.benchmarks.badge.measured');
+    expect(measured.sourceKey).toBe('landing.benchmarks.source.measured');
     expect(measured.methodKey).toBe('landing.benchmarks.method.measured');
     expect(measured.methodParams).toEqual({
       date: '2026-12-01',
@@ -280,14 +285,14 @@ describe('AC-132: the disclosure cannot be bypassed by the component', () => {
     });
   });
 
-  it('lets the section render the badge and the note only through the view model', () => {
+  it('lets the section render the label and the note only through the view model', () => {
     const section = landingSource('LandingBenchmarks.tsx');
-    expect(section).toContain('t(section.badgeKey)');
-    expect(section).toContain('t(section.methodKey, section.methodParams)');
+    expect(section).toContain('t(section.sourceKey)');
+    expect(section).toContain('section.methodKey !== null');
     for (const key of DISCLOSURE_KEYS) expect(section, key).not.toContain(key);
   });
 
-  it('keeps those four key names out of every landing file but the view model', () => {
+  it('keeps those key names out of every landing file but the view model', () => {
     const files = fs
       .readdirSync(path.join(root, LANDING_DIR))
       .filter((name) => /\.tsx?$/.test(name));

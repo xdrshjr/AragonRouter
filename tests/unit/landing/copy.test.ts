@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { en } from '@/i18n/messages/en';
 import { zhCN } from '@/i18n/messages/zh-CN';
 import { landing as landingEn } from '@/i18n/messages/en/landing';
-import { FACTS } from '@/components/landing/landing-content';
+import { COMPANY, FACTS } from '@/components/landing/landing-content';
 
 const root = process.cwd();
 const LANDING_DIR = 'src/components/landing';
@@ -30,10 +30,12 @@ function landingFiles(): string[] {
 const KEYS = Object.keys(landingEn);
 const PAGE_SOURCE = [PAGE, ...landingFiles()].map(read).join('\n');
 
-describe('AC-113: the landing namespace budget and its shape', () => {
-  it('ships 129 keys, under the 140-key budget', () => {
-    // 125 at the 2026-11 redesign + 4 added for the warrior triptych and the hero figure caption.
-    expect(KEYS.length).toBe(129);
+describe('AC-179: the landing namespace budget and its shape', () => {
+  it('ships 128 keys, under the 140-key budget', () => {
+    // 129 at the warrior triptych round, minus the two badge keys, the "the numbers here show
+    // the layout" sentence and the footer's stack line (4), plus the two provenance labels and
+    // the headquarters sentence (3).
+    expect(KEYS.length).toBe(128);
     expect(KEYS.length).toBeLessThanOrEqual(140);
   });
 
@@ -51,10 +53,65 @@ describe('AC-113: the landing namespace budget and its shape', () => {
   });
 });
 
-describe('AC-114: no dead copy', () => {
+describe('AC-181: no dead copy', () => {
   it('references every landing key from the page or its components', () => {
     const unreferenced = KEYS.filter((key) => !PAGE_SOURCE.includes(`'${key}'`));
     expect(unreferenced).toEqual([]);
+  });
+});
+
+describe('AC-180: the new values are translated, and the retired ones are gone', () => {
+  const CJK = /[\u4e00-\u9fff]/;
+
+  it('translates the three added keys, with Han characters in Chinese', () => {
+    for (const key of [
+      'landing.benchmarks.source.measured',
+      'landing.benchmarks.source.reference',
+      'landing.footer.hq',
+    ] as const) {
+      const zh = zhCN[key as keyof typeof zhCN];
+      expect(zh, key).toBeTruthy();
+      expect(CJK.test(zh), key).toBe(true);
+      expect(zh, key).not.toBe(landingEn[key as keyof typeof landingEn]);
+    }
+  });
+
+  it('keeps the retired keys out of both dictionaries', () => {
+    for (const key of [
+      'landing.benchmarks.badge.measured',
+      'landing.benchmarks.badge.illustrative',
+      'landing.benchmarks.method.illustrative',
+      'landing.footer.builtWith',
+    ]) {
+      expect(KEYS, key).not.toContain(key);
+      expect(Object.keys(zhCN), key).not.toContain(key);
+    }
+  });
+
+  it('no longer renders the stack line the footer used to carry', () => {
+    // The user asked for this line to go. Asserted on the footer source rather than on the
+    // dictionary alone: a key deleted here but still typed into a component would ship the
+    // sentence anyway. Scoped to that one file on purpose - other landing modules mention
+    // "TypeScript" in a comment about the stylesheet, which is not this claim.
+    const footer = read(`${LANDING_DIR}/LandingFooter.tsx`);
+    for (const needle of ['Next.js', 'node:sqlite', 'landing.footer.builtWith', 'builtWith']) {
+      expect(footer, needle).not.toContain(needle);
+    }
+    // The rendered footer text names the company instead, so the strip still says something.
+    expect(footer).toContain('COMPANY.name');
+  });
+});
+
+describe('AC-183: the company signature', () => {
+  it('names the company and its headquarters, outside the dictionary', () => {
+    // A proper noun cannot be a dictionary value: both languages spell it the same, and
+    // `i18n-dictionary.test.ts` rejects a value that does not differ.
+    expect(COMPANY.name).toBe('Aragon AI Team');
+    expect(COMPANY.region).toContain('New York');
+    expect(KEYS).not.toContain('landing.footer.company');
+    const footer = read(`${LANDING_DIR}/LandingFooter.tsx`);
+    expect(footer).toContain('COMPANY.name');
+    expect(footer).toContain("t('landing.footer.hq')");
   });
 });
 
