@@ -1,4 +1,4 @@
-﻿import type { ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import {
   ROBOT_MODULES,
   SECTION_LEAD,
@@ -11,7 +11,7 @@ import type { Translate } from '@/i18n/types';
 
 function RobotDiagram({ t }: { t: Translate }): ReactNode {
   return (
-    <div className="relative mx-auto aspect-[400/360] w-full max-w-[18rem] lg:col-start-2 lg:row-start-1 lg:max-w-none">
+    <figure className="relative mx-auto aspect-[400/360] w-full max-w-[18rem] lg:col-start-2 lg:row-start-1 lg:max-w-none">
       {/* Frame the fully connected robot in the original theme-matched triptych. The
           image and the port coordinates below scale together in a 400 by 360 view. */}
       <div className="absolute inset-y-0 left-[22.5%] w-[56%] overflow-hidden">
@@ -33,7 +33,10 @@ function RobotDiagram({ t }: { t: Translate }): ReactNode {
           </g>
         ))}
       </svg>
-    </div>
+      <figcaption className="absolute inset-x-0 bottom-0 text-center text-sm font-semibold text-text">
+        {t('landing.hexagon.core')}
+      </figcaption>
+    </figure>
   );
 }
 

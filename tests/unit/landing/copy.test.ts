@@ -64,7 +64,7 @@ describe('AC-180: the new values are translated, and the retired ones are gone',
     for (const key of [
       'landing.benchmarks.source.measured',
       'landing.benchmarks.source.reference',
-      'landing.footer.hq',
+      'landing.footer.locations',
     ] as const) {
       const zh = zhCN[key as keyof typeof zhCN];
       expect(zh, key).toBeTruthy();
@@ -100,15 +100,16 @@ describe('AC-180: the new values are translated, and the retired ones are gone',
 });
 
 describe('AC-183: the company signature', () => {
-  it('names the company and its headquarters, outside the dictionary', () => {
+  it('pairs the team name with both cities in each locale', () => {
     // A proper noun cannot be a dictionary value: both languages spell it the same, and
     // `i18n-dictionary.test.ts` rejects a value that does not differ.
-    expect(COMPANY.name).toBe('Aragon AI Team');
-    expect(COMPANY.region).toContain('New York');
+    expect(COMPANY.name).toBe('@2026 Aragon-AI');
+    expect(zhCN['landing.footer.locations']).toBe('西安 / 纽约');
+    expect(landingEn['landing.footer.locations']).toBe('Xi’an / New York');
     expect(KEYS).not.toContain('landing.footer.company');
     const footer = read(`${LANDING_DIR}/LandingFooter.tsx`);
     expect(footer).toContain('COMPANY.name');
-    expect(footer).toContain("t('landing.footer.hq')");
+    expect(footer).toContain("t('landing.footer.locations')");
   });
 });
 

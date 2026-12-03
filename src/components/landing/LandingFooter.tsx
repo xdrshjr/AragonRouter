@@ -11,11 +11,7 @@ import type { Locale, Translate } from '@/i18n/types';
  * reader should be able to find without scrolling twice: the company name and where it is.
  * `COMPANY.name` is a proper noun and lives in `landing-content.ts` rather than the dictionary
  * (both languages spell it the same, and `tests/ui/i18n-dictionary.test.ts` rejects a value
- * that does not differ); the sentence around it is `landing.footer.hq`, which is translatable.
- *
- * There is no `© <year>`: a hard-coded year goes stale and `new Date()` would either break the
- * server component's caching assumptions or disagree between server and client, which this
- * project does not do. The name and the headquarters are the signature.
+ * that does not differ). The city names are localized with `landing.footer.locations`.
  *
  * The security note is its own key rather than a reuse of `shell.footer.note`: that one speaks
  * to a signed-in console user ("this console never echoes a credential"), which is not true of
@@ -69,7 +65,7 @@ export function LandingFooter({ t, locale }: { t: Translate; locale: Locale }) {
             <span aria-hidden="true" className="mx-2 text-border-strong">
               ·
             </span>
-            {t('landing.footer.hq')}
+            {t('landing.footer.locations')}
           </p>
           <form
             action={switchLandingLocale}

@@ -101,7 +101,8 @@ describe('AC-140 (was AC-107): the page is server-rendered, apart from two named
 describe('AC-108: no data access, and exactly one /api/ literal', () => {
   it('never fetches, never imports the data layer, never probes the session', () => {
     const offenders = [PAGE, ...LANDING_FILES].filter((file) => {
-      const source = read(file);
+      // Type-only imports are erased and cannot access the data layer.
+      const source = read(file).replace(/^import type [^;]+;/gm, '');
       return /\bfetch\(/.test(source)
         || /from\s+['"](@\/lib|\.\.\/.*\/lib)/.test(source)
         || /\bdb\.|node:sqlite|@\/lib\/db/.test(source)
@@ -276,9 +277,11 @@ describe('AC-112: no third-party URL in the shipped source', () => {
 });
 
 describe('AC-119: icons come from the names the console already compiles', () => {
-  const NAV_ICONS = new Set(
-    [...read('src/components/console/nav.ts').matchAll(/^\s{2}([A-Z][A-Za-z0-9]+),$/gm)].map(
-      (match) => match[1],
+  const consoleSources = ['src/components/console/nav.ts', ...sourceFiles('src/components/console/media')];
+  const consoleIcons = new Set(
+    consoleSources.flatMap((file) =>
+      [...read(file).matchAll(/import\s*\{([^}]+)\}\s*from 'lucide-react'/g)]
+        .flatMap((match) => match[1].split(',').map((name) => name.trim())),
     ),
   );
 
@@ -290,7 +293,7 @@ describe('AC-119: icons come from the names the console already compiles', () =>
         for (const raw of (match[1] ?? '').split(',')) {
           const name = raw.trim().replace(/^type\s+/, '');
           if (!name || name === 'LucideIcon') continue;
-          if (!NAV_ICONS.has(name)) offenders.push(`${file}: ${name}`);
+          if (!consoleIcons.has(name)) offenders.push(`${file}: ${name}`);
         }
       }
     }
@@ -302,7 +305,7 @@ describe('AC-119: icons come from the names the console already compiles', () =>
       const source = read(file);
       for (const match of source.matchAll(/<(?!Icon\b)([A-Z][A-Za-z]+)\s+size=/g)) {
         const name = match[1];
-        if (!name || !NAV_ICONS.has(name)) continue;
+        if (!name || !consoleIcons.has(name)) continue;
         const tag = source.slice(match.index, source.indexOf('/>', match.index));
         expect(tag, `${file}: ${name}`).toContain('strokeWidth={1.75}');
         expect(tag, `${file}: ${name}`).toContain('aria-hidden="true"');

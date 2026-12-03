@@ -32,12 +32,11 @@ export const landing = {
   'landing.hero.feedback': 'Use tool feedback to detect errors and adjust subsequent steps.',
   'landing.hero.skills': 'Save approved methods as skills for similar tasks.',
   'landing.hero.ctaPrimary': 'Open RSI workspace',
-  'landing.hero.ctaSecondary': 'Explore the six capabilities',
+  'landing.hero.ctaSecondary': 'Explore Studio capabilities',
   'landing.hero.note':
     'The setup guide is public. Sign in to the RSI workspace to choose when learning starts.',
   'landing.hero.hud.caption': 'Example request',
   'landing.hero.imageAlt': 'An ivory switchboard robot plugs a blue cable into the six-port panel on its chest.',
-  'landing.hero.figure.caption': 'The switchboard illustration',
   'landing.hero.legend.armor': 'One port per capability',
 
   // Benchmarks: the evidence. Headline, badge and method note are chosen by the data.
@@ -71,22 +70,23 @@ export const landing = {
     'Benchmark and model names identify the entries in this comparison. Trademarks belong to their respective owners.',
   'landing.benchmarks.cta': 'Try your own model',
 
-  // The hexagon: what a bare model has, and what the gateway adds on every call
-  'landing.hexagon.title': 'One model, six capabilities',
-  'landing.hexagon.lead': 'Your agent can use the wording you chose and the techniques you taught it on the next brief. When the copy needs artwork, it can make that too.',
-  'landing.hexagon.edge.generation.name': 'Draft the copy',
-  'landing.hexagon.edge.generation.fact': 'Give it the product highlights and it writes a poster headline and a first draft.',
-  'landing.hexagon.edge.memory.name': 'Remember your wording',
-  'landing.hexagon.edge.memory.fact': 'The next poster uses the product name you approved.',
-  'landing.hexagon.edge.experience.name': 'Reuse what worked',
-  'landing.hexagon.edge.experience.fact': 'A layout trick you saved is ready for the next poster in the series.',
-  'landing.hexagon.edge.tools.name': 'Create the artwork',
-  'landing.hexagon.edge.tools.fact': 'Connect an image service and your agent can request artwork to match the copy and retrieve the image.',
-  'landing.hexagon.edge.reflection.name': 'Spot problems',
-  'landing.hexagon.edge.reflection.fact': 'If the image tool keeps returning errors, Skill Router prompts the agent to check its settings.',
-  'landing.hexagon.edge.workflow.name': 'Follow the workflow',
-  'landing.hexagon.edge.workflow.fact': 'With a workflow for copy, artwork and review, the agent knows which step comes next.',
-  'landing.hexagon.illustration.alt': 'A switchboard robot with six chest sockets, each linked to a task it can help with on a poster brief.',
+  // RSI and Studio capabilities
+  'landing.hexagon.title': 'RSI evolution and six AI capabilities in the Studio',
+  'landing.hexagon.lead': 'RSI uses task feedback to suggest improvements and reuses approved techniques on future tasks.',
+  'landing.hexagon.core': 'RSI evolution',
+  'landing.hexagon.edge.image.name': 'Image generation',
+  'landing.hexagon.edge.image.fact': 'Generate images from a prompt, with an optional reference image.',
+  'landing.hexagon.edge.video.name': 'Video generation',
+  'landing.hexagon.edge.video.fact': 'Generate video from a prompt and supply reference frames when the model supports them.',
+  'landing.hexagon.edge.speech.name': 'Speech synthesis',
+  'landing.hexagon.edge.speech.fact': 'Turn text into speech for narration or voiceovers.',
+  'landing.hexagon.edge.imageSearch.name': 'Image search',
+  'landing.hexagon.edge.imageSearch.fact': 'Find photos and illustrations by keyword.',
+  'landing.hexagon.edge.videoSearch.name': 'Video search',
+  'landing.hexagon.edge.videoSearch.fact': 'Find video clips by keyword.',
+  'landing.hexagon.edge.audioSearch.name': 'Sound effects search',
+  'landing.hexagon.edge.audioSearch.fact': 'Find ambient sounds and sound effects by keyword.',
+  'landing.hexagon.illustration.alt': 'The central robot represents RSI evolution. Its six ports connect to the generation and search capabilities in the Studio.',
 
   // Platform: six capability cards
   'landing.platform.title': 'Connect the models and tools your agent needs',
@@ -185,7 +185,7 @@ export const landing = {
   'landing.footer.navLabel': 'Footer navigation',
   'landing.footer.security':
     'Requests go to the providers you configure. Stored keys are encrypted. This page collects no visitor data.',
-  'landing.footer.hq': 'Headquartered in New York',
+  'landing.footer.locations': 'Xi’an / New York',
   'landing.footer.docs': 'API reference',
   'landing.footer.install': 'Install',
   'landing.footer.signIn': 'Sign in',

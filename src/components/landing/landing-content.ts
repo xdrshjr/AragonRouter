@@ -8,10 +8,14 @@ import {
   ScrollText,
   Server,
   Sparkles,
-  Wand2,
-  Workflow,
+  ImagePlus,
+  ImageIcon,
+  Film,
+  AudioLines,
+  Mic,
   type LucideIcon,
 } from 'lucide-react';
+import type { CapabilityId } from '@/lib/media/types';
 import type { MessageKey } from '@/i18n/types';
 
 /** One anchor the header links to. The `id` is both the `href` target and the section id. */
@@ -188,7 +192,7 @@ export const RSI_PROMISES: readonly RsiPromise[] = [
 
 /** Each module connects its label to a chest socket in the diagram's 400 x 360 view. */
 export interface RobotModule {
-  id: string;
+  id: CapabilityId;
   icon: LucideIcon;
   nameKey: MessageKey;
   factKey: MessageKey;
@@ -198,50 +202,50 @@ export interface RobotModule {
 
 export const ROBOT_MODULES: readonly RobotModule[] = [
   {
-    id: 'generation',
-    icon: Sparkles,
-    nameKey: 'landing.hexagon.edge.generation.name',
-    factKey: 'landing.hexagon.edge.generation.fact',
+    id: 'ai_image',
+    icon: ImagePlus,
+    nameKey: 'landing.hexagon.edge.image.name',
+    factKey: 'landing.hexagon.edge.image.fact',
     wire: 'M0 60 H54 L85 91 V150 L124 189 H199 L213 203',
     port: [213, 203],
   },
   {
-    id: 'memory',
-    icon: BookOpen,
-    nameKey: 'landing.hexagon.edge.memory.name',
-    factKey: 'landing.hexagon.edge.memory.fact',
+    id: 'ai_video',
+    icon: Clapperboard,
+    nameKey: 'landing.hexagon.edge.video.name',
+    factKey: 'landing.hexagon.edge.video.fact',
     wire: 'M0 180 H102 L125 203 L191 203',
     port: [191, 203],
   },
   {
-    id: 'experience',
-    icon: Wand2,
-    nameKey: 'landing.hexagon.edge.experience.name',
-    factKey: 'landing.hexagon.edge.experience.fact',
+    id: 'tts',
+    icon: Mic,
+    nameKey: 'landing.hexagon.edge.speech.name',
+    factKey: 'landing.hexagon.edge.speech.fact',
     wire: 'M0 300 H54 L124 230 L193 230',
     port: [193, 230],
   },
   {
-    id: 'tools',
-    icon: Clapperboard,
-    nameKey: 'landing.hexagon.edge.tools.name',
-    factKey: 'landing.hexagon.edge.tools.fact',
+    id: 'image_search',
+    icon: ImageIcon,
+    nameKey: 'landing.hexagon.edge.imageSearch.name',
+    factKey: 'landing.hexagon.edge.imageSearch.fact',
     wire: 'M400 60 H353 L320 93 V157 L286 191 H249 L237 203',
     port: [237, 203],
   },
   {
-    id: 'reflection',
-    icon: BrainCircuit,
-    nameKey: 'landing.hexagon.edge.reflection.name',
-    factKey: 'landing.hexagon.edge.reflection.fact',
+    id: 'video_search',
+    icon: Film,
+    nameKey: 'landing.hexagon.edge.videoSearch.name',
+    factKey: 'landing.hexagon.edge.videoSearch.fact',
     wire: 'M400 180 H325 L275 230 L239 230',
     port: [239, 230],
   },
   {
-    id: 'workflow',
-    icon: Workflow,
-    nameKey: 'landing.hexagon.edge.workflow.name',
-    factKey: 'landing.hexagon.edge.workflow.fact',
+    id: 'audio_search',
+    icon: AudioLines,
+    nameKey: 'landing.hexagon.edge.audioSearch.name',
+    factKey: 'landing.hexagon.edge.audioSearch.fact',
     wire: 'M400 300 H302 L232 250 H216 L216 230',
     port: [216, 230],
   },
@@ -284,12 +288,10 @@ export const QUICKSTART_SNIPPET = [
  *
  * A proper noun, so it does not go through the dictionary: both languages spell it the same and
  * `tests/ui/i18n-dictionary.test.ts` rejects a value that does not differ between them. The
- * sentence around it (`landing.footer.hq`) is translatable and does live in the dictionary.
+ * city names are translated in the landing dictionary.
  */
 export const COMPANY = {
-  name: 'Aragon AI Team',
-  /** ISO 3166 subdivision, for the `<address>`-shaped semantics and future structured data. */
-  region: 'New York, United States',
+  name: '@2026 Aragon-AI',
 } as const;
 
 export const FOOTER_LINKS: readonly LandingLink[] = [

@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { BENCHMARK_INPUT } from '@/components/landing/landing-benchmarks';
 import { buildBenchmarkSection } from '@/components/landing/landing-benchmark-view';
+import { CAPABILITY_IDS } from '@/lib/media/types';
 import { ROBOT_MODULES } from '@/components/landing/landing-content';
 import { LandingBenchmarkChart } from '@/components/landing/LandingBenchmarkChart';
 import { LandingBenchmarks } from '@/components/landing/LandingBenchmarks';
@@ -76,6 +77,8 @@ describe.each(['en', 'zh-CN'] as const)('robot capabilities in %s', (locale) => 
   it('renders six distinct sockets with their task descriptions before hydration', () => {
     const { t } = createTranslator(locale);
     const markup = renderToStaticMarkup(<LandingHexagon t={t} />);
+    expect(ROBOT_MODULES.map(({ id }) => id)).toEqual(CAPABILITY_IDS);
+    expect(markup).toContain(t('landing.hexagon.core'));
     expect(count(markup, '<h3')).toBe(6);
     expect(new Set(ROBOT_MODULES.map(({ port }) => port.join(','))).size).toBe(6);
     for (const { port, nameKey, factKey } of ROBOT_MODULES) {

@@ -108,8 +108,6 @@ export function LandingHero({ t }: { t: Translate }) {
             </div>
           </div>
           <figcaption className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
-            {/* The disclosure comes first: it is the sentence this picture owes the reader. */}
-            <span className="text-muted">{t('landing.hero.figure.caption')}</span>
             <span className="flex items-center gap-1.5 text-muted">
               <span aria-hidden="true" className="h-2 w-2 rounded-sm bg-muted" />
               {t('landing.benchmarks.legend.base')}
