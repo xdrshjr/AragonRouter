@@ -33,12 +33,15 @@ export function LandingHero({ t }: { t: Translate }) {
           >
             {t('landing.hero.positioning')}
           </p>
-          <p
-            className="animate-rise-in mt-6 max-w-[56ch] text-lg leading-7 text-muted
-              [animation-delay:120ms]"
+          <ul
+            className="animate-rise-in mt-6 max-w-[56ch] list-disc space-y-2 ps-5 text-base
+              leading-6 text-muted marker:text-brand [animation-delay:120ms]"
           >
-            {t('landing.hero.lead')}
-          </p>
+            <li>{t('landing.hero.workflow')}</li>
+            <li>{t('landing.hero.tools')}</li>
+            <li>{t('landing.hero.feedback')}</li>
+            <li>{t('landing.hero.skills')}</li>
+          </ul>
           <div
             className="animate-rise-in mt-8 flex flex-col gap-3 sm:flex-row
               [animation-delay:180ms]"

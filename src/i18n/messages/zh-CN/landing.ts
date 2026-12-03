@@ -24,9 +24,11 @@ export const landing: Record<keyof typeof EnLanding, string> = {
   // 首屏
   'landing.hero.title': 'RSI 自进化',
   'landing.hero.positioning': 'RSI 自进化 · Agent 能力增强',
-  'landing.hero.headline': '把你的 LLM 武装成会进化的多边形战士',
-  'landing.hero.lead':
-    '给 Agent 一项任务，它可以按流程拆开做，需要画图时调用工具，走偏时根据反馈调整做法。任务结束后，你还可以把管用的步骤留下。下次遇到类似的活，它就有经验可用。',
+  'landing.hero.headline': '武装你的Agent 成为自进化的多边形战士',
+  'landing.hero.workflow': '将复杂任务拆解为步骤，按工作流依次执行。',
+  'landing.hero.tools': '按需调用已接入的工具，完成配图生成等任务。',
+  'landing.hero.feedback': '依据工具反馈识别执行偏差，调整后续步骤。',
+  'landing.hero.skills': '将用户采纳的方法保存为技能，供同类任务复用。',
   'landing.hero.ctaPrimary': '进入 RSI 自进化',
   'landing.hero.ctaSecondary': '看看六项能力',
   'landing.hero.note': '接入文档可以直接看。登录 RSI 工作台后，你可以选择何时开启学习。',

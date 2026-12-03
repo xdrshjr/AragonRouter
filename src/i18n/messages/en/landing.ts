@@ -26,9 +26,11 @@ export const landing = {
   // Hero
   'landing.hero.title': 'RSI self-evolution',
   'landing.hero.positioning': 'RSI self-evolution for AI agents',
-  'landing.hero.headline': 'Equip your LLM with tools, workflows and the ability to learn.',
-  'landing.hero.lead':
-    'Give your agent a task. It can follow a workflow, call an image tool when it needs artwork and adjust course when a step goes wrong. Save the steps that worked so it can draw on them next time.',
+  'landing.hero.headline': 'Equip your agent to take on more tasks and improve with experience.',
+  'landing.hero.workflow': 'Break complex tasks into steps and execute them in sequence.',
+  'landing.hero.tools': 'Call connected tools for tasks such as generating artwork.',
+  'landing.hero.feedback': 'Use tool feedback to detect errors and adjust subsequent steps.',
+  'landing.hero.skills': 'Save approved methods as skills for similar tasks.',
   'landing.hero.ctaPrimary': 'Open RSI workspace',
   'landing.hero.ctaSecondary': 'Explore the six capabilities',
   'landing.hero.note':
