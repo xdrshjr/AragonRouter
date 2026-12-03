@@ -9,11 +9,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { BENCHMARK_INPUT } from '@/components/landing/landing-benchmarks';
 import { buildBenchmarkSection } from '@/components/landing/landing-benchmark-view';
-import { HEXAGON_AXES } from '@/components/landing/landing-content';
-import { radarPoints } from '@/components/landing/landing-motion';
+import { ROBOT_MODULES } from '@/components/landing/landing-content';
 import { LandingBenchmarkChart } from '@/components/landing/LandingBenchmarkChart';
 import { LandingBenchmarks } from '@/components/landing/LandingBenchmarks';
-import { LandingHexagonChart } from '@/components/landing/LandingHexagonChart';
+import { LandingHexagon } from '@/components/landing/LandingHexagon';
+import { LandingProof } from '@/components/landing/LandingProof';
 import { LandingReveal } from '@/components/landing/LandingReveal';
 import { createTranslator } from '@/i18n/translate';
 
@@ -22,15 +22,6 @@ const { t } = createTranslator('en');
 function count(markup: string, needle: string): number {
   return markup.split(needle).length - 1;
 }
-
-const AXES = HEXAGON_AXES.map((axis) => ({
-  id: axis.id,
-  name: t(axis.nameKey),
-  base: axis.base,
-  boosted: axis.boosted,
-}));
-
-const RADAR_LABELS = { chart: 'Capability coverage', base: 'Stock model', boosted: 'Evolved' };
 
 describe('AC-134: the benchmark chart is the finished picture before hydration', () => {
   const markup = renderToStaticMarkup(
@@ -81,31 +72,18 @@ describe('AC-134: the benchmark chart is the finished picture before hydration',
   });
 });
 
-describe('AC-136: the hexagon is the full shape before hydration', () => {
-  const markup = renderToStaticMarkup(<LandingHexagonChart axes={AXES} labels={RADAR_LABELS} />);
-
-  it('is one named image with a label at the end of every axis', () => {
-    expect(count(markup, 'role="img"')).toBe(1);
-    expect(count(markup, 'aria-label="Capability coverage"')).toBe(2);
-    for (const name of ['Generation', 'Memory', 'Experience', 'Reflection', 'Tools', 'Process']) {
-      expect(markup, name).toContain(`>${name}</text>`);
+describe.each(['en', 'zh-CN'] as const)('robot capabilities in %s', (locale) => {
+  it('renders six distinct sockets with their task descriptions before hydration', () => {
+    const { t } = createTranslator(locale);
+    const markup = renderToStaticMarkup(<LandingHexagon t={t} />);
+    expect(count(markup, '<h3')).toBe(6);
+    expect(new Set(ROBOT_MODULES.map(({ port }) => port.join(','))).size).toBe(6);
+    for (const { port, nameKey, factKey } of ROBOT_MODULES) {
+      expect(markup).toContain(`cx="${port[0]}" cy="${port[1]}"`);
+      expect(markup).toContain(t(nameKey));
+      expect(markup).toContain(t(factKey));
     }
-  });
-
-  it('draws the whole hexagon over the stock model’s single spike', () => {
-    const evolved = `data-shape="boosted" points="${radarPoints([5, 5, 5, 5, 5, 5])}"`;
-    const stock = `data-shape="base" points="${radarPoints([5, 1, 1, 1, 1, 1])}"`;
-    expect(markup).toContain(evolved);
-    expect(markup).toContain(stock);
-    expect(count(markup, 'class="fill-brand"')).toBe(6);
-  });
-
-  it('announces the evolved side as the pressed toggle, and the stock side as not pressed', () => {
-    const stock = markup.indexOf('aria-pressed="false"');
-    const evolved = markup.indexOf('aria-pressed="true"');
-    expect(stock).toBeGreaterThan(-1);
-    expect(evolved).toBeGreaterThan(-1);
-    expect(stock).toBeLessThan(evolved);
+    expect(markup).not.toContain('<button');
   });
 });
 
@@ -130,7 +108,7 @@ describe('AC-186 / AC-187: the provenance label ships, the capsule does not', ()
   const markup = renderToStaticMarkup(<LandingBenchmarks t={t} />);
 
   it('prints the provenance label once and never the retired wording', () => {
-    expect(count(markup, 'Reference values')).toBe(1);
+    expect(count(markup, t('landing.benchmarks.source.reference'))).toBe(1);
     for (const retired of ['示意数据', 'Illustrative data', 'show the layout']) {
       expect(markup, retired).not.toContain(retired);
     }
@@ -143,10 +121,27 @@ describe('AC-186 / AC-187: the provenance label ships, the capsule does not', ()
 
   it('puts the label after the drawing and before the table', () => {
     const chart = markup.indexOf('data-chart="benchmarks"');
-    const label = markup.indexOf('Reference values');
+    const label = markup.indexOf(t('landing.benchmarks.source.reference'));
     const table = markup.indexOf('<table');
     expect(chart).toBeGreaterThan(-1);
     expect(label).toBeGreaterThan(chart);
     expect(table).toBeGreaterThan(label);
+  });
+});
+
+describe('the RSI poster example', () => {
+  it.each(['zh-CN', 'en'] as const)('shows correction, acceptance and reuse in %s', (locale) => {
+    const { t } = createTranslator(locale);
+    const markup = renderToStaticMarkup(<LandingProof t={t} />);
+    expect(markup).toContain(t('landing.proof.label'));
+    const steps = [
+      t('landing.proof.before.body'),
+      t('landing.proof.skill.rule'),
+      t('landing.proof.skill.accepted'),
+      t('landing.proof.after.body'),
+    ].map((text) => markup.indexOf(text));
+    expect(steps[0]).toBeGreaterThan(-1);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+    expect(markup).not.toContain('<img');
   });
 });

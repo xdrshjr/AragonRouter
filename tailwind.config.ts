@@ -129,10 +129,6 @@ const config: Config = {
           from: { opacity: '0', transform: 'translateY(12px)' },
           to: { opacity: '1', transform: 'translateY(0)' },
         },
-        breathe: {
-          '0%, 100%': { opacity: '0.55', transform: 'scale(0.96)' },
-          '50%': { opacity: '1', transform: 'scale(1.04)' },
-        },
         'fade-in': {
           from: { opacity: '0' },
           to: { opacity: '1' },
@@ -161,28 +157,18 @@ const config: Config = {
           '35%': { opacity: '0.55' },
           '100%': { opacity: '0', transform: 'translateY(18%)' },
         },
-        // Staged ignition of the three captions under the triptych.
-        ignite: {
-          '0%': { opacity: '0.25' },
-          '60%': { opacity: '1' },
-          '100%': { opacity: '1' },
-        },
         // Two specular passes over the armour plate seams, then it stops for good.
         'plate-glint': {
           '0%, 100%': { opacity: '0' },
           '50%': { opacity: '0.35' },
         },
-        // The hero's ambient light: two layers whose periods are coprime (10s and 18s), so the
-        // combined envelope only repeats every 90s and reads as breathing rather than pulsing.
-        // Each ends on the same opacity its paint rule declares, which is what turns the
-        // reduced-motion terminal state into a soft light instead of a washed-out headline.
         'aura-breathe': {
-          '0%, 100%': { opacity: '0.35', transform: 'scale(0.92)' },
-          '50%': { opacity: '0.75', transform: 'scale(1.06)' },
+          '0%, 100%': { opacity: '0.52', transform: 'translate(-3%, 2%) scale(0.96)' },
+          '50%': { opacity: '1', transform: 'translate(3%, -2%) scale(1.08)' },
         },
         'aura-drift': {
-          '0%, 100%': { opacity: '0.30', transform: 'translateX(-3%)' },
-          '50%': { opacity: '0.55', transform: 'translateX(3%)' },
+          '0%, 100%': { opacity: '0.58', transform: 'translate(3%, -2%) scale(1.05)' },
+          '50%': { opacity: '0.94', transform: 'translate(-5%, 2%) scale(1)' },
         },
       },
       animation: {
@@ -191,15 +177,11 @@ const config: Config = {
         'slide-in-right': 'slide-in-right 220ms cubic-bezier(0.22, 1, 0.36, 1) both',
         shimmer: 'shimmer 1.4s ease-in-out infinite',
         'rise-in': 'rise-in 520ms cubic-bezier(0.16, 1, 0.3, 1) both',
-        breathe: 'breathe 6000ms ease-in-out infinite',
         'seam-sweep': 'seam-sweep 1800ms cubic-bezier(0.16, 1, 0.3, 1) 240ms 1 both',
-        ignite: 'ignite 620ms cubic-bezier(0.16, 1, 0.3, 1) both',
         'plate-glint': 'plate-glint 5200ms ease-in-out 2000ms 2 both',
-        // `both` is required, not stylistic. The reduced-motion rule collapses the duration to
-        // 0.001ms and the iteration count to 1, so the animation runs to its end and stops;
-        // with `fill-mode: none` the layer would fall back to whatever its paint rule declares.
-        'aura-breathe': 'aura-breathe 10000ms ease-in-out infinite both',
-        'aura-drift': 'aura-drift 18000ms ease-in-out infinite both',
+        // Start partway through each cycle so both colours are visible on first paint.
+        'aura-breathe': 'aura-breathe 8000ms ease-in-out -1400ms infinite both',
+        'aura-drift': 'aura-drift 14000ms ease-in-out -4000ms infinite both',
       },
     },
   },

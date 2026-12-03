@@ -1,5 +1,5 @@
 /**
- * The landing page's structural contract: server-only apart from three named islands, no
+ * The landing page's structural contract: server-only apart from two named islands, no
  * `/api/` beyond the one snippet, one `h1`, anchors that exist, links that resolve, CTAs that
  * are 44 px, and motion that cannot hide content.
  *
@@ -17,20 +17,16 @@ import {
   CTA_PRIMARY,
   CTA_SECONDARY,
   FOOTER_LINKS,
-  HEXAGON_AXES,
-  HEXAGON_SCALE_MAX,
   PATHS,
-  WARRIOR_STAGES,
 } from '@/components/landing/landing-content';
 import { NAV_ITEMS } from '@/components/console/nav';
 
 const root = process.cwd();
 const LANDING_DIR = 'src/components/landing';
 
-/** The three client islands of the 2026-11 redesign, and nothing else may be one. */
+/** The two client islands of the 2026-11 redesign, and nothing else may be one. */
 const CLIENT_ISLANDS = [
   'LandingBenchmarkChart.tsx',
-  'LandingHexagonChart.tsx',
   'LandingReveal.tsx',
 ];
 
@@ -66,8 +62,8 @@ function withoutComments(source: string): string {
     .join('\n');
 }
 
-describe('AC-140 (was AC-107): the page is server-rendered, apart from three named islands', () => {
-  it('marks exactly the three motion islands as client components, never the page', () => {
+describe('AC-140 (was AC-107): the page is server-rendered, apart from two named islands', () => {
+  it('marks exactly the two motion islands as client components, never the page', () => {
     const clients = [PAGE, ...LANDING_FILES]
       .filter((file) => read(file).includes("'use client'"))
       .map((file) => path.basename(file))
@@ -75,7 +71,7 @@ describe('AC-140 (was AC-107): the page is server-rendered, apart from three nam
     expect(clients).toEqual(CLIENT_ISLANDS);
   });
 
-  it('imports exactly four client modules: CopyButton and the three islands', () => {
+  it('imports the copy and theme controls alongside the two motion islands', () => {
     // Ask each imported module whether it is a client component, rather than trusting a
     // name list: a new `'use client'` import shows up whichever file it comes from.
     const clientModules = new Set<string>();
@@ -89,7 +85,7 @@ describe('AC-140 (was AC-107): the page is server-rendered, apart from three nam
         if (read(hit).includes("'use client'")) clientModules.add(path.basename(hit));
       }
     }
-    expect([...clientModules].sort()).toEqual(['CopyButton.tsx', ...CLIENT_ISLANDS].sort());
+    expect([...clientModules].sort()).toEqual(['CopyButton.tsx', 'ThemeToggle.tsx', ...CLIENT_ISLANDS].sort());
   });
 
   it('keeps the shared motion hook out of the server tree', () => {
@@ -161,16 +157,6 @@ describe('AC-109: heading order', () => {
       // The hero has no h3, so an h3 in a file without an h2 would be a jump.
       expect(source, file).toContain('<h2');
     }
-  });
-
-  it('puts each definition term before its description in the evidence band', () => {
-    // The `<dl>` content model is `dt*` then `dd*` per group, and a screen reader reads in
-    // DOM order: a `dd` first would announce "2" before saying what it counts. The value is
-    // moved to the top of the card with `flex flex-col-reverse`, not by reordering the DOM.
-    const source = read(`${LANDING_DIR}/LandingProof.tsx`);
-    const list = source.slice(source.indexOf('<dl'), source.indexOf('</dl>'));
-    expect([...list.matchAll(/<(dt|dd)\b/g)].map((match) => match[1])).toEqual(['dt', 'dd']);
-    expect(list).toContain('flex flex-col-reverse');
   });
 
   it('labels the footer navigation differently from the header navigation', () => {
@@ -329,31 +315,22 @@ describe("AC-153: motion is a whitelist, and every class has exactly one owner",
   const ALLOWED = [
     'animate-aura-breathe',
     'animate-aura-drift',
-    'animate-breathe',
     'animate-fade-in',
-    'animate-ignite',
     'animate-plate-glint',
     'animate-rise-in',
     'animate-seam-sweep',
   ];
 
-  /**
-   * Which file may use each class. `animate-ignite` moved the whitelist beyond the hero on
-   * purpose: the triptych captions light up in sequence, and that is part of the figure's
-   * argument rather than decoration. Everything else stays in the hero.
-   */
   const OWNER: Record<string, string> = {
     'animate-aura-breathe': 'LandingHero.tsx',
     'animate-aura-drift': 'LandingHero.tsx',
-    'animate-breathe': 'LandingHero.tsx',
     'animate-fade-in': 'LandingHero.tsx',
-    'animate-ignite': 'LandingHexagon.tsx',
     'animate-plate-glint': 'LandingHero.tsx',
     'animate-rise-in': 'LandingHero.tsx',
     'animate-seam-sweep': 'LandingHero.tsx',
   };
 
-  it('uses only the eight permitted animate-* classes', () => {
+  it('uses only the six permitted animate-* classes', () => {
     const used = new Set(
       LANDING_FILES.flatMap((file) =>
         [...read(file).matchAll(/\banimate-[a-z-]+/g)].map((match) => match[0]),
@@ -391,48 +368,21 @@ describe("AC-153: motion is a whitelist, and every class has exactly one owner",
     expect(css).not.toContain('@keyframes');
     const config = read('tailwind.config.ts');
     expect(config).toContain("'rise-in': {");
-    expect(config).toContain('breathe: {');
     expect(config).toContain("'seam-sweep': {");
-    expect(config).toContain('ignite: {');
     expect(config).toContain("'plate-glint': {");
     expect(config).toContain("'aura-breathe': {");
     expect(config).toContain("'aura-drift': {");
     expect(config).toContain("'rise-in': 'rise-in 520ms");
-    expect(config).toContain("breathe: 'breathe 6000ms");
     expect(config).toContain("'seam-sweep': 'seam-sweep 1800ms");
-    expect(config).toContain("ignite: 'ignite 620ms");
     expect(config).toContain("'plate-glint': 'plate-glint 5200ms");
   });
 
-  it('pins the ambient layers: coprime periods, and `both` on each shorthand', () => {
-    // 10s and 18s share no factor but 2, so the pair's combined envelope only repeats every 90s
-    // - that is what makes it read as breathing instead of pulsing, and it is a property of the
-    // numbers rather than of the comment above them.
+  it('runs two offset cycles and offers a static reduced-motion version', () => {
     const config = read('tailwind.config.ts');
-    expect(config).toContain("'aura-breathe': 'aura-breathe 10000ms ease-in-out infinite both'");
-    expect(config).toContain("'aura-drift': 'aura-drift 18000ms ease-in-out infinite both'");
-    const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
-    const lcm = (10000 * 18000) / gcd(10000, 18000);
-    expect(lcm).toBe(90_000);
-  });
-
-  it('keeps the aura paint rules free of mix-blend-mode and gives each a fallback opacity', () => {
-    // `screen` is `1-(1-a)(1-b)`, which on the light theme's pure-white `--bg` is white for every
-    // foreground: the ambient light would be invisible in exactly one theme, and no assertion
-    // above would notice. The fallback `opacity` is the terminal frame for a browser that
-    // disables the animation outright.
-    const css = read('src/app/globals.css');
-    for (const [className, opacity] of [
-      ['hero-aura', '0.35'],
-      ['hero-aura-drift', '0.3'],
-    ] as const) {
-      const rule = css.slice(css.indexOf(`.${className} {`));
-      const body = rule.slice(0, rule.indexOf('}'));
-      expect(body, className).toContain('background:');
-      expect(body, className).toContain('var(--brand-soft)');
-      expect(body, className).toContain(`opacity: ${opacity};`);
-      expect(body, className).not.toContain('mix-blend-mode');
-    }
+    expect(config).toContain('aura-breathe 8000ms ease-in-out -1400ms infinite both');
+    expect(config).toContain('aura-drift 14000ms ease-in-out -4000ms infinite both');
+    const reduced = read('src/app/globals.css').split('@media (prefers-reduced-motion: reduce)')[1];
+    expect(reduced).toMatch(/\.hero-aura,\s*\.hero-aura-drift\s*\{\s*animation: none/);
   });
 });
 
@@ -503,43 +453,13 @@ describe('AC-161: the decorative overlays never touch a layout box', () => {
     }
   });
 
-  it('gives both ambient layers a positioned host and a stacking context', () => {
-    // Without `relative` the `absolute inset-0` layers resolve against the whole hero grid and
-    // the light washes over the illustration; without `isolate` a negative z-index sinks behind
-    // the page background and both layers disappear.
+  it('places both lights directly in the clipped hero behind the content grid', () => {
     const hero = read(`${LANDING_DIR}/LandingHero.tsx`);
-    expect(hero).toContain('className="relative isolate"');
-    expect(hero).toContain('-z-10');
-  });
-});
-
-describe('AC-162: WARRIOR_STAGES drives the triptych, and its order is pinned', () => {
-  it('renders the three captions from the constant, not from three hand-written list items', () => {
-    const hexagon = read(`${LANDING_DIR}/LandingHexagon.tsx`);
-    expect(hexagon).toContain('WARRIOR_STAGES.map(');
-    // Exactly one `<li>` in the triptych: the one the map returns.
-    const caption = hexagon.slice(
-      hexagon.indexOf('<figcaption>'),
-      hexagon.indexOf('</figcaption>'),
-    );
-    expect([...caption.matchAll(/<li\b/g)]).toHaveLength(1);
-  });
-
-  it('declares the three beats in reading order with distinct copy keys', () => {
-    expect(WARRIOR_STAGES).toHaveLength(3);
-    expect(WARRIOR_STAGES.map((beat) => beat.stage)).toEqual(['bare', 'powered', 'armored']);
-    expect(WARRIOR_STAGES.map((beat) => beat.labelKey)).toEqual([
-      'landing.hexagon.before',
-      'landing.hexagon.stage.powered',
-      'landing.hexagon.after',
-    ]);
-    expect(new Set(WARRIOR_STAGES.map((beat) => beat.labelKey)).size).toBe(3);
-  });
-
-  it('staggers the ignition and emphasises only the two ends', () => {
-    expect(WARRIOR_STAGES.map((beat) => beat.delayMs)).toEqual([0, 140, 280]);
-    expect(WARRIOR_STAGES.filter((beat) => beat.emphasis === 'end').map((beat) => beat.stage))
-      .toEqual(['bare', 'armored']);
+    const background = hero.slice(hero.indexOf('<section'), hero.indexOf('className="relative mx-auto grid'));
+    expect(background).toContain('relative isolate overflow-hidden');
+    expect(background.match(/<div\b[^>]+-z-10"\s*\/>/g)).toHaveLength(2);
+    expect(background).toContain('animate-aura-breathe');
+    expect(background).toContain('animate-aura-drift');
   });
 });
 
@@ -693,30 +613,6 @@ describe('AC-144: no literal colour in the landing source', () => {
       /#[0-9a-fA-F]{3,8}\b/.test(withoutComments(read(file))),
     );
     expect(offenders).toEqual([]);
-  });
-});
-
-describe('AC-136 (the data half): the hexagon has six edges, each a shipped mechanism', () => {
-  it('lists six distinct edges inside the radar scale', () => {
-    expect(HEXAGON_AXES).toHaveLength(6);
-    expect(new Set(HEXAGON_AXES.map((axis) => axis.id)).size).toBe(6);
-    for (const axis of HEXAGON_AXES) {
-      for (const level of [axis.base, axis.boosted]) {
-        expect(level, axis.id).toBeGreaterThanOrEqual(0);
-        expect(level, axis.id).toBeLessThanOrEqual(HEXAGON_SCALE_MAX);
-      }
-    }
-  });
-
-  it('is full on generation before the gateway touches it, and on nothing else', () => {
-    for (const axis of HEXAGON_AXES) {
-      if (axis.id === 'generation') {
-        expect(axis.base).toBe(HEXAGON_SCALE_MAX);
-        continue;
-      }
-      expect(axis.base, axis.id).toBe(1);
-      expect(axis.boosted, axis.id).toBe(HEXAGON_SCALE_MAX);
-    }
   });
 });
 

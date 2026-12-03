@@ -5,63 +5,48 @@
  * namespace is the only place the page's words live (`src/app/**` and `src/components/**` may
  * not contain copy - see `tests/ui/i18n-coverage.test.ts`).
  *
- * This round takes the namespace from 125 to 129 keys: 19 existing values rewritten and 4 keys
- * added. Every added key has a real render site, because `tests/unit/landing/copy.test.ts` fails
- * on a key that no component names.
- *
- * Deliberately absent, because a dictionary value cannot carry them:
- *  - the four evidence numbers (2 / 6 / 3 / 1) and the benchmark scores - English and Chinese
- *    would be identical, and `i18n-dictionary.test.ts` rejects an untranslated value. They live
- *    in `src/components/landing/` and are asserted against the code they describe;
- *  - model and benchmark names (`deepseek-flash`, `SWE-bench Verified`) - proper nouns, same
- *    reason. The two neutral rivals are translated, so they are the exception and live here.
- *  - the quickstart snippet - same reason, plus it is not prose.
- *
  * The benchmark sentences take `{placeholders}` (see `formatMessage`): which headline, which
  * badge and which method note the page shows is decided by the benchmark data, not by a person
  * editing this file, so the sentences have to be complete with the values filled in.
  */
 export const landing = {
   // Metadata (the title goes through the root layout's `%s · AragonRouter` template).
-  'landing.meta.title': 'RSI Evolution',
+  'landing.meta.title': 'AragonRouter — RSI Self-Evolution and Agent Capabilities',
   'landing.meta.description':
-    'A self-hosted AI gateway: dual-protocol relay, model routing, credential pools and egress. '
-    + 'What each call taught is recorded and carried into the next request.',
+    'Equip your agent with skills, tools and workflows. AragonRouter uses recursive self-improvement to bring feedback and accepted techniques into future requests.',
 
   // Header
-  'landing.nav.label': 'Landing navigation',
+  'landing.nav.label': 'Page navigation',
   'landing.nav.benchmarks': 'Benchmarks',
-  'landing.nav.hexagon': 'Hexagon',
-  'landing.nav.rsi': 'RSI Evolution',
-  'landing.nav.platform': 'Platform',
-  'landing.nav.quickstart': 'Get started',
+  'landing.nav.hexagon': 'Agent capabilities',
+  'landing.nav.rsi': 'Self-evolution',
+  'landing.nav.platform': 'Infrastructure',
+  'landing.nav.quickstart': 'Quickstart',
 
   // Hero
-  'landing.hero.title': 'RSI Evolution',
-  'landing.hero.headline': 'Turn one model into a whole crew',
+  'landing.hero.title': 'RSI self-evolution',
+  'landing.hero.positioning': 'RSI self-evolution for AI agents',
+  'landing.hero.headline': 'Equip your LLM with tools, workflows and the ability to learn.',
   'landing.hero.lead':
-    'AragonRouter is a self-hosted AI gateway. A model knows how to continue text; on every call '
-    + 'the gateway adds memory, experience, reflection, tools and a process, and the same model '
-    + 'shows up with them next time.',
-  'landing.hero.ctaPrimary': 'Open RSI Evolution',
-  'landing.hero.ctaSecondary': 'Open the console',
-  'landing.hero.note': 'Docs and install need no account. RSI Evolution does.',
-  'landing.hero.hud.caption': 'One boosted request',
-  'landing.hero.imageAlt':
-    'Illustration: an armoured blocky robot, light-grey ceramic plates over its body, six plate '
-    + 'seams lit jade, a hexagonal shield on its right arm and a blade in its left hand',
-  'landing.hero.figure.caption': 'An illustration, not a screenshot',
-  'landing.hero.legend.armor': 'Six seams, six capabilities',
+    'Give your agent a task. It can follow a workflow, call an image tool when it needs artwork and adjust course when a step goes wrong. Save the steps that worked so it can draw on them next time.',
+  'landing.hero.ctaPrimary': 'Open RSI workspace',
+  'landing.hero.ctaSecondary': 'Explore the six capabilities',
+  'landing.hero.note':
+    'The setup guide is public. Sign in to the RSI workspace to choose when learning starts.',
+  'landing.hero.hud.caption': 'Example request',
+  'landing.hero.imageAlt': 'An ivory switchboard robot plugs a blue cable into the six-port panel on its chest.',
+  'landing.hero.figure.caption': 'The switchboard illustration',
+  'landing.hero.legend.armor': 'One port per capability',
 
   // Benchmarks: the evidence. Headline, badge and method note are chosen by the data.
-  'landing.benchmarks.title.matches': '{model} matches {reference} after evolution',
-  'landing.benchmarks.title.near': '{model} comes close to {reference} after evolution',
-  'landing.benchmarks.title.behind': '{model} on mainstream benchmarks, before and after',
+  'landing.benchmarks.title.example': 'How does the same model perform with RSI?',
+  'landing.benchmarks.title.matches': 'On these tasks, {model} draws level with {reference}',
+  'landing.benchmarks.title.near': 'How close does {model} come to {reference} on the same tasks?',
+  'landing.benchmarks.title.behind': 'How does {model} score with RSI enabled?',
   'landing.benchmarks.lead':
-    'One model, one set of suites. Left is the stock score, right is the score with RSI Evolution, '
-    + 'and the vertical line is the reference model.',
-  'landing.benchmarks.source.measured': 'Measured values',
-  'landing.benchmarks.source.reference': 'Reference values',
+    'Each row is one benchmark. Start with the two dots for the same model, before and after RSI. The vertical mark gives you the reference model’s score.',
+  'landing.benchmarks.source.measured': 'Scores measured in this run',
+  'landing.benchmarks.source.reference': 'Illustrative scores showing how to read the comparison.',
   'landing.benchmarks.rival.a': 'Mainstream model A',
   'landing.benchmarks.rival.b': 'Mainstream model B',
   'landing.benchmarks.chart.caption':
@@ -77,169 +62,127 @@ export const landing = {
     'Scores of each model on mainstream benchmarks; higher is better',
   'landing.benchmarks.table.suite': 'Benchmark',
   'landing.benchmarks.table.delta': 'vs reference',
-  'landing.benchmarks.method.title': 'Where these scores come from',
+  'landing.benchmarks.method.title': 'About this comparison',
   'landing.benchmarks.method.measured':
     'Measured on {date} with {harness}, {samples} runs per suite.',
   'landing.benchmarks.trademark':
-    'Benchmark and third-party model names belong to their respective owners and are used only '
-    + 'to identify what is being compared.',
-  'landing.benchmarks.cta': 'Try it on your own upstreams',
+    'Benchmark and model names identify the entries in this comparison. Trademarks belong to their respective owners.',
+  'landing.benchmarks.cta': 'Try your own model',
 
   // The hexagon: what a bare model has, and what the gateway adds on every call
-  'landing.hexagon.title': 'It only knew how to generate tokens',
-  'landing.hexagon.lead':
-    'An LLM has exactly one native ability: continuing the text. The gateway does not swap the '
-    + 'model; it adds the other five sides on every call, so the same machine shows up with '
-    + 'memory, experience, reflection, tools and a process.',
-  'landing.hexagon.edge.generation.name': 'Generation',
-  'landing.hexagon.edge.generation.fact': 'The model’s own: read the text, continue the text.',
-  'landing.hexagon.edge.memory.name': 'Memory',
-  'landing.hexagon.edge.memory.fact':
-    'What you asked it to keep, and what it judged worth keeping, returns to the context by '
-    + 'relevance.',
-  'landing.hexagon.edge.experience.name': 'Experience',
-  'landing.hexagon.edge.experience.fact':
-    'Approaches that keep working become genes; platform skills arrive as cards on every call.',
-  'landing.hexagon.edge.reflection.name': 'Reflection',
-  'landing.hexagon.edge.reflection.fact':
-    'A fast model reviews the last turns, and the next one carries a course correction.',
-  'landing.hexagon.edge.tools.name': 'Tools',
-  'landing.hexagon.edge.tools.fact':
-    'Images, video, speech and asset search: the gateway tells the agent how to call them and '
-    + 'collect the result.',
-  'landing.hexagon.edge.workflow.name': 'Process',
-  'landing.hexagon.edge.workflow.fact':
-    'Graph workflows trigger on the task and walk a multi-step process through the conversation.',
-  'landing.hexagon.chart.label': 'Capability coverage',
-  'landing.hexagon.chart.caption':
-    'A coverage schematic: the area shows which mechanisms the gateway provides, not a '
-    + 'performance score.',
-  'landing.hexagon.before': 'Stock model',
-  'landing.hexagon.stage.powered': 'Charging',
-  'landing.hexagon.after': 'Fully armed',
-  'landing.hexagon.seams': 'Six armour plates, six capability edges',
-  'landing.hexagon.illustration.alt':
-    'Illustration: the same robot in three states - on the left a matte bare body with one lit '
-    + 'seam, in the middle standing on a hexagonal socket while a column of light feeds it, on the '
-    + 'right with six plates closed and all six seams lit',
+  'landing.hexagon.title': 'One model, six capabilities',
+  'landing.hexagon.lead': 'Your agent can use the wording you chose and the techniques you taught it on the next brief. When the copy needs artwork, it can make that too.',
+  'landing.hexagon.edge.generation.name': 'Draft the copy',
+  'landing.hexagon.edge.generation.fact': 'Give it the product highlights and it writes a poster headline and a first draft.',
+  'landing.hexagon.edge.memory.name': 'Remember your wording',
+  'landing.hexagon.edge.memory.fact': 'The next poster uses the product name you approved.',
+  'landing.hexagon.edge.experience.name': 'Reuse what worked',
+  'landing.hexagon.edge.experience.fact': 'A layout trick you saved is ready for the next poster in the series.',
+  'landing.hexagon.edge.tools.name': 'Create the artwork',
+  'landing.hexagon.edge.tools.fact': 'Connect an image service and your agent can request artwork to match the copy and retrieve the image.',
+  'landing.hexagon.edge.reflection.name': 'Spot problems',
+  'landing.hexagon.edge.reflection.fact': 'If the image tool keeps returning errors, Skill Router prompts the agent to check its settings.',
+  'landing.hexagon.edge.workflow.name': 'Follow the workflow',
+  'landing.hexagon.edge.workflow.fact': 'With a workflow for copy, artwork and review, the agent knows which step comes next.',
+  'landing.hexagon.illustration.alt': 'A switchboard robot with six chest sockets, each linked to a task it can help with on a poster brief.',
 
   // Platform: six capability cards
-  'landing.platform.title': 'One gateway for every upstream you run',
+  'landing.platform.title': 'Connect the models and tools your agent needs',
   'landing.platform.lead':
-    'Anthropic and OpenAI-compatible protocols, model routing, credential pools, airport '
-    + 'egress, media capabilities and billing, all in one process, with the data staying '
-    + 'on your machine.',
-  'landing.platform.items.gateway.title': 'Dual-protocol relay',
+    'Connect model providers and media tools on your own server and give the agent one gateway address. Check the console to see which provider served a request, how long it took and what it used.',
+  'landing.platform.items.gateway.title': 'Two API formats',
   'landing.platform.items.gateway.body':
-    'One upstream credential serves both client families; streaming responses pass through '
-    + 'chunk by chunk, never buffered whole.',
-  'landing.platform.items.names.title': 'Public model names',
+    'Use an Anthropic or OpenAI-compatible client. Streamed replies arrive as the model writes them.',
+  'landing.platform.items.names.title': 'Stable model names',
   'landing.platform.items.names.body':
-    'One name for the client, a pool of targets behind it: failover, round-robin or '
-    + 'weighted, with cooling targets moved to the back.',
-  'landing.platform.items.pool.title': 'Credential pools and health',
+    'Give clients one model name. Behind it, switch providers or distribute requests across several of them.',
+  'landing.platform.items.pool.title': 'Provider keys',
   'landing.platform.items.pool.body':
-    'Upstream keys are encrypted at rest and listed as masked hints; failures count toward '
-    + 'cooldowns, and every state change leaves a trace.',
-  'landing.platform.items.egress.title': 'Airport egress',
+    'Keys are encrypted in storage and masked in the console. Check the history to see which key failed and when it entered cooldown.',
+  'landing.platform.items.egress.title': 'Outbound connections',
   'landing.platform.items.egress.body':
-    'Subscription sync and node health probes. Direct by default; when the pool is empty it '
-    + 'fails loudly instead of falling back to the server IP.',
-  'landing.platform.items.media.title': 'AI media capabilities',
+    'Connect directly or use a proxy pool. If the selected pool has no healthy nodes, the gateway returns an error to keep your server IP private.',
+  'landing.platform.items.media.title': 'Media generation and search',
   'landing.platform.items.media.body':
-    'Image, video and speech generation plus image, video and sound search. An administrator '
-    + 'configures upstreams and keys; members use their tier and daily quota.',
-  'landing.platform.items.observe.title': 'Observability and billing',
+    'Once an admin connects a media provider, members can use their quota to generate images, video and speech, or search for images, clips and sounds.',
+  'landing.platform.items.observe.title': 'Usage and billing',
   'landing.platform.items.observe.body':
-    'One log line per relay with model, upstream, latency and usage; plans, tiers and '
-    + 'subscriptions speak the same schema.',
+    'Each request has a log entry with its model, provider, latency and usage. You can also check plans and subscriptions in the console.',
 
   // RSI Evolution: the loop and the four promises
-  'landing.rsi.title': 'Every request arrives with what the last one taught',
-  'landing.rsi.acronym': 'RSI stands for Recursive Self-Improvement',
+  'landing.rsi.title': 'Put this task’s hard-won lessons to work on the next one',
+  'landing.rsi.acronym': 'RSI stands for Recursive Self-Improvement.',
   'landing.rsi.lead':
-    'Not fine-tuning, and not a different model. It records what worked on each call and hands '
-    + 'it back on the next one.',
-  'landing.rsi.steps.remember.title': 'Remember',
+    'If an image request keeps failing, sending it again wastes a turn. With reflection enabled, RSI can read the tool feedback and suggest checking the parameters. Once you find a fix, save it for the next task that runs into the same issue.',
+  'landing.rsi.steps.remember.title': 'Keep the task context',
   'landing.rsi.steps.remember.body':
-    'What you ask it to keep, and what it judges worth keeping, lands in your own memory '
-    + 'table: pinnable, exportable, deletable.',
-  'landing.rsi.steps.gene.title': 'Distil into genes',
+    'Keep details that will matter again, such as where the poster will appear and its dimensions. You can inspect, pin or delete these memories.',
+  'landing.rsi.steps.gene.title': 'Capture a reusable technique',
   'landing.rsi.steps.gene.body':
-    'Approaches that keep working become knowledge or skill entries; one row per '
-    + 'fingerprint, with a revision history per edit.',
-  'landing.rsi.steps.reflect.title': 'Reflect',
+    'RSI calls a reusable piece of experience a gene. A proposed skill goes to your inbox so you can accept, edit or discard it.',
+  'landing.rsi.steps.reflect.title': 'Spot where the task went off track',
   'landing.rsi.steps.reflect.body':
-    'A fast model periodically reviews what worked and what did not. The output is a '
-    + 'suggestion, never a silent rewrite of your data.',
-  'landing.rsi.steps.inject.title': 'Carry it forward',
+    'A fast model reviews recent turns and tool feedback. If the agent overlooked an error, it can suggest a correction for the next turn.',
+  'landing.rsi.steps.inject.title': 'Use the lesson on the next call',
   'landing.rsi.steps.inject.body':
-    'Matching genes and memories enter the context in a fixed envelope; the log records how '
-    + 'many, never their text.',
-  'landing.rsi.trust.title': 'It stays yours',
+    'When a similar task comes up, RSI adds relevant published genes and memories to the request, giving the agent a promising place to start.',
+  'landing.rsi.trust.title': 'You decide which lessons stick',
   'landing.rsi.trust.toggle':
-    'A master switch is yours: off means byte-for-byte zero influence on requests.',
+    'Turn learning off to forward requests without adding memories or skills.',
   'landing.rsi.trust.grant':
-    'Administrators decide per model whether reflection, genes and memories apply; an '
-    + 'unconfigured model leaves no trace.',
-  'landing.rsi.trust.onboard':
-    'Learning stays off until you finish onboarding, so nothing is learned behind your back.',
+    'Admins can enable memory, genes and reflection separately for each model.',
+  'landing.rsi.trust.onboard': 'Learning starts off. You turn it on when you finish setup.',
   'landing.rsi.trust.holdout':
-    'Whether reflection helps is answered by a holdout comparison; the measurement '
-    + 'aggregates per day and holds no content.',
-  'landing.rsi.cta': 'Open RSI Evolution',
+    'Compare daily results with a holdout group to see whether reflection helps. The totals exclude conversation text.',
+  'landing.rsi.cta': 'Open the RSI workspace',
   'landing.rsi.caption':
-    'Every step of the loop can be turned off, inspected and exported on its own.',
-  'landing.rsi.imageAlt':
-    'Illustration: four rounded graphite guide slots arranged in a ring, joined by one '
-    + 'continuous jade-green ribbon; the slot at the top right is raised above the others and '
-    + 'outlined in green',
+    'In the workspace, review activity, approve proposed skills and preview the experience a future request would receive.',
+  'landing.rsi.imageAlt': 'A blue cable loops around the robot, linking a memory card, a skill rack, an inspection lens and a return socket.',
 
-  // Evidence: what can be counted in this repository
-  'landing.proof.title': 'Not a concept deck. This already runs.',
-  'landing.proof.lead': 'Every number below can be counted in this repository.',
-  'landing.proof.facts.protocols': 'protocols',
-  'landing.proof.facts.media': 'media capabilities',
-  'landing.proof.facts.tiers': 'tiers',
-  'landing.proof.facts.process': 'process, one database',
-  'landing.proof.caption':
-    'Screenshot of this project’s own console, with data produced by a local stub upstream.',
-  'landing.proof.imageAlt':
-    'Console overview: request counts, error rate, average latency and a usage chart',
+  // Poster layout example
+  'landing.proof.label': 'Example task',
+  'landing.proof.title': 'One less revision on the next poster',
+  'landing.proof.before.title': 'The first poster',
+  'landing.proof.before.body':
+    'You ask your agent for a portrait version of a square poster. It crops the artwork and cuts off half the headline. “Give the headline room,” you tell it. “Lay it out again for portrait.”',
+  'landing.proof.skill.title': 'A skill worth keeping',
+  'landing.proof.skill.proposal': 'The agent suggests saving your correction as a layout skill.',
+  'landing.proof.skill.rule':
+    'When the format changes, lay out the headline and subject at the new size before generating the artwork.',
+  'landing.proof.skill.accepted': 'You accept the skill in your RSI inbox.',
+  'landing.proof.after.title': 'The next poster',
+  'landing.proof.after.body':
+    '“Make a portrait version of this one, too.” This time RSI includes the skill you accepted. The agent places the headline before it calls the image tool.',
 
   // Get started
-  'landing.quickstart.title': 'Three steps to your first request',
+  'landing.quickstart.title': 'Run your first task with the client you already use',
   'landing.quickstart.lead':
-    'No SDK changes: if it speaks the Anthropic or OpenAI protocol, the gateway understands it.',
-  'landing.quickstart.step1.title': 'Issue a key',
+    'Already using an Anthropic or OpenAI-compatible SDK? Start with that client and a gateway connected to a provider.',
+  'landing.quickstart.step1.title': 'Create a client key',
   'landing.quickstart.step1.body':
-    'Create an ar- client key under your own credentials; the plaintext is shown once.',
-  'landing.quickstart.step2.title': 'Point your client at the gateway',
+    'Create an ar- key under My credentials. Copy the full key when it appears because you’ll only see it once.',
+  'landing.quickstart.step2.title': 'Set the gateway address',
   'landing.quickstart.step2.body':
-    'Swap in the gateway URL and this key; the rest of the request body stays as it is.',
-  'landing.quickstart.step3.title': 'See it in the logs',
+    'Set the client’s base URL to your gateway, enter the new key and send a message as usual.',
+  'landing.quickstart.step3.title': 'Find your request in the logs',
   'landing.quickstart.step3.body':
-    'One line per relay with the model, the real upstream, latency and token usage.',
-  'landing.quickstart.codeLabel': 'Minimal request',
-  'landing.quickstart.docs': 'Read the full API reference',
-  'landing.quickstart.install': 'Let an agent install itself',
+    'Check the model, provider and usage. Then open the RSI workspace to enable learning and review skills proposed during later tasks.',
+  'landing.quickstart.codeLabel': 'Example request',
+  'landing.quickstart.docs': 'Read the API guide',
+  'landing.quickstart.install': 'Set up with an agent',
 
   // Closing call to action
-  'landing.closing.title': 'Point it at your own upstreams and see what it becomes',
+  'landing.closing.title': 'Give your agent a task you do often',
   'landing.closing.lead':
-    'One process, one database file, your own upstream credentials. Deploy it to your '
-    + 'machine and let it start learning.',
-  'landing.closing.cta': 'Open the console',
-  'landing.closing.secondary': 'Read the docs',
-  'landing.closing.imageAlt':
-    'Abstract ribbon of light: soft grey strands crossing the lower third of the frame, with '
-    + 'faint jade threads where they meet',
+    'Try your next launch poster. Connect the tools it needs, run your usual workflow and open the workspace to see which lessons are worth keeping.',
+  'landing.closing.cta': 'Open the RSI workspace',
+  'landing.closing.secondary': 'Read the setup guide',
+  'landing.closing.imageAlt': 'Two blue cables run across the bottom of the frame to a robot plugging into a socket on the right.',
 
   // Footer
   'landing.footer.navLabel': 'Footer navigation',
   'landing.footer.security':
-    'Requests are relayed to the upstreams you configure, and credentials are encrypted at '
-    + 'rest. This page collects no visitor data.',
+    'Requests go to the providers you configure. Stored keys are encrypted. This page collects no visitor data.',
   'landing.footer.hq': 'Headquartered in New York',
   'landing.footer.docs': 'API reference',
   'landing.footer.install': 'Install',

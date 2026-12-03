@@ -96,6 +96,12 @@ export function LandingQuickStart({ t }: { t: Translate }) {
             {t('landing.quickstart.docs')}
           </Link>
           <Link
+            href={PATHS.rsi}
+            className="text-sm text-brand transition-colors duration-150 ease-console hover:underline"
+          >
+            {t('landing.rsi.cta')}
+          </Link>
+          <Link
             href={PATHS.install}
             className="text-sm text-brand transition-colors duration-150 ease-console
               hover:underline"

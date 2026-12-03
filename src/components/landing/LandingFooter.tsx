@@ -17,11 +17,6 @@ import type { Locale, Translate } from '@/i18n/types';
  * server component's caching assumptions or disagree between server and client, which this
  * project does not do. The name and the headquarters are the signature.
  *
- * The stack line that used to sit here (the framework, language and storage names) is
- * gone by request. What it claimed is still on the page where it belongs: `#proof` counts the
- * process in `FACTS`, which a test compares against the code. Only the footer's self-description
- * was removed.
- *
  * The security note is its own key rather than a reuse of `shell.footer.note`: that one speaks
  * to a signed-in console user ("this console never echoes a credential"), which is not true of
  * a page a visitor has not signed in to see.

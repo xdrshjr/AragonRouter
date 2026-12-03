@@ -1,139 +1,80 @@
-import type { ReactNode } from 'react';
+﻿import type { ReactNode } from 'react';
 import {
-  HEXAGON_AXES,
+  ROBOT_MODULES,
   SECTION_LEAD,
   SECTION_TITLE,
-  WARRIOR_STAGES,
-  type HexagonAxis,
+  type RobotModule,
 } from '@/components/landing/landing-content';
-import { LandingHexagonChart } from '@/components/landing/LandingHexagonChart';
 import { LandingReveal } from '@/components/landing/LandingReveal';
 import { ThemedImage } from '@/components/landing/ThemedImage';
 import type { Translate } from '@/i18n/types';
 
-/**
- * `#hexagon`: what a bare model has, and what the gateway adds on every call.
- *
- * Three beats, in this order. The rendered triptych says it in one glance - one lit seam, then a
- * machine being charged, then all six seams lit and armoured. The radar says it as a shape: the
- * stock model is a single spike (generation only), the evolved one is the whole hexagon. The list
- * then names each edge and ties it to a mechanism this repository ships; an edge the gateway does
- * not provide would be the one unforgivable thing to draw here.
- *
- * The captions under the triptych are HTML, not part of the bitmap: they can be translated, read
- * by a screen reader and checked by a test, and the image stays free of lettering. They are
- * rendered from {@link WARRIOR_STAGES} rather than written out three times, so the stagger, the
- * emphasis and the order are one fact instead of three that can drift.
- */
-
-function Triptych({ t }: { t: Translate }): ReactNode {
+function RobotDiagram({ t }: { t: Translate }): ReactNode {
   return (
-    <figure className="mx-auto mt-12 max-w-[1100px]">
-      {/* An alpha plate on `--bg`: no frame, no shadow, no backdrop. See `ThemedImage`. */}
-      <ThemedImage
-        src="/landing/rsi-forge.png"
-        width={1600}
-        height={800}
-        loading="lazy"
-        alt={t('landing.hexagon.illustration.alt')}
-        className="w-full"
-      />
-      <figcaption>
-        <ul className="mt-4 grid grid-cols-3 gap-3 text-center text-xs leading-[18px]">
-          {WARRIOR_STAGES.map((beat) => (
-            <li
-              key={beat.stage}
-              // Staggered by 140ms so the eye finishes one caption before the next lights up. The
-              // delay is an inline style, not `[animation-delay:...]`: Tailwind reads class names
-              // out of source text, so an interpolated arbitrary value emits no CSS at all.
-              style={{ animationDelay: `${beat.delayMs}ms` }}
-              className={`animate-ignite text-muted${
-                beat.emphasis === 'end' ? ' font-medium text-text' : ''
-              }`}
-            >
-              {t(beat.labelKey)}
-            </li>
-          ))}
-        </ul>
-        <p className="mt-3 text-center text-xs text-muted">{t('landing.hexagon.seams')}</p>
-      </figcaption>
-    </figure>
-  );
-}
-
-function CoverageCard({ t }: { t: Translate }): ReactNode {
-  return (
-    <div className="rounded-card border border-border bg-surface p-6">
-      <LandingHexagonChart
-        axes={HEXAGON_AXES.map((axis) => ({
-          id: axis.id,
-          name: t(axis.nameKey),
-          base: axis.base,
-          boosted: axis.boosted,
-        }))}
-        labels={{
-          chart: t('landing.hexagon.chart.label'),
-          base: t('landing.benchmarks.legend.base'),
-          boosted: t('landing.benchmarks.legend.ours'),
-        }}
-      />
-      <p className="mt-4 text-xs leading-[18px] text-muted">{t('landing.hexagon.chart.caption')}</p>
+    <div className="relative mx-auto aspect-[400/360] w-full max-w-[18rem] lg:col-start-2 lg:row-start-1 lg:max-w-none">
+      {/* Frame the fully connected robot in the original theme-matched triptych. The
+          image and the port coordinates below scale together in a 400 by 360 view. */}
+      <div className="absolute inset-y-0 left-[22.5%] w-[56%] overflow-hidden">
+        <ThemedImage
+          src="/landing/rsi-forge.png"
+          width={1600}
+          height={800}
+          alt={t('landing.hexagon.illustration.alt')}
+          loading="lazy"
+          className="absolute left-[-243.75%] top-[-8.3333%] h-auto w-[387.5%] max-w-none"
+        />
+      </div>
+      <svg aria-hidden="true" viewBox="0 0 400 360" className="absolute inset-0 hidden w-full lg:block">
+        {ROBOT_MODULES.map(({ id, wire, port }) => (
+          <g key={id} strokeLinejoin="round">
+            <path d={wire} className="fill-none stroke-bg" strokeWidth="3.5" />
+            <path d={wire} className="fill-none stroke-brand" strokeWidth="1.5" />
+            <circle cx={port[0]} cy={port[1]} r="3.5" className="fill-brand stroke-bg" />
+          </g>
+        ))}
+      </svg>
     </div>
   );
 }
 
-function EdgeCell({ axis, t }: { axis: HexagonAxis; t: Translate }): ReactNode {
-  const Icon = axis.icon;
+function ModuleList({ modules, side, t }: {
+  modules: readonly RobotModule[];
+  side: 'left' | 'right';
+  t: Translate;
+}): ReactNode {
+  const left = side === 'left';
   return (
-    <li className="bg-surface transition-colors duration-150 ease-console hover:bg-surface-2">
-      <div className="h-full p-5">
-        <Icon size={18} strokeWidth={1.75} aria-hidden="true" className="text-brand" />
-        <h3 className="mt-3 text-base font-medium">{t(axis.nameKey)}</h3>
-        <p className="mt-1 text-sm leading-[22px] text-muted">{t(axis.factKey)}</p>
-      </div>
-    </li>
+    <ul className={`grid lg:row-start-1 lg:h-[360px] lg:grid-rows-3 ${left ? 'lg:col-start-1' : 'lg:col-start-3'}`}>
+      {modules.map(({ id, icon: Icon, nameKey, factKey }) => (
+        <li key={id} className={`flex items-center gap-4 border-t border-border py-4 lg:border-0 lg:py-2 ${left ? 'lg:flex-row-reverse lg:text-right' : ''}`}>
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-border bg-surface text-brand">
+            <Icon aria-hidden="true" size={20} strokeWidth={1.75} />
+          </span>
+          <div>
+            <h3 className="text-lg font-semibold leading-tight">{t(nameKey)}</h3>
+            <p className="mt-1 text-sm leading-relaxed text-muted">{t(factKey)}</p>
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 
 export function LandingHexagon({ t }: { t: Translate }): ReactNode {
   return (
-    <section
-      id="hexagon"
-      aria-labelledby="hexagon-title"
-      className="scroll-mt-28 border-t border-border xl:scroll-mt-24"
-    >
+    <section id="hexagon" aria-labelledby="hexagon-title" className="scroll-mt-28 border-t border-border xl:scroll-mt-24">
       <div className="mx-auto w-full max-w-console px-6 py-24 lg:px-8 lg:py-32">
         <LandingReveal>
-          <h2 id="hexagon-title" className={SECTION_TITLE}>
-            {t('landing.hexagon.title')}
-          </h2>
+          <h2 id="hexagon-title" className={SECTION_TITLE}>{t('landing.hexagon.title')}</h2>
           <p className={SECTION_LEAD}>{t('landing.hexagon.lead')}</p>
         </LandingReveal>
-
         <LandingReveal delay={90}>
-          <Triptych t={t} />
+          <div className="mx-auto mt-6 grid max-w-xl lg:mt-12 lg:max-w-none lg:grid-cols-[1fr_400px_1fr] lg:items-center">
+            <RobotDiagram t={t} />
+            <ModuleList modules={ROBOT_MODULES.slice(0, 3)} side="left" t={t} />
+            <ModuleList modules={ROBOT_MODULES.slice(3)} side="right" t={t} />
+          </div>
         </LandingReveal>
-
-        <div
-          className="mt-12 grid gap-6
-            lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:items-start"
-        >
-          <LandingReveal>
-            <CoverageCard t={t} />
-          </LandingReveal>
-          <LandingReveal delay={90}>
-            {/* One reveal for the whole list: hairlines are painted by the grid's own background,
-                so staggering the cells would show six empty outlines before their content. */}
-            <ul
-              className="grid gap-px overflow-hidden rounded-card border border-border bg-border
-                sm:grid-cols-2"
-            >
-              {HEXAGON_AXES.map((axis) => (
-                <EdgeCell key={axis.id} axis={axis} t={t} />
-              ))}
-            </ul>
-          </LandingReveal>
-        </div>
       </div>
     </section>
   );

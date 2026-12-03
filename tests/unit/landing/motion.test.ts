@@ -9,18 +9,12 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   AXIS_STEP,
   COUNT_UP_MS,
-  RADAR,
-  RADAR_TWEEN_MS,
   REVEAL_MS,
   axisShare,
   axisTicks,
   easeOutCubic,
-  interpolateValues,
   lerp,
   niceAxis,
-  radarLabelAnchor,
-  radarPoints,
-  radarVertex,
   tween,
   type FrameClock,
 } from '@/components/landing/landing-motion';
@@ -63,11 +57,8 @@ describe('AC-137: easing', () => {
     expect(easeOutCubic(7)).toBe(1);
   });
 
-  it('interpolates one number and a whole radar polygon', () => {
+  it('interpolates two values', () => {
     expect(lerp(1, 5, 0.5)).toBe(3);
-    expect(interpolateValues([1, 1], [5, 5], 0.5)).toEqual([3, 3]);
-    expect(interpolateValues([1, 1], [5, 5], 0)).toEqual([1, 1]);
-    expect(interpolateValues([1, 1], [5, 5], 1)).toEqual([5, 5]);
   });
 });
 
@@ -122,39 +113,6 @@ describe('AC-137: one cancellable tween', () => {
   });
 });
 
-describe('AC-136: the radar is a regular hexagon in its own box', () => {
-  it('puts the top and bottom vertices on the centre line', () => {
-    expect(radarVertex(0, 6, RADAR.scaleMax)).toEqual({ x: 200, y: 48 });
-    expect(radarVertex(3, 6, RADAR.scaleMax)).toEqual({ x: 200, y: 264 });
-  });
-
-  it('keeps every full-scale vertex one radius from the centre', () => {
-    for (let index = 0; index < 6; index += 1) {
-      const vertex = radarVertex(index, 6, RADAR.scaleMax);
-      const distance = Math.hypot(vertex.x - RADAR.centerX, vertex.y - RADAR.centerY);
-      expect(distance).toBeCloseTo(RADAR.radius, 8);
-    }
-    expect(radarVertex(0, 6, 0)).toEqual({ x: RADAR.centerX, y: RADAR.centerY });
-  });
-
-  it('turns labels outward: centred at top and bottom, right side then left side', () => {
-    expect([0, 1, 2, 3, 4, 5].map((index) => radarLabelAnchor(index, 6))).toEqual([
-      'middle',
-      'start',
-      'start',
-      'middle',
-      'end',
-      'end',
-    ]);
-  });
-
-  it('renders one point per axis for the SVG polygon', () => {
-    const points = radarPoints([5, 5, 5, 5, 5, 5]);
-    expect(points.split(' ')).toHaveLength(6);
-    expect(points.startsWith('200.00,48.00 ')).toBe(true);
-  });
-});
-
 describe('the benchmark axis', () => {
   it('starts on a whole ten, never below zero, and ends at the suites ceiling', () => {
     expect(niceAxis(48.5, 100)).toEqual({ min: 40, max: 100, step: AXIS_STEP });
@@ -180,6 +138,5 @@ describe('durations are constants, not literals scattered through components', (
   it('pins the values the stylesheet repeats', () => {
     expect(REVEAL_MS).toBe(520);
     expect(COUNT_UP_MS).toBe(900);
-    expect(RADAR_TWEEN_MS).toBe(900);
   });
 });

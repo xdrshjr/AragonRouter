@@ -9,6 +9,7 @@ import { LandingPlatform } from '@/components/landing/LandingPlatform';
 import { LandingProof } from '@/components/landing/LandingProof';
 import { LandingQuickStart } from '@/components/landing/LandingQuickStart';
 import { LandingRsi } from '@/components/landing/LandingRsi';
+import { resolveRequestOrigin } from '@/gateway-origin/server';
 import { getServerTranslator } from '@/i18n/server';
 
 /**
@@ -35,29 +36,20 @@ import { getServerTranslator } from '@/i18n/server';
  */
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getServerTranslator();
-  /**
-   * The root layout's `%s · AragonRouter` template does **not** reach this page: a template
-   * applies to the segments *below* the layout that declares it, and `app/page.tsx` sits in
-   * the root segment itself (verified against the running build - `/console` gets
-   * "Overview · AragonRouter", `/` got the bare string). So the brand suffix is applied here
-   * from the same dictionary key the layout uses, which keeps one source of truth for it.
-   */
-  const title = t('meta.site.titleTemplate').replace('%s', t('landing.meta.title'));
+  const title = t('landing.meta.title');
   const description = t('landing.meta.description');
+  const origin = await resolveRequestOrigin();
   return {
     title,
     description,
+    metadataBase: origin ? new URL(origin) : undefined,
     alternates: { canonical: '/' },
     /**
      * The whole `openGraph` object has to be repeated here. Next replaces metadata field by
      * field rather than deep-merging it, so a page that sets `openGraph` discards the root
      * layout's entire block - `images` included - and a shared link would lose its card.
      *
-     * The card is a 1200x630 composition built from the hero illustration by
-     * `design/build-landing-assets.py` (`build_og_card`), not the 512px square logo: a 1:1
-     * image is cropped to 1.91:1 by every link preview, which used to cut the wordmark in
-     * half. The square logo stays where it belongs - the root layout's icon slot and the
-     * `BrandMark` source anchor - so nothing else moves.
+     * The shared preview uses the switchboard artwork and the product wordmark at 1200x630.
      *
      * `alt` is the one deliberate literal in this file. It is a metadata field read by a
      * crawler, never rendered on the page, and its value is the product name, which is the

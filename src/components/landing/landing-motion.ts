@@ -1,6 +1,5 @@
 /**
- * Motion arithmetic for the landing page: easing, one cancellable tween, the radar's geometry
- * and the benchmark chart's axis.
+ * Motion arithmetic for the landing page: easing, one cancellable tween and the benchmark chart's axis.
  *
  * Pure functions and constants only - no React, and no `window` until a tween actually runs -
  * so the unit suite can exercise all of it in plain Node (`tests/unit/landing/motion.test.ts`).
@@ -31,9 +30,6 @@ export const STAGGER_MS = 60;
 
 /** How long a score takes to count up from zero. */
 export const COUNT_UP_MS = 900;
-
-/** Radar: how long the evolved polygon takes to expand out of the stock one. */
-export const RADAR_TWEEN_MS = 900;
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
@@ -106,56 +102,6 @@ export function tween(options: TweenOptions): () => void {
     cancelled = true;
     if (handle !== null) clock.cancel(handle);
   };
-}
-
-/** The radar's box, in its own pixel space (the `viewBox` of the SVG). */
-export const RADAR = {
-  width: 400,
-  height: 312,
-  centerX: 200,
-  centerY: 156,
-  radius: 108,
-  scaleMax: 5,
-  labelRadius: 132,
-} as const;
-
-export interface Point {
-  readonly x: number;
-  readonly y: number;
-}
-
-/** The vertex of axis `index` at coverage `value`. Angles start at the top and run clockwise. */
-export function radarVertex(index: number, count: number, value: number): Point {
-  const angle = ((-90 + (360 / count) * index) * Math.PI) / 180;
-  const reach = (RADAR.radius * value) / RADAR.scaleMax;
-  return {
-    x: RADAR.centerX + reach * Math.cos(angle),
-    y: RADAR.centerY + reach * Math.sin(angle),
-  };
-}
-
-/** A polygon for the SVG `points` attribute: `"x,y x,y …"`, two decimals. */
-export function radarPoints(values: readonly number[]): string {
-  return values
-    .map((value, index) => {
-      const vertex = radarVertex(index, values.length, value);
-      return `${vertex.x.toFixed(2)},${vertex.y.toFixed(2)}`
-    })
-    .join(' ');
-}
-
-/** Where an axis label hangs off its vertex: top and bottom centred, the rest turned outward. */
-export function radarLabelAnchor(index: number, count: number): 'start' | 'middle' | 'end' {
-  if (index === 0 || index === count / 2) return 'middle';
-  return index < count / 2 ? 'start' : 'end';
-}
-
-export function interpolateValues(
-  from: readonly number[],
-  to: readonly number[],
-  progress: number,
-): number[] {
-  return to.map((target, index) => lerp(from[index] ?? target, target, progress));
 }
 
 export interface BenchmarkAxis {

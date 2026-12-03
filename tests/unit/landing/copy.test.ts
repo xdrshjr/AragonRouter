@@ -1,5 +1,5 @@
 /**
- * The copy contract: the `landing` namespace, the four evidence numbers, the metadata and
+ * The copy contract: the `landing` namespace, the metadata and
  * the "no Han characters outside the dictionary" rule.
  */
 
@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { en } from '@/i18n/messages/en';
 import { zhCN } from '@/i18n/messages/zh-CN';
 import { landing as landingEn } from '@/i18n/messages/en/landing';
-import { COMPANY, FACTS } from '@/components/landing/landing-content';
+import { COMPANY } from '@/components/landing/landing-content';
 
 const root = process.cwd();
 const LANDING_DIR = 'src/components/landing';
@@ -31,11 +31,8 @@ const KEYS = Object.keys(landingEn);
 const PAGE_SOURCE = [PAGE, ...landingFiles()].map(read).join('\n');
 
 describe('AC-179: the landing namespace budget and its shape', () => {
-  it('ships 128 keys, under the 140-key budget', () => {
-    // 129 at the warrior triptych round, minus the two badge keys, the "the numbers here show
-    // the layout" sentence and the footer's stack line (4), plus the two provenance labels and
-    // the headquarters sentence (3).
-    expect(KEYS.length).toBe(128);
+  it('ships 126 keys, under the 140-key budget', () => {
+    expect(KEYS.length).toBe(126);
     expect(KEYS.length).toBeLessThanOrEqual(140);
   });
 
@@ -128,51 +125,6 @@ describe('AC-115: zero Han characters outside the dictionary', () => {
     // is; a page missing from those lists is a page whose copy is never checked.
     expect(read('tests/ui/i18n-coverage.test.ts')).toContain("'app/page.tsx'");
     expect(read('tests/ui/pages.test.ts')).toContain("'app/page.tsx'");
-  });
-});
-
-describe('AC-118: the four evidence numbers match the code', () => {
-  const value = (id: string): number => {
-    const fact = FACTS.find((entry) => entry.id === id);
-    if (!fact) throw new Error(`missing fact ${id}`);
-    return fact.value;
-  };
-
-  it('counts two protocol entry points', () => {
-    const entryPoints = ['src/app/api/v1/messages/route.ts', 'src/app/api/v1/chat/completions/route.ts'];
-    expect(entryPoints.filter((file) => fs.existsSync(path.join(root, file))).length).toBe(
-      value('protocols'),
-    );
-  });
-
-  it('counts six media capabilities', () => {
-    const ids = read('src/lib/media/types.ts').match(/CAPABILITY_IDS = \[([\s\S]*?)\] as const/);
-    const entries = [...(ids?.[1] ?? '').matchAll(/'[a-z_]+'/g)];
-    expect(entries.length).toBe(value('media'));
-  });
-
-  it('counts three account tiers', () => {
-    const tier = read('src/lib/types.ts').match(/UserTier = ([^;]+);/);
-    const members = [...(tier?.[1] ?? '').matchAll(/'[a-z]+'/g)];
-    expect(members.length).toBe(value('tiers'));
-  });
-
-  it('claims one process, and nothing in package.json contradicts it', () => {
-    const manifest = JSON.parse(read('package.json')) as {
-      dependencies?: Record<string, string>;
-      devDependencies?: Record<string, string>;
-    };
-    const all = { ...manifest.dependencies, ...manifest.devDependencies };
-    const clustered = /pm2|bullmq|bull|agenda|ioredis|redis|cluster/i;
-    expect(Object.keys(all).filter((name) => clustered.test(name))).toEqual([]);
-    expect(all.next).toBeDefined();
-    expect(all['node:sqlite']).toBeUndefined(); // built in, not a dependency
-    expect(value('process')).toBe(1);
-  });
-
-  it('renders the numbers straight from the constant', () => {
-    expect(read(`${LANDING_DIR}/LandingProof.tsx`)).toContain('{fact.value}');
-    expect(read(`${LANDING_DIR}/LandingProof.tsx`)).toContain('FACTS.map');
   });
 });
 

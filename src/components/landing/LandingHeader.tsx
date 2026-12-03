@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ThemeToggle } from '@/components/console/ThemeToggle';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { ANCHORS, CTA_HEADER, PATHS } from '@/components/landing/landing-content';
 import type { Translate } from '@/i18n/types';
@@ -44,7 +45,7 @@ export function LandingHeader({ t }: { t: Translate }) {
         <Link
           href="/"
           aria-label={t('shell.brand.home')}
-          className="flex min-w-0 items-center rounded-md
+          className="flex min-w-0 items-center rounded-md max-[360px]:max-w-24
             focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2
             focus-visible:outline-brand"
         >
@@ -68,7 +69,8 @@ export function LandingHeader({ t }: { t: Translate }) {
           ))}
         </nav>
 
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex items-center gap-1 sm:gap-3">
+          <ThemeToggle />
           <Link
             href={PATHS.docs}
             className="hidden text-sm text-muted transition-colors duration-150 ease-console

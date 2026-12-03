@@ -279,7 +279,7 @@ export function buildBenchmarkSection(input: BenchmarkInput, t: Translate): Benc
   const { suites, models } = input;
   const state = publishStateOf(input);
   return {
-    titleKey: TITLE_KEY[verdictOf(suites, models)],
+    titleKey: state === 'measured' ? TITLE_KEY[verdictOf(suites, models)] : 'landing.benchmarks.title.example',
     titleParams: {
       model: modelLabel(modelOf(models, 'base'), t),
       reference: modelLabel(modelOf(models, 'reference'), t),

@@ -14,22 +14,6 @@ import {
 } from 'lucide-react';
 import type { MessageKey } from '@/i18n/types';
 
-/**
- * Every constant the landing page renders, and no copy.
- *
- * The words come from the `landing` i18n namespace; this module only holds the words'
- * *addresses* (keys), the icon for each card, the anchor ids, the four numbers the page
- * claims and the one code snippet. Two rules shaped that split:
- *
- *  - A dictionary value must differ between the two languages and must contain Han
- *    characters in Chinese (`tests/ui/i18n-dictionary.test.ts`), so `2` / `6` / `3` / `1`
- *    cannot be keys. They live in {@link FACTS} instead, where a test can compare them
- *    with the code they describe.
- *  - Only icons `src/components/console/nav.ts` already imports from `lucide-react@0.468`
- *    may be used: those names are the ones this repository has compiled against, so a stray
- *    icon cannot break the build (`tests/unit/landing/structure.test.ts` reads the list).
- */
-
 /** One anchor the header links to. The `id` is both the `href` target and the section id. */
 export interface LandingAnchor {
   id: 'benchmarks' | 'hexagon' | 'rsi' | 'platform' | 'quickstart';
@@ -56,37 +40,6 @@ export interface RsiStep {
 /** One promise under "it stays yours". */
 export interface RsiPromise {
   id: 'toggle' | 'grant' | 'onboard' | 'holdout';
-  labelKey: MessageKey;
-}
-
-/** One beat of the warrior triptych on `#hexagon`. */
-export interface WarriorStage {
-  stage: 'bare' | 'powered' | 'armored';
-  labelKey: MessageKey;
-  /** Emphasised in the caption row: the two ends of the transformation. */
-  emphasis: 'none' | 'end';
-  /** Ignition stagger, authored here so the timing is one constant, not three literals. */
-  delayMs: 0 | 140 | 280;
-}
-
-/**
- * The three beats of the warrior triptych, in reading order.
- *
- * The bitmap is one machine in three states, so the same subject repeats: `stage` is what changes,
- * not the robot. `labelKey` points at copy - the image itself carries no lettering, which is why
- * the captions can be translated and read aloud. The order is pinned by
- * `tests/unit/landing/structure.test.ts` (AC-162), so the picture and the words cannot drift apart.
- */
-export const WARRIOR_STAGES: readonly WarriorStage[] = [
-  { stage: 'bare', labelKey: 'landing.hexagon.before', emphasis: 'end', delayMs: 0 },
-  { stage: 'powered', labelKey: 'landing.hexagon.stage.powered', emphasis: 'none', delayMs: 140 },
-  { stage: 'armored', labelKey: 'landing.hexagon.after', emphasis: 'end', delayMs: 280 },
-];
-
-/** A number the page claims; asserted against the code it describes. */
-export interface LandingFact {
-  id: 'protocols' | 'media' | 'tiers' | 'process';
-  value: number;
   labelKey: MessageKey;
 }
 
@@ -233,77 +186,64 @@ export const RSI_PROMISES: readonly RsiPromise[] = [
   { id: 'holdout', labelKey: 'landing.rsi.trust.holdout' },
 ];
 
-/** One edge of the capability hexagon. `base` / `boosted` are coverage levels, not scores. */
-export interface HexagonAxis {
-  id: 'generation' | 'memory' | 'experience' | 'reflection' | 'tools' | 'workflow';
+/** Each module connects its label to a chest socket in the diagram's 400 x 360 view. */
+export interface RobotModule {
+  id: string;
   icon: LucideIcon;
   nameKey: MessageKey;
   factKey: MessageKey;
-  /** 0..HEXAGON_SCALE_MAX. 1 = only what a bare model improvises in context. */
-  base: number;
-  /** 5 = the gateway provides it as a shipped mechanism. */
-  boosted: number;
+  wire: string;
+  port: readonly [number, number];
 }
 
-/** The radar's ceiling. A coverage level, never a benchmark score. */
-export const HEXAGON_SCALE_MAX = 5;
-
-const UNAIDED = 1;
-const PROVIDED = 5;
-
-/**
- * The six edges, each of which is a mechanism this repository ships - never an ability the
- * gateway merely wishes it had. `generation` is the model's own and is the only edge that is
- * full before the gateway touches it; the other five are what RSI Evolution adds.
- */
-export const HEXAGON_AXES: readonly HexagonAxis[] = [
+export const ROBOT_MODULES: readonly RobotModule[] = [
   {
     id: 'generation',
     icon: Sparkles,
     nameKey: 'landing.hexagon.edge.generation.name',
     factKey: 'landing.hexagon.edge.generation.fact',
-    base: PROVIDED,
-    boosted: PROVIDED,
+    wire: 'M0 60 H54 L85 91 V150 L124 189 H199 L213 203',
+    port: [213, 203],
   },
   {
     id: 'memory',
     icon: BookOpen,
     nameKey: 'landing.hexagon.edge.memory.name',
     factKey: 'landing.hexagon.edge.memory.fact',
-    base: UNAIDED,
-    boosted: PROVIDED,
+    wire: 'M0 180 H102 L125 203 L191 203',
+    port: [191, 203],
   },
   {
     id: 'experience',
     icon: Wand2,
     nameKey: 'landing.hexagon.edge.experience.name',
     factKey: 'landing.hexagon.edge.experience.fact',
-    base: UNAIDED,
-    boosted: PROVIDED,
-  },
-  {
-    id: 'reflection',
-    icon: BrainCircuit,
-    nameKey: 'landing.hexagon.edge.reflection.name',
-    factKey: 'landing.hexagon.edge.reflection.fact',
-    base: UNAIDED,
-    boosted: PROVIDED,
+    wire: 'M0 300 H54 L124 230 L193 230',
+    port: [193, 230],
   },
   {
     id: 'tools',
     icon: Clapperboard,
     nameKey: 'landing.hexagon.edge.tools.name',
     factKey: 'landing.hexagon.edge.tools.fact',
-    base: UNAIDED,
-    boosted: PROVIDED,
+    wire: 'M400 60 H353 L320 93 V157 L286 191 H249 L237 203',
+    port: [237, 203],
+  },
+  {
+    id: 'reflection',
+    icon: BrainCircuit,
+    nameKey: 'landing.hexagon.edge.reflection.name',
+    factKey: 'landing.hexagon.edge.reflection.fact',
+    wire: 'M400 180 H325 L275 230 L239 230',
+    port: [239, 230],
   },
   {
     id: 'workflow',
     icon: Workflow,
     nameKey: 'landing.hexagon.edge.workflow.name',
     factKey: 'landing.hexagon.edge.workflow.fact',
-    base: UNAIDED,
-    boosted: PROVIDED,
+    wire: 'M400 300 H302 L232 250 H216 L216 230',
+    port: [216, 230],
   },
 ];
 
@@ -318,22 +258,6 @@ export const HERO_HUD = {
   status: '200 OK',
   elapsed: '1.8 s',
 } as const;
-
-/**
- * The four numbers the page claims.
- *
- * `value` is a number rather than an i18n key for two reasons: a dictionary value has to
- * differ between languages and contain Han characters, which `2` cannot; and keeping it
- * here lets `tests/unit/landing/copy.test.ts` count the thing it describes - protocol
- * entry points, capability ids, tier members, processes - so the page cannot quietly
- * become a lie.
- */
-export const FACTS: readonly LandingFact[] = [
-  { id: 'protocols', value: 2, labelKey: 'landing.proof.facts.protocols' },
-  { id: 'media', value: 6, labelKey: 'landing.proof.facts.media' },
-  { id: 'tiers', value: 3, labelKey: 'landing.proof.facts.tiers' },
-  { id: 'process', value: 1, labelKey: 'landing.proof.facts.process' },
-];
 
 /**
  * The one code sample on the page. It lives here, never as JSX text: the copy scanner

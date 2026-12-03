@@ -271,11 +271,12 @@ describe('AC-132: the disclosure cannot be bypassed by the component', () => {
     expect(sample.methodKey).toBeNull();
     expect(sample.methodParams).toBeNull();
     expect(sample.measured).toBe(false);
-    expect(sample.titleKey).toBe('landing.benchmarks.title.near');
+    expect(sample.titleKey).toBe('landing.benchmarks.title.example');
     expect(sample.titleParams).toEqual({ model: 'deepseek-flash', reference: 'Claude Opus 5.5' });
 
     const measured = buildBenchmarkSection(citing(BENCHMARK_INPUT, MEASURED), t);
     expect(measured.measured).toBe(true);
+    expect(measured.titleKey).toBe('landing.benchmarks.title.near');
     expect(measured.sourceKey).toBe('landing.benchmarks.source.measured');
     expect(measured.methodKey).toBe('landing.benchmarks.method.measured');
     expect(measured.methodParams).toEqual({
@@ -347,7 +348,7 @@ describe('the view model the chart and the table render', () => {
     });
     const zh = createTranslator('zh-CN').t;
     const translated = buildBenchmarkSection(BENCHMARK_INPUT, zh);
-    expect(translated.chart.legend.ours).toBe('RSI进化加持 (deepseek-flash)');
+    expect(translated.chart.legend.ours).toBe('开启 RSI 后 (deepseek-flash)');
     expect(translated.chart.legend.competitor).toBe('其他主流模型');
     expect(translated.chart.rows[0]?.rivals[0]?.name).toBe('主流模型 A');
   });
